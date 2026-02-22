@@ -1,0 +1,39 @@
+package com.qlee.masters.entity
+
+import com.qlee.users.entity.User
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "master_profiles")
+class MasterProfile(
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
+    val user: User,
+
+    @Column(name = "display_name", nullable = false)
+    var displayName: String,
+
+    @Column(name = "avatar_url")
+    var avatarUrl: String? = null,
+
+    @Column
+    var bio: String? = null,
+
+    @Column(nullable = false)
+    var city: String,
+
+    @Column(name = "is_active", nullable = false)
+    var isActive: Boolean = true,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

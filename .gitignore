@@ -1,0 +1,24 @@
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+### Kotlin ###
+.kotlin
+
+### Spring Boot ###
+application-local.yml
+application-local.properties
+
+### Environment ###
+.env
+*.env
+
+### OS ###
+.DS_Store

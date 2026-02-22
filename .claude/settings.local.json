@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd /c/Users/accfo/IdeaProjects/Qlee && ./gradlew compileKotlin 2>&1)",
+      "Bash(cd /c/Users/accfo/IdeaProjects/Qlee && ./gradlew build -x test 2>&12)",
+      "Bash(cd /c/Users/accfo/IdeaProjects/Qlee && docker-compose up -d 2>&1)",
+      "Bash(grep:*)",
+      "Bash(head:*)",
+      "Bash(cd /c/Users/accfo/IdeaProjects/Qlee && python3 -c \"\nimport zipfile\nwith zipfile.ZipFile\\('build/libs/qlee-0.0.1-SNAPSHOT.jar'\\) as z:\n    print\\('total entries:', len\\(z.namelist\\(\\)\\)\\)\n    print\\('first 10:', z.namelist\\(\\)[:10]\\)\n\" 2>&1)",
+      "Bash(unzip:*)",
+      "Bash(xargs -I{} basename {})",
+      "Bash(netstat -ano)",
+      "Bash(taskkill:*)"
+    ]
+  }
+}

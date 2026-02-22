@@ -1,0 +1,82 @@
+package com.qlee.bookings
+
+import com.qlee.bookings.dto.BookingDto
+import com.qlee.bookings.dto.CancelBookingDto
+import com.qlee.bookings.dto.CreateBookingDto
+import com.qlee.common.response.ApiResponse
+import com.qlee.users.entity.User
+import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.*
+import java.util.UUID
+
+@RestController
+@RequestMapping("/api/v1/app/bookings")
+class BookingController(
+    private val bookingService: BookingService,
+) {
+    @PostMapping
+    fun createBooking(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateBookingDto,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(bookingService.createBooking(user, dto)))
+
+    @GetMapping
+    fun getMyBookings(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<BookingDto>>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookings(user)))
+
+    @GetMapping("/{bookingId}")
+    fun getBooking(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.getBooking(user, bookingId)))
+
+    @DeleteMapping("/{bookingId}")
+    fun cancelBookingAsClient(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @RequestBody(required = false) dto: CancelBookingDto?,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
+
+    @PostMapping("/{bookingId}/confirm")
+    @PreAuthorize("hasRole('MASTER')")
+    fun confirmBooking(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.confirmBooking(user, bookingId)))
+
+    @PostMapping("/{bookingId}/cancel")
+    @PreAuthorize("hasRole('MASTER')")
+    fun cancelBookingAsMaster(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @RequestBody(required = false) dto: CancelBookingDto?,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
+
+    @PostMapping("/{bookingId}/complete")
+    @PreAuthorize("hasRole('MASTER')")
+    fun completeBooking(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.completeBooking(user, bookingId)))
+
+    @PostMapping("/{bookingId}/no-show")
+    @PreAuthorize("hasRole('MASTER')")
+    fun markNoShow(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.markNoShow(user, bookingId)))
+}

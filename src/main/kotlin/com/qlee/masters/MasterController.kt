@@ -1,0 +1,122 @@
+package com.qlee.masters
+
+import com.qlee.bookings.BookingService
+import com.qlee.common.response.ApiResponse
+import com.qlee.masters.dto.*
+import com.qlee.users.entity.User
+import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.*
+import java.time.LocalDate
+import java.util.UUID
+
+@RestController
+class MasterController(
+    private val masterProfileService: MasterProfileService,
+    private val bookingService: BookingService,
+) {
+    // ── Public endpoints ──────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/masters")
+    fun listMasters(
+        @RequestParam(required = false) city: String?,
+    ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city)))
+
+    @GetMapping("/api/v1/public/masters/{masterId}")
+    fun getMaster(
+        @PathVariable masterId: UUID,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getMasterProfile(masterId)))
+
+    @GetMapping("/api/v1/public/masters/{masterId}/slots")
+    fun getAvailableSlots(
+        @PathVariable masterId: UUID,
+        @RequestParam date: LocalDate,
+        @RequestParam serviceId: UUID,
+    ) = ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, serviceId)))
+
+    // ── Master self-management ────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/masters/me")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getMyProfile(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getMyProfile(user)))
+
+    @PostMapping("/api/v1/app/masters/me")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createProfile(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpsertMasterProfileDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(masterProfileService.createProfile(user, dto)))
+
+    @PutMapping("/api/v1/app/masters/me")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateProfile(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpsertMasterProfileDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateProfile(user, dto)))
+
+    @PostMapping("/api/v1/app/masters/me/services")
+    @PreAuthorize("hasRole('MASTER')")
+    fun addService(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateMasterServiceDto,
+    ): ResponseEntity<ApiResponse<MasterServiceDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(masterProfileService.addService(user, dto)))
+
+    @PutMapping("/api/v1/app/masters/me/services/{serviceId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateService(
+        @AuthenticationPrincipal user: User,
+        @PathVariable serviceId: UUID,
+        @Valid @RequestBody dto: CreateMasterServiceDto,
+    ): ResponseEntity<ApiResponse<MasterServiceDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateService(user, serviceId, dto)))
+
+    @DeleteMapping("/api/v1/app/masters/me/services/{serviceId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteService(
+        @AuthenticationPrincipal user: User,
+        @PathVariable serviceId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        masterProfileService.deleteService(user, serviceId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    @PutMapping("/api/v1/app/masters/me/schedule")
+    @PreAuthorize("hasRole('MASTER')")
+    fun replaceSchedule(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpsertScheduleDto,
+    ): ResponseEntity<ApiResponse<List<MasterScheduleDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.replaceSchedule(user, dto)))
+
+    @PostMapping("/api/v1/app/masters/me/portfolio")
+    @PreAuthorize("hasRole('MASTER')")
+    fun addPortfolioPhoto(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: AddPortfolioPhotoDto,
+    ): ResponseEntity<ApiResponse<PortfolioPhotoDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(masterProfileService.addPortfolioPhoto(user, dto)))
+
+    @DeleteMapping("/api/v1/app/masters/me/portfolio/{photoId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deletePortfolioPhoto(
+        @AuthenticationPrincipal user: User,
+        @PathVariable photoId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        masterProfileService.deletePortfolioPhoto(user, photoId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+}

@@ -1,0 +1,172 @@
+package com.qlee.masters
+
+import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.exception.NotFoundException
+import com.qlee.masters.dto.*
+import com.qlee.masters.entity.MasterPortfolioPhoto
+import com.qlee.masters.entity.MasterProfile
+import com.qlee.masters.entity.MasterSchedule
+import com.qlee.masters.entity.MasterService
+import com.qlee.masters.repository.*
+import com.qlee.users.entity.User
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.util.UUID
+
+@Service
+class MasterProfileService(
+    private val masterProfileRepository: MasterProfileRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val masterScheduleRepository: MasterScheduleRepository,
+    private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
+) {
+    fun listMasters(city: String?): List<MasterProfileSummaryDto> {
+        val profiles = if (city != null) {
+            masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
+        } else {
+            masterProfileRepository.findAllByIsActiveTrue()
+        }
+        return profiles.map { profile ->
+            val count = masterServiceRepository.countByMasterIdAndIsActiveTrue(profile.id!!).toInt()
+            MasterProfileSummaryDto.from(profile, count)
+        }
+    }
+
+    fun getMasterProfile(masterId: UUID): MasterProfileDto {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+        return buildProfileDto(profile)
+    }
+
+    fun getMyProfile(user: User): MasterProfileDto {
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found. Create one first.")
+        return buildProfileDto(profile)
+    }
+
+    @Transactional
+    fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
+        if (masterProfileRepository.findByUserId(user.id!!) != null) {
+            throw BusinessRuleException("Master profile already exists")
+        }
+        val profile = masterProfileRepository.save(
+            MasterProfile(
+                user = user,
+                displayName = dto.displayName,
+                avatarUrl = dto.avatarUrl,
+                bio = dto.bio,
+                city = dto.city,
+            )
+        )
+        return buildProfileDto(profile)
+    }
+
+    @Transactional
+    fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found")
+        profile.displayName = dto.displayName
+        profile.avatarUrl = dto.avatarUrl
+        profile.bio = dto.bio
+        profile.city = dto.city
+        profile.updatedAt = Instant.now()
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    @Transactional
+    fun addService(user: User, dto: CreateMasterServiceDto): MasterServiceDto {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.save(
+            MasterService(
+                master = profile,
+                name = dto.name,
+                priceKopecks = dto.priceKopecks,
+                durationMinutes = dto.durationMinutes,
+            )
+        )
+        return MasterServiceDto.from(service)
+    }
+
+    @Transactional
+    fun updateService(user: User, serviceId: UUID, dto: CreateMasterServiceDto): MasterServiceDto {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
+            ?: throw NotFoundException("Service not found")
+        service.name = dto.name
+        service.priceKopecks = dto.priceKopecks
+        service.durationMinutes = dto.durationMinutes
+        masterServiceRepository.save(service)
+        return MasterServiceDto.from(service)
+    }
+
+    @Transactional
+    fun deleteService(user: User, serviceId: UUID) {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
+            ?: throw NotFoundException("Service not found")
+        service.isActive = false
+        masterServiceRepository.save(service)
+    }
+
+    @Transactional
+    fun replaceSchedule(user: User, dto: UpsertScheduleDto): List<MasterScheduleDto> {
+        val profile = getMasterProfileByUser(user)
+        dto.slots.forEach { slot ->
+            if (!slot.endTime.isAfter(slot.startTime)) {
+                throw BusinessRuleException("End time must be after start time for ${slot.dayOfWeek}")
+            }
+        }
+        masterScheduleRepository.deleteAllByMasterId(profile.id!!)
+        val saved = dto.slots.map { slot ->
+            masterScheduleRepository.save(
+                MasterSchedule(
+                    master = profile,
+                    dayOfWeek = slot.dayOfWeek,
+                    startTime = slot.startTime,
+                    endTime = slot.endTime,
+                )
+            )
+        }
+        return saved.map { MasterScheduleDto.from(it) }
+    }
+
+    @Transactional
+    fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
+        val profile = getMasterProfileByUser(user)
+        if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
+            throw BusinessRuleException("Portfolio photo limit reached (max 20)")
+        }
+        val photo = masterPortfolioPhotoRepository.save(
+            MasterPortfolioPhoto(
+                master = profile,
+                url = dto.url,
+                sortOrder = dto.sortOrder,
+            )
+        )
+        return PortfolioPhotoDto.from(photo)
+    }
+
+    @Transactional
+    fun deletePortfolioPhoto(user: User, photoId: UUID) {
+        val profile = getMasterProfileByUser(user)
+        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
+            ?: throw NotFoundException("Photo not found")
+        masterPortfolioPhotoRepository.delete(photo)
+    }
+
+    fun getMasterProfileByUser(user: User): MasterProfile =
+        masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found")
+
+    fun buildProfileDto(profile: MasterProfile): MasterProfileDto {
+        val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
+            .map { MasterServiceDto.from(it) }
+        val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
+            .map { MasterScheduleDto.from(it) }
+        val portfolio = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+            .map { PortfolioPhotoDto.from(it) }
+        return MasterProfileDto.from(profile, services, schedule, portfolio)
+    }
+}

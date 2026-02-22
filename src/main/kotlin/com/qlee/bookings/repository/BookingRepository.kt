@@ -1,0 +1,57 @@
+package com.qlee.bookings.repository
+
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.BookingStatus
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import java.time.Instant
+import java.util.UUID
+
+interface BookingRepository : JpaRepository<Booking, UUID> {
+
+    fun findAllByClientIdOrderByStartsAtDesc(clientId: UUID): List<Booking>
+
+    fun findAllByMasterIdOrderByStartsAtDesc(masterId: UUID): List<Booking>
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.master.id = :masterId
+          AND b.startsAt >= :dayStart
+          AND b.startsAt < :dayEnd
+          AND b.status <> :cancelledStatus
+        ORDER BY b.startsAt
+    """)
+    fun findNonCancelledForMasterOnDay(
+        @Param("masterId") masterId: UUID,
+        @Param("dayStart") dayStart: Instant,
+        @Param("dayEnd") dayEnd: Instant,
+        @Param("cancelledStatus") cancelledStatus: BookingStatus,
+    ): List<Booking>
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.status IN :statuses
+          AND b.reminder24hSentAt IS NULL
+          AND b.startsAt > :windowStart
+          AND b.startsAt <= :windowEnd
+    """)
+    fun findNeedingReminder24h(
+        @Param("windowStart") windowStart: Instant,
+        @Param("windowEnd") windowEnd: Instant,
+        @Param("statuses") statuses: List<BookingStatus>,
+    ): List<Booking>
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.status IN :statuses
+          AND b.reminder1hSentAt IS NULL
+          AND b.startsAt > :windowStart
+          AND b.startsAt <= :windowEnd
+    """)
+    fun findNeedingReminder1h(
+        @Param("windowStart") windowStart: Instant,
+        @Param("windowEnd") windowEnd: Instant,
+        @Param("statuses") statuses: List<BookingStatus>,
+    ): List<Booking>
+}

@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: qlee
+
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/qlee}
+    username: ${DATABASE_USERNAME:qlee}
+    password: ${DATABASE_PASSWORD:qlee}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    show-sql: false
+
+  flyway:
+    enabled: false   # managed by explicit FlywayConfig bean
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:qleeDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
+    access-token-expiration: 900000       # 15 минут в мс
+    refresh-token-expiration: 2592000000  # 30 дней в мс
+  telegram:
+    bot-token: ${TELEGRAM_BOT_TOKEN:}

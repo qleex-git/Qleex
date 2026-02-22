@@ -1,0 +1,39 @@
+package com.qlee.bookings.dto
+
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.BookingStatus
+import com.qlee.bookings.enums.CancelledBy
+import java.time.Instant
+import java.util.UUID
+
+data class BookingDto(
+    val id: UUID,
+    val clientId: UUID,
+    val masterId: UUID,
+    val masterDisplayName: String,
+    val serviceId: UUID,
+    val serviceName: String,
+    val startsAt: Instant,
+    val endsAt: Instant,
+    val status: BookingStatus,
+    val cancelledBy: CancelledBy?,
+    val cancelReason: String?,
+    val createdAt: Instant,
+) {
+    companion object {
+        fun from(b: Booking) = BookingDto(
+            id = b.id!!,
+            clientId = b.client.id!!,
+            masterId = b.master.id!!,
+            masterDisplayName = b.master.displayName,
+            serviceId = b.service.id!!,
+            serviceName = b.service.name,
+            startsAt = b.startsAt,
+            endsAt = b.endsAt,
+            status = b.status,
+            cancelledBy = b.cancelledBy,
+            cancelReason = b.cancelReason,
+            createdAt = b.createdAt,
+        )
+    }
+}

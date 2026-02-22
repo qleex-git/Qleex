@@ -1,0 +1,37 @@
+package com.qlee.audit
+
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "audit_events")
+class AuditEvent(
+    @Column(name = "actor_id")
+    val actorId: UUID? = null,
+
+    @Column(nullable = false)
+    val action: String,
+
+    @Column(name = "entity_type")
+    val entityType: String? = null,
+
+    @Column(name = "entity_id")
+    val entityId: String? = null,
+
+    @Column(columnDefinition = "jsonb")
+    val metadata: String? = null,
+
+    @Column(name = "ip_address")
+    val ipAddress: String? = null,
+
+    @Column(name = "user_agent")
+    val userAgent: String? = null,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)
