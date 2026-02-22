@@ -33,6 +33,29 @@ class TelegramBotClient(
         }
     }
 
+    fun sendMessageWithWebAppButton(chatId: Long, text: String, buttonText: String, webAppUrl: String) {
+        if (!isConfigured) return
+        try {
+            val body = mapOf(
+                "chat_id" to chatId,
+                "text" to text,
+                "parse_mode" to "HTML",
+                "reply_markup" to mapOf(
+                    "inline_keyboard" to listOf(
+                        listOf(mapOf("text" to buttonText, "web_app" to mapOf("url" to webAppUrl)))
+                    )
+                )
+            )
+            client.post()
+                .uri("/sendMessage")
+                .body(body)
+                .retrieve()
+                .toBodilessEntity()
+        } catch (ex: Exception) {
+            log.warn("Failed to send Telegram message with button to chatId={}: {}", chatId, ex.message)
+        }
+    }
+
     fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse {
         return client.get()
             .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")

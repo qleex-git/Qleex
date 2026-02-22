@@ -6,6 +6,7 @@ import com.qlee.users.repository.TelegramLinkTokenRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -16,6 +17,7 @@ class TelegramUpdateHandler(
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val telegramLinkTokenRepository: TelegramLinkTokenRepository,
+    @Value("\${app.telegram.mini-app-url:}") private val miniAppUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)
 
@@ -50,12 +52,22 @@ class TelegramUpdateHandler(
                 userRepository.save(user)
                 log.info("Linked telegramChatId={} to userId={} via /start", chatId, user.id)
             }
-            telegramBotClient.sendMessage(chatId, "👋 Добро пожаловать! Уведомления подключены — вы будете получать их здесь.")
+            sendWelcome(chatId, returning = true)
         } else {
-            telegramBotClient.sendMessage(
-                chatId,
-                "👋 Привет! Войдите в приложение Qlee и привяжите Telegram в настройках, чтобы получать уведомления о записях."
-            )
+            sendWelcome(chatId, returning = false)
+        }
+    }
+
+    private fun sendWelcome(chatId: Long, returning: Boolean) {
+        val text = if (returning)
+            "👋 С возвращением! Нажмите кнопку ниже, чтобы открыть Qlee."
+        else
+            "👋 Привет! Нажмите кнопку ниже, чтобы открыть Qlee и записаться к мастеру."
+
+        if (miniAppUrl.isNotBlank()) {
+            telegramBotClient.sendMessageWithWebAppButton(chatId, text, "Открыть Qlee", miniAppUrl)
+        } else {
+            telegramBotClient.sendMessage(chatId, text)
         }
     }
 

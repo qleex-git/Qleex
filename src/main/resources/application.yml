@@ -25,3 +25,4 @@ app:
     refresh-token-expiration: 2592000000  # 30 дней в мс
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+    mini-app-url: ${TELEGRAM_MINI_APP_URL:}
