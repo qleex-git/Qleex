@@ -63,6 +63,19 @@ Flyway автоматически применяет миграции V1–V4 п
 
 ---
 
+## OpenAPI / Swagger UI
+
+Доступен при запущенном приложении:
+
+| URL | Описание |
+|---|---|
+| `http://localhost:8080/swagger-ui.html` | Интерактивная документация |
+| `http://localhost:8080/v3/api-docs` | JSON-схема для генерации клиентов |
+
+Фронтенд генерирует TypeScript-типы: `npm run gen:api` в репозитории `qlee-web`.
+
+---
+
 ## API
 
 ### Публичные (без токена)
@@ -129,6 +142,18 @@ com/qlee/
 | `V2__masters.sql` | master_profiles, master_services, master_schedules, master_portfolio_photos |
 | `V3__bookings.sql` | bookings с GIST-индексом против двойного бронирования |
 | `V4__telegram_chat.sql` | telegram_chat_id в users, telegram_link_tokens |
+
+---
+
+## Соглашения по API
+
+| Аспект | Правило |
+|---|---|
+| Цены | В БД — копейки (`price_kopecks`), в API — рубли (`price: Int`) |
+| Услуги | Entity: поле `name`; DTO/API: поле `title` |
+| Сводка мастера | Возвращает `services[]` + `bio` (не `serviceCount`) |
+| Расписание | Поле `schedule` (не `schedules`) |
+| Статусы | `PENDING → CONFIRMED → COMPLETED / NO_SHOW`, `PENDING/CONFIRMED → CANCELLED` |
 
 ---
 

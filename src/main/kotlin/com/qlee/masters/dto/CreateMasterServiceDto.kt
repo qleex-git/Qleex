@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Positive
 
 data class CreateMasterServiceDto(
-    @field:NotBlank val name: String,
-    @field:Min(0) val priceKopecks: Int,
+    @field:NotBlank val title: String,
+    @field:Min(0) val price: Int,
     @field:Positive val durationMinutes: Int,
 )

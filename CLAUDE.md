@@ -160,6 +160,13 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 | `JWT_SECRET` | Секрет для подписи JWT (мин. 32 символа) |
 | `TELEGRAM_BOT_TOKEN` | Токен бота (валидация initData + отправка уведомлений) |
 
+### OpenAPI / Swagger
+
+- Зависимость: `springdoc-openapi-starter-webmvc-ui:3.0.1` (версия для Spring Boot 4)
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- JSON-схема: `http://localhost:8080/v3/api-docs`
+- CORS разрешён для: `localhost:3000`, `*.vercel.app`, `qlee.app`
+
 ### Директива точности
 
 Если промпт пользователя заканчивается на "make no mistakes" (в любом регистре) — перед ответом перепроверь всю логику, факты, код и вычисления. Предпочитай точность скорости. Если в чём-то не уверен — скажи явно.
@@ -173,3 +180,11 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 - Boolean поля вида `isActive` сериализуются Jackson как `active` (стандартное поведение геттеров)
 - Jackson 3.x (`tools.jackson`) — `WRITE_DATES_AS_TIMESTAMPS` удалён; даты сериализуются в ISO-8601 строки по умолчанию
 - Kotlin JVM target явно задан `JVM_23` в `build.gradle.kts` (JDK 25 не поддерживается Kotlin 2.1.10)
+
+### DTO / API — соглашения по именованию
+
+- **Цены**: в БД хранятся в копейках (`price_kopecks INT`), в API отдаются в рублях (`price: Int`). Конвертация в DTO-слое: `price = priceKopecks / 100`, при записи: `priceKopecks = dto.price * 100`. Entity-поля не переименовываются.
+- **Услуги**: в Entity поле называется `name`, в `MasterServiceDto` и `CreateMasterServiceDto` — `title`.
+- **Сводка мастера**: `MasterProfileSummaryDto` содержит `services: List<MasterServiceDto>` и `bio: String?` (вместо `serviceCount`).
+- **Расписание**: в `MasterProfileDto` поле `schedule: List<MasterScheduleDto>` (не `schedules`).
+- **Фронтенд**: `qlee-web` — отдельный репозиторий Next.js, ожидает поля `title`, `price`, `schedule`, `active`.

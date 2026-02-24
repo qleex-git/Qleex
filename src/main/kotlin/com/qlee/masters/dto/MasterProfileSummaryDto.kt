@@ -7,16 +7,18 @@ data class MasterProfileSummaryDto(
     val id: UUID,
     val displayName: String,
     val avatarUrl: String?,
+    val bio: String?,
     val city: String,
-    val serviceCount: Int,
+    val services: List<MasterServiceDto>,
 ) {
     companion object {
-        fun from(profile: MasterProfile, serviceCount: Int) = MasterProfileSummaryDto(
+        fun from(profile: MasterProfile, services: List<MasterServiceDto>) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
             avatarUrl = profile.avatarUrl,
+            bio = profile.bio,
             city = profile.city,
-            serviceCount = serviceCount,
+            services = services,
         )
     }
 }

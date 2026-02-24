@@ -28,8 +28,9 @@ class MasterProfileService(
             masterProfileRepository.findAllByIsActiveTrue()
         }
         return profiles.map { profile ->
-            val count = masterServiceRepository.countByMasterIdAndIsActiveTrue(profile.id!!).toInt()
-            MasterProfileSummaryDto.from(profile, count)
+            val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
+                .map { MasterServiceDto.from(it) }
+            MasterProfileSummaryDto.from(profile, services)
         }
     }
 
@@ -81,8 +82,8 @@ class MasterProfileService(
         val service = masterServiceRepository.save(
             MasterService(
                 master = profile,
-                name = dto.name,
-                priceKopecks = dto.priceKopecks,
+                name = dto.title,
+                priceKopecks = dto.price * 100,
                 durationMinutes = dto.durationMinutes,
             )
         )
@@ -94,8 +95,8 @@ class MasterProfileService(
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
             ?: throw NotFoundException("Service not found")
-        service.name = dto.name
-        service.priceKopecks = dto.priceKopecks
+        service.name = dto.title
+        service.priceKopecks = dto.price * 100
         service.durationMinutes = dto.durationMinutes
         masterServiceRepository.save(service)
         return MasterServiceDto.from(service)
