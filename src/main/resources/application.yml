@@ -18,6 +18,16 @@ spring:
   flyway:
     enabled: false   # managed by explicit FlywayConfig bean
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    try-it-out-enabled: true
+    filter: true
+  paths-to-match: /api/**
+  packages-to-scan: com.qlee
+
 app:
   jwt:
     secret: ${JWT_SECRET:qleeDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
