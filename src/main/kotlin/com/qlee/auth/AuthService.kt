@@ -41,10 +41,10 @@ class AuthService(
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val user = userAuthIdentityRepository
+        val existingIdentity = userAuthIdentityRepository
             .findByProviderAndProviderUserId(AuthProvider.PHONE, dto.identifier)
-            ?.user
-            ?: createUserWithPhone(dto.identifier)
+        val isNewUser = existingIdentity == null
+        val user = existingIdentity?.user ?: createUserWithPhone(dto.identifier)
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, dto.deviceId)
@@ -52,6 +52,7 @@ class AuthService(
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
             refreshToken = rawRefreshToken,
+            isNewUser = isNewUser,
         )
     }
 

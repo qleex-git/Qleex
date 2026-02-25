@@ -40,10 +40,10 @@ class TelegramAuthService(
         }
 
         val telegramUserId = extractTelegramUserId(params)
-        val user = userAuthIdentityRepository
+        val existingIdentity = userAuthIdentityRepository
             .findByProviderAndProviderUserId(AuthProvider.TELEGRAM, telegramUserId)
-            ?.user
-            ?: createTelegramUser(telegramUserId)
+        val isNewUser = existingIdentity == null
+        val user = existingIdentity?.user ?: createTelegramUser(telegramUserId)
 
         val rawRefreshToken = authService.generateRawToken()
         authService.saveRefreshToken(user, rawRefreshToken, dto.deviceId)
@@ -51,6 +51,7 @@ class TelegramAuthService(
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
             refreshToken = rawRefreshToken,
+            isNewUser = isNewUser,
         )
     }
 

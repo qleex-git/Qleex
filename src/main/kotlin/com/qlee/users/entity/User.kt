@@ -17,6 +17,8 @@ class User(
     @Column(nullable = false)
     var status: UserStatus = UserStatus.ACTIVE,
 
+    var name: String? = null,
+
     @Column(name = "telegram_chat_id")
     var telegramChatId: Long? = null,
 

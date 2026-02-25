@@ -59,8 +59,8 @@ class AuthControllerTest {
     }
 
     @Test
-    fun `POST otp verify returns tokens`() {
-        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
+    fun `POST otp verify returns tokens with isNewUser false for existing user`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
         whenever(authService.verifyOtpAndAuthenticate(any())).thenReturn(tokens)
 
         val dto = OtpVerifyDto(identifier = "+79991234567", code = "0000")
@@ -74,6 +74,22 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.data.accessToken").value("access"))
             .andExpect(jsonPath("$.data.refreshToken").value("refresh"))
             .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+            .andExpect(jsonPath("$.data.newUser").value(false))
+    }
+
+    @Test
+    fun `POST otp verify returns isNewUser true for new user`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
+        whenever(authService.verifyOtpAndAuthenticate(any())).thenReturn(tokens)
+
+        val dto = OtpVerifyDto(identifier = "+79990000000", code = "0000")
+        mockMvc.perform(
+            post("/api/v1/auth/otp/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.newUser").value(true))
     }
 
     @Test

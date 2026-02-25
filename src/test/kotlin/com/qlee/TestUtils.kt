@@ -78,11 +78,13 @@ fun testUser(
     id: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001"),
     role: Role = Role.CLIENT,
     status: UserStatus = UserStatus.ACTIVE,
+    name: String? = null,
     telegramChatId: Long? = null,
     createdAt: Instant = Instant.parse("2025-01-01T00:00:00Z"),
 ): User = User(
     role = role,
     status = status,
+    name = name,
     telegramChatId = telegramChatId,
     createdAt = createdAt,
 ).apply {

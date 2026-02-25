@@ -6,18 +6,22 @@ import com.qlee.security.JwtAuthFilter
 import com.qlee.security.JwtService
 import com.qlee.testUser
 import org.springframework.context.annotation.Import
+import com.qlee.users.entity.User
 import com.qlee.users.entity.UserAuthIdentity
 import com.qlee.users.enums.AuthProvider
 import com.qlee.users.enums.Role
 import com.qlee.users.repository.UserAuthIdentityRepository
+import com.qlee.users.repository.UserRepository
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 
 @WebMvcTest(WhoamiController::class)
@@ -28,6 +32,7 @@ class WhoamiControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+    @MockitoBean lateinit var userRepository: UserRepository
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
@@ -67,5 +72,33 @@ class WhoamiControllerTest {
             .andExpect(jsonPath("$.data.role").value("MASTER"))
             .andExpect(jsonPath("$.data.phone").doesNotExist())
             .andExpect(jsonPath("$.data.email").doesNotExist())
+    }
+
+    @Test
+    fun `PUT me updates user name`() {
+        val savedUser = testUser(name = "Алиса")
+        whenever(userRepository.save(any<User>())).thenReturn(savedUser)
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+
+        mockMvc.perform(
+            put("/api/v1/app/me")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"Алиса"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.name").value("Алиса"))
+    }
+
+    @Test
+    fun `PUT me returns 400 for blank name`() {
+        mockMvc.perform(
+            put("/api/v1/app/me")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":""}""")
+        )
+            .andExpect(status().isBadRequest)
     }
 }
