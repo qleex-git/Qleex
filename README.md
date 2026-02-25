@@ -9,11 +9,13 @@ Kotlin + Spring Boot 4 backend для платформы записи к бью�
 
 | Компонент | Версия |
 |---|---|
-| Kotlin | 2.1.10 |
+| Kotlin | 2.1.10, JVM target 23 |
 | Spring Boot | 4.0.3 |
-| PostgreSQL | 18 |
-| Flyway | 12.x |
+| Spring Framework | 7.0.5 |
+| PostgreSQL | 18 (порт 5433 в Docker) |
+| Flyway | 11.x |
 | jjwt | 0.12.6 |
+| springdoc-openapi | 3.0.1 |
 
 ---
 
@@ -21,7 +23,7 @@ Kotlin + Spring Boot 4 backend для платформы записи к бью�
 
 ### 1. Требования
 
-- JDK 23+
+- JDK 23+ (проект собирается под JVM 23, JDK 25 работает)
 - Docker + Docker Compose
 - (опционально) Telegram Bot Token
 
@@ -36,7 +38,7 @@ PostgreSQL поднимается на `localhost:5433`, база `qlee`, пол
 ### 3. Запуск приложения
 
 ```bash
-./gradlew bootRun
+./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
 Приложение стартует на `http://localhost:8080`.
@@ -46,6 +48,7 @@ Flyway автоматически применяет миграции V1–V4 п
 
 ```bash
 ./gradlew build
+./gradlew build -x test   # без тестов
 ```
 
 ---
@@ -81,10 +84,10 @@ Flyway автоматически применяет миграции V1–V4 п
 ### Публичные (без токена)
 
 ```
-POST /api/v1/auth/otp/request          # Запросить OTP на телефон
-POST /api/v1/auth/otp/verify           # Подтвердить OTP → получить токены
-POST /api/v1/auth/telegram             # Войти через Telegram Mini App (initData)
-POST /api/v1/auth/refresh              # Обновить access token
+POST /api/v1/auth/otp/request          # Запросить OTP { identifier: string }
+POST /api/v1/auth/otp/verify           # Подтвердить OTP { identifier, code } → токены
+POST /api/v1/auth/telegram             # Войти через Telegram Mini App { initData }
+POST /api/v1/auth/refresh              # Обновить access token { refreshToken }
 
 GET  /api/v1/public/masters            # Список мастеров (?city=)
 GET  /api/v1/public/masters/{id}       # Профиль мастера
@@ -94,24 +97,41 @@ GET  /api/v1/public/masters/{id}/slots # Свободные слоты (?date=&s
 ### Для авторизованных (Bearer токен)
 
 ```
-GET    /api/v1/app/masters/me                    # Мой профиль мастера
-POST   /api/v1/app/masters/me                    # Создать профиль мастера
-PUT    /api/v1/app/masters/me                    # Обновить профиль
-POST   /api/v1/app/masters/me/services           # Добавить услугу
-PUT    /api/v1/app/masters/me/services/{id}      # Обновить услугу
-DELETE /api/v1/app/masters/me/services/{id}      # Удалить услугу
-PUT    /api/v1/app/masters/me/schedule           # Обновить расписание
-POST   /api/v1/app/masters/me/portfolio          # Добавить фото
-DELETE /api/v1/app/masters/me/portfolio/{id}     # Удалить фото
+GET    /api/v1/app/me                           # Текущий пользователь (phone, email, role, status...)
 
-POST   /api/v1/app/bookings                      # Создать запись
-GET    /api/v1/app/bookings                      # Мои записи
-GET    /api/v1/app/bookings/{id}                 # Запись по ID
-DELETE /api/v1/app/bookings/{id}                 # Отменить (клиент)
-POST   /api/v1/app/bookings/{id}/confirm         # Подтвердить (мастер)
-POST   /api/v1/app/bookings/{id}/cancel          # Отменить (мастер)
-POST   /api/v1/app/bookings/{id}/complete        # Завершить (мастер)
-POST   /api/v1/app/bookings/{id}/no-show         # Клиент не пришёл (мастер)
+GET    /api/v1/app/masters/me                   # Мой профиль мастера
+POST   /api/v1/app/masters/me                   # Создать профиль мастера
+PUT    /api/v1/app/masters/me                   # Обновить профиль
+POST   /api/v1/app/masters/me/services          # Добавить услугу
+PUT    /api/v1/app/masters/me/services/{id}     # Обновить услугу
+DELETE /api/v1/app/masters/me/services/{id}     # Удалить услугу (soft)
+PUT    /api/v1/app/masters/me/schedule          # Обновить расписание целиком
+POST   /api/v1/app/masters/me/portfolio         # Добавить фото
+DELETE /api/v1/app/masters/me/portfolio/{id}    # Удалить фото
+
+POST   /api/v1/app/bookings                     # Создать запись
+GET    /api/v1/app/bookings                     # Мои записи (CLIENT или MASTER)
+GET    /api/v1/app/bookings/{id}                # Запись по ID
+DELETE /api/v1/app/bookings/{id}                # Отменить (клиент)
+POST   /api/v1/app/bookings/{id}/confirm        # Подтвердить (мастер)
+POST   /api/v1/app/bookings/{id}/cancel         # Отменить (мастер)
+POST   /api/v1/app/bookings/{id}/complete       # Завершить (мастер)
+POST   /api/v1/app/bookings/{id}/no-show        # Клиент не пришёл (мастер)
+```
+
+### Admin / Support
+
+```
+GET    /api/v1/admin/stats
+GET    /api/v1/admin/users
+GET    /api/v1/admin/users/{id}
+PATCH  /api/v1/admin/users/{id}/role
+PATCH  /api/v1/admin/users/{id}/status    # ACTIVE | SUSPENDED | BANNED
+GET    /api/v1/admin/bookings
+GET    /api/v1/admin/audit
+
+GET    /api/v1/support/bookings
+GET    /api/v1/support/users
 ```
 
 ---
@@ -125,6 +145,8 @@ com/qlee/
 ├── masters/       — Профили, услуги, расписание, портфолио мастеров
 ├── bookings/      — Записи, статусы, слоты
 ├── bot/           — Telegram Bot: long polling, уведомления, напоминания
+│   └── dto/       — BookingNotificationData (immutable snapshot для @Async)
+├── config/        — AsyncConfig (@EnableAsync)
 ├── security/      — JWT фильтр и конфигурация Spring Security
 ├── audit/         — Append-only лог действий
 ├── admin/         — ADMIN эндпоинты
@@ -138,7 +160,7 @@ com/qlee/
 
 | Файл | Содержимое |
 |---|---|
-| `V1__init_schema.sql` | users, user_auth_identities, refresh_tokens |
+| `V1__init_schema.sql` | users, user_auth_identities, refresh_tokens, audit_events |
 | `V2__masters.sql` | master_profiles, master_services, master_schedules, master_portfolio_photos |
 | `V3__bookings.sql` | bookings с GIST-индексом против двойного бронирования |
 | `V4__telegram_chat.sql` | telegram_chat_id в users, telegram_link_tokens |
@@ -151,9 +173,21 @@ com/qlee/
 |---|---|
 | Цены | В БД — копейки (`price_kopecks`), в API — рубли (`price: Int`) |
 | Услуги | Entity: поле `name`; DTO/API: поле `title` |
-| Сводка мастера | Возвращает `services[]` + `bio` (не `serviceCount`) |
+| Сводка мастера | Возвращает `services[]` + `bio` |
 | Расписание | Поле `schedule` (не `schedules`) |
-| Статусы | `PENDING → CONFIRMED → COMPLETED / NO_SHOW`, `PENDING/CONFIRMED → CANCELLED` |
+| Статусы брони | `PENDING → CONFIRMED → COMPLETED / NO_SHOW`, `PENDING/CONFIRMED → CANCELLED` |
+| Статусы пользователя | `ACTIVE`, `SUSPENDED`, `BANNED` |
+| OTP поле | `identifier` (принимает телефон, в будущем email) |
+| Boolean поля | `isActive` сериализуется Jackson как `active` |
+
+---
+
+## Производительность
+
+- **Virtual threads** включены (`spring.threads.virtual.enabled: true`) — Project Loom
+- **HikariCP**: max-pool-size 20, min-idle 5
+- **@Async уведомления**: `NotificationService` и `AuditService` работают на виртуальных потоках, не блокируя request-поток
+- **BookingNotificationData**: immutable DTO-снимок — передаётся в `@Async` методы вместо JPA-entity, чтобы избежать `LazyInitializationException`
 
 ---
 
@@ -167,3 +201,5 @@ com/qlee/
 - подтверждении записи (клиенту)
 - отмене записи (второй стороне)
 - за 24 часа и за 1 час до записи (обоим)
+
+Если `TELEGRAM_BOT_TOKEN` не задан — polling и уведомления отключаются автоматически.
