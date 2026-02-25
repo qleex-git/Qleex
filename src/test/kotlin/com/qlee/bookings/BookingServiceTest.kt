@@ -1,0 +1,468 @@
+package com.qlee.bookings
+
+import com.qlee.bookings.dto.CancelBookingDto
+import com.qlee.bookings.dto.CreateBookingDto
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.BookingStatus
+import com.qlee.bookings.enums.CancelledBy
+import com.qlee.bookings.repository.BookingRepository
+import com.qlee.bot.NotificationService
+import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.exception.NotFoundException
+import com.qlee.masters.entity.MasterProfile
+import com.qlee.masters.entity.MasterSchedule
+import com.qlee.masters.entity.MasterService
+import com.qlee.masters.enums.DayOfWeek
+import com.qlee.masters.repository.MasterProfileRepository
+import com.qlee.masters.repository.MasterScheduleRepository
+import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.testUser
+import com.qlee.users.enums.Role
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.*
+
+@ExtendWith(MockitoExtension::class)
+class BookingServiceTest {
+
+    @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var masterProfileRepository: MasterProfileRepository
+    @Mock lateinit var masterServiceRepository: MasterServiceRepository
+    @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+    @Mock lateinit var notificationService: NotificationService
+
+    private lateinit var bookingService: BookingService
+
+    private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+    private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
+    private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
+
+    private fun setId(entity: Any, id: UUID) {
+        val field = entity.javaClass.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(entity, id)
+    }
+
+    private val clientUser = testUser(id = clientId, role = Role.CLIENT)
+    private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
+
+    private fun testMasterProfile(): MasterProfile {
+        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+        setId(profile, masterId)
+        return profile
+    }
+
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
+        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
+        setId(ms, serviceId)
+        return ms
+    }
+
+    private fun testBooking(
+        status: BookingStatus = BookingStatus.PENDING,
+        master: MasterProfile = testMasterProfile(),
+        service: MasterService = testMasterService(master),
+    ): Booking {
+        val booking = Booking(
+            client = clientUser,
+            master = master,
+            service = service,
+            startsAt = Instant.parse("2025-06-01T10:00:00Z"),
+            endsAt = Instant.parse("2025-06-01T11:00:00Z"),
+            status = status,
+        )
+        setId(booking, bookingId)
+        return booking
+    }
+
+    @BeforeEach
+    fun setUp() {
+        bookingService = BookingService(
+            bookingRepository,
+            masterProfileRepository,
+            masterServiceRepository,
+            masterScheduleRepository,
+            notificationService,
+        )
+    }
+
+    // --- createBooking ---
+
+    @Test
+    fun `createBooking creates booking and notifies master`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        // Sunday June 1 2025 is a Sunday
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
+        val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId, startsAt = startsAt)
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, dto)
+
+        assertEquals(bookingId, result.id)
+        assertEquals(BookingStatus.PENDING, result.status)
+        verify(notificationService).notifyMasterNewBooking(any())
+    }
+
+    @Test
+    fun `createBooking throws when master not found`() {
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.empty())
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+        }
+    }
+
+    @Test
+    fun `createBooking throws when master is not active`() {
+        val master = testMasterProfile().apply { isActive = false }
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+        }
+    }
+
+    @Test
+    fun `createBooking throws when service not found`() {
+        val master = testMasterProfile()
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(null)
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+        }
+    }
+
+    @Test
+    fun `createBooking throws when service is not active`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master).apply { isActive = false }
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+        }
+    }
+
+    @Test
+    fun `createBooking throws when outside working hours`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T06:00:00Z") // Monday 6am, before 9am schedule
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+        }
+    }
+
+    @Test
+    fun `createBooking throws when time slot overlaps`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
+        val existingBooking = testBooking(master = master, service = ms)
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        // Schedule validation passes, now check overlap
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(listOf(Booking(
+                client = clientUser, master = master, service = ms,
+                startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+                endsAt = Instant.parse("2025-06-02T11:00:00Z"),
+            ).also { setId(it, UUID.randomUUID()) }))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+        }
+    }
+
+    // --- confirmBooking ---
+
+    @Test
+    fun `confirmBooking changes status to CONFIRMED`() {
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.confirmBooking(masterUser, bookingId)
+
+        assertEquals(BookingStatus.CONFIRMED, result.status)
+        verify(notificationService).notifyClientBookingConfirmed(any())
+    }
+
+    @Test
+    fun `confirmBooking throws when not PENDING`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) { bookingService.confirmBooking(masterUser, bookingId) }
+    }
+
+    @Test
+    fun `confirmBooking throws when master is not the owner`() {
+        val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.MASTER)
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(NotFoundException::class.java) { bookingService.confirmBooking(otherUser, bookingId) }
+    }
+
+    // --- cancelBooking ---
+
+    @Test
+    fun `cancelBooking by client sets CANCELLED and CLIENT`() {
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
+
+        assertEquals(BookingStatus.CANCELLED, result.status)
+        assertEquals(CancelledBy.CLIENT, result.cancelledBy)
+        assertEquals("Changed plans", result.cancelReason)
+        verify(notificationService).notifyBookingCancelled(any())
+    }
+
+    @Test
+    fun `cancelBooking by master sets CANCELLED and MASTER`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick day"))
+
+        assertEquals(BookingStatus.CANCELLED, result.status)
+        assertEquals(CancelledBy.MASTER, result.cancelledBy)
+    }
+
+    @Test
+    fun `cancelBooking throws when booking already completed`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        }
+    }
+
+    @Test
+    fun `cancelBooking throws when user is not related`() {
+        val strangerUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.cancelBooking(strangerUser, bookingId, CancelBookingDto())
+        }
+    }
+
+    // --- completeBooking ---
+
+    @Test
+    fun `completeBooking changes status to COMPLETED`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.completeBooking(masterUser, bookingId)
+
+        assertEquals(BookingStatus.COMPLETED, result.status)
+    }
+
+    @Test
+    fun `completeBooking throws when not CONFIRMED`() {
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) { bookingService.completeBooking(masterUser, bookingId) }
+    }
+
+    // --- markNoShow ---
+
+    @Test
+    fun `markNoShow changes status to NO_SHOW`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.markNoShow(masterUser, bookingId)
+
+        assertEquals(BookingStatus.NO_SHOW, result.status)
+    }
+
+    @Test
+    fun `markNoShow throws when not CONFIRMED`() {
+        val booking = testBooking(BookingStatus.PENDING)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) { bookingService.markNoShow(masterUser, bookingId) }
+    }
+
+    // --- getMyBookings ---
+
+    @Test
+    fun `getMyBookings returns client bookings for CLIENT role`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+
+        val result = bookingService.getMyBookings(clientUser)
+
+        assertEquals(1, result.size)
+        assertEquals(bookingId, result[0].id)
+    }
+
+    @Test
+    fun `getMyBookings returns master bookings for MASTER role`() {
+        val master = testMasterProfile()
+        val booking = testBooking(master = master)
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)).thenReturn(listOf(booking))
+
+        val result = bookingService.getMyBookings(masterUser)
+
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun `getMyBookings returns empty list when master has no profile`() {
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(null)
+
+        val result = bookingService.getMyBookings(masterUser)
+
+        assertTrue(result.isEmpty())
+    }
+
+    // --- getBooking ---
+
+    @Test
+    fun `getBooking returns booking for client`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertEquals(bookingId, result.id)
+    }
+
+    @Test
+    fun `getBooking returns booking for master`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals(bookingId, result.id)
+    }
+
+    @Test
+    fun `getBooking throws for unrelated user`() {
+        val stranger = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
+        val booking = testBooking()
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(NotFoundException::class.java) { bookingService.getBooking(stranger, bookingId) }
+    }
+
+    // --- getAvailableSlots ---
+
+    @Test
+    fun `getAvailableSlots returns available slots`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master).apply {
+            // 30 min service
+            val f = MasterService::class.java.getDeclaredField("durationMinutes")
+            f.isAccessible = true
+            f.set(this, 30) // won't work since it's var, just set directly
+        }
+        ms.durationMinutes = 30
+        val date = LocalDate.of(2025, 6, 2) // Monday
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        // 10:00-12:00 with 30 min slots = 4 slots
+        assertEquals(4, slots.size)
+        assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
+        assertEquals(Instant.parse("2025-06-02T10:30:00Z"), slots[0].endsAt)
+        assertEquals(Instant.parse("2025-06-02T11:30:00Z"), slots[3].startsAt)
+    }
+
+    @Test
+    fun `getAvailableSlots excludes occupied slots`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master).apply { durationMinutes = 60 }
+        val date = LocalDate.of(2025, 6, 2)
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
+        // Existing booking 11:00-12:00
+        val existingBooking = Booking(
+            client = clientUser, master = master, service = ms,
+            startsAt = Instant.parse("2025-06-02T11:00:00Z"),
+            endsAt = Instant.parse("2025-06-02T12:00:00Z"),
+        ).also { setId(it, UUID.randomUUID()) }
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(listOf(existingBooking))
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        // 10:00-13:00, 60 min slots = 3 candidates, minus 11:00 occupied = 2
+        assertEquals(2, slots.size)
+        assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
+        assertEquals(Instant.parse("2025-06-02T12:00:00Z"), slots[1].startsAt)
+    }
+
+    @Test
+    fun `getAvailableSlots returns empty when no schedule for day`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val date = LocalDate.of(2025, 6, 1) // Sunday
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.SUNDAY)).thenReturn(emptyList())
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        assertTrue(slots.isEmpty())
+    }
+}
