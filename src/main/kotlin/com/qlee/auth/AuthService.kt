@@ -37,14 +37,14 @@ class AuthService(
 
     @Transactional
     fun verifyOtpAndAuthenticate(dto: OtpVerifyDto): TokenResponseDto {
-        if (!otpService.verifyOtp(dto.phone, dto.code)) {
+        if (!otpService.verifyOtp(dto.identifier, dto.code)) {
             throw BadCredentialsException("Invalid OTP code")
         }
 
         val user = userAuthIdentityRepository
-            .findByProviderAndProviderUserId(AuthProvider.PHONE, dto.phone)
+            .findByProviderAndProviderUserId(AuthProvider.PHONE, dto.identifier)
             ?.user
-            ?: createUserWithPhone(dto.phone)
+            ?: createUserWithPhone(dto.identifier)
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, dto.deviceId)

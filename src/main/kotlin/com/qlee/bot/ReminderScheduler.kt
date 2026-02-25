@@ -2,6 +2,7 @@ package com.qlee.bot
 
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
+import com.qlee.bot.dto.toNotificationData
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -29,7 +30,9 @@ class ReminderScheduler(
 
         log.debug("Sending 24h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            notificationService.notifyReminder(booking, hoursAhead = 24)
+            // Снимаем данные внутри @Transactional — lazy-ассоциации загружены.
+            val data = booking.toNotificationData()
+            notificationService.notifyReminder(data, hoursAhead = 24)
             booking.reminder24hSentAt = Instant.now()
             bookingRepository.save(booking)
         }
@@ -48,7 +51,8 @@ class ReminderScheduler(
 
         log.debug("Sending 1h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            notificationService.notifyReminder(booking, hoursAhead = 1)
+            val data = booking.toNotificationData()
+            notificationService.notifyReminder(data, hoursAhead = 1)
             booking.reminder1hSentAt = Instant.now()
             bookingRepository.save(booking)
         }

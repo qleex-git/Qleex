@@ -21,7 +21,7 @@ class AuthController(
 ) {
     @PostMapping("/otp/request")
     fun requestOtp(@Valid @RequestBody dto: OtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
-        authService.requestOtp(dto.phone)
+        authService.requestOtp(dto.identifier)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }
 

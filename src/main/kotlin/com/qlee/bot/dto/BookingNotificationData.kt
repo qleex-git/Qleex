@@ -1,0 +1,34 @@
+package com.qlee.bot.dto
+
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.CancelledBy
+import java.time.Instant
+
+/**
+ * Immutable снимок данных брони для асинхронных уведомлений.
+ * Используется вместо JPA-entity, чтобы избежать LazyInitializationException
+ * при обращении из async-потока (вне транзакции).
+ */
+data class BookingNotificationData(
+    val masterChatId: Long?,
+    val clientChatId: Long?,
+    val masterDisplayName: String,
+    val serviceName: String,
+    val startsAt: Instant,
+    val cancelledBy: CancelledBy? = null,
+    val cancelReason: String? = null,
+)
+
+/**
+ * Вызывать строго ВНУТРИ @Transactional — все lazy-ассоциации
+ * загружаются в открытой Hibernate-сессии.
+ */
+fun Booking.toNotificationData() = BookingNotificationData(
+    masterChatId       = master.user.telegramChatId,
+    clientChatId       = client.telegramChatId,
+    masterDisplayName  = master.displayName,
+    serviceName        = service.name,
+    startsAt           = startsAt,
+    cancelledBy        = cancelledBy,
+    cancelReason       = cancelReason,
+)

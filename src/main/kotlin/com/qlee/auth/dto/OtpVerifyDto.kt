@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank
 
 data class OtpVerifyDto(
     @field:NotBlank
-    val phone: String,
+    val identifier: String,
 
     @field:NotBlank
     val code: String,

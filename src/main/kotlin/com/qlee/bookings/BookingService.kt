@@ -6,6 +6,7 @@ import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.bot.NotificationService
+import com.qlee.bot.dto.toNotificationData
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.enums.DayOfWeek
@@ -54,7 +55,9 @@ class BookingService(
             )
         )
 
-        notificationService.notifyMasterNewBooking(booking)
+        // Снимаем данные внутри транзакции — lazy-ассоциации доступны в открытой сессии.
+        // @Async-метод получит immutable DTO, без зависимости от JPA-контекста.
+        notificationService.notifyMasterNewBooking(booking.toNotificationData())
 
         return BookingDto.from(booking)
     }
@@ -68,7 +71,9 @@ class BookingService(
         booking.status = BookingStatus.CONFIRMED
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
-        notificationService.notifyClientBookingConfirmed(booking)
+
+        notificationService.notifyClientBookingConfirmed(booking.toNotificationData())
+
         return BookingDto.from(booking)
     }
 
@@ -93,7 +98,7 @@ class BookingService(
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 
-        notificationService.notifyBookingCancelled(booking, cancelledBy)
+        notificationService.notifyBookingCancelled(booking.toNotificationData())
 
         return BookingDto.from(booking)
     }

@@ -1,5 +1,6 @@
 package com.qlee.audit
 
+import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import java.util.UUID
 
@@ -7,6 +8,12 @@ import java.util.UUID
 class AuditService(
     private val auditRepository: AuditRepository,
 ) {
+    /**
+     * Асинхронная запись аудита: не блокирует основной request-поток.
+     * Выполняется на virtual thread (через Spring Boot auto-configured executor).
+     * Fire-and-forget: аудит сохраняется независимо от результата вызывающей операции.
+     */
+    @Async
     fun log(
         action: String,
         actorId: UUID? = null,

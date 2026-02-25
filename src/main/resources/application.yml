@@ -3,11 +3,21 @@ spring:
     name: qlee
 
 
+  threads:
+    virtual:
+      enabled: true   # Project Loom: все request-потоки Tomcat → virtual threads
+
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/qlee}
     username: ${DATABASE_USERNAME:qlee}
     password: ${DATABASE_PASSWORD:qlee}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20       # БД — узкое место, не нужно больше
+      minimum-idle: 5
+      connection-timeout: 20000   # 20 с — max ожидание свободного коннекта
+      idle-timeout: 300000        # 5 мин — закрыть idle-коннект
+      max-lifetime: 1200000       # 20 мин — переоткрыть коннект во избежание stale
 
   jpa:
     hibernate:
