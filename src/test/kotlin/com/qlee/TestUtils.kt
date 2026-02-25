@@ -3,14 +3,31 @@ package com.qlee
 import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
 import com.qlee.users.enums.UserStatus
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver
 import org.springframework.security.test.context.support.WithSecurityContext
 import org.springframework.security.test.context.support.WithSecurityContextFactory
+import org.springframework.web.method.support.HandlerMethodArgumentResolver
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 import java.time.Instant
 import java.util.UUID
+
+/**
+ * Registers AuthenticationPrincipalArgumentResolver for @WebMvcTest.
+ * Spring Boot 4's @WebMvcTest with addFilters=false does not auto-register it.
+ * Import this in every @WebMvcTest class: @Import(TestSecurityArgumentResolver::class)
+ */
+@TestConfiguration
+class TestSecurityArgumentResolver : WebMvcConfigurer {
+    override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
+        resolvers.add(AuthenticationPrincipalArgumentResolver())
+    }
+}
 
 /**
  * Custom security annotation that sets up a User principal (not UserDetails).
@@ -38,6 +55,24 @@ class WithMockQleeUserSecurityContextFactory : WithSecurityContextFactory<WithMo
         return SecurityContextHolder.createEmptyContext().apply { authentication = auth }
     }
 }
+
+/**
+ * MockMvc request post-processor that sets @AuthenticationPrincipal User.
+ * Sets SecurityContextHolder directly so AuthenticationPrincipalArgumentResolver
+ * can resolve the principal even with addFilters = false.
+ */
+fun mockUser(
+    role: Role = Role.CLIENT,
+    userId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001"),
+): org.springframework.test.web.servlet.request.RequestPostProcessor =
+    org.springframework.test.web.servlet.request.RequestPostProcessor { request ->
+        val user = testUser(id = userId, role = role)
+        val auth = UsernamePasswordAuthenticationToken(
+            user, null, listOf(SimpleGrantedAuthority("ROLE_${role.name}")),
+        )
+        SecurityContextHolder.getContext().authentication = auth
+        request
+    }
 
 fun testUser(
     id: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001"),
