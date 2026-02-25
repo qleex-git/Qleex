@@ -1,0 +1,116 @@
+package com.qlee.bot
+
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.BookingStatus
+import com.qlee.bookings.repository.BookingRepository
+import com.qlee.masters.entity.MasterProfile
+import com.qlee.masters.entity.MasterService
+import com.qlee.testUser
+import com.qlee.users.enums.Role
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import java.time.Instant
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+class ReminderSchedulerTest {
+
+    @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var notificationService: NotificationService
+
+    private lateinit var scheduler: ReminderScheduler
+
+    private fun setId(entity: Any, id: UUID) {
+        val field = entity.javaClass.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(entity, id)
+    }
+
+    private fun testBooking(): Booking {
+        val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramChatId = 100L)
+        val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramChatId = 200L)
+        val master = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+        setId(master, UUID.fromString("00000000-0000-0000-0000-000000000010"))
+        val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
+        setId(service, UUID.fromString("00000000-0000-0000-0000-000000000020"))
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = Instant.now().plusSeconds(24 * 3600),
+            endsAt = Instant.now().plusSeconds(25 * 3600),
+            status = BookingStatus.CONFIRMED,
+        )
+        setId(booking, UUID.fromString("00000000-0000-0000-0000-000000000040"))
+        return booking
+    }
+
+    @BeforeEach
+    fun setUp() {
+        scheduler = ReminderScheduler(bookingRepository, notificationService)
+    }
+
+    // --- send24hReminders ---
+
+    @Test
+    fun `send24hReminders sends reminders and marks sent`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.send24hReminders()
+
+        verify(notificationService).notifyReminder(any(), eq(24))
+        assertNotNull(booking.reminder24hSentAt)
+        verify(bookingRepository).save(booking)
+    }
+
+    @Test
+    fun `send24hReminders does nothing when no bookings`() {
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(emptyList())
+
+        scheduler.send24hReminders()
+
+        verify(notificationService, never()).notifyReminder(any(), any())
+    }
+
+    // --- send1hReminders ---
+
+    @Test
+    fun `send1hReminders sends reminders and marks sent`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.send1hReminders()
+
+        verify(notificationService).notifyReminder(any(), eq(1))
+        assertNotNull(booking.reminder1hSentAt)
+        verify(bookingRepository).save(booking)
+    }
+
+    @Test
+    fun `send1hReminders does nothing when no bookings`() {
+        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any())).thenReturn(emptyList())
+
+        scheduler.send1hReminders()
+
+        verify(notificationService, never()).notifyReminder(any(), any())
+    }
+
+    @Test
+    fun `send24hReminders processes multiple bookings`() {
+        val b1 = testBooking()
+        val b2 = testBooking().also { setId(it, UUID.randomUUID()) }
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(listOf(b1, b2))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.send24hReminders()
+
+        verify(notificationService, times(2)).notifyReminder(any(), eq(24))
+        verify(bookingRepository, times(2)).save(any<Booking>())
+    }
+}

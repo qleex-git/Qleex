@@ -1,0 +1,118 @@
+package com.qlee.analytics
+
+import com.qlee.analytics.dto.TrackEventDto
+import com.qlee.analytics.entity.AnalyticsEvent
+import com.qlee.analytics.repository.AnalyticsEventRepository
+import tools.jackson.databind.ObjectMapper
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+class AnalyticsEventServiceTest {
+
+    @Mock lateinit var analyticsEventRepository: AnalyticsEventRepository
+
+    private val objectMapper = ObjectMapper()
+
+    private lateinit var service: AnalyticsEventService
+
+    @BeforeEach
+    fun setUp() {
+        service = AnalyticsEventService(analyticsEventRepository, objectMapper)
+    }
+
+    @Test
+    fun `trackEvents saves all events`() {
+        val events = listOf(
+            TrackEventDto(eventName = "page_view", sessionId = "sess1", pageUrl = "/masters"),
+            TrackEventDto(eventName = "booking_start", sessionId = "sess1"),
+        )
+
+        service.trackEvents(events, userId = UUID.randomUUID(), ipAddress = "1.2.3.4", userAgent = "Chrome")
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> { size == 2 })
+    }
+
+    @Test
+    fun `trackEvents maps fields correctly`() {
+        val userId = UUID.randomUUID()
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                sessionId = "sess1",
+                pageUrl = "/masters",
+                referrer = "https://google.com",
+                deviceType = "mobile",
+                platform = "tg_mini_app",
+                properties = mapOf("key" to "value"),
+            ),
+        )
+
+        service.trackEvents(events, userId, "1.2.3.4", "Chrome")
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val e = first()
+            e.eventName == "page_view"
+                    && e.userId == userId
+                    && e.sessionId == "sess1"
+                    && e.pageUrl == "/masters"
+                    && e.referrer == "https://google.com"
+                    && e.deviceType == "mobile"
+                    && e.platform == "tg_mini_app"
+                    && e.ipAddress == "1.2.3.4"
+                    && e.userAgent == "Chrome"
+                    && e.properties != null && e.properties!!.contains("value")
+        })
+    }
+
+    @Test
+    fun `trackEvents handles null userId and metadata`() {
+        val events = listOf(TrackEventDto(eventName = "page_view"))
+
+        service.trackEvents(events, userId = null, ipAddress = null, userAgent = null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val e = first()
+            e.userId == null && e.properties == null && e.ipAddress == null
+        })
+    }
+
+    @Test
+    fun `trackEvents uses custom timestamp when provided`() {
+        val ts = 1700000000000L // some epoch millis
+        val events = listOf(TrackEventDto(eventName = "click", timestamp = ts))
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val e = first()
+            e.createdAt.toEpochMilli() == ts
+        })
+    }
+
+    @Test
+    fun `trackEvents uses current time when timestamp is null`() {
+        val events = listOf(TrackEventDto(eventName = "click"))
+        val before = System.currentTimeMillis()
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val e = first()
+            e.createdAt.toEpochMilli() >= before
+        })
+    }
+
+    @Test
+    fun `trackEvents handles empty event list`() {
+        service.trackEvents(emptyList(), null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> { isEmpty() })
+    }
+}
