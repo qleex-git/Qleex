@@ -1,0 +1,196 @@
+package com.qlee.admin
+
+import com.qlee.audit.AuditEvent
+import com.qlee.audit.AuditRepository
+import com.qlee.bookings.entity.Booking
+import com.qlee.bookings.enums.BookingStatus
+import com.qlee.bookings.repository.BookingRepository
+import com.qlee.masters.entity.MasterProfile
+import com.qlee.masters.entity.MasterService
+import com.qlee.masters.repository.MasterProfileRepository
+import com.qlee.security.JwtAuthFilter
+import com.qlee.security.JwtService
+import com.qlee.testUser
+import com.qlee.users.entity.User
+import com.qlee.users.entity.UserAuthIdentity
+import com.qlee.users.enums.AuthProvider
+import com.qlee.users.enums.Role
+import com.qlee.users.repository.UserAuthIdentityRepository
+import com.qlee.users.repository.UserRepository
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.*
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
+import org.springframework.http.MediaType
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import java.time.Instant
+import java.util.*
+
+@WebMvcTest(AdminController::class)
+@AutoConfigureMockMvc(addFilters = false)
+class AdminControllerTest {
+
+    @Autowired lateinit var mockMvc: MockMvc
+
+    @MockitoBean lateinit var userRepository: UserRepository
+    @MockitoBean lateinit var identityRepository: UserAuthIdentityRepository
+    @MockitoBean lateinit var masterRepository: MasterProfileRepository
+    @MockitoBean lateinit var bookingRepository: BookingRepository
+    @MockitoBean lateinit var auditRepository: AuditRepository
+    @MockitoBean lateinit var jwtService: JwtService
+    @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
+    private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+
+    private fun sampleUser(): User = testUser(id = userId, role = Role.CLIENT)
+
+    private fun sampleIdentity(user: User) = UserAuthIdentity(
+        user = user, provider = AuthProvider.PHONE,
+        providerUserId = "+79991234567", verified = true,
+    )
+
+    private fun sampleBooking(): Booking {
+        val client = testUser()
+        val master = MasterProfile(user = testUser(role = Role.MASTER), displayName = "Master", city = "Moscow")
+        setId(master, UUID.fromString("00000000-0000-0000-0000-000000000010"))
+        val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
+        setId(service, UUID.fromString("00000000-0000-0000-0000-000000000020"))
+        val booking = Booking(
+            client = client, master = master, service = service,
+            startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+            endsAt = Instant.parse("2025-06-02T11:00:00Z"),
+        )
+        setId(booking, UUID.fromString("00000000-0000-0000-0000-000000000040"))
+        return booking
+    }
+
+    private fun sampleAuditEvent(): AuditEvent {
+        val event = AuditEvent(actorId = userId, action = "LOGIN", entityType = "USER", entityId = userId.toString())
+        setId(event, UUID.fromString("00000000-0000-0000-0000-000000000099"))
+        return event
+    }
+
+    private fun setId(entity: Any, id: UUID) {
+        val field = entity::class.java.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(entity, id)
+    }
+
+    // --- Stats ---
+
+    @Test
+    fun `GET stats returns counts`() {
+        whenever(userRepository.count()).thenReturn(100)
+        whenever(masterRepository.count()).thenReturn(15)
+        whenever(bookingRepository.count()).thenReturn(50)
+        whenever(bookingRepository.findAll()).thenReturn(
+            listOf(sampleBooking().apply { status = BookingStatus.PENDING })
+        )
+
+        mockMvc.perform(get("/api/v1/admin/stats"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.totalUsers").value(100))
+            .andExpect(jsonPath("$.data.totalMasters").value(15))
+            .andExpect(jsonPath("$.data.totalBookings").value(50))
+            .andExpect(jsonPath("$.data.pendingBookings").value(1))
+    }
+
+    // --- Users ---
+
+    @Test
+    fun `GET users returns list`() {
+        val user = sampleUser()
+        whenever(userRepository.findAll(any<Sort>())).thenReturn(listOf(user))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
+
+        mockMvc.perform(get("/api/v1/admin/users"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].id").value(userId.toString()))
+            .andExpect(jsonPath("$.data[0].role").value("CLIENT"))
+            .andExpect(jsonPath("$.data[0].identifiers[0].value").value("+79991234567"))
+    }
+
+    @Test
+    fun `GET user by id returns user`() {
+        val user = sampleUser()
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
+
+        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.id").value(userId.toString()))
+    }
+
+    @Test
+    fun `GET user by id returns 404 when not found`() {
+        whenever(userRepository.findById(userId)).thenReturn(Optional.empty())
+
+        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `PATCH change role returns updated user`() {
+        val user = sampleUser()
+        val updatedUser = testUser(id = userId, role = Role.MASTER)
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(updatedUser))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"MASTER"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.role").value("MASTER"))
+
+        verify(userRepository).updateRole(userId, Role.MASTER)
+    }
+
+    @Test
+    fun `PATCH change status returns updated user`() {
+        val user = sampleUser()
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(user))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"status":"SUSPENDED"}""")
+        )
+            .andExpect(status().isOk)
+
+        verify(userRepository).updateStatus(eq(userId), any())
+    }
+
+    // --- Bookings ---
+
+    @Test
+    fun `GET bookings returns paginated list`() {
+        whenever(bookingRepository.findAll(any<Pageable>()))
+            .thenReturn(PageImpl(listOf(sampleBooking())))
+
+        mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].masterName").value("Master"))
+    }
+
+    // --- Audit ---
+
+    @Test
+    fun `GET audit returns paginated list`() {
+        whenever(auditRepository.findAll(any<Pageable>()))
+            .thenReturn(PageImpl(listOf(sampleAuditEvent())))
+
+        mockMvc.perform(get("/api/v1/admin/audit").param("page", "0").param("size", "50"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].action").value("LOGIN"))
+    }
+}
