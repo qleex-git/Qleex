@@ -28,6 +28,15 @@ spring:
   flyway:
     enabled: false   # managed by explicit FlywayConfig bean
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+
 springdoc:
   api-docs:
     path: /v3/api-docs

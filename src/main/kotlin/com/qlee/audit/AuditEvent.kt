@@ -1,6 +1,8 @@
 package com.qlee.audit
 
 import jakarta.persistence.*
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.util.UUID
 
@@ -19,6 +21,7 @@ class AuditEvent(
     @Column(name = "entity_id")
     val entityId: String? = null,
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     val metadata: String? = null,
 
