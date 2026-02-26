@@ -13,6 +13,7 @@ import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.reviews.repository.ReviewRepository
+import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -33,6 +34,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
     @Mock lateinit var reviewRepository: ReviewRepository
+    @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var service: MasterProfileService
 
@@ -77,6 +79,7 @@ class MasterProfileServiceTest {
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
             reviewRepository,
+            subscriptionService,
         )
     }
 
@@ -111,6 +114,30 @@ class MasterProfileServiceTest {
 
         assertEquals(1, result.size)
         verify(masterProfileRepository).findAllByIsActiveTrueAndCityIgnoreCase("Moscow")
+    }
+
+    @Test
+    fun `listMasters sorts PREMIUM masters first`() {
+        val user2 = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000003"), role = Role.MASTER)
+        val proProfile = testMasterProfile()
+        val regularProfile = MasterProfile(user = user2, displayName = "Regular", city = "Moscow")
+        val regularId = UUID.fromString("00000000-0000-0000-0000-000000000011")
+        setId(regularProfile, regularId)
+
+        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(regularProfile, proProfile))
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(any())).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
+        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
+        whenever(subscriptionService.isPremiumMaster(regularId)).thenReturn(false)
+
+        val result = service.listMasters(null)
+
+        assertEquals(2, result.size)
+        assertTrue(result[0].isPremium)
+        assertEquals("Test Master", result[0].displayName)
+        assertFalse(result[1].isPremium)
+        assertEquals("Regular", result[1].displayName)
     }
 
     // --- getMasterProfile ---

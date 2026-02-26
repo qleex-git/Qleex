@@ -33,6 +33,7 @@ class MasterControllerTest {
     @MockitoBean lateinit var masterProfileService: MasterProfileService
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var paymentService: com.qlee.payments.PaymentService
+    @MockitoBean lateinit var subscriptionService: com.qlee.subscriptions.SubscriptionService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
@@ -52,7 +53,7 @@ class MasterControllerTest {
     private fun sampleSummaryDto() = MasterProfileSummaryDto(
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
-        averageRating = null, reviewCount = 0,
+        averageRating = null, reviewCount = 0, isPremium = false,
     )
 
     // --- Public endpoints ---

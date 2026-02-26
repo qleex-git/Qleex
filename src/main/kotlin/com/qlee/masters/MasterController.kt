@@ -5,6 +5,9 @@ import com.qlee.common.response.ApiResponse
 import com.qlee.masters.dto.*
 import com.qlee.payments.PaymentService
 import com.qlee.payments.dto.EarningsDto
+import com.qlee.subscriptions.SubscriptionService
+import com.qlee.subscriptions.dto.SubscriptionDto
+import com.qlee.subscriptions.enums.SubscriptionPlan
 import com.qlee.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -22,6 +25,7 @@ class MasterController(
     private val masterProfileService: MasterProfileService,
     private val bookingService: BookingService,
     private val paymentService: PaymentService,
+    private val subscriptionService: SubscriptionService,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
 
@@ -136,5 +140,36 @@ class MasterController(
     ): ResponseEntity<ApiResponse<Unit>> {
         masterProfileService.deletePortfolioPhoto(user, photoId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // ── Subscription ────────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/masters/me/subscription")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSubscription(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<SubscriptionDto?>> {
+        val master = masterProfileService.getMasterProfileByUser(user)
+        val sub = subscriptionService.getActiveSubscription(master.id!!)
+        return ResponseEntity.ok(ApiResponse.success(sub?.let { SubscriptionDto.from(it) }))
+    }
+
+    @PostMapping("/api/v1/app/masters/me/subscription")
+    @PreAuthorize("hasRole('MASTER')")
+    fun subscribe(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<SubscriptionDto>> {
+        val master = masterProfileService.getMasterProfileByUser(user)
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(subscriptionService.subscribe(master, SubscriptionPlan.PREMIUM)))
+    }
+
+    @DeleteMapping("/api/v1/app/masters/me/subscription")
+    @PreAuthorize("hasRole('MASTER')")
+    fun cancelSubscription(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<SubscriptionDto>> {
+        val master = masterProfileService.getMasterProfileByUser(user)
+        return ResponseEntity.ok(ApiResponse.success(subscriptionService.cancel(master.id!!)))
     }
 }

@@ -17,6 +17,7 @@ import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.payments.PaymentService
+import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -43,6 +44,7 @@ class BookingServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var bookingService: BookingService
 
@@ -99,10 +101,12 @@ class BookingServiceTest {
             masterScheduleRepository,
             outboxService,
             paymentService,
+            subscriptionService,
         )
-        // Default stubs for payment integration — lenient because not every test reaches these calls
+        // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(paymentService.initiatePayment(any())).thenReturn(mock())
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
     }
 
     // --- createBooking ---
@@ -596,6 +600,33 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
+    }
+
+    // --- PREMIUM auto-confirm ---
+
+    @Test
+    fun `createBooking auto-confirms for PREMIUM master`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
+
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+
+        assertEquals(BookingStatus.CONFIRMED, result.status)
     }
 
     // --- Timezone support ---

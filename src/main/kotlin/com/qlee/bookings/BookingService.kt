@@ -15,6 +15,7 @@ import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.payments.PaymentService
 import com.qlee.payments.enums.PaymentStatus
+import com.qlee.subscriptions.SubscriptionService
 import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
 import org.springframework.stereotype.Service
@@ -34,6 +35,7 @@ class BookingService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val outboxService: OutboxService,
     private val paymentService: PaymentService,
+    private val subscriptionService: SubscriptionService,
 ) {
     companion object {
         const val MAX_LATE_CANCELLATIONS = 3
@@ -61,6 +63,8 @@ class BookingService(
         validateWithinSchedule(master.id, dto.startsAt, endsAt, master.timezone)
         checkNoOverlap(master.id, dto.startsAt, endsAt, master.timezone)
 
+        val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
+
         val booking = bookingRepository.save(
             Booking(
                 client = client,
@@ -68,6 +72,7 @@ class BookingService(
                 service = service,
                 startsAt = dto.startsAt,
                 endsAt = endsAt,
+                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
             )
         )
 
