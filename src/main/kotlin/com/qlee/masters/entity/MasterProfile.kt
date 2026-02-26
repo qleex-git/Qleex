@@ -27,6 +27,9 @@ class MasterProfile(
     @Column(name = "cancellation_window_hours", nullable = false)
     var cancellationWindowHours: Int = 24,
 
+    @Column(nullable = false)
+    var timezone: String = "Europe/Moscow",
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

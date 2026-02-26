@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -58,8 +58,8 @@ class BookingService(
 
         val endsAt = dto.startsAt.plusSeconds(service.durationMinutes * 60L)
 
-        validateWithinSchedule(master.id, dto.startsAt, endsAt)
-        checkNoOverlap(master.id, dto.startsAt, endsAt)
+        validateWithinSchedule(master.id, dto.startsAt, endsAt, master.timezone)
+        checkNoOverlap(master.id, dto.startsAt, endsAt, master.timezone)
 
         val booking = bookingRepository.save(
             Booking(
@@ -191,8 +191,9 @@ class BookingService(
 
         if (schedules.isEmpty()) return emptyList()
 
-        val dayStart = date.atStartOfDay(ZoneOffset.UTC).toInstant()
-        val dayEnd = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val zone = ZoneId.of(master.timezone)
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
         )
@@ -201,8 +202,8 @@ class BookingService(
         val slots = mutableListOf<SlotDto>()
 
         for (schedule in schedules) {
-            var candidateStart = date.atTime(schedule.startTime).toInstant(ZoneOffset.UTC)
-            val blockEnd = date.atTime(schedule.endTime).toInstant(ZoneOffset.UTC)
+            var candidateStart = date.atTime(schedule.startTime).atZone(zone).toInstant()
+            val blockEnd = date.atTime(schedule.endTime).atZone(zone).toInstant()
 
             while (!candidateStart.plusSeconds(durationSeconds).isAfter(blockEnd)) {
                 val candidateEnd = candidateStart.plusSeconds(durationSeconds)
@@ -219,10 +220,11 @@ class BookingService(
         return slots
     }
 
-    private fun validateWithinSchedule(masterId: UUID, startsAt: Instant, endsAt: Instant) {
-        val date = startsAt.atZone(ZoneOffset.UTC).toLocalDate()
-        val slotTime = startsAt.atZone(ZoneOffset.UTC).toLocalTime()
-        val slotEndTime = endsAt.atZone(ZoneOffset.UTC).toLocalTime()
+    private fun validateWithinSchedule(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
+        val zone = ZoneId.of(timezone)
+        val date = startsAt.atZone(zone).toLocalDate()
+        val slotTime = startsAt.atZone(zone).toLocalTime()
+        val slotEndTime = endsAt.atZone(zone).toLocalTime()
         val dayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
 
         val schedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, dayOfWeek)
@@ -234,10 +236,11 @@ class BookingService(
         }
     }
 
-    private fun checkNoOverlap(masterId: UUID, startsAt: Instant, endsAt: Instant) {
-        val date = startsAt.atZone(ZoneOffset.UTC).toLocalDate()
-        val dayStart = date.atStartOfDay(ZoneOffset.UTC).toInstant()
-        val dayEnd = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+    private fun checkNoOverlap(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
+        val zone = ZoneId.of(timezone)
+        val date = startsAt.atZone(zone).toLocalDate()
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existing = bookingRepository.findNonCancelledForMasterOnDay(
             masterId, dayStart, dayEnd, BookingStatus.CANCELLED
         )

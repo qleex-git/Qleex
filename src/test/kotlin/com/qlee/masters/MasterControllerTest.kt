@@ -42,6 +42,7 @@ class MasterControllerTest {
     private fun sampleProfileDto() = MasterProfileDto(
         id = masterId, userId = userId, displayName = "Master", avatarUrl = null,
         bio = "Bio", city = "Moscow", isActive = true, cancellationWindowHours = 24,
+        timezone = "Europe/Moscow",
         services = emptyList(), schedule = emptyList(), portfolio = emptyList(),
         averageRating = null, reviewCount = 0,
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),

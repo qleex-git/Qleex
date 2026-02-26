@@ -10,4 +10,5 @@ data class UpsertMasterProfileDto(
     val bio: String? = null,
     @field:NotBlank val city: String,
     @field:Min(0) @field:Max(168) val cancellationWindowHours: Int? = null,
+    val timezone: String? = null,
 )

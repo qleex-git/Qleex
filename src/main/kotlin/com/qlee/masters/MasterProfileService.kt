@@ -63,6 +63,7 @@ class MasterProfileService(
                 bio = dto.bio,
                 city = dto.city,
                 cancellationWindowHours = dto.cancellationWindowHours ?: 24,
+                timezone = dto.timezone ?: "Europe/Moscow",
             )
         )
         return buildProfileDto(profile)
@@ -77,6 +78,7 @@ class MasterProfileService(
         profile.bio = dto.bio
         profile.city = dto.city
         profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
+        profile.timezone = dto.timezone ?: profile.timezone
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
         return buildProfileDto(profile)

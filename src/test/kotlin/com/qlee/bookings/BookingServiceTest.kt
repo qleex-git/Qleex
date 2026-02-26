@@ -30,6 +30,7 @@ import org.mockito.Mockito.lenient
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.*
 
@@ -60,8 +61,8 @@ class BookingServiceTest {
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+    private fun testMasterProfile(timezone: String = "UTC"): MasterProfile {
+        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = timezone)
         setId(profile, masterId)
         return profile
     }
@@ -595,5 +596,101 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
+    }
+
+    // --- Timezone support ---
+
+    @Test
+    fun `getAvailableSlots returns slots in Europe Moscow timezone`() {
+        // Europe/Moscow = UTC+3. Schedule 10:00-12:00 local → 07:00-09:00 UTC
+        val master = testMasterProfile(timezone = "Europe/Moscow")
+        val ms = testMasterService(master).apply { durationMinutes = 30 }
+        val date = LocalDate.of(2025, 6, 2) // Monday
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        assertEquals(4, slots.size)
+        // 10:00 Moscow = 07:00 UTC
+        assertEquals(Instant.parse("2025-06-02T07:00:00Z"), slots[0].startsAt)
+        assertEquals(Instant.parse("2025-06-02T07:30:00Z"), slots[0].endsAt)
+        assertEquals(Instant.parse("2025-06-02T08:30:00Z"), slots[3].startsAt)
+    }
+
+    @Test
+    fun `getAvailableSlots returns slots in America New_York timezone`() {
+        // America/New_York = UTC-4 (EDT in June). Schedule 10:00-12:00 local → 14:00-16:00 UTC
+        val master = testMasterProfile(timezone = "America/New_York")
+        val ms = testMasterService(master).apply { durationMinutes = 60 }
+        val date = LocalDate.of(2025, 6, 2) // Monday
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        assertEquals(2, slots.size)
+        // 10:00 NY = 14:00 UTC
+        assertEquals(Instant.parse("2025-06-02T14:00:00Z"), slots[0].startsAt)
+        assertEquals(Instant.parse("2025-06-02T15:00:00Z"), slots[1].startsAt)
+    }
+
+    @Test
+    fun `createBooking validates schedule in master timezone`() {
+        // Asia/Tokyo = UTC+9. 2025-06-02T00:00:00Z = 2025-06-02T09:00 Tokyo → within 09:00-18:00
+        val master = testMasterProfile(timezone = "Asia/Tokyo")
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T00:00:00Z") // 09:00 Tokyo Monday
+
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+
+        assertEquals(bookingId, result.id)
+    }
+
+    @Test
+    fun `getAvailableSlots handles midnight boundary across timezones`() {
+        // America/New_York = UTC-4 (EDT). Evening schedule 20:00-23:00 local.
+        // For date 2025-06-02 (Monday): 20:00 NY = 2025-06-03T00:00:00Z, 23:00 NY = 2025-06-03T03:00:00Z
+        val master = testMasterProfile(timezone = "America/New_York")
+        val ms = testMasterService(master).apply { durationMinutes = 60 }
+        val date = LocalDate.of(2025, 6, 2) // Monday
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(20, 0), endTime = LocalTime.of(23, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+
+        val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
+
+        // 3 hours / 60 min = 3 slots: 20:00, 21:00, 22:00 NY → 00:00, 01:00, 02:00 UTC next day
+        assertEquals(3, slots.size)
+        assertEquals(Instant.parse("2025-06-03T00:00:00Z"), slots[0].startsAt)
+        assertEquals(Instant.parse("2025-06-03T01:00:00Z"), slots[1].startsAt)
+        assertEquals(Instant.parse("2025-06-03T02:00:00Z"), slots[2].startsAt)
     }
 }
