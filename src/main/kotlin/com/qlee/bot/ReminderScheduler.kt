@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.bot.dto.toNotificationData
+import com.qlee.common.outbox.OutboxService
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -12,7 +13,7 @@ import java.time.Instant
 @Component
 class ReminderScheduler(
     private val bookingRepository: BookingRepository,
-    private val notificationService: NotificationService,
+    private val outboxService: OutboxService,
 ) {
     private val log = LoggerFactory.getLogger(ReminderScheduler::class.java)
     private val activeStatuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
@@ -30,9 +31,7 @@ class ReminderScheduler(
 
         log.debug("Sending 24h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            // Снимаем данные внутри @Transactional — lazy-ассоциации загружены.
-            val data = booking.toNotificationData()
-            notificationService.notifyReminder(data, hoursAhead = 24)
+            outboxService.publish("BOOKING", booking.id!!, "REMINDER_24H", booking.toNotificationData())
             booking.reminder24hSentAt = Instant.now()
             bookingRepository.save(booking)
         }
@@ -51,8 +50,7 @@ class ReminderScheduler(
 
         log.debug("Sending 1h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            val data = booking.toNotificationData()
-            notificationService.notifyReminder(data, hoursAhead = 1)
+            outboxService.publish("BOOKING", booking.id!!, "REMINDER_1H", booking.toNotificationData())
             booking.reminder1hSentAt = Instant.now()
             bookingRepository.save(booking)
         }

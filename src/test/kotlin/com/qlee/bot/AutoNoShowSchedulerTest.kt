@@ -3,7 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
-import com.qlee.bot.dto.BookingNotificationData
+import com.qlee.common.outbox.OutboxService
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
 import com.qlee.testUser
@@ -22,7 +22,7 @@ import java.util.UUID
 class AutoNoShowSchedulerTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
-    @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var outboxService: OutboxService
 
     private lateinit var scheduler: AutoNoShowScheduler
 
@@ -54,7 +54,7 @@ class AutoNoShowSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        scheduler = AutoNoShowScheduler(bookingRepository, notificationService)
+        scheduler = AutoNoShowScheduler(bookingRepository, outboxService)
     }
 
     @Test
@@ -68,7 +68,7 @@ class AutoNoShowSchedulerTest {
 
         assertEquals(BookingStatus.NO_SHOW, booking.status)
         verify(bookingRepository).save(booking)
-        verify(notificationService).notifyAutoNoShow(any<BookingNotificationData>())
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("AUTO_NO_SHOW"), any())
     }
 
     @Test
@@ -79,7 +79,7 @@ class AutoNoShowSchedulerTest {
         scheduler.markNoShows()
 
         verify(bookingRepository, never()).save(any<Booking>())
-        verify(notificationService, never()).notifyAutoNoShow(any())
+        verify(outboxService, never()).publish(any(), any(), any(), any())
     }
 
     @Test
@@ -95,6 +95,6 @@ class AutoNoShowSchedulerTest {
         assertEquals(BookingStatus.NO_SHOW, booking1.status)
         assertEquals(BookingStatus.NO_SHOW, booking2.status)
         verify(bookingRepository, times(2)).save(any<Booking>())
-        verify(notificationService, times(2)).notifyAutoNoShow(any<BookingNotificationData>())
+        verify(outboxService, times(2)).publish(eq("BOOKING"), any(), eq("AUTO_NO_SHOW"), any())
     }
 }

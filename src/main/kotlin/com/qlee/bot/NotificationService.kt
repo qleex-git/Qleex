@@ -3,7 +3,7 @@ package com.qlee.bot
 import com.qlee.bot.dto.BookingNotificationData
 import com.qlee.bookings.enums.CancelledBy
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.annotation.Async
+
 import org.springframework.stereotype.Service
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -17,10 +17,8 @@ class NotificationService(
 
     /**
      * Уведомить мастера о новой записи.
-     * @Async: выполняется на virtual thread после возврата из BookingService,
-     * не блокируя ответ клиенту.
+     * Вызывается из OutboxProcessor — синхронно.
      */
-    @Async
     fun notifyMasterNewBooking(data: BookingNotificationData) {
         val chatId = data.masterChatId ?: return
         val text = """
@@ -38,7 +36,6 @@ class NotificationService(
     /**
      * Уведомить клиента о подтверждении записи.
      */
-    @Async
     fun notifyClientBookingConfirmed(data: BookingNotificationData) {
         val chatId = data.clientChatId ?: return
         val text = """
@@ -57,7 +54,6 @@ class NotificationService(
     /**
      * Уведомить об отмене записи.
      */
-    @Async
     fun notifyBookingCancelled(data: BookingNotificationData) {
         val reason = data.cancelReason?.let { " Причина: $it" } ?: ""
 
@@ -100,7 +96,6 @@ class NotificationService(
     /**
      * Уведомить мастера об автоматической неявке клиента.
      */
-    @Async
     fun notifyAutoNoShow(data: BookingNotificationData) {
         val chatId = data.masterChatId ?: return
         val text = """
@@ -118,7 +113,6 @@ class NotificationService(
     /**
      * Напоминание за hoursAhead часов до записи.
      */
-    @Async
     fun notifyReminder(data: BookingNotificationData, hoursAhead: Int) {
         val timeLabel = if (hoursAhead == 1) "1 час" else "$hoursAhead часов"
         val text = """

@@ -5,9 +5,9 @@ import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
 import com.qlee.bookings.repository.BookingRepository
-import com.qlee.bot.NotificationService
 import com.qlee.bot.dto.toNotificationData
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.enums.DayOfWeek
 import com.qlee.masters.repository.MasterProfileRepository
@@ -32,7 +32,7 @@ class BookingService(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
-    private val notificationService: NotificationService,
+    private val outboxService: OutboxService,
     private val paymentService: PaymentService,
 ) {
     companion object {
@@ -73,9 +73,7 @@ class BookingService(
 
         paymentService.initiatePayment(booking)
 
-        // Снимаем данные внутри транзакции — lazy-ассоциации доступны в открытой сессии.
-        // @Async-метод получит immutable DTO, без зависимости от JPA-контекста.
-        notificationService.notifyMasterNewBooking(booking.toNotificationData())
+        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CREATED", booking.toNotificationData())
 
         return toDto(booking)
     }
@@ -90,7 +88,7 @@ class BookingService(
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 
-        notificationService.notifyClientBookingConfirmed(booking.toNotificationData())
+        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CONFIRMED", booking.toNotificationData())
 
         return toDto(booking)
     }
@@ -128,7 +126,7 @@ class BookingService(
             }
         }
 
-        notificationService.notifyBookingCancelled(booking.toNotificationData())
+        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CANCELLED", booking.toNotificationData())
 
         return toDto(booking)
     }

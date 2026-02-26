@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
+import com.qlee.common.outbox.OutboxService
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
 import com.qlee.testUser
@@ -21,7 +22,7 @@ import java.util.UUID
 class ReminderSchedulerTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
-    @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var outboxService: OutboxService
 
     private lateinit var scheduler: ReminderScheduler
 
@@ -50,7 +51,7 @@ class ReminderSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        scheduler = ReminderScheduler(bookingRepository, notificationService)
+        scheduler = ReminderScheduler(bookingRepository, outboxService)
     }
 
     // --- send24hReminders ---
@@ -63,7 +64,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(notificationService).notifyReminder(any(), eq(24))
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("REMINDER_24H"), any())
         assertNotNull(booking.reminder24hSentAt)
         verify(bookingRepository).save(booking)
     }
@@ -74,7 +75,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(notificationService, never()).notifyReminder(any(), any())
+        verify(outboxService, never()).publish(any(), any(), any(), any())
     }
 
     // --- send1hReminders ---
@@ -87,7 +88,7 @@ class ReminderSchedulerTest {
 
         scheduler.send1hReminders()
 
-        verify(notificationService).notifyReminder(any(), eq(1))
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("REMINDER_1H"), any())
         assertNotNull(booking.reminder1hSentAt)
         verify(bookingRepository).save(booking)
     }
@@ -98,7 +99,7 @@ class ReminderSchedulerTest {
 
         scheduler.send1hReminders()
 
-        verify(notificationService, never()).notifyReminder(any(), any())
+        verify(outboxService, never()).publish(any(), any(), any(), any())
     }
 
     @Test
@@ -110,7 +111,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(notificationService, times(2)).notifyReminder(any(), eq(24))
+        verify(outboxService, times(2)).publish(eq("BOOKING"), any(), eq("REMINDER_24H"), any())
         verify(bookingRepository, times(2)).save(any<Booking>())
     }
 }

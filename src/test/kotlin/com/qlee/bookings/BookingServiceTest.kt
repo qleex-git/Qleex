@@ -6,8 +6,8 @@ import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
 import com.qlee.bookings.repository.BookingRepository
-import com.qlee.bot.NotificationService
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterSchedule
@@ -41,7 +41,7 @@ class BookingServiceTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
-    @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
 
     private lateinit var bookingService: BookingService
@@ -97,7 +97,7 @@ class BookingServiceTest {
             masterProfileRepository,
             masterServiceRepository,
             masterScheduleRepository,
-            notificationService,
+            outboxService,
             paymentService,
         )
         // Default stubs for payment integration — lenient because not every test reaches these calls
@@ -132,7 +132,7 @@ class BookingServiceTest {
 
         assertEquals(bookingId, result.id)
         assertEquals(BookingStatus.PENDING, result.status)
-        verify(notificationService).notifyMasterNewBooking(any())
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CREATED"), any())
     }
 
     @Test
@@ -233,7 +233,7 @@ class BookingServiceTest {
         val result = bookingService.confirmBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.CONFIRMED, result.status)
-        verify(notificationService).notifyClientBookingConfirmed(any())
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CONFIRMED"), any())
     }
 
     @Test
@@ -266,7 +266,7 @@ class BookingServiceTest {
         assertEquals(BookingStatus.CANCELLED, result.status)
         assertEquals(CancelledBy.CLIENT, result.cancelledBy)
         assertEquals("Changed plans", result.cancelReason)
-        verify(notificationService).notifyBookingCancelled(any())
+        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CANCELLED"), any())
     }
 
     @Test
