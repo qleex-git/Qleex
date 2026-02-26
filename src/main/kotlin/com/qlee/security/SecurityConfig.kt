@@ -20,6 +20,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 @EnableMethodSecurity
 class SecurityConfig(
     private val jwtAuthFilter: JwtAuthFilter,
+    private val rateLimitFilter: RateLimitFilter,
 ) {
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
@@ -65,7 +66,8 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/app/**").authenticated()
                     .anyRequest().authenticated()
             }
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(jwtAuthFilter, RateLimitFilter::class.java)
             .build()
 
     @Bean
