@@ -25,6 +25,12 @@ class Payment(
     @Column(nullable = false)
     var provider: PaymentProvider = PaymentProvider.STUB,
 
+    @Column(name = "platform_fee_kopecks", nullable = false)
+    var platformFeeKopecks: Int = 0,
+
+    @Column(name = "master_payout_kopecks", nullable = false)
+    var masterPayoutKopecks: Int = 0,
+
     @Column(name = "external_id")
     var externalId: String? = null,
 

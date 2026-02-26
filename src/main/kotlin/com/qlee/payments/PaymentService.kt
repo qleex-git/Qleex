@@ -9,6 +9,8 @@ import com.qlee.payments.enums.PaymentStatus
 import com.qlee.payments.repository.PaymentRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.util.UUID
 
@@ -41,6 +43,14 @@ class PaymentService(
             throw BusinessRuleException("Cannot capture payment with status ${payment.status}")
         }
 
+        val feePercent = payment.booking.master.platformFeePercent
+        val fee = BigDecimal(payment.amountKopecks)
+            .multiply(feePercent)
+            .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
+            .toInt()
+
+        payment.platformFeeKopecks = fee
+        payment.masterPayoutKopecks = payment.amountKopecks - fee
         payment.status = PaymentStatus.CAPTURED
         payment.updatedAt = Instant.now()
         paymentRepository.save(payment)

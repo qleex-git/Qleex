@@ -2,6 +2,7 @@ package com.qlee.masters.entity
 
 import com.qlee.users.entity.User
 import jakarta.persistence.*
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 
@@ -29,6 +30,9 @@ class MasterProfile(
 
     @Column(nullable = false)
     var timezone: String = "Europe/Moscow",
+
+    @Column(name = "platform_fee_percent", nullable = false)
+    var platformFeePercent: BigDecimal = BigDecimal.ZERO,
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,

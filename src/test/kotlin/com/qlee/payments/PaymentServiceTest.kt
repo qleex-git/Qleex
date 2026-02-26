@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.*
 
@@ -161,5 +162,61 @@ class PaymentServiceTest {
         val result = paymentService.refundPayment(paymentId)
 
         assertEquals(PaymentStatus.REFUNDED, result.status)
+    }
+
+    // --- Platform fee ---
+
+    @Test
+    fun `capturePayment computes 10 percent fee from 1000 rub`() {
+        val master = testMasterProfile().apply { platformFeePercent = BigDecimal("10.00") }
+        val service = testMasterService(master).apply {
+            val f = MasterService::class.java.getDeclaredField("priceKopecks")
+            f.isAccessible = true
+            f.set(this, 100000) // 1000 rub
+        }
+        val booking = testBooking(master = master, service = service)
+        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
+
+        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        val result = paymentService.capturePayment(paymentId)
+
+        assertEquals(PaymentStatus.CAPTURED, result.status)
+        assertEquals(10000, result.platformFeeKopecks)     // 10% of 100000
+        assertEquals(90000, result.masterPayoutKopecks)     // 100000 - 10000
+    }
+
+    @Test
+    fun `capturePayment computes zero fee when percent is zero`() {
+        val master = testMasterProfile() // platformFeePercent defaults to BigDecimal.ZERO
+        val booking = testBooking(master = master)
+        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
+
+        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        val result = paymentService.capturePayment(paymentId)
+
+        assertEquals(0, result.platformFeeKopecks)
+        assertEquals(200000, result.masterPayoutKopecks)    // full amount
+    }
+
+    @Test
+    fun `capturePayment saves fee to payment entity`() {
+        val master = testMasterProfile().apply { platformFeePercent = BigDecimal("15.00") }
+        val booking = testBooking(master = master)
+        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
+
+        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        paymentService.capturePayment(paymentId)
+
+        verify(paymentRepository).save(argThat<Payment> {
+            platformFeeKopecks == 30000 &&       // 15% of 200000
+                masterPayoutKopecks == 170000 &&  // 200000 - 30000
+                status == PaymentStatus.CAPTURED
+        })
     }
 }
