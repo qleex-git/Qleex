@@ -17,9 +17,11 @@ import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Service
@@ -30,8 +32,19 @@ class BookingService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val notificationService: NotificationService,
 ) {
+    companion object {
+        const val MAX_LATE_CANCELLATIONS = 3
+        const val LATE_CANCELLATION_WINDOW_DAYS = 7L
+    }
+
     @Transactional
     fun createBooking(client: User, dto: CreateBookingDto): BookingDto {
+        val since = Instant.now().minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
+        val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
+        if (count >= MAX_LATE_CANCELLATIONS) {
+            throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
+        }
+
         val master = masterProfileRepository.findById(dto.masterId)
             .orElseThrow { NotFoundException("Master not found") }
         if (!master.isActive) throw BusinessRuleException("Master is not active")
@@ -95,6 +108,11 @@ class BookingService(
         booking.status = BookingStatus.CANCELLED
         booking.cancelledBy = cancelledBy
         booking.cancelReason = dto.reason
+
+        val isLate = cancelledBy == CancelledBy.CLIENT &&
+            Duration.between(Instant.now(), booking.startsAt).toHours() < booking.master.cancellationWindowHours
+        booking.isLateCancellation = isLate
+
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 

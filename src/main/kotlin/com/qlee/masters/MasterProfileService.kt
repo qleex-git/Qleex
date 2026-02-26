@@ -58,6 +58,7 @@ class MasterProfileService(
                 avatarUrl = dto.avatarUrl,
                 bio = dto.bio,
                 city = dto.city,
+                cancellationWindowHours = dto.cancellationWindowHours ?: 24,
             )
         )
         return buildProfileDto(profile)
@@ -71,6 +72,7 @@ class MasterProfileService(
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
         profile.city = dto.city
+        profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
         return buildProfileDto(profile)

@@ -64,11 +64,12 @@ class NotificationService(
         when (data.cancelledBy) {
             CancelledBy.CLIENT -> {
                 val masterChatId = data.masterChatId ?: return
+                val lateLabel = if (data.isLateCancellation) "\n⚠️ <i>Поздняя отмена</i>" else ""
                 val text = """
                     ❌ <b>Запись отменена клиентом.</b>
 
                     Услуга: ${data.serviceName}
-                    Время: ${dateFormatter.format(data.startsAt)}$reason
+                    Время: ${dateFormatter.format(data.startsAt)}$reason$lateLabel
                 """.trimIndent()
                 telegramBotClient.sendMessage(masterChatId, text)
             }
@@ -94,6 +95,24 @@ class NotificationService(
             null -> return
         }
         log.debug("Notified about cancellation")
+    }
+
+    /**
+     * Уведомить мастера об автоматической неявке клиента.
+     */
+    @Async
+    fun notifyAutoNoShow(data: BookingNotificationData) {
+        val chatId = data.masterChatId ?: return
+        val text = """
+            ⚠️ <b>Неявка клиента</b>
+
+            Услуга: ${data.serviceName}
+            Время: ${dateFormatter.format(data.startsAt)}
+
+            Запись автоматически отмечена как неявка.
+        """.trimIndent()
+        telegramBotClient.sendMessage(chatId, text)
+        log.debug("Notified master (chatId={}) about auto no-show", chatId)
     }
 
     /**

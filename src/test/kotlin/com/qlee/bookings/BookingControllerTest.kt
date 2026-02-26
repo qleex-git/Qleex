@@ -43,7 +43,7 @@ class BookingControllerTest {
         id = bookingId, clientId = clientId, masterId = masterId,
         masterName = "Master", serviceId = serviceId, serviceTitle = "Haircut",
         startsAt = Instant.parse("2025-06-02T10:00:00Z"), endsAt = Instant.parse("2025-06-02T11:00:00Z"),
-        status = status, cancelledBy = null, cancelReason = null,
+        status = status, cancelledBy = null, cancelReason = null, isLateCancellation = false,
         createdAt = Instant.parse("2025-06-01T12:00:00Z"),
     )
 

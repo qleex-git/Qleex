@@ -54,4 +54,10 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("windowEnd") windowEnd: Instant,
         @Param("statuses") statuses: List<BookingStatus>,
     ): List<Booking>
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.updatedAt > :since")
+    fun countLateCancellationsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
+
+    @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff")
+    fun findByStatusAndEndsAtBefore(@Param("status") status: BookingStatus, @Param("cutoff") cutoff: Instant): List<Booking>
 }

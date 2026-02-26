@@ -107,6 +107,7 @@ class BookingServiceTest {
         val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
         val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId, startsAt = startsAt)
 
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
@@ -128,6 +129,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when master not found`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.empty())
 
         assertThrows(NotFoundException::class.java) {
@@ -137,6 +139,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when master is not active`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile().apply { isActive = false }
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
@@ -147,6 +150,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when service not found`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(null)
@@ -158,6 +162,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when service is not active`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         val ms = testMasterService(master).apply { isActive = false }
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
@@ -170,6 +175,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when outside working hours`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T06:00:00Z") // Monday 6am, before 9am schedule
@@ -185,6 +191,7 @@ class BookingServiceTest {
 
     @Test
     fun `createBooking throws when time slot overlaps`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
@@ -464,5 +471,122 @@ class BookingServiceTest {
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
         assertTrue(slots.isEmpty())
+    }
+
+    // --- Late cancellation ---
+
+    @Test
+    fun `cancelBooking marks late cancellation when within window`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 24 }
+        val service = testMasterService(master)
+        // Booking starts in 2 hours — within 24h window
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = Instant.now().plusSeconds(2 * 3600L),
+            endsAt = Instant.now().plusSeconds(3 * 3600L),
+            status = BookingStatus.PENDING,
+        ).also { setId(it, bookingId) }
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Too late"))
+
+        assertTrue(result.isLateCancellation)
+    }
+
+    @Test
+    fun `cancelBooking does not mark late when outside window`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 24 }
+        val service = testMasterService(master)
+        // Booking starts in 48 hours — outside 24h window
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = Instant.now().plusSeconds(48 * 3600L),
+            endsAt = Instant.now().plusSeconds(49 * 3600L),
+            status = BookingStatus.PENDING,
+        ).also { setId(it, bookingId) }
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Early cancel"))
+
+        assertFalse(result.isLateCancellation)
+    }
+
+    @Test
+    fun `cancelBooking by master is never late`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 24 }
+        val service = testMasterService(master)
+        // Booking starts in 1 hour — within window, but master cancels
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = Instant.now().plusSeconds(3600L),
+            endsAt = Instant.now().plusSeconds(2 * 3600L),
+            status = BookingStatus.CONFIRMED,
+        ).also { setId(it, bookingId) }
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick"))
+
+        assertFalse(result.isLateCancellation)
+    }
+
+    @Test
+    fun `cancelBooking with zero window is never late for future booking`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 0 }
+        val service = testMasterService(master)
+        // Booking starts in 2 hours, window = 0
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = Instant.now().plusSeconds(2 * 3600L),
+            endsAt = Instant.now().plusSeconds(3 * 3600L),
+            status = BookingStatus.PENDING,
+        ).also { setId(it, bookingId) }
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
+
+        assertFalse(result.isLateCancellation)
+    }
+
+    // --- Blocking frequent late cancellers ---
+
+    @Test
+    fun `createBooking throws when client has too many late cancellations`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(3L)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+        }
+    }
+
+    @Test
+    fun `createBooking succeeds when late cancellations below limit`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(2L)
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+
+        assertEquals(bookingId, result.id)
     }
 }

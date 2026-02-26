@@ -17,6 +17,7 @@ data class BookingNotificationData(
     val startsAt: Instant,
     val cancelledBy: CancelledBy? = null,
     val cancelReason: String? = null,
+    val isLateCancellation: Boolean = false,
 )
 
 /**
@@ -31,4 +32,5 @@ fun Booking.toNotificationData() = BookingNotificationData(
     startsAt           = startsAt,
     cancelledBy        = cancelledBy,
     cancelReason       = cancelReason,
+    isLateCancellation = isLateCancellation,
 )

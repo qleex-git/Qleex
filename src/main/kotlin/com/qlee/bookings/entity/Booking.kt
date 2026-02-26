@@ -41,6 +41,9 @@ class Booking(
     @Column(name = "cancel_reason")
     var cancelReason: String? = null,
 
+    @Column(name = "is_late_cancellation", nullable = false)
+    var isLateCancellation: Boolean = false,
+
     @Column(name = "reminder_24h_sent_at")
     var reminder24hSentAt: Instant? = null,
 

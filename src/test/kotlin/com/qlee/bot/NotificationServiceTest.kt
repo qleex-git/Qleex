@@ -22,6 +22,7 @@ class NotificationServiceTest {
         clientChatId: Long? = 200L,
         cancelledBy: CancelledBy? = null,
         cancelReason: String? = null,
+        isLateCancellation: Boolean = false,
     ) = BookingNotificationData(
         masterChatId = masterChatId,
         clientChatId = clientChatId,
@@ -30,6 +31,7 @@ class NotificationServiceTest {
         startsAt = Instant.parse("2025-06-02T10:00:00Z"),
         cancelledBy = cancelledBy,
         cancelReason = cancelReason,
+        isLateCancellation = isLateCancellation,
     )
 
     @BeforeEach
@@ -135,5 +137,23 @@ class NotificationServiceTest {
         notificationService.notifyReminder(data(masterChatId = null, clientChatId = null), 24)
 
         verify(telegramBotClient, never()).sendMessage(any(), any())
+    }
+
+    // --- Late cancellation label ---
+
+    @Test
+    fun `notifyBookingCancelled by CLIENT includes late label`() {
+        notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.CLIENT, isLateCancellation = true))
+
+        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Поздняя отмена") })
+    }
+
+    // --- notifyAutoNoShow ---
+
+    @Test
+    fun `notifyAutoNoShow sends to master`() {
+        notificationService.notifyAutoNoShow(data())
+
+        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Неявка клиента") })
     }
 }

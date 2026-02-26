@@ -18,6 +18,7 @@ data class BookingDto(
     val status: BookingStatus,
     val cancelledBy: CancelledBy?,
     val cancelReason: String?,
+    val isLateCancellation: Boolean,
     val createdAt: Instant,
 ) {
     companion object {
@@ -33,6 +34,7 @@ data class BookingDto(
             status = b.status,
             cancelledBy = b.cancelledBy,
             cancelReason = b.cancelReason,
+            isLateCancellation = b.isLateCancellation,
             createdAt = b.createdAt,
         )
     }
