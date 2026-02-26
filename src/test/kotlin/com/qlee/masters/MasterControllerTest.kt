@@ -43,12 +43,14 @@ class MasterControllerTest {
         id = masterId, userId = userId, displayName = "Master", avatarUrl = null,
         bio = "Bio", city = "Moscow", isActive = true, cancellationWindowHours = 24,
         services = emptyList(), schedule = emptyList(), portfolio = emptyList(),
+        averageRating = null, reviewCount = 0,
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
     )
 
     private fun sampleSummaryDto() = MasterProfileSummaryDto(
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
+        averageRating = null, reviewCount = 0,
     )
 
     // --- Public endpoints ---

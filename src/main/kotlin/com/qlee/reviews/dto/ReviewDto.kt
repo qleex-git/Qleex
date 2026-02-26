@@ -1,0 +1,25 @@
+package com.qlee.reviews.dto
+
+import com.qlee.reviews.entity.Review
+import java.time.Instant
+import java.util.UUID
+
+data class ReviewDto(
+    val id: UUID,
+    val clientId: UUID,
+    val clientName: String?,
+    val rating: Int,
+    val text: String?,
+    val createdAt: Instant,
+) {
+    companion object {
+        fun from(review: Review) = ReviewDto(
+            id = review.id!!,
+            clientId = review.client.id!!,
+            clientName = review.client.name,
+            rating = review.rating,
+            text = review.text,
+            createdAt = review.createdAt,
+        )
+    }
+}

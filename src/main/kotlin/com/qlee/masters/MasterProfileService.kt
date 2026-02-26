@@ -8,6 +8,7 @@ import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterSchedule
 import com.qlee.masters.entity.MasterService
 import com.qlee.masters.repository.*
+import com.qlee.reviews.repository.ReviewRepository
 import com.qlee.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,6 +21,7 @@ class MasterProfileService(
     private val masterServiceRepository: MasterServiceRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
+    private val reviewRepository: ReviewRepository,
 ) {
     fun listMasters(city: String?): List<MasterProfileSummaryDto> {
         val profiles = if (city != null) {
@@ -30,7 +32,9 @@ class MasterProfileService(
         return profiles.map { profile ->
             val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
                 .map { MasterServiceDto.from(it) }
-            MasterProfileSummaryDto.from(profile, services)
+            val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
+            val reviewCount = reviewRepository.countByMasterId(profile.id!!)
+            MasterProfileSummaryDto.from(profile, services, avgRating, reviewCount)
         }
     }
 
@@ -170,6 +174,8 @@ class MasterProfileService(
             .map { MasterScheduleDto.from(it) }
         val portfolio = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
             .map { PortfolioPhotoDto.from(it) }
-        return MasterProfileDto.from(profile, services, schedule, portfolio)
+        val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
+        val reviewCount = reviewRepository.countByMasterId(profile.id!!)
+        return MasterProfileDto.from(profile, services, schedule, portfolio, avgRating, reviewCount)
     }
 }

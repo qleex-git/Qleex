@@ -16,6 +16,8 @@ data class MasterProfileDto(
     val services: List<MasterServiceDto>,
     val schedule: List<MasterScheduleDto>,
     val portfolio: List<PortfolioPhotoDto>,
+    val averageRating: Double?,
+    val reviewCount: Long,
     val createdAt: Instant,
 ) {
     companion object {
@@ -24,6 +26,8 @@ data class MasterProfileDto(
             services: List<MasterServiceDto>,
             schedule: List<MasterScheduleDto>,
             portfolio: List<PortfolioPhotoDto>,
+            averageRating: Double? = null,
+            reviewCount: Long = 0,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -36,6 +40,8 @@ data class MasterProfileDto(
             services = services,
             schedule = schedule,
             portfolio = portfolio,
+            averageRating = averageRating,
+            reviewCount = reviewCount,
             createdAt = profile.createdAt,
         )
     }

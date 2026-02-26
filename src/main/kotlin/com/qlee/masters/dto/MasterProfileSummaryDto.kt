@@ -10,15 +10,24 @@ data class MasterProfileSummaryDto(
     val bio: String?,
     val city: String,
     val services: List<MasterServiceDto>,
+    val averageRating: Double?,
+    val reviewCount: Long,
 ) {
     companion object {
-        fun from(profile: MasterProfile, services: List<MasterServiceDto>) = MasterProfileSummaryDto(
+        fun from(
+            profile: MasterProfile,
+            services: List<MasterServiceDto>,
+            averageRating: Double? = null,
+            reviewCount: Long = 0,
+        ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
             avatarUrl = profile.avatarUrl,
             bio = profile.bio,
             city = profile.city,
             services = services,
+            averageRating = averageRating,
+            reviewCount = reviewCount,
         )
     }
 }

@@ -12,6 +12,7 @@ import com.qlee.masters.repository.MasterPortfolioPhotoRepository
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.reviews.repository.ReviewRepository
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -31,6 +32,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+    @Mock lateinit var reviewRepository: ReviewRepository
 
     private lateinit var service: MasterProfileService
 
@@ -74,6 +76,7 @@ class MasterProfileServiceTest {
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
+            reviewRepository,
         )
     }
 
@@ -85,6 +88,8 @@ class MasterProfileServiceTest {
         val ms = testMasterService(profile)
         whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(profile))
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(listOf(ms))
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.listMasters(null)
 
@@ -99,6 +104,8 @@ class MasterProfileServiceTest {
         val profile = testMasterProfile()
         whenever(masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase("Moscow")).thenReturn(listOf(profile))
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.listMasters("Moscow")
 
@@ -115,6 +122,8 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterProfile(masterId)
 
@@ -139,6 +148,8 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMyProfile(user)
 
@@ -168,6 +179,8 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.createProfile(user, dto)
 
@@ -197,6 +210,8 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateProfile(user, dto)
 
