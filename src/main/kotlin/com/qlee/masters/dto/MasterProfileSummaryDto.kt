@@ -13,6 +13,8 @@ data class MasterProfileSummaryDto(
     val averageRating: Double?,
     val reviewCount: Long,
     val isPremium: Boolean,
+    val salonId: UUID?,
+    val salonName: String?,
 ) {
     companion object {
         fun from(
@@ -31,6 +33,8 @@ data class MasterProfileSummaryDto(
             averageRating = averageRating,
             reviewCount = reviewCount,
             isPremium = isPremium,
+            salonId = profile.salon?.id,
+            salonName = profile.salon?.name,
         )
     }
 }

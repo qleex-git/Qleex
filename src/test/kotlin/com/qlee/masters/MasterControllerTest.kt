@@ -54,13 +54,14 @@ class MasterControllerTest {
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
         averageRating = null, reviewCount = 0, isPremium = false,
+        salonId = null, salonName = null,
     )
 
     // --- Public endpoints ---
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterProfileService.listMasters(null)).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(null, null)).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
             .andExpect(status().isOk)
@@ -70,7 +71,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterProfileService.listMasters("Moscow")).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters("Moscow", null)).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
             .andExpect(status().isOk)

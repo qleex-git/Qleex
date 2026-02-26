@@ -27,12 +27,12 @@ class MasterProfileService(
     private val reviewRepository: ReviewRepository,
     private val subscriptionService: SubscriptionService,
 ) {
-    @Cacheable("masters-list", key = "#city ?: 'all'")
-    fun listMasters(city: String?): List<MasterProfileSummaryDto> {
-        val profiles = if (city != null) {
-            masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
-        } else {
-            masterProfileRepository.findAllByIsActiveTrue()
+    @Cacheable("masters-list", key = "(#city ?: 'all') + ':' + (#salonId ?: 'none')")
+    fun listMasters(city: String?, salonId: UUID? = null): List<MasterProfileSummaryDto> {
+        val profiles = when {
+            salonId != null -> masterProfileRepository.findAllByIsActiveTrueAndSalonId(salonId)
+            city != null -> masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
+            else -> masterProfileRepository.findAllByIsActiveTrue()
         }
         return profiles.map { profile ->
             val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)

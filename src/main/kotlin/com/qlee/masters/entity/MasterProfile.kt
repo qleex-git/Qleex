@@ -1,5 +1,6 @@
 package com.qlee.masters.entity
 
+import com.qlee.salons.entity.Salon
 import com.qlee.users.entity.User
 import jakarta.persistence.*
 import java.math.BigDecimal
@@ -33,6 +34,10 @@ class MasterProfile(
 
     @Column(name = "platform_fee_percent", nullable = false)
     var platformFeePercent: BigDecimal = BigDecimal.ZERO,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salon_id")
+    var salon: Salon? = null,
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,

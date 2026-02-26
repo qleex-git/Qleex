@@ -94,7 +94,7 @@ class MasterProfileServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
-        val result = service.listMasters(null)
+        val result = service.listMasters(null, null)
 
         assertEquals(1, result.size)
         assertEquals("Test Master", result[0].displayName)
@@ -110,10 +110,25 @@ class MasterProfileServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
-        val result = service.listMasters("Moscow")
+        val result = service.listMasters("Moscow", null)
 
         assertEquals(1, result.size)
         verify(masterProfileRepository).findAllByIsActiveTrueAndCityIgnoreCase("Moscow")
+    }
+
+    @Test
+    fun `listMasters filters by salonId`() {
+        val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
+        val profile = testMasterProfile()
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndSalonId(salonId)).thenReturn(listOf(profile))
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.listMasters(null, salonId)
+
+        assertEquals(1, result.size)
+        verify(masterProfileRepository).findAllByIsActiveTrueAndSalonId(salonId)
     }
 
     @Test
@@ -131,7 +146,7 @@ class MasterProfileServiceTest {
         whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
         whenever(subscriptionService.isPremiumMaster(regularId)).thenReturn(false)
 
-        val result = service.listMasters(null)
+        val result = service.listMasters(null, null)
 
         assertEquals(2, result.size)
         assertTrue(result[0].isPremium)

@@ -32,8 +32,9 @@ class MasterController(
     @GetMapping("/api/v1/public/masters")
     fun listMasters(
         @RequestParam(required = false) city: String?,
+        @RequestParam(required = false) salonId: UUID?,
     ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city)))
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city, salonId)))
 
     @GetMapping("/api/v1/public/masters/{masterId}")
     fun getMaster(
