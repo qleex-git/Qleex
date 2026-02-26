@@ -19,6 +19,11 @@ spring:
       idle-timeout: 300000        # 5 мин — закрыть idle-коннект
       max-lifetime: 1200000       # 20 мин — переоткрыть коннект во избежание stale
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
   jpa:
     hibernate:
       ddl-auto: none

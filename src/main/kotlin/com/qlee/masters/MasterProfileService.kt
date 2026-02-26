@@ -3,6 +3,8 @@ package com.qlee.masters
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.dto.*
+import org.springframework.cache.annotation.CacheEvict
+import org.springframework.cache.annotation.Cacheable
 import com.qlee.masters.entity.MasterPortfolioPhoto
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterSchedule
@@ -23,6 +25,7 @@ class MasterProfileService(
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val reviewRepository: ReviewRepository,
 ) {
+    @Cacheable("masters-list", key = "#city ?: 'all'")
     fun listMasters(city: String?): List<MasterProfileSummaryDto> {
         val profiles = if (city != null) {
             masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
@@ -38,6 +41,7 @@ class MasterProfileService(
         }
     }
 
+    @Cacheable("master-profile", key = "#masterId")
     fun getMasterProfile(masterId: UUID): MasterProfileDto {
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
@@ -51,6 +55,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         if (masterProfileRepository.findByUserId(user.id!!) != null) {
             throw BusinessRuleException("Master profile already exists")
@@ -70,6 +75,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
@@ -85,6 +91,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun addService(user: User, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.save(
@@ -99,6 +106,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun updateService(user: User, serviceId: UUID, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -111,6 +119,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun deleteService(user: User, serviceId: UUID) {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -120,6 +129,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun replaceSchedule(user: User, dto: UpsertScheduleDto): List<MasterScheduleDto> {
         val profile = getMasterProfileByUser(user)
         dto.slots.forEach { slot ->
@@ -142,6 +152,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
         val profile = getMasterProfileByUser(user)
         if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
@@ -158,6 +169,7 @@ class MasterProfileService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun deletePortfolioPhoto(user: User, photoId: UUID) {
         val profile = getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
