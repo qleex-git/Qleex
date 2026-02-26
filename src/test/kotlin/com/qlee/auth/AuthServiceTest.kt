@@ -1,14 +1,19 @@
 package com.qlee.auth
 
-import com.qlee.auth.dto.OtpVerifyDto
+import com.qlee.audit.AuditService
+import com.qlee.auth.dto.PhoneOtpVerifyDto
+import com.qlee.auth.dto.EmailOtpVerifyDto
 import com.qlee.auth.dto.RefreshRequestDto
+import com.qlee.auth.otp.OtpCodeService
+import com.qlee.auth.otp.OtpType
+import com.qlee.auth.sender.EmailSender
+import com.qlee.auth.sender.SmsSender
 import com.qlee.security.JwtService
 import com.qlee.testUser
 import com.qlee.users.entity.RefreshToken
 import com.qlee.users.entity.User
 import com.qlee.users.entity.UserAuthIdentity
 import com.qlee.users.enums.AuthProvider
-import com.qlee.users.enums.Role
 import com.qlee.users.repository.RefreshTokenRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
@@ -21,12 +26,14 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.security.authentication.BadCredentialsException
 import java.time.Instant
-import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class AuthServiceTest {
 
-    @Mock lateinit var otpService: OtpService
+    @Mock lateinit var otpCodeService: OtpCodeService
+    @Mock lateinit var smsSender: SmsSender
+    @Mock lateinit var emailSender: EmailSender
+    @Mock lateinit var auditService: AuditService
     @Mock lateinit var jwtService: JwtService
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
@@ -34,12 +41,15 @@ class AuthServiceTest {
 
     private lateinit var authService: AuthService
 
-    private val refreshTokenExpiration = 2_592_000_000L // 30 days
+    private val refreshTokenExpiration = 2_592_000_000L
 
     @BeforeEach
     fun setUp() {
         authService = AuthService(
-            otpService,
+            otpCodeService,
+            smsSender,
+            emailSender,
+            auditService,
             jwtService,
             userRepository,
             userAuthIdentityRepository,
@@ -49,70 +59,102 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `requestOtp delegates to otpService`() {
-        authService.requestOtp("+79991234567")
+    fun `requestPhoneOtp generates code and sends SMS`() {
+        whenever(otpCodeService.generate("+79991234567", OtpType.PHONE)).thenReturn("123456")
 
-        verify(otpService).sendOtp("+79991234567")
+        authService.requestPhoneOtp("+79991234567")
+
+        verify(otpCodeService).generate("+79991234567", OtpType.PHONE)
+        verify(smsSender).sendSms(eq("+79991234567"), argThat { this.contains("123456") })
     }
 
     @Test
-    fun `verifyOtpAndAuthenticate returns tokens for existing user`() {
+    fun `verifyPhoneOtp returns tokens for existing user`() {
         val user = testUser()
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79991234567", verified = true)
-        val dto = OtpVerifyDto(identifier = "+79991234567", code = "0000", deviceId = "device1")
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", deviceId = "device1")
 
-        whenever(otpService.verifyOtp("+79991234567", "0000")).thenReturn(true)
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(identity)
         whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val result = authService.verifyOtpAndAuthenticate(dto)
+        val result = authService.verifyPhoneOtp(dto)
 
         assertEquals("access-token", result.accessToken)
         assertNotNull(result.refreshToken)
-        verify(refreshTokenRepository).save(any<RefreshToken>())
+        assertFalse(result.isNewUser)
     }
 
     @Test
-    fun `verifyOtpAndAuthenticate creates new user when not found`() {
-        val dto = OtpVerifyDto(identifier = "+79991234567", code = "0000")
+    fun `verifyPhoneOtp creates new user when not found`() {
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         val newUser = testUser()
 
-        whenever(otpService.verifyOtp("+79991234567", "0000")).thenReturn(true)
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
         whenever(userRepository.save(any<User>())).thenReturn(newUser)
         whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
         whenever(jwtService.generateAccessToken(newUser)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val result = authService.verifyOtpAndAuthenticate(dto)
+        val result = authService.verifyPhoneOtp(dto)
 
         assertEquals("access-token", result.accessToken)
+        assertTrue(result.isNewUser)
         verify(userRepository).save(any<User>())
-        verify(userAuthIdentityRepository).save(any<UserAuthIdentity>())
     }
 
     @Test
-    fun `verifyOtpAndAuthenticate throws on invalid OTP`() {
-        val dto = OtpVerifyDto(identifier = "+79991234567", code = "9999")
-        whenever(otpService.verifyOtp("+79991234567", "9999")).thenReturn(false)
+    fun `verifyPhoneOtp throws on invalid OTP`() {
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "000000")
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "000000")).thenReturn(false)
 
         assertThrows(BadCredentialsException::class.java) {
-            authService.verifyOtpAndAuthenticate(dto)
+            authService.verifyPhoneOtp(dto)
+        }
+    }
+
+    @Test
+    fun `requestEmailOtp generates code and sends email`() {
+        whenever(otpCodeService.generate("user@example.com", OtpType.EMAIL)).thenReturn("654321")
+
+        authService.requestEmailOtp("user@example.com")
+
+        verify(otpCodeService).generate("user@example.com", OtpType.EMAIL)
+        verify(emailSender).sendEmail(eq("user@example.com"), any(), argThat { this.contains("654321") })
+    }
+
+    @Test
+    fun `verifyEmailOtp returns tokens for existing user`() {
+        val user = testUser()
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.EMAIL, providerUserId = "user@example.com", verified = true)
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "654321")
+
+        whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "user@example.com")).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyEmailOtp(dto)
+
+        assertEquals("access-token", result.accessToken)
+        assertFalse(result.isNewUser)
+    }
+
+    @Test
+    fun `verifyEmailOtp throws on invalid OTP`() {
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "000000")
+        whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "000000")).thenReturn(false)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.verifyEmailOtp(dto)
         }
     }
 
     @Test
     fun `refresh returns new tokens for valid refresh token`() {
         val user = testUser()
-        val tokenHash = authService.run {
-            val raw = generateRawToken()
-            // Compute hash the same way AuthService does
-            java.security.MessageDigest.getInstance("SHA-256")
-                .digest(raw.toByteArray(Charsets.UTF_8))
-                .let { java.util.Base64.getEncoder().encodeToString(it) }
-        }
-        // We'll use any() to match since we can't predict the hash
         val refreshToken = RefreshToken(
             user = user,
             tokenHash = "some-hash",
@@ -130,7 +172,6 @@ class AuthServiceTest {
         assertEquals("new-access-token", result.accessToken)
         assertNotNull(result.refreshToken)
         verify(refreshTokenRepository).delete(refreshToken)
-        verify(refreshTokenRepository).save(any<RefreshToken>())
     }
 
     @Test

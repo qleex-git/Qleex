@@ -52,6 +52,27 @@ app:
     secret: ${JWT_SECRET:qleeDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
     access-token-expiration: 900000       # 15 минут в мс
     refresh-token-expiration: 2592000000  # 30 дней в мс
+  auth:
+    otp:
+      code-length: 6
+      ttl-seconds: 300
+      max-attempts: 5
+      request-limit: 3
+      request-limit-window-seconds: 600
+    telegram-login:
+      session-ttl-seconds: 600
+    oauth:
+      google:
+        enabled: false
+        client-id: ${GOOGLE_CLIENT_ID:}
+        jwks-uri: https://www.googleapis.com/oauth2/v3/certs
+        issuer: https://accounts.google.com
+      apple:
+        enabled: false
+        client-id: ${APPLE_CLIENT_ID:}
+        jwks-uri: https://appleid.apple.com/auth/keys
+        issuer: https://appleid.apple.com
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+    bot-username: ${TELEGRAM_BOT_USERNAME:QleeBot}
     mini-app-url: ${TELEGRAM_MINI_APP_URL:}

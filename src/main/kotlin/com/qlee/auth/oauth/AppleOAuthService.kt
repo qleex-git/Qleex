@@ -1,0 +1,68 @@
+package com.qlee.auth.oauth
+
+import com.qlee.audit.AuditService
+import com.qlee.auth.AuthService
+import com.qlee.auth.dto.OAuthLoginDto
+import com.qlee.auth.dto.TokenResponseDto
+import com.qlee.users.enums.AuthProvider
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder
+import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier
+import com.nimbusds.jose.proc.JWSVerificationKeySelector
+import com.nimbusds.jose.proc.SecurityContext
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier
+import com.nimbusds.jwt.proc.DefaultJWTProcessor
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.net.URI
+import java.util.HashSet
+
+@Service
+class AppleOAuthService(
+    private val oAuthProperties: OAuthProperties,
+    private val authService: AuthService,
+    private val auditService: AuditService,
+) {
+    @Transactional
+    fun authenticate(dto: OAuthLoginDto): TokenResponseDto {
+        if (!oAuthProperties.apple.enabled) {
+            auditService.log(action = "OAUTH_PROVIDER_DISABLED", entityType = "AUTH", metadata = """{"provider":"apple"}""")
+            throw OAuthProviderDisabledException("apple")
+        }
+
+        val claims = verifyIdToken(dto.idToken)
+        val sub = claims.subject ?: throw BadCredentialsException("Missing sub in Apple ID token")
+
+        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.APPLE, sub)
+        auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
+        return authService.generateTokens(user, dto.deviceId, isNewUser)
+    }
+
+    private fun verifyIdToken(idToken: String): JWTClaimsSet {
+        try {
+            val props = oAuthProperties.apple
+            val jwkSource = JWKSourceBuilder.create<SecurityContext>(URI(props.jwksUri).toURL()).build()
+            val processor = DefaultJWTProcessor<SecurityContext>()
+            processor.jwsTypeVerifier = DefaultJOSEObjectTypeVerifier.JWT
+            processor.jwsKeySelector = JWSVerificationKeySelector(JWSAlgorithm.RS256, jwkSource)
+            processor.jwtClaimsSetVerifier = DefaultJWTClaimsVerifier(
+                JWTClaimsSet.Builder().issuer(props.issuer).build(),
+                HashSet(listOf("sub", "iat", "exp")),
+            )
+            val claims = processor.process(idToken, null)
+
+            val audiences = claims.audience
+            if (props.clientId !in audiences) {
+                throw BadCredentialsException("Invalid audience in Apple ID token")
+            }
+
+            return claims
+        } catch (ex: BadCredentialsException) {
+            throw ex
+        } catch (ex: Exception) {
+            throw BadCredentialsException("Invalid Apple ID token: ${ex.message}")
+        }
+    }
+}

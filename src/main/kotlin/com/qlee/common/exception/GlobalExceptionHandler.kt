@@ -1,5 +1,6 @@
 package com.qlee.common.exception
 
+import com.qlee.auth.oauth.OAuthProviderDisabledException
 import com.qlee.common.response.ApiResponse
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -43,6 +44,12 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ApiResponse.error(ex.message ?: "Business rule violation"))
+
+    @ExceptionHandler(OAuthProviderDisabledException::class)
+    fun handleOAuthDisabled(ex: OAuthProviderDisabledException): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity
+            .status(HttpStatus.FORBIDDEN)
+            .body(ApiResponse.error(ex.message ?: "OAuth provider disabled"))
 
     @ExceptionHandler(Exception::class)
     fun handleGeneral(ex: Exception): ResponseEntity<ApiResponse<Nothing>> {

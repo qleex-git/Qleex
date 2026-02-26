@@ -1,12 +1,22 @@
 package com.qlee.auth
 
-import com.qlee.auth.dto.OtpRequestDto
-import com.qlee.auth.dto.OtpVerifyDto
+import com.qlee.auth.dto.EmailOtpRequestDto
+import com.qlee.auth.dto.EmailOtpVerifyDto
+import com.qlee.auth.dto.OAuthLoginDto
+import com.qlee.auth.dto.PhoneOtpRequestDto
+import com.qlee.auth.dto.PhoneOtpVerifyDto
 import com.qlee.auth.dto.RefreshRequestDto
 import com.qlee.auth.dto.TelegramAuthDto
+import com.qlee.auth.dto.TelegramLoginIntentResponseDto
+import com.qlee.auth.dto.TelegramLoginVerifyDto
 import com.qlee.auth.dto.TokenResponseDto
+import com.qlee.auth.oauth.AppleOAuthService
+import com.qlee.auth.oauth.GoogleOAuthService
+import com.qlee.auth.telegram.TelegramLoginService
+import com.qlee.common.exception.NotFoundException
 import com.qlee.common.response.ApiResponse
 import jakarta.validation.Valid
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -18,22 +28,67 @@ import org.springframework.web.bind.annotation.RestController
 class AuthController(
     private val authService: AuthService,
     private val telegramAuthService: TelegramAuthService,
+    private val googleOAuthService: GoogleOAuthService,
+    private val appleOAuthService: AppleOAuthService,
 ) {
-    @PostMapping("/otp/request")
-    fun requestOtp(@Valid @RequestBody dto: OtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
-        authService.requestOtp(dto.identifier)
+    @Autowired(required = false)
+    private val telegramLoginService: TelegramLoginService? = null
+
+    @PostMapping("/phone/request")
+    fun requestPhoneOtp(@Valid @RequestBody dto: PhoneOtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
+        authService.requestPhoneOtp(dto.phone)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }
 
-    @PostMapping("/otp/verify")
-    fun verifyOtp(@Valid @RequestBody dto: OtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = authService.verifyOtpAndAuthenticate(dto)
+    @PostMapping("/phone/verify")
+    fun verifyPhoneOtp(@Valid @RequestBody dto: PhoneOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = authService.verifyPhoneOtp(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/email/request")
+    fun requestEmailOtp(@Valid @RequestBody dto: EmailOtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
+        authService.requestEmailOtp(dto.email)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
+    }
+
+    @PostMapping("/email/verify")
+    fun verifyEmailOtp(@Valid @RequestBody dto: EmailOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = authService.verifyEmailOtp(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
     @PostMapping("/telegram")
     fun telegramAuth(@Valid @RequestBody dto: TelegramAuthDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val tokens = telegramAuthService.authenticate(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/telegram/intent")
+    fun telegramLoginIntent(): ResponseEntity<ApiResponse<TelegramLoginIntentResponseDto>> {
+        val service = telegramLoginService
+            ?: throw NotFoundException("Telegram login is not available")
+        val intent = service.createIntent()
+        return ResponseEntity.ok(ApiResponse.success(intent))
+    }
+
+    @PostMapping("/telegram/verify")
+    fun telegramLoginVerify(@Valid @RequestBody dto: TelegramLoginVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val service = telegramLoginService
+            ?: throw NotFoundException("Telegram login is not available")
+        val tokens = service.verify(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/google")
+    fun googleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = googleOAuthService.authenticate(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/apple")
+    fun appleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = appleOAuthService.authenticate(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 

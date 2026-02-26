@@ -1,11 +1,13 @@
 package com.qlee.bot
 
+import com.qlee.auth.telegram.TelegramLoginService
 import com.qlee.bot.dto.TelegramUpdate
 import com.qlee.users.enums.AuthProvider
 import com.qlee.users.repository.TelegramLinkTokenRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -19,6 +21,9 @@ class TelegramUpdateHandler(
     private val telegramLinkTokenRepository: TelegramLinkTokenRepository,
     @Value("\${app.telegram.mini-app-url:}") private val miniAppUrl: String,
 ) {
+    @Autowired(required = false)
+    private val telegramLoginService: TelegramLoginService? = null
+
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)
 
     @Transactional
@@ -35,6 +40,16 @@ class TelegramUpdateHandler(
 
     private fun handleStart(text: String, chatId: Long, telegramUserId: Long) {
         val param = text.removePrefix("/start").trim()
+
+        if (param.startsWith("login_")) {
+            val token = param.removePrefix("login_")
+            if (telegramLoginService != null) {
+                telegramLoginService.handleBotCallback(token, chatId, telegramUserId)
+            } else {
+                telegramBotClient.sendMessage(chatId, "Вход через Telegram временно недоступен")
+            }
+            return
+        }
 
         if (param.startsWith("link_")) {
             handleLinkToken(param.removePrefix("link_"), chatId)

@@ -1,8 +1,14 @@
 package com.qlee.auth
 
-import com.qlee.auth.dto.OtpVerifyDto
+import com.qlee.auth.dto.EmailOtpVerifyDto
+import com.qlee.auth.dto.PhoneOtpVerifyDto
 import com.qlee.auth.dto.RefreshRequestDto
 import com.qlee.auth.dto.TokenResponseDto
+import com.qlee.auth.otp.OtpCodeService
+import com.qlee.auth.otp.OtpType
+import com.qlee.auth.sender.EmailSender
+import com.qlee.auth.sender.SmsSender
+import com.qlee.audit.AuditService
 import com.qlee.security.JwtService
 import com.qlee.users.entity.RefreshToken
 import com.qlee.users.entity.User
@@ -24,27 +30,57 @@ import java.util.UUID
 
 @Service
 class AuthService(
-    private val otpService: OtpService,
+    private val otpCodeService: OtpCodeService,
+    private val smsSender: SmsSender,
+    private val emailSender: EmailSender,
+    private val auditService: AuditService,
     private val jwtService: JwtService,
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
 ) {
-    fun requestOtp(phone: String) {
-        otpService.sendOtp(phone)
+    fun requestPhoneOtp(phone: String) {
+        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        smsSender.sendSms(phone, "Qlee: код $code")
+        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"PHONE","identifier":"$phone"}""")
     }
 
     @Transactional
-    fun verifyOtpAndAuthenticate(dto: OtpVerifyDto): TokenResponseDto {
-        if (!otpService.verifyOtp(dto.identifier, dto.code)) {
+    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto): TokenResponseDto {
+        if (!otpCodeService.verify(dto.phone, OtpType.PHONE, dto.code)) {
+            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH", metadata = """{"type":"PHONE","identifier":"${dto.phone}"}""")
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val existingIdentity = userAuthIdentityRepository
-            .findByProviderAndProviderUserId(AuthProvider.PHONE, dto.identifier)
-        val isNewUser = existingIdentity == null
-        val user = existingIdentity?.user ?: createUserWithPhone(dto.identifier)
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone)
+        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"PHONE"}""")
+
+        val rawRefreshToken = generateRawToken()
+        saveRefreshToken(user, rawRefreshToken, dto.deviceId)
+
+        return TokenResponseDto(
+            accessToken = jwtService.generateAccessToken(user),
+            refreshToken = rawRefreshToken,
+            isNewUser = isNewUser,
+        )
+    }
+
+    fun requestEmailOtp(email: String) {
+        val code = otpCodeService.generate(email, OtpType.EMAIL)
+        emailSender.sendEmail(email, "Qlee: код для входа", "Ваш код: $code")
+        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"EMAIL","identifier":"$email"}""")
+    }
+
+    @Transactional
+    fun verifyEmailOtp(dto: EmailOtpVerifyDto): TokenResponseDto {
+        if (!otpCodeService.verify(dto.email, OtpType.EMAIL, dto.code)) {
+            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH", metadata = """{"type":"EMAIL","identifier":"${dto.email}"}""")
+            throw BadCredentialsException("Invalid OTP code")
+        }
+
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email)
+        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"EMAIL"}""")
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, dto.deviceId)
@@ -80,17 +116,34 @@ class AuthService(
         )
     }
 
-    private fun createUserWithPhone(phone: String): User {
+    @Transactional
+    fun findOrCreateUser(provider: AuthProvider, providerUserId: String): Pair<User, Boolean> {
+        val existingIdentity = userAuthIdentityRepository
+            .findByProviderAndProviderUserId(provider, providerUserId)
+        if (existingIdentity != null) {
+            return Pair(existingIdentity.user, false)
+        }
+
         val user = userRepository.save(User(role = Role.CLIENT))
         userAuthIdentityRepository.save(
             UserAuthIdentity(
                 user = user,
-                provider = AuthProvider.PHONE,
-                providerUserId = phone,
+                provider = provider,
+                providerUserId = providerUserId,
                 verified = true,
             ),
         )
-        return user
+        return Pair(user, true)
+    }
+
+    fun generateTokens(user: User, deviceId: String?, isNewUser: Boolean = false): TokenResponseDto {
+        val rawRefreshToken = generateRawToken()
+        saveRefreshToken(user, rawRefreshToken, deviceId)
+        return TokenResponseDto(
+            accessToken = jwtService.generateAccessToken(user),
+            refreshToken = rawRefreshToken,
+            isNewUser = isNewUser,
+        )
     }
 
     fun generateRawToken(): String =

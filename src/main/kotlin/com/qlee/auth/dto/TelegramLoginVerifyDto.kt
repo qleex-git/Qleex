@@ -2,9 +2,9 @@ package com.qlee.auth.dto
 
 import jakarta.validation.constraints.NotBlank
 
-data class OtpVerifyDto(
+data class TelegramLoginVerifyDto(
     @field:NotBlank
-    val identifier: String,
+    val sessionToken: String,
 
     @field:NotBlank
     val code: String,

@@ -21,6 +21,9 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 
+    // OAuth ID token verification
+    implementation("com.nimbusds:nimbus-jose-jwt:10.0.1")
+
     // JWT
     val jjwtVersion = "0.12.6"
     implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")

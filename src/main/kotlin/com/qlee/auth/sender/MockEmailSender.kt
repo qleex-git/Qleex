@@ -1,0 +1,14 @@
+package com.qlee.auth.sender
+
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+
+@Component
+class MockEmailSender : EmailSender {
+
+    private val log = LoggerFactory.getLogger(MockEmailSender::class.java)
+
+    override fun sendEmail(to: String, subject: String, body: String) {
+        log.info("[MockEmail] To: {}, Subject: {}, Body: {}", to, subject, body)
+    }
+}

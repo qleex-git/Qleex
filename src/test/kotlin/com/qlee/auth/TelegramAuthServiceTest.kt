@@ -1,16 +1,9 @@
 package com.qlee.auth
 
-import com.qlee.security.JwtService
-import com.qlee.testUser
-import com.qlee.users.entity.User
-import com.qlee.users.entity.UserAuthIdentity
-import com.qlee.users.enums.AuthProvider
-import com.qlee.users.enums.Role
-import com.qlee.users.repository.RefreshTokenRepository
-import com.qlee.users.repository.UserAuthIdentityRepository
-import com.qlee.users.repository.UserRepository
 import com.qlee.auth.dto.TelegramAuthDto
-import com.qlee.users.entity.RefreshToken
+import com.qlee.auth.dto.TokenResponseDto
+import com.qlee.testUser
+import com.qlee.users.enums.AuthProvider
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,27 +20,17 @@ import javax.crypto.spec.SecretKeySpec
 @ExtendWith(MockitoExtension::class)
 class TelegramAuthServiceTest {
 
-    @Mock lateinit var jwtService: JwtService
-    @Mock lateinit var userRepository: UserRepository
-    @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
-    @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
     @Mock lateinit var authService: AuthService
 
     private lateinit var telegramAuthService: TelegramAuthService
 
     private val botToken = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
-    private val refreshTokenExpiration = 2_592_000_000L
 
     @BeforeEach
     fun setUp() {
         telegramAuthService = TelegramAuthService(
-            jwtService,
-            userRepository,
-            userAuthIdentityRepository,
-            refreshTokenRepository,
             authService,
             botToken,
-            refreshTokenExpiration,
         )
     }
 
@@ -84,36 +67,32 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate returns tokens for valid initData with existing user`() {
         val user = testUser()
-        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "12345", verified = true)
         val initData = buildValidInitData(12345)
+        val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = false)
 
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "12345")).thenReturn(identity)
-        whenever(authService.generateRawToken()).thenReturn("raw-refresh-token")
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345")).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
         assertEquals("access-token", result.accessToken)
-        assertEquals("raw-refresh-token", result.refreshToken)
-        verify(authService).saveRefreshToken(eq(user), eq("raw-refresh-token"), isNull())
+        assertEquals("refresh-token", result.refreshToken)
+        assertFalse(result.isNewUser)
     }
 
     @Test
     fun `authenticate creates new user when not found`() {
         val newUser = testUser()
         val initData = buildValidInitData(99999)
+        val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = true)
 
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(null)
-        whenever(userRepository.save(any<User>())).thenReturn(newUser)
-        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
-        whenever(authService.generateRawToken()).thenReturn("raw-refresh-token")
-        whenever(jwtService.generateAccessToken(newUser)).thenReturn("access-token")
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "99999")).thenReturn(Pair(newUser, true))
+        whenever(authService.generateTokens(eq(newUser), isNull(), eq(true))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
         assertEquals("access-token", result.accessToken)
-        verify(userRepository).save(any<User>())
-        verify(userAuthIdentityRepository).save(any<UserAuthIdentity>())
+        assertTrue(result.isNewUser)
     }
 
     @Test
@@ -136,7 +115,6 @@ class TelegramAuthServiceTest {
 
     @Test
     fun `authenticate throws on missing user in initData`() {
-        // Build valid hash but without user field
         val params = mapOf("auth_date" to "1234567890")
         val dataCheckString = params.entries
             .sortedBy { it.key }
@@ -153,17 +131,16 @@ class TelegramAuthServiceTest {
     }
 
     @Test
-    fun `authenticate passes deviceId to saveRefreshToken`() {
+    fun `authenticate passes deviceId to generateTokens`() {
         val user = testUser()
-        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "12345", verified = true)
         val initData = buildValidInitData(12345)
+        val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token")
 
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "12345")).thenReturn(identity)
-        whenever(authService.generateRawToken()).thenReturn("raw-refresh-token")
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345")).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), eq("my-device"), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData, deviceId = "my-device"))
 
-        verify(authService).saveRefreshToken(eq(user), eq("raw-refresh-token"), eq("my-device"))
+        verify(authService).generateTokens(eq(user), eq("my-device"), eq(false))
     }
 }
