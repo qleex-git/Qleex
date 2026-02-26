@@ -13,6 +13,8 @@ import com.qlee.masters.enums.DayOfWeek
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.payments.PaymentService
+import com.qlee.payments.enums.PaymentStatus
 import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
 import org.springframework.stereotype.Service
@@ -31,6 +33,7 @@ class BookingService(
     private val masterServiceRepository: MasterServiceRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
     private val notificationService: NotificationService,
+    private val paymentService: PaymentService,
 ) {
     companion object {
         const val MAX_LATE_CANCELLATIONS = 3
@@ -68,11 +71,13 @@ class BookingService(
             )
         )
 
+        paymentService.initiatePayment(booking)
+
         // Снимаем данные внутри транзакции — lazy-ассоциации доступны в открытой сессии.
         // @Async-метод получит immutable DTO, без зависимости от JPA-контекста.
         notificationService.notifyMasterNewBooking(booking.toNotificationData())
 
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     @Transactional
@@ -87,7 +92,7 @@ class BookingService(
 
         notificationService.notifyClientBookingConfirmed(booking.toNotificationData())
 
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     @Transactional
@@ -116,9 +121,16 @@ class BookingService(
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 
+        // Refund payment if authorized or captured
+        paymentService.findByBookingId(booking.id!!)?.let { payment ->
+            if (payment.status in listOf(PaymentStatus.AUTHORIZED, PaymentStatus.CAPTURED)) {
+                paymentService.refundPayment(payment.id!!)
+            }
+        }
+
         notificationService.notifyBookingCancelled(booking.toNotificationData())
 
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     @Transactional
@@ -130,7 +142,7 @@ class BookingService(
         booking.status = BookingStatus.COMPLETED
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     @Transactional
@@ -142,7 +154,7 @@ class BookingService(
         booking.status = BookingStatus.NO_SHOW
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     fun getMyBookings(user: User): List<BookingDto> {
@@ -150,10 +162,10 @@ class BookingService(
             val master = masterProfileRepository.findByUserId(user.id!!)
                 ?: return emptyList()
             bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
-                .map { BookingDto.from(it) }
+                .map { toDto(it) }
         } else {
             bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
-                .map { BookingDto.from(it) }
+                .map { toDto(it) }
         }
     }
 
@@ -163,7 +175,7 @@ class BookingService(
         val isClient = booking.client.id == user.id
         val isMaster = booking.master.user.id == user.id
         if (!isClient && !isMaster) throw NotFoundException("Booking not found")
-        return BookingDto.from(booking)
+        return toDto(booking)
     }
 
     fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceId: UUID): List<SlotDto> {
@@ -238,5 +250,10 @@ class BookingService(
             .orElseThrow { NotFoundException("Booking not found") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
         return booking
+    }
+
+    private fun toDto(booking: Booking): BookingDto {
+        val paymentStatus = paymentService.findByBookingId(booking.id!!)?.status
+        return BookingDto.from(booking, paymentStatus)
     }
 }

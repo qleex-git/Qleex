@@ -3,6 +3,7 @@ package com.qlee.bookings.dto
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
+import com.qlee.payments.enums.PaymentStatus
 import java.time.Instant
 import java.util.UUID
 
@@ -19,10 +20,11 @@ data class BookingDto(
     val cancelledBy: CancelledBy?,
     val cancelReason: String?,
     val isLateCancellation: Boolean,
+    val paymentStatus: PaymentStatus?,
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(b: Booking) = BookingDto(
+        fun from(b: Booking, paymentStatus: PaymentStatus? = null) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
             masterId = b.master.id!!,
@@ -35,6 +37,7 @@ data class BookingDto(
             cancelledBy = b.cancelledBy,
             cancelReason = b.cancelReason,
             isLateCancellation = b.isLateCancellation,
+            paymentStatus = paymentStatus,
             createdAt = b.createdAt,
         )
     }

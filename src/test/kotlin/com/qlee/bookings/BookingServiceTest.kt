@@ -16,6 +16,7 @@ import com.qlee.masters.enums.DayOfWeek
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.payments.PaymentService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.mockito.Mockito.lenient
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -39,6 +41,7 @@ class BookingServiceTest {
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var paymentService: PaymentService
 
     private lateinit var bookingService: BookingService
 
@@ -94,7 +97,11 @@ class BookingServiceTest {
             masterServiceRepository,
             masterScheduleRepository,
             notificationService,
+            paymentService,
         )
+        // Default stubs for payment integration — lenient because not every test reaches these calls
+        lenient().whenever(paymentService.initiatePayment(any())).thenReturn(mock())
+        lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
     }
 
     // --- createBooking ---

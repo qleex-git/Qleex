@@ -1,0 +1,40 @@
+package com.qlee.payments.entity
+
+import com.qlee.bookings.entity.Booking
+import com.qlee.payments.enums.PaymentProvider
+import com.qlee.payments.enums.PaymentStatus
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "payments")
+class Payment(
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id", nullable = false)
+    val booking: Booking,
+
+    @Column(name = "amount_kopecks", nullable = false)
+    val amountKopecks: Int,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var status: PaymentStatus = PaymentStatus.PENDING,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var provider: PaymentProvider = PaymentProvider.STUB,
+
+    @Column(name = "external_id")
+    var externalId: String? = null,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)
