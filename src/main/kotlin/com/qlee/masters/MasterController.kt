@@ -3,6 +3,8 @@ package com.qlee.masters
 import com.qlee.bookings.BookingService
 import com.qlee.common.response.ApiResponse
 import com.qlee.masters.dto.*
+import com.qlee.payments.PaymentService
+import com.qlee.payments.dto.EarningsDto
 import com.qlee.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -10,13 +12,16 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 @RestController
 class MasterController(
     private val masterProfileService: MasterProfileService,
     private val bookingService: BookingService,
+    private val paymentService: PaymentService,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
 
@@ -40,6 +45,19 @@ class MasterController(
     ) = ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, serviceId)))
 
     // ── Master self-management ────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/masters/me/earnings")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getEarnings(
+        @AuthenticationPrincipal user: User,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate,
+    ): ResponseEntity<ApiResponse<EarningsDto>> {
+        val master = masterProfileService.getMasterProfileByUser(user)
+        val fromInstant = from.atStartOfDay(ZoneOffset.UTC).toInstant()
+        val toInstant = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        return ResponseEntity.ok(ApiResponse.success(paymentService.getEarnings(master.id!!, fromInstant, toInstant)))
+    }
 
     @GetMapping("/api/v1/app/masters/me")
     @PreAuthorize("hasRole('MASTER')")

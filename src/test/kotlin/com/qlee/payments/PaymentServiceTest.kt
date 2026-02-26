@@ -202,6 +202,61 @@ class PaymentServiceTest {
         assertEquals(200000, result.masterPayoutKopecks)    // full amount
     }
 
+    // --- getEarnings ---
+
+    @Test
+    fun `getEarnings sums captured payments for master`() {
+        val master = testMasterProfile().apply { platformFeePercent = java.math.BigDecimal("10.00") }
+        val service = testMasterService(master)
+        val booking1 = testBooking(master = master, service = service)
+        val booking2 = testBooking(master = master, service = service).also {
+            setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041"))
+        }
+
+        val payment1 = testPayment(booking = booking1, status = PaymentStatus.CAPTURED).apply {
+            platformFeeKopecks = 20000; masterPayoutKopecks = 180000
+        }
+        val payment2 = Payment(
+            booking = booking2,
+            amountKopecks = 100000,
+            status = PaymentStatus.CAPTURED,
+        ).apply {
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000061"))
+            platformFeeKopecks = 10000; masterPayoutKopecks = 90000
+        }
+
+        val from = Instant.parse("2025-06-01T00:00:00Z")
+        val to = Instant.parse("2025-06-02T00:00:00Z")
+
+        whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
+            .thenReturn(listOf(payment1, payment2))
+
+        val result = paymentService.getEarnings(masterId, from, to)
+
+        assertEquals(300000, result.totalKopecks)
+        assertEquals(3000, result.total)
+        assertEquals(30000, result.platformFeeKopecks)
+        assertEquals(300, result.platformFee)
+        assertEquals(270000, result.payoutKopecks)
+        assertEquals(2700, result.payout)
+        assertEquals(2, result.bookingsCount)
+    }
+
+    @Test
+    fun `getEarnings returns zeros when no payments`() {
+        val from = Instant.parse("2025-06-01T00:00:00Z")
+        val to = Instant.parse("2025-06-02T00:00:00Z")
+
+        whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
+            .thenReturn(emptyList())
+
+        val result = paymentService.getEarnings(masterId, from, to)
+
+        assertEquals(0, result.totalKopecks)
+        assertEquals(0, result.total)
+        assertEquals(0, result.bookingsCount)
+    }
+
     @Test
     fun `capturePayment saves fee to payment entity`() {
         val master = testMasterProfile().apply { platformFeePercent = BigDecimal("15.00") }

@@ -3,6 +3,7 @@ package com.qlee.payments
 import com.qlee.bookings.entity.Booking
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
+import com.qlee.payments.dto.EarningsDto
 import com.qlee.payments.dto.PaymentDto
 import com.qlee.payments.entity.Payment
 import com.qlee.payments.enums.PaymentStatus
@@ -74,5 +75,23 @@ class PaymentService(
 
     fun findByBookingId(bookingId: UUID): Payment? {
         return paymentRepository.findByBookingId(bookingId)
+    }
+
+    fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
+        val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(
+            masterId, PaymentStatus.CAPTURED, from, to,
+        )
+        val totalKopecks = payments.sumOf { it.amountKopecks }
+        val feeKopecks = payments.sumOf { it.platformFeeKopecks }
+        val payoutKopecks = payments.sumOf { it.masterPayoutKopecks }
+        return EarningsDto(
+            totalKopecks = totalKopecks,
+            total = totalKopecks / 100,
+            platformFeeKopecks = feeKopecks,
+            platformFee = feeKopecks / 100,
+            payoutKopecks = payoutKopecks,
+            payout = payoutKopecks / 100,
+            bookingsCount = payments.size,
+        )
     }
 }
