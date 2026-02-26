@@ -1,9 +1,11 @@
 package com.qlee.admin.dto
 
+import com.qlee.masters.entity.MasterProfile
 import com.qlee.users.entity.User
 import com.qlee.users.entity.UserAuthIdentity
 import com.qlee.users.enums.Role
 import com.qlee.users.enums.UserStatus
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 
@@ -14,6 +16,7 @@ data class AdminUserDto(
     val telegramChatId: Long?,
     val createdAt: Instant,
     val identifiers: List<IdentifierDto>,
+    val platformFeePercent: BigDecimal?,
 ) {
     data class IdentifierDto(
         val provider: String,
@@ -22,7 +25,7 @@ data class AdminUserDto(
     )
 
     companion object {
-        fun from(user: User, identities: List<UserAuthIdentity>) = AdminUserDto(
+        fun from(user: User, identities: List<UserAuthIdentity>, masterProfile: MasterProfile? = null) = AdminUserDto(
             id = user.id!!,
             role = user.role,
             status = user.status,
@@ -31,6 +34,7 @@ data class AdminUserDto(
             identifiers = identities.map {
                 IdentifierDto(it.provider.name, it.providerUserId, it.verified)
             },
+            platformFeePercent = masterProfile?.platformFeePercent,
         )
     }
 }
@@ -44,3 +48,4 @@ data class StatsDto(
 
 data class ChangeRoleDto(val role: Role)
 data class ChangeStatusDto(val status: UserStatus)
+data class ChangePlatformFeeDto(val platformFeePercent: BigDecimal)

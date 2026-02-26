@@ -6,6 +6,7 @@ import com.qlee.bookings.dto.BookingDto
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.common.exception.NotFoundException
+import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.response.ApiResponse
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
@@ -13,7 +14,9 @@ import com.qlee.users.repository.UserRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.http.ResponseEntity
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
+import java.math.BigDecimal
 import java.util.UUID
 
 @RestController
@@ -43,7 +46,8 @@ class AdminController(
         val users = userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
             .map { user ->
                 val identities = identityRepository.findAllByUserId(user.id!!)
-                AdminUserDto.from(user, identities)
+                val master = masterRepository.findByUserId(user.id!!)
+                AdminUserDto.from(user, identities, master)
             }
         return ResponseEntity.ok(ApiResponse.success(users))
     }
@@ -52,7 +56,8 @@ class AdminController(
     fun getUser(@PathVariable id: UUID): ResponseEntity<ApiResponse<AdminUserDto>> {
         val user = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
         val identities = identityRepository.findAllByUserId(id)
-        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(user, identities)))
+        val master = masterRepository.findByUserId(id)
+        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(user, identities, master)))
     }
 
     @PatchMapping("/users/{id}/role")
@@ -64,7 +69,8 @@ class AdminController(
         userRepository.updateRole(id, dto.role)
         val updated = userRepository.findById(id).get()
         val identities = identityRepository.findAllByUserId(id)
-        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(updated, identities)))
+        val master = masterRepository.findByUserId(id)
+        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(updated, identities, master)))
     }
 
     @PatchMapping("/users/{id}/status")
@@ -76,7 +82,26 @@ class AdminController(
         userRepository.updateStatus(id, dto.status)
         val updated = userRepository.findById(id).get()
         val identities = identityRepository.findAllByUserId(id)
-        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(updated, identities)))
+        val master = masterRepository.findByUserId(id)
+        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(updated, identities, master)))
+    }
+
+    @PatchMapping("/users/{id}/platform-fee")
+    @Transactional
+    fun changePlatformFee(
+        @PathVariable id: UUID,
+        @RequestBody dto: ChangePlatformFeeDto,
+    ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        val user = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val master = masterRepository.findByUserId(id)
+            ?: throw BusinessRuleException("User is not a master")
+        if (dto.platformFeePercent < BigDecimal.ZERO || dto.platformFeePercent > BigDecimal(100)) {
+            throw BusinessRuleException("Fee must be between 0 and 100")
+        }
+        master.platformFeePercent = dto.platformFeePercent
+        masterRepository.save(master)
+        val identities = identityRepository.findAllByUserId(id)
+        return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(user, identities, master)))
     }
 
     @GetMapping("/bookings")
