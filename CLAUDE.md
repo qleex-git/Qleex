@@ -33,6 +33,7 @@ docker-compose up -d
 | Flyway | 11.x (через Boot BOM) |
 | Jackson | 3.x (tools.jackson, через Boot BOM) |
 | jjwt | 0.12.6 |
+| nimbus-jose-jwt | 10.0.1 |
 
 ## Архитектура
 
@@ -45,7 +46,11 @@ docker-compose up -d
 | `common/response` | `ApiResponse<T>` — единая обёртка всех ответов `{ success, data?, message?, error? }` |
 | `common/exception` | `GlobalExceptionHandler`, `NotFoundException` (404), `BusinessRuleException` (409) |
 | `security/` | `JwtService`, `JwtAuthFilter`, `SecurityConfig` — stateless JWT-пайплайн |
-| `auth/` | OTP-флоу + Telegram initData auth: `AuthController`, `AuthService`, `OtpService`, `TelegramAuthService` |
+| `auth/` | `AuthController`, `AuthService`, `TelegramAuthService` — основной auth-модуль |
+| `auth/otp/` | `OtpCodeService`, `OtpCode`, `OtpCodeRepository`, `OtpType` — единый OTP-сервис (SHA-256 hash, rate limit) |
+| `auth/sender/` | `SmsSender`/`EmailSender` интерфейсы + `MockSmsSender`/`MockEmailSender` реализации |
+| `auth/telegram/` | `TelegramLoginService`, `TelegramLoginSession`, `TelegramLoginSessionRepository`, `TelegramLoginStatus` — deep-link auth |
+| `auth/oauth/` | `GoogleOAuthService`, `AppleOAuthService`, `OAuthProperties`, `OAuthProviderDisabledException` — OAuth (OFF по умолчанию) |
 | `users/` | `User`, `UserAuthIdentity`, `RefreshToken`, `TelegramLinkToken`, enum-ы, репозитории, `WhoamiController` |
 | `masters/` | Профили мастеров, услуги, расписание, портфолио: `MasterProfileService`, `MasterController` |
 | `bookings/` | Бронирования, статусы, слоты: `BookingService`, `BookingController` |
@@ -57,14 +62,36 @@ docker-compose up -d
 ### Auth-флоу
 
 **Phone OTP:**
-1. `POST /api/v1/auth/otp/request` — отправить OTP (MVP: заглушка, код всегда `"0000"`)
-2. `POST /api/v1/auth/otp/verify` — верифицировать OTP → при первом входе автосоздаётся `CLIENT` → возвращаются токены
+1. `POST /api/v1/auth/phone/request` — `{ phone }` → генерирует 6-значный OTP, отправляет через `SmsSender`
+2. `POST /api/v1/auth/phone/verify` — `{ phone, code, deviceId? }` → верифицирует OTP → при первом входе автосоздаётся `CLIENT` → возвращаются токены
+
+**Email OTP:**
+1. `POST /api/v1/auth/email/request` — `{ email }` → генерирует 6-значный OTP, отправляет через `EmailSender`
+2. `POST /api/v1/auth/email/verify` — `{ email, code, deviceId? }` → верифицирует OTP → токены
 
 **Telegram Mini App:**
-1. `POST /api/v1/auth/telegram` — принимает `initData` из `Telegram.WebApp.initData`, проверяет HMAC-SHA256 подпись с bot token → выдаёт токены
+1. `POST /api/v1/auth/telegram` — `{ initData }` из `Telegram.WebApp.initData`, проверяет HMAC-SHA256 подпись с bot token → выдаёт токены
+
+**Telegram Deep-Link:**
+1. `POST /api/v1/auth/telegram/intent` — создаёт сессию, возвращает `{ sessionToken, deepLink, expiresInSeconds }`. Пользователь переходит по `deepLink` → бот отправляет OTP-код в чат
+2. `POST /api/v1/auth/telegram/verify` — `{ sessionToken, code, deviceId? }` → верифицирует OTP → токены
+
+**Google/Apple OAuth (OFF по умолчанию):**
+1. `POST /api/v1/auth/google` — `{ idToken, deviceId? }` → проверяет Google ID token через JWKS → токены
+2. `POST /api/v1/auth/apple` — `{ idToken, deviceId? }` → проверяет Apple ID token через JWKS → токены
+- Включается через `app.auth.oauth.google.enabled: true` / `app.auth.oauth.apple.enabled: true`
+- При disabled → 403 `OAuthProviderDisabledException`
 
 **Общее:**
 - `POST /api/v1/auth/refresh` — ротация refresh-токена
+- Все auth-флоу используют общий `AuthService.findOrCreateUser(provider, providerUserId)` — ищет `UserAuthIdentity`, при отсутствии создаёт `User(CLIENT)` + identity
+- Все auth-флоу логируют через `AuditService` (OTP_REQUESTED, OTP_VERIFIED, OTP_VERIFY_FAILED, TELEGRAM_LOGIN_*, OAUTH_LOGIN, OAUTH_PROVIDER_DISABLED)
+
+**OTP-сервис (`OtpCodeService`):**
+- Коды 6-значные, хранятся как SHA-256 хэш в таблице `otp_codes`
+- TTL: 5 мин, макс. попыток: 5, rate limit: 3 запроса за 10 мин на identifier+type
+- Единый для PHONE, EMAIL, TELEGRAM_LOGIN (enum `OtpType`)
+- Конфигурация: `app.auth.otp.*` в `application.yml`
 
 Access token: JWT с `role` claim, живёт 15 мин. Refresh token: случайный UUID, хранится в БД как SHA-256 хэш, живёт 30 дней.
 
@@ -124,7 +151,7 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 ### Telegram Bot
 
 - **Long polling** — daemon thread стартует через `ApplicationRunner` при запуске приложения
-- **`/start`** — автоматически привязывает `telegram_chat_id` к пользователю если он входил через Telegram; для phone-auth пользователей — через deeplink-токен `/start link_<token>`
+- **`/start`** — автоматически привязывает `telegram_chat_id` к пользователю если он входил через Telegram; для phone-auth пользователей — через deeplink-токен `/start link_<token>`; для deep-link auth — `/start login_<sessionToken>` (отправляет OTP-код в чат)
 - **Уведомления** (`NotificationService`):
   - Мастеру: новая запись
   - Клиенту: запись подтверждена / отменена мастером
@@ -143,6 +170,10 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 | `V2__masters.sql` | `master_profiles`, `master_services`, `master_schedules`, `master_portfolio_photos` |
 | `V3__bookings.sql` | `bookings` + `EXCLUDE USING GIST` (btree_gist) против двойной записи |
 | `V4__telegram_chat.sql` | `users.telegram_chat_id`, `telegram_link_tokens` |
+| `V5__analytics.sql` | `analytics_events` |
+| `V6__user_name.sql` | `users.name` |
+| `V7__cancellation_policy.sql` | cancellation policy, late cancellation tracking |
+| `V8__auth_otp_and_telegram_login.sql` | `otp_codes`, `telegram_login_sessions` |
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 
@@ -159,6 +190,9 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 | `DATABASE_PASSWORD` | Пароль БД |
 | `JWT_SECRET` | Секрет для подписи JWT (мин. 32 символа) |
 | `TELEGRAM_BOT_TOKEN` | Токен бота (валидация initData + отправка уведомлений) |
+| `TELEGRAM_BOT_USERNAME` | Username бота без @ (дефолт: `QleeBot`) — для deep-link URL |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID (требуется если `app.auth.oauth.google.enabled: true`) |
+| `APPLE_CLIENT_ID` | Apple OAuth client ID (требуется если `app.auth.oauth.apple.enabled: true`) |
 
 ### OpenAPI / Swagger
 
