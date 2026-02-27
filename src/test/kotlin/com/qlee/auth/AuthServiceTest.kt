@@ -24,6 +24,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
 import java.time.Instant
 
@@ -41,6 +43,7 @@ class AuthServiceTest {
 
     private lateinit var authService: AuthService
 
+    private val meterRegistry = SimpleMeterRegistry()
     private val refreshTokenExpiration = 2_592_000_000L
 
     @BeforeEach
@@ -54,6 +57,7 @@ class AuthServiceTest {
             userRepository,
             userAuthIdentityRepository,
             refreshTokenRepository,
+            meterRegistry,
             refreshTokenExpiration,
         )
     }

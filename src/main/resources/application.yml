@@ -52,6 +52,11 @@ springdoc:
   paths-to-match: /api/**
   packages-to-scan: com.qlee
 
+sentry:
+  dsn: ${SENTRY_DSN:}
+  traces-sample-rate: 1.0
+  environment: ${SPRING_PROFILES_ACTIVE:local}
+
 app:
   jwt:
     secret: ${JWT_SECRET:qleeDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}

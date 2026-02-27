@@ -27,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.mockito.Mockito.lenient
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +48,7 @@ class BookingServiceTest {
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var subscriptionService: SubscriptionService
 
+    private val meterRegistry = SimpleMeterRegistry()
     private lateinit var bookingService: BookingService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -102,6 +105,7 @@ class BookingServiceTest {
             outboxService,
             paymentService,
             subscriptionService,
+            meterRegistry,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(paymentService.initiatePayment(any())).thenReturn(mock())

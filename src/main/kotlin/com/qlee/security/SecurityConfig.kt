@@ -21,6 +21,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 class SecurityConfig(
     private val jwtAuthFilter: JwtAuthFilter,
     private val rateLimitFilter: RateLimitFilter,
+    private val correlationIdFilter: CorrelationIdFilter,
 ) {
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
@@ -68,6 +69,7 @@ class SecurityConfig(
             }
             .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter::class.java)
             .addFilterBefore(jwtAuthFilter, RateLimitFilter::class.java)
+            .addFilterBefore(correlationIdFilter, JwtAuthFilter::class.java)
             .build()
 
     @Bean

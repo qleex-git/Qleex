@@ -18,6 +18,7 @@ import com.qlee.users.enums.Role
 import com.qlee.users.repository.RefreshTokenRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
@@ -38,11 +39,13 @@ class AuthService(
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val meterRegistry: MeterRegistry,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
 ) {
     fun requestPhoneOtp(phone: String) {
         val code = otpCodeService.generate(phone, OtpType.PHONE)
         smsSender.sendSms(phone, "Qlee: код $code")
+        meterRegistry.counter("otp.requests", "type", "PHONE").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"PHONE","identifier":"$phone"}""")
     }
 
@@ -54,6 +57,7 @@ class AuthService(
         }
 
         val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone)
+        meterRegistry.counter("auth.logins", "provider", "PHONE").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"PHONE"}""")
 
         val rawRefreshToken = generateRawToken()
@@ -69,6 +73,7 @@ class AuthService(
     fun requestEmailOtp(email: String) {
         val code = otpCodeService.generate(email, OtpType.EMAIL)
         emailSender.sendEmail(email, "Qlee: код для входа", "Ваш код: $code")
+        meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"EMAIL","identifier":"$email"}""")
     }
 
@@ -80,6 +85,7 @@ class AuthService(
         }
 
         val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email)
+        meterRegistry.counter("auth.logins", "provider", "EMAIL").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"EMAIL"}""")
 
         val rawRefreshToken = generateRawToken()

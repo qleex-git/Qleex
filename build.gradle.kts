@@ -46,6 +46,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")
 
+    // Structured logging (JSON)
+    implementation("net.logstash.logback:logstash-logback-encoder:8.0")
+
+    // Error tracking (opt-in via SENTRY_DSN env var)
+    implementation("io.sentry:sentry-spring-boot-starter-jakarta:8.13.0")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

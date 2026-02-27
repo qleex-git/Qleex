@@ -18,6 +18,7 @@ import com.qlee.payments.enums.PaymentStatus
 import com.qlee.subscriptions.SubscriptionService
 import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -36,6 +37,7 @@ class BookingService(
     private val outboxService: OutboxService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
+    private val meterRegistry: MeterRegistry,
 ) {
     companion object {
         const val MAX_LATE_CANCELLATIONS = 3
@@ -79,6 +81,7 @@ class BookingService(
         paymentService.initiatePayment(booking)
 
         outboxService.publish("BOOKING", booking.id!!, "BOOKING_CREATED", booking.toNotificationData())
+        meterRegistry.counter("bookings.created").increment()
 
         return toDto(booking)
     }
@@ -132,6 +135,7 @@ class BookingService(
         }
 
         outboxService.publish("BOOKING", booking.id!!, "BOOKING_CANCELLED", booking.toNotificationData())
+        meterRegistry.counter("bookings.cancelled").increment()
 
         return toDto(booking)
     }

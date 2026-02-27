@@ -2,10 +2,11 @@ package com.qlee.common.outbox
 
 import com.qlee.bot.NotificationService
 import com.qlee.bot.dto.BookingNotificationData
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
@@ -20,7 +21,13 @@ class OutboxProcessorTest {
     @Mock lateinit var notificationService: NotificationService
     @Mock lateinit var objectMapper: ObjectMapper
 
-    @InjectMocks lateinit var outboxProcessor: OutboxProcessor
+    private val meterRegistry = SimpleMeterRegistry()
+    private lateinit var outboxProcessor: OutboxProcessor
+
+    @BeforeEach
+    fun setUp() {
+        outboxProcessor = OutboxProcessor(outboxRepository, notificationService, objectMapper, meterRegistry)
+    }
 
     private fun testEvent(eventType: String, id: UUID = UUID.randomUUID()): OutboxEvent {
         val event = OutboxEvent(

@@ -2,6 +2,7 @@ package com.qlee.common.outbox
 
 import com.qlee.bot.NotificationService
 import com.qlee.bot.dto.BookingNotificationData
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -14,6 +15,7 @@ class OutboxProcessor(
     private val outboxRepository: OutboxRepository,
     private val notificationService: NotificationService,
     private val objectMapper: ObjectMapper,
+    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(OutboxProcessor::class.java)
 
@@ -38,8 +40,10 @@ class OutboxProcessor(
                 }
                 event.processedAt = Instant.now()
                 outboxRepository.save(event)
+                meterRegistry.counter("outbox.processed").increment()
             } catch (e: Exception) {
                 log.error("Failed to process outbox event {}: {}", event.id, e.message)
+                meterRegistry.counter("outbox.failed").increment()
             }
         }
     }
