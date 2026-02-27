@@ -2,8 +2,8 @@
 
 [![Backend CI](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml)
 
-Kotlin + Spring Boot 4 backend для платформы записи к бьюти-мастерам.
-Обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
+Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
+API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
 
 ---
 
@@ -15,9 +15,15 @@ Kotlin + Spring Boot 4 backend для платформы записи к бью�
 | Spring Boot | 4.0.3 |
 | Spring Framework | 7.0.5 |
 | PostgreSQL | 18 (порт 5433 в Docker) |
+| Redis | 7 |
 | Flyway | 11.x |
+| Jackson | 3.x |
 | jjwt | 0.12.6 |
+| nimbus-jose-jwt | 10.0.1 |
+| Bucket4j | 8.14.0 |
 | springdoc-openapi | 3.0.1 |
+| Sentry | 8.13.0 |
+| Testcontainers | 2.0.3 |
 
 ---
 
@@ -25,17 +31,18 @@ Kotlin + Spring Boot 4 backend для платформы записи к бью�
 
 ### 1. Требования
 
-- JDK 23+ (проект собирается под JVM 23, JDK 25 работает)
+- JDK 23+ (JVM target 23, JDK 25 работает)
 - Docker + Docker Compose
 - (опционально) Telegram Bot Token
 
-### 2. Запуск базы данных
+### 2. Запуск инфраструктуры
 
 ```bash
 docker-compose up -d
 ```
 
-PostgreSQL поднимается на `localhost:5433`, база `qlee`, пользователь `qlee`, пароль `qlee`.
+PostgreSQL на `localhost:5433`, Redis на `localhost:6379`.
+База `qlee`, пользователь `qlee`, пароль `qlee`.
 
 ### 3. Запуск приложения
 
@@ -44,13 +51,22 @@ PostgreSQL поднимается на `localhost:5433`, база `qlee`, пол
 ```
 
 Приложение стартует на `http://localhost:8080`.
-Flyway автоматически применяет миграции V1–V4 при старте.
+Flyway автоматически применяет миграции V1–V17 при старте.
 
-### 4. Сборка
+### 4. Сборка и тесты
 
 ```bash
-./gradlew build
-./gradlew build -x test   # без тестов
+./gradlew build              # сборка + тесты
+./gradlew build -x test      # без тестов
+./gradlew test               # unit тесты (306 тестов)
+./gradlew integrationTest    # integration тесты (22 теста, требует Docker)
+```
+
+### 5. Docker (полный стек)
+
+```bash
+docker compose --profile full up -d        # backend + frontend + postgres + redis
+docker compose --profile monitoring up -d  # + prometheus + grafana
 ```
 
 ---
@@ -62,79 +78,127 @@ Flyway автоматически применяет миграции V1–V4 п
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5433/qlee` | JDBC URL |
 | `DATABASE_USERNAME` | `qlee` | Пользователь БД |
 | `DATABASE_PASSWORD` | `qlee` | Пароль БД |
-| `JWT_SECRET` | (встроенный дев-секрет) | Секрет для подписи JWT, минимум 32 символа |
-| `TELEGRAM_BOT_TOKEN` | — | Токен бота (для auth + уведомлений) |
-| `TELEGRAM_MINI_APP_URL` | — | URL Mini App вида `https://t.me/<bot>/<app>` |
-
----
-
-## OpenAPI / Swagger UI
-
-Доступен при запущенном приложении:
-
-| URL | Описание |
-|---|---|
-| `http://localhost:8080/swagger-ui.html` | Интерактивная документация |
-| `http://localhost:8080/v3/api-docs` | JSON-схема для генерации клиентов |
-
-Фронтенд генерирует TypeScript-типы: `npm run gen:api` в репозитории `qlee-web`.
+| `REDIS_HOST` | `localhost` | Хост Redis |
+| `REDIS_PORT` | `6379` | Порт Redis |
+| `JWT_SECRET` | (дев-секрет) | Секрет для подписи JWT, минимум 32 символа |
+| `TELEGRAM_BOT_TOKEN` | — | Токен бота (auth + уведомления) |
+| `TELEGRAM_BOT_USERNAME` | `QleeBot` | Username бота без @ |
+| `TELEGRAM_MINI_APP_URL` | — | URL Mini App |
+| `GOOGLE_CLIENT_ID` | — | Google OAuth client ID |
+| `APPLE_CLIENT_ID` | — | Apple OAuth client ID |
+| `SENTRY_DSN` | — | Sentry DSN (опционально) |
+| `TURNSTILE_ENABLED` | `false` | Cloudflare Turnstile CAPTCHA |
+| `TURNSTILE_SECRET_KEY` | — | Turnstile secret key |
 
 ---
 
 ## API
 
-### Публичные (без токена)
+### Auth (публичные)
 
 ```
-POST /api/v1/auth/otp/request          # Запросить OTP { identifier: string }
-POST /api/v1/auth/otp/verify           # Подтвердить OTP { identifier, code } → токены
-POST /api/v1/auth/telegram             # Войти через Telegram Mini App { initData }
-POST /api/v1/auth/refresh              # Обновить access token { refreshToken }
-
-GET  /api/v1/public/masters            # Список мастеров (?city=)
-GET  /api/v1/public/masters/{id}       # Профиль мастера
-GET  /api/v1/public/masters/{id}/slots # Свободные слоты (?date=&serviceId=)
+POST /api/v1/auth/phone/request          # OTP на телефон { phone }
+POST /api/v1/auth/phone/verify           # Проверка OTP { phone, code, deviceId? } → токены
+POST /api/v1/auth/email/request          # OTP на email { email }
+POST /api/v1/auth/email/verify           # Проверка OTP { email, code, deviceId? } → токены
+POST /api/v1/auth/telegram               # Telegram Mini App { initData } → токены
+POST /api/v1/auth/telegram/intent        # Deep-link сессия → { sessionToken, deepLink }
+POST /api/v1/auth/telegram/verify        # Deep-link OTP { sessionToken, code } → токены
+POST /api/v1/auth/google                 # Google OAuth { idToken } → токены (OFF по умолчанию)
+POST /api/v1/auth/apple                  # Apple OAuth { idToken } → токены (OFF по умолчанию)
+POST /api/v1/auth/refresh                # Ротация refresh token { refreshToken }
 ```
 
-### Для авторизованных (Bearer токен)
+### Публичные
 
 ```
-GET    /api/v1/app/me                           # Текущий пользователь (phone, email, role, status...)
+GET  /api/v1/public/masters              # Мастера (?city=&q=&sort=&featured=)
+GET  /api/v1/public/masters/{id}         # Профиль мастера
+GET  /api/v1/public/masters/{id}/slots   # Слоты (?date=&serviceId=)
+GET  /api/v1/public/masters/{id}/reviews # Отзывы
+GET  /api/v1/public/salons/{id}          # Салон
+```
 
-GET    /api/v1/app/masters/me                   # Мой профиль мастера
-POST   /api/v1/app/masters/me                   # Создать профиль мастера
-PUT    /api/v1/app/masters/me                   # Обновить профиль
-POST   /api/v1/app/masters/me/services          # Добавить услугу
-PUT    /api/v1/app/masters/me/services/{id}     # Обновить услугу
-DELETE /api/v1/app/masters/me/services/{id}     # Удалить услугу (soft)
-PUT    /api/v1/app/masters/me/schedule          # Обновить расписание целиком
-POST   /api/v1/app/masters/me/portfolio         # Добавить фото
-DELETE /api/v1/app/masters/me/portfolio/{id}    # Удалить фото
+### Авторизованные (Bearer token)
 
-POST   /api/v1/app/bookings                     # Создать запись
-GET    /api/v1/app/bookings                     # Мои записи (CLIENT или MASTER)
-GET    /api/v1/app/bookings/{id}                # Запись по ID
-DELETE /api/v1/app/bookings/{id}                # Отменить (клиент)
-POST   /api/v1/app/bookings/{id}/confirm        # Подтвердить (мастер)
-POST   /api/v1/app/bookings/{id}/cancel         # Отменить (мастер)
-POST   /api/v1/app/bookings/{id}/complete       # Завершить (мастер)
-POST   /api/v1/app/bookings/{id}/no-show        # Клиент не пришёл (мастер)
+```
+GET    /api/v1/app/me                              # Текущий пользователь
+PUT    /api/v1/app/me                              # Обновить профиль
+
+POST   /api/v1/app/masters/me                      # Создать профиль мастера
+PUT    /api/v1/app/masters/me                      # Обновить профиль
+GET    /api/v1/app/masters/me                      # Свой профиль
+POST   /api/v1/app/masters/me/services             # Добавить услугу
+PUT    /api/v1/app/masters/me/services/{id}        # Обновить услугу
+DELETE /api/v1/app/masters/me/services/{id}        # Скрыть услугу (soft delete)
+PUT    /api/v1/app/masters/me/schedule             # Заменить расписание
+POST   /api/v1/app/masters/me/portfolio            # Добавить фото (max 20)
+DELETE /api/v1/app/masters/me/portfolio/{id}       # Удалить фото
+GET    /api/v1/app/masters/me/earnings             # Доходы (?from=&to=)
+
+POST   /api/v1/app/bookings                        # Создать запись
+GET    /api/v1/app/bookings                        # Мои записи
+GET    /api/v1/app/bookings/{id}                   # Запись по ID
+DELETE /api/v1/app/bookings/{id}                   # Отменить (клиент)
+POST   /api/v1/app/bookings/{id}/confirm           # Подтвердить (мастер)
+POST   /api/v1/app/bookings/{id}/cancel            # Отменить (мастер)
+POST   /api/v1/app/bookings/{id}/complete          # Завершить (мастер)
+POST   /api/v1/app/bookings/{id}/no-show           # Неявка (мастер)
+
+POST   /api/v1/app/reviews                         # Оставить отзыв
+
+GET    /api/v1/app/salons/me                       # Свой салон
+POST   /api/v1/app/salons/me                       # Создать салон
+PUT    /api/v1/app/salons/me                       # Обновить салон
+POST   /api/v1/app/salons/me/masters/{userId}      # Добавить мастера
+DELETE /api/v1/app/salons/me/masters/{userId}      # Убрать мастера
 ```
 
 ### Admin / Support
 
 ```
-GET    /api/v1/admin/stats
-GET    /api/v1/admin/users
-GET    /api/v1/admin/users/{id}
-PATCH  /api/v1/admin/users/{id}/role
-PATCH  /api/v1/admin/users/{id}/status    # ACTIVE | SUSPENDED | BANNED
-GET    /api/v1/admin/bookings
-GET    /api/v1/admin/audit
+GET    /api/v1/admin/stats                         # Статистика платформы
+GET    /api/v1/admin/users                         # Пользователи
+GET    /api/v1/admin/users/{id}                    # Детали пользователя
+PATCH  /api/v1/admin/users/{id}/role               # Изменить роль
+PATCH  /api/v1/admin/users/{id}/status             # ACTIVE | SUSPENDED | BANNED
+GET    /api/v1/admin/bookings                      # Все записи
+GET    /api/v1/admin/audit                         # Аудит лог
+PATCH  /api/v1/admin/masters/{id}/featured         # Рекомендуемый мастер
+GET    /api/v1/admin/analytics/*                   # Аналитика (overview, bookings, users, masters, services, funnel, realtime)
 
-GET    /api/v1/support/bookings
-GET    /api/v1/support/users
+GET    /api/v1/support/bookings                    # Записи (чтение)
+GET    /api/v1/support/users                       # Пользователи (чтение)
 ```
+
+### Формат ответа
+
+```json
+{
+  "success": true,
+  "data": { ... },
+  "message": null,
+  "error": null,
+  "errorCode": null
+}
+```
+
+Ошибки содержат machine-readable `errorCode`:
+`VALIDATION_ERROR`, `NOT_FOUND`, `BUSINESS_RULE`, `UNAUTHORIZED`, `FORBIDDEN`,
+`RATE_LIMITED`, `OTP_EXPIRED`, `OTP_MAX_ATTEMPTS`, `OTP_RATE_LIMITED`,
+`OAUTH_PROVIDER_DISABLED`, `INTERNAL_ERROR`.
+
+### RBAC
+
+| Префикс | Доступ |
+|---|---|
+| `/api/v1/auth/**` | Публичный |
+| `/api/v1/public/**` | Публичный |
+| `/api/v1/app/**` | CLIENT, MASTER |
+| `/api/v1/support/**` | SUPPORT, ADMIN |
+| `/api/v1/admin/**` | ADMIN |
+
+Роли: `CLIENT`, `MASTER`, `ADMIN`, `SUPPORT`.
 
 ---
 
@@ -142,18 +206,31 @@ GET    /api/v1/support/users
 
 ```
 com/qlee/
-├── auth/          — OTP и Telegram Mini App авторизация
-├── users/         — User, RefreshToken, TelegramLinkToken, WhoamiController
-├── masters/       — Профили, услуги, расписание, портфолио мастеров
-├── bookings/      — Записи, статусы, слоты
-├── bot/           — Telegram Bot: long polling, уведомления, напоминания
-│   └── dto/       — BookingNotificationData (immutable snapshot для @Async)
-├── config/        — AsyncConfig (@EnableAsync)
-├── security/      — JWT фильтр и конфигурация Spring Security
-├── audit/         — Append-only лог действий
-├── admin/         — ADMIN эндпоинты
-├── support/       — SUPPORT/ADMIN эндпоинты
-└── common/        — ApiResponse, GlobalExceptionHandler
+├── admin/           — ADMIN эндпоинты, toggle featured
+├── analytics/       — Трекинг событий, агрегация, аналитика
+├── audit/           — Append-only лог действий
+├── auth/            — Auth контроллер и сервис
+│   ├── dto/         — DTO для всех auth-флоу
+│   ├── oauth/       — Google/Apple OAuth (JWKS-верификация)
+│   ├── otp/         — OTP-сервис (SHA-256, rate limit, TTL)
+│   ├── sender/      — SmsSender/EmailSender + Mock-реализации
+│   └── telegram/    — Telegram Deep-Link auth
+├── bookings/        — Бронирования, статусы, слоты
+├── bot/             — Telegram Bot: polling, уведомления, напоминания, auto no-show
+├── common/
+│   ├── config/      — CacheConfig (Redis)
+│   ├── exception/   — GlobalExceptionHandler, NotFoundException, BusinessRuleException
+│   ├── outbox/      — Transactional outbox + domain events + handler registry
+│   └── response/    — ApiResponse<T>, ErrorCode
+├── config/          — AsyncConfig, FlywayConfig, OpenApiConfig
+├── masters/         — Профили, услуги, расписание, портфолио, поиск
+├── payments/        — Платежи (stub-провайдер)
+├── reviews/         — Отзывы с рейтингом
+├── salons/          — Салоны (создание, управление мастерами)
+├── security/        — JWT, CORS, rate limiting, Turnstile, correlation ID
+├── subscriptions/   — Подписки (FREE/PREMIUM), auto-confirm
+├── support/         — SUPPORT эндпоинты
+└── users/           — User, UserAuthIdentity, RefreshToken, WhoamiController
 ```
 
 ---
@@ -164,44 +241,60 @@ com/qlee/
 |---|---|
 | `V1__init_schema.sql` | users, user_auth_identities, refresh_tokens, audit_events |
 | `V2__masters.sql` | master_profiles, master_services, master_schedules, master_portfolio_photos |
-| `V3__bookings.sql` | bookings с GIST-индексом против двойного бронирования |
-| `V4__telegram_chat.sql` | telegram_chat_id в users, telegram_link_tokens |
+| `V3__bookings.sql` | bookings + GIST-индекс против двойного бронирования |
+| `V4__telegram_chat.sql` | telegram_chat_id, telegram_link_tokens |
+| `V5__analytics.sql` | analytics_events |
+| `V6__user_name.sql` | users.name |
+| `V7__cancellation_policy.sql` | cancellation policy, late cancellation tracking |
+| `V8__auth_otp_and_telegram_login.sql` | otp_codes, telegram_login_sessions |
+| `V9__reviews.sql` | reviews |
+| `V10__payments.sql` | payments |
+| `V11__master_timezone.sql` | master_profiles.timezone |
+| `V12__outbox_events.sql` | outbox_events (transactional outbox) |
+| `V13__performance_indexes.sql` | B-tree индексы для hot queries |
+| `V14__platform_fee.sql` | platform_fee_percent, earnings |
+| `V15__subscriptions.sql` | subscription_plans, subscriptions |
+| `V16__salons.sql` | salons, master_profiles.salon_id |
+| `V17__search_discovery.sql` | pg_trgm + GIN индексы, is_featured |
 
 ---
 
-## Соглашения по API
+## Ключевые фичи
 
-| Аспект | Правило |
-|---|---|
-| Цены | В БД — копейки (`price_kopecks`), в API — рубли (`price: Int`) |
-| Услуги | Entity: поле `name`; DTO/API: поле `title` |
-| Сводка мастера | Возвращает `services[]` + `bio` |
-| Расписание | Поле `schedule` (не `schedules`) |
-| Статусы брони | `PENDING → CONFIRMED → COMPLETED / NO_SHOW`, `PENDING/CONFIRMED → CANCELLED` |
-| Статусы пользователя | `ACTIVE`, `SUSPENDED`, `BANNED` |
-| OTP поле | `identifier` (принимает телефон, в будущем email) |
-| Boolean поля | `isActive` сериализуется Jackson как `active` |
-
----
-
-## Производительность
-
-- **Virtual threads** включены (`spring.threads.virtual.enabled: true`) — Project Loom
-- **HikariCP**: max-pool-size 20, min-idle 5
-- **@Async уведомления**: `NotificationService` и `AuditService` работают на виртуальных потоках, не блокируя request-поток
-- **BookingNotificationData**: immutable DTO-снимок — передаётся в `@Async` методы вместо JPA-entity, чтобы избежать `LazyInitializationException`
+- **Virtual threads** (Project Loom) — `spring.threads.virtual.enabled: true`
+- **Transactional outbox** — надёжная доставка событий (уведомления, domain events)
+- **Domain events** — типизированные события с handler registry
+- **Full-text search** — pg_trgm + ILIKE fuzzy search с сортировкой (rating/popular/newest)
+- **Rate limiting** — Bucket4j по IP (OTP, verify, auth, default)
+- **Refresh token rotation** — reuse detection через Redis
+- **Device binding** — deviceId привязка refresh token
+- **OWASP dependency check** — в CI
+- **Observability** — Prometheus metrics, structured JSON logging, correlation ID, Sentry
 
 ---
 
 ## Telegram Bot
 
-При нажатии `/start` бот отправляет кнопку "Открыть Qlee" (если задан `TELEGRAM_MINI_APP_URL`).
-Пользователь открывает Mini App → фронтенд получает `initData` → отправляет на `POST /api/v1/auth/telegram` → пользователь залогинен.
+- **Long polling** — daemon thread, стартует при запуске
+- **Уведомления**: новая запись (мастеру), подтверждение/отмена (клиенту/мастеру), напоминания (24ч и 1ч)
+- **Deep-link auth**: `/start login_<token>` → OTP в чат
+- **Link account**: `/start link_<token>` → привязка Telegram к аккаунту
+- **Auto no-show**: автоматическая отметка неявки
+- Если `TELEGRAM_BOT_TOKEN` не задан — polling отключается
 
-Уведомления отправляются автоматически при:
-- создании записи (мастеру)
-- подтверждении записи (клиенту)
-- отмене записи (второй стороне)
-- за 24 часа и за 1 час до записи (обоим)
+---
 
-Если `TELEGRAM_BOT_TOKEN` не задан — polling и уведомления отключаются автоматически.
+## OpenAPI / Swagger UI
+
+| URL | Описание |
+|---|---|
+| `http://localhost:8080/swagger-ui.html` | Интерактивная документация |
+| `http://localhost:8080/v3/api-docs` | JSON-схема для генерации клиентов |
+
+---
+
+## Тесты
+
+- **306 unit тестов** (Mockito + MockMvc)
+- **22 integration теста** (Testcontainers: PostgreSQL 18 + Redis 7)
+- CI: GitHub Actions (JDK 23, PostgreSQL 18, Redis 7)
