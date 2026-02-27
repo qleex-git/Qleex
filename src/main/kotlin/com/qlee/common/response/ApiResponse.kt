@@ -5,6 +5,7 @@ data class ApiResponse<T>(
     val data: T? = null,
     val message: String? = null,
     val error: String? = null,
+    val errorCode: String? = null,
 ) {
     companion object {
         fun <T> success(data: T, message: String? = null) = ApiResponse(
@@ -13,9 +14,10 @@ data class ApiResponse<T>(
             message = message,
         )
 
-        fun error(error: String) = ApiResponse<Nothing>(
+        fun error(error: String, errorCode: ErrorCode? = null) = ApiResponse<Nothing>(
             success = false,
             error = error,
+            errorCode = errorCode?.name,
         )
     }
 }

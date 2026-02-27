@@ -31,7 +31,7 @@ class RateLimitFilter : OncePerRequestFilter() {
         } else {
             response.status = 429
             response.contentType = MediaType.APPLICATION_JSON_VALUE
-            response.writer.write("""{"success":false,"data":null,"message":null,"error":"Too many requests"}""")
+            response.writer.write("""{"success":false,"data":null,"message":null,"error":"Too many requests","errorCode":"RATE_LIMITED"}""")
         }
     }
 

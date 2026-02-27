@@ -2,6 +2,7 @@ package com.qlee.common.exception
 
 import com.qlee.auth.oauth.OAuthProviderDisabledException
 import com.qlee.common.response.ApiResponse
+import com.qlee.common.response.ErrorCode
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -20,7 +21,7 @@ class GlobalExceptionHandler {
     fun handleBadCredentials(ex: BadCredentialsException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity
             .status(HttpStatus.UNAUTHORIZED)
-            .body(ApiResponse.error(ex.message ?: "Authentication failed"))
+            .body(ApiResponse.error(ex.message ?: "Authentication failed", ErrorCode.UNAUTHORIZED))
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleValidationErrors(ex: MethodArgumentNotValidException): ResponseEntity<ApiResponse<Nothing>> {
@@ -30,32 +31,32 @@ class GlobalExceptionHandler {
         }
         return ResponseEntity
             .status(HttpStatus.BAD_REQUEST)
-            .body(ApiResponse.error(errors))
+            .body(ApiResponse.error(errors, ErrorCode.VALIDATION_ERROR))
     }
 
     @ExceptionHandler(NotFoundException::class)
     fun handleNotFound(ex: NotFoundException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity
             .status(HttpStatus.NOT_FOUND)
-            .body(ApiResponse.error(ex.message ?: "Not found"))
+            .body(ApiResponse.error(ex.message ?: "Not found", ex.errorCode))
 
     @ExceptionHandler(BusinessRuleException::class)
     fun handleBusinessRule(ex: BusinessRuleException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity
             .status(HttpStatus.CONFLICT)
-            .body(ApiResponse.error(ex.message ?: "Business rule violation"))
+            .body(ApiResponse.error(ex.message ?: "Business rule violation", ex.errorCode))
 
     @ExceptionHandler(OAuthProviderDisabledException::class)
     fun handleOAuthDisabled(ex: OAuthProviderDisabledException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity
             .status(HttpStatus.FORBIDDEN)
-            .body(ApiResponse.error(ex.message ?: "OAuth provider disabled"))
+            .body(ApiResponse.error(ex.message ?: "OAuth provider disabled", ex.errorCode))
 
     @ExceptionHandler(Exception::class)
     fun handleGeneral(ex: Exception): ResponseEntity<ApiResponse<Nothing>> {
         log.error("Unhandled exception", ex)
         return ResponseEntity
             .status(HttpStatus.INTERNAL_SERVER_ERROR)
-            .body(ApiResponse.error("Internal server error"))
+            .body(ApiResponse.error("Internal server error", ErrorCode.INTERNAL_ERROR))
     }
 }

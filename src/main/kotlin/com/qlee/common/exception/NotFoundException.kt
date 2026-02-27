@@ -1,3 +1,8 @@
 package com.qlee.common.exception
 
-class NotFoundException(message: String) : RuntimeException(message)
+import com.qlee.common.response.ErrorCode
+
+class NotFoundException(
+    message: String,
+    val errorCode: ErrorCode = ErrorCode.NOT_FOUND,
+) : RuntimeException(message)

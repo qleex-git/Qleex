@@ -4,6 +4,7 @@ import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.GlobalExceptionHandler
 import com.qlee.common.exception.NotFoundException
 import com.qlee.common.response.ApiResponse
+import com.qlee.common.response.ErrorCode
 import com.qlee.security.JwtAuthFilter
 import com.qlee.security.JwtService
 import jakarta.validation.Valid
@@ -38,6 +39,9 @@ class ErrorStubController {
     @GetMapping("/business-rule")
     fun businessRule(): Nothing = throw BusinessRuleException("Rule violated")
 
+    @GetMapping("/business-rule-custom")
+    fun businessRuleCustom(): Nothing = throw BusinessRuleException("OTP expired", ErrorCode.OTP_EXPIRED)
+
     @GetMapping("/bad-credentials")
     fun badCredentials(): Nothing = throw BadCredentialsException("Invalid token")
 
@@ -60,39 +64,52 @@ class GlobalExceptionHandlerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @Test
-    fun `NotFoundException returns 404`() {
+    fun `NotFoundException returns 404 with NOT_FOUND errorCode`() {
         mockMvc.perform(get("/test-errors/not-found"))
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("Entity not found"))
+            .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"))
     }
 
     @Test
-    fun `BusinessRuleException returns 409`() {
+    fun `BusinessRuleException returns 409 with BUSINESS_RULE errorCode`() {
         mockMvc.perform(get("/test-errors/business-rule"))
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("Rule violated"))
+            .andExpect(jsonPath("$.errorCode").value("BUSINESS_RULE"))
     }
 
     @Test
-    fun `BadCredentialsException returns 401`() {
+    fun `BusinessRuleException with custom errorCode returns that code`() {
+        mockMvc.perform(get("/test-errors/business-rule-custom"))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error").value("OTP expired"))
+            .andExpect(jsonPath("$.errorCode").value("OTP_EXPIRED"))
+    }
+
+    @Test
+    fun `BadCredentialsException returns 401 with UNAUTHORIZED errorCode`() {
         mockMvc.perform(get("/test-errors/bad-credentials"))
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("Invalid token"))
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
     }
 
     @Test
-    fun `Generic exception returns 500`() {
+    fun `Generic exception returns 500 with INTERNAL_ERROR errorCode`() {
         mockMvc.perform(get("/test-errors/generic"))
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("Internal server error"))
+            .andExpect(jsonPath("$.errorCode").value("INTERNAL_ERROR"))
     }
 
     @Test
-    fun `Validation error returns 400 with field details`() {
+    fun `Validation error returns 400 with VALIDATION_ERROR errorCode`() {
         mockMvc.perform(
             post("/test-errors/validation")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -101,5 +118,6 @@ class GlobalExceptionHandlerTest {
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").exists())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
     }
 }

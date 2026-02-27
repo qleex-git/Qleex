@@ -1,0 +1,15 @@
+package com.qlee.common.response
+
+enum class ErrorCode {
+    VALIDATION_ERROR,
+    NOT_FOUND,
+    BUSINESS_RULE,
+    UNAUTHORIZED,
+    FORBIDDEN,
+    RATE_LIMITED,
+    OTP_EXPIRED,
+    OTP_MAX_ATTEMPTS,
+    OTP_RATE_LIMITED,
+    OAUTH_PROVIDER_DISABLED,
+    INTERNAL_ERROR,
+}

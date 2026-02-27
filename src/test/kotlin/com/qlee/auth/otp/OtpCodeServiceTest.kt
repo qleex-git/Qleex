@@ -1,6 +1,7 @@
 package com.qlee.auth.otp
 
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.response.ErrorCode
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -105,7 +106,7 @@ class OtpCodeServiceTest {
     }
 
     @Test
-    fun `verify expired code returns false`() {
+    fun `verify expired code throws OTP_EXPIRED`() {
         val otpCode = OtpCode(
             identifier = "+79991234567",
             type = OtpType.PHONE,
@@ -119,9 +120,33 @@ class OtpCodeServiceTest {
             )
         ).thenReturn(otpCode)
 
-        val result = otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")
+        }
+        assertEquals(ErrorCode.OTP_EXPIRED, ex.errorCode)
+    }
 
-        assertFalse(result)
+    @Test
+    fun `verify max attempts exceeded throws OTP_MAX_ATTEMPTS`() {
+        val otpCode = OtpCode(
+            identifier = "+79991234567",
+            type = OtpType.PHONE,
+            codeHash = "some-hash",
+            attempts = 5,
+            maxAttempts = 5,
+            expiresAt = Instant.now().plusSeconds(300),
+        )
+
+        whenever(
+            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+                "+79991234567", OtpType.PHONE
+            )
+        ).thenReturn(otpCode)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")
+        }
+        assertEquals(ErrorCode.OTP_MAX_ATTEMPTS, ex.errorCode)
     }
 
     @Test
@@ -139,11 +164,12 @@ class OtpCodeServiceTest {
     }
 
     @Test
-    fun `generate throws BusinessRuleException when rate limit exceeded`() {
+    fun `generate throws OTP_RATE_LIMITED when rate limit exceeded`() {
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(3)
 
-        assertThrows(BusinessRuleException::class.java) {
+        val ex = assertThrows(BusinessRuleException::class.java) {
             otpCodeService.generate("+79991234567", OtpType.PHONE)
         }
+        assertEquals(ErrorCode.OTP_RATE_LIMITED, ex.errorCode)
     }
 }

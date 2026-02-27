@@ -1,6 +1,7 @@
 package com.qlee.auth.otp
 
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.response.ErrorCode
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -26,7 +27,7 @@ class OtpCodeService(
         val since = Instant.now().minusSeconds(requestLimitWindowSeconds)
         val recentCount = otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(identifier, type, since)
         if (recentCount >= requestLimit) {
-            throw BusinessRuleException("Too many OTP requests")
+            throw BusinessRuleException("Too many OTP requests", ErrorCode.OTP_RATE_LIMITED)
         }
 
         val code = generateRandomCode()
@@ -52,11 +53,11 @@ class OtpCodeService(
         ) ?: return false
 
         if (otpCode.expiresAt.isBefore(Instant.now())) {
-            return false
+            throw BusinessRuleException("OTP expired or not found", ErrorCode.OTP_EXPIRED)
         }
 
         if (otpCode.attempts >= otpCode.maxAttempts) {
-            return false
+            throw BusinessRuleException("Too many attempts", ErrorCode.OTP_MAX_ATTEMPTS)
         }
 
         val inputHash = hashCode(rawCode)

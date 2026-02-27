@@ -1,3 +1,8 @@
 package com.qlee.common.exception
 
-class BusinessRuleException(message: String) : RuntimeException(message)
+import com.qlee.common.response.ErrorCode
+
+class BusinessRuleException(
+    message: String,
+    val errorCode: ErrorCode = ErrorCode.BUSINESS_RULE,
+) : RuntimeException(message)
