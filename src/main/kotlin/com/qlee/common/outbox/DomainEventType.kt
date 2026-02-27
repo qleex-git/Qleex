@@ -1,0 +1,27 @@
+package com.qlee.common.outbox
+
+enum class DomainEventType(val aggregateType: String) {
+    // Booking
+    BOOKING_CREATED("BOOKING"),
+    BOOKING_CONFIRMED("BOOKING"),
+    BOOKING_CANCELLED("BOOKING"),
+    BOOKING_COMPLETED("BOOKING"),
+    BOOKING_NO_SHOW("BOOKING"),
+    AUTO_NO_SHOW("BOOKING"),
+    REMINDER_24H("BOOKING"),
+    REMINDER_1H("BOOKING"),
+
+    // Review
+    REVIEW_CREATED("REVIEW"),
+
+    // Payment
+    PAYMENT_CAPTURED("PAYMENT"),
+    PAYMENT_REFUNDED("PAYMENT"),
+
+    // Master
+    MASTER_PROFILE_UPDATED("MASTER"),
+
+    // Subscription
+    SUBSCRIPTION_ACTIVATED("SUBSCRIPTION"),
+    SUBSCRIPTION_CANCELLED("SUBSCRIPTION"),
+}

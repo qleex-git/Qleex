@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
@@ -64,7 +65,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("REMINDER_24H"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder24h })
         assertNotNull(booking.reminder24hSentAt)
         verify(bookingRepository).save(booking)
     }
@@ -75,7 +76,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(outboxService, never()).publish(any(), any(), any(), any())
+        verify(outboxService, never()).publish(any<DomainEvent>())
     }
 
     // --- send1hReminders ---
@@ -88,7 +89,7 @@ class ReminderSchedulerTest {
 
         scheduler.send1hReminders()
 
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("REMINDER_1H"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder1h })
         assertNotNull(booking.reminder1hSentAt)
         verify(bookingRepository).save(booking)
     }
@@ -99,7 +100,7 @@ class ReminderSchedulerTest {
 
         scheduler.send1hReminders()
 
-        verify(outboxService, never()).publish(any(), any(), any(), any())
+        verify(outboxService, never()).publish(any<DomainEvent>())
     }
 
     @Test
@@ -111,7 +112,7 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(outboxService, times(2)).publish(eq("BOOKING"), any(), eq("REMINDER_24H"), any())
+        verify(outboxService, times(2)).publish(argThat<DomainEvent> { this is DomainEvent.Reminder24h })
         verify(bookingRepository, times(2)).save(any<Booking>())
     }
 }

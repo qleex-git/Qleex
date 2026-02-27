@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
@@ -68,7 +69,7 @@ class AutoNoShowSchedulerTest {
 
         assertEquals(BookingStatus.NO_SHOW, booking.status)
         verify(bookingRepository).save(booking)
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("AUTO_NO_SHOW"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoNoShow })
     }
 
     @Test
@@ -79,7 +80,7 @@ class AutoNoShowSchedulerTest {
         scheduler.markNoShows()
 
         verify(bookingRepository, never()).save(any<Booking>())
-        verify(outboxService, never()).publish(any(), any(), any(), any())
+        verify(outboxService, never()).publish(any<DomainEvent>())
     }
 
     @Test
@@ -95,6 +96,6 @@ class AutoNoShowSchedulerTest {
         assertEquals(BookingStatus.NO_SHOW, booking1.status)
         assertEquals(BookingStatus.NO_SHOW, booking2.status)
         verify(bookingRepository, times(2)).save(any<Booking>())
-        verify(outboxService, times(2)).publish(eq("BOOKING"), any(), eq("AUTO_NO_SHOW"), any())
+        verify(outboxService, times(2)).publish(argThat<DomainEvent> { this is DomainEvent.AutoNoShow })
     }
 }

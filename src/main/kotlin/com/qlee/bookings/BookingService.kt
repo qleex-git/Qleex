@@ -7,6 +7,7 @@ import com.qlee.bookings.enums.CancelledBy
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.bot.dto.toNotificationData
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.enums.DayOfWeek
@@ -80,7 +81,7 @@ class BookingService(
 
         paymentService.initiatePayment(booking)
 
-        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CREATED", booking.toNotificationData())
+        outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
 
         return toDto(booking)
@@ -96,7 +97,7 @@ class BookingService(
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 
-        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CONFIRMED", booking.toNotificationData())
+        outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
 
         return toDto(booking)
     }
@@ -134,7 +135,7 @@ class BookingService(
             }
         }
 
-        outboxService.publish("BOOKING", booking.id!!, "BOOKING_CANCELLED", booking.toNotificationData())
+        outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
 
         return toDto(booking)

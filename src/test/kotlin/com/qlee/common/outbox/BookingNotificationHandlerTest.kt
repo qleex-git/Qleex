@@ -1,0 +1,107 @@
+package com.qlee.common.outbox
+
+import com.qlee.bot.NotificationService
+import com.qlee.bot.dto.BookingNotificationData
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import tools.jackson.databind.ObjectMapper
+import java.time.Instant
+
+@ExtendWith(MockitoExtension::class)
+class BookingNotificationHandlerTest {
+
+    @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var objectMapper: ObjectMapper
+
+    private lateinit var handler: BookingNotificationHandler
+
+    private val sampleData = BookingNotificationData(
+        masterChatId = 123L,
+        clientChatId = 456L,
+        masterDisplayName = "Master",
+        serviceName = "Haircut",
+        startsAt = Instant.parse("2025-06-01T10:00:00Z"),
+    )
+
+    @BeforeEach
+    fun setUp() {
+        handler = BookingNotificationHandler(notificationService, objectMapper)
+    }
+
+    @Test
+    fun `supportedTypes returns all 6 booking event types`() {
+        val types = handler.supportedTypes()
+
+        assertEquals(6, types.size)
+        assertEquals(
+            setOf(
+                DomainEventType.BOOKING_CREATED,
+                DomainEventType.BOOKING_CONFIRMED,
+                DomainEventType.BOOKING_CANCELLED,
+                DomainEventType.AUTO_NO_SHOW,
+                DomainEventType.REMINDER_24H,
+                DomainEventType.REMINDER_1H,
+            ),
+            types,
+        )
+    }
+
+    @Test
+    fun `handle BOOKING_CREATED calls notifyMasterNewBooking`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}")
+
+        verify(notificationService).notifyMasterNewBooking(sampleData)
+    }
+
+    @Test
+    fun `handle BOOKING_CONFIRMED calls notifyClientBookingConfirmed`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}")
+
+        verify(notificationService).notifyClientBookingConfirmed(sampleData)
+    }
+
+    @Test
+    fun `handle BOOKING_CANCELLED calls notifyBookingCancelled`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}")
+
+        verify(notificationService).notifyBookingCancelled(sampleData)
+    }
+
+    @Test
+    fun `handle AUTO_NO_SHOW calls notifyAutoNoShow`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.AUTO_NO_SHOW, "{}")
+
+        verify(notificationService).notifyAutoNoShow(sampleData)
+    }
+
+    @Test
+    fun `handle REMINDER_24H calls notifyReminder with 24`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.REMINDER_24H, "{}")
+
+        verify(notificationService).notifyReminder(sampleData, 24)
+    }
+
+    @Test
+    fun `handle REMINDER_1H calls notifyReminder with 1`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.REMINDER_1H, "{}")
+
+        verify(notificationService).notifyReminder(sampleData, 1)
+    }
+}

@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.bot.dto.toNotificationData
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -33,7 +34,7 @@ class AutoNoShowScheduler(
             booking.status = BookingStatus.NO_SHOW
             booking.updatedAt = Instant.now()
             bookingRepository.save(booking)
-            outboxService.publish("BOOKING", booking.id!!, "AUTO_NO_SHOW", booking.toNotificationData())
+            outboxService.publish(DomainEvent.AutoNoShow(booking.id!!, booking.toNotificationData()))
         }
     }
 }

@@ -3,6 +3,7 @@ package com.qlee.bot
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.bot.dto.toNotificationData
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -31,7 +32,7 @@ class ReminderScheduler(
 
         log.debug("Sending 24h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            outboxService.publish("BOOKING", booking.id!!, "REMINDER_24H", booking.toNotificationData())
+            outboxService.publish(DomainEvent.Reminder24h(booking.id!!, booking.toNotificationData()))
             booking.reminder24hSentAt = Instant.now()
             bookingRepository.save(booking)
         }
@@ -50,7 +51,7 @@ class ReminderScheduler(
 
         log.debug("Sending 1h reminders for {} bookings", bookings.size)
         bookings.forEach { booking ->
-            outboxService.publish("BOOKING", booking.id!!, "REMINDER_1H", booking.toNotificationData())
+            outboxService.publish(DomainEvent.Reminder1h(booking.id!!, booking.toNotificationData()))
             booking.reminder1hSentAt = Instant.now()
             bookingRepository.save(booking)
         }

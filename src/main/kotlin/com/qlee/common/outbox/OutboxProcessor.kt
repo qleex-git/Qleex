@@ -1,23 +1,27 @@
 package com.qlee.common.outbox
 
-import com.qlee.bot.NotificationService
-import com.qlee.bot.dto.BookingNotificationData
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 
 @Component
 class OutboxProcessor(
     private val outboxRepository: OutboxRepository,
-    private val notificationService: NotificationService,
+    handlers: List<DomainEventHandler>,
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(OutboxProcessor::class.java)
+
+    private val handlerIndex: Map<DomainEventType, List<DomainEventHandler>> =
+        handlers.flatMap { handler ->
+            handler.supportedTypes().map { type -> type to handler }
+        }.groupBy({ it.first }, { it.second })
 
     @Scheduled(fixedDelayString = "\${app.scheduling.outbox-delay:5000}")
     @Transactional
@@ -28,16 +32,27 @@ class OutboxProcessor(
         log.debug("Processing {} outbox events", events.size)
         for (event in events) {
             try {
-                val data = objectMapper.readValue(event.payload, BookingNotificationData::class.java)
-                when (event.eventType) {
-                    "BOOKING_CREATED" -> notificationService.notifyMasterNewBooking(data)
-                    "BOOKING_CONFIRMED" -> notificationService.notifyClientBookingConfirmed(data)
-                    "BOOKING_CANCELLED" -> notificationService.notifyBookingCancelled(data)
-                    "AUTO_NO_SHOW" -> notificationService.notifyAutoNoShow(data)
-                    "REMINDER_24H" -> notificationService.notifyReminder(data, 24)
-                    "REMINDER_1H" -> notificationService.notifyReminder(data, 1)
-                    else -> log.warn("Unknown event type: {}", event.eventType)
+                val eventType = try {
+                    DomainEventType.valueOf(event.eventType)
+                } catch (_: IllegalArgumentException) {
+                    log.warn("Unknown event type: {}", event.eventType)
+                    event.processedAt = Instant.now()
+                    outboxRepository.save(event)
+                    meterRegistry.counter("outbox.skipped").increment()
+                    continue
                 }
+
+                val dataPayload = extractDataPayload(event.payload)
+
+                val eventHandlers = handlerIndex[eventType]
+                if (eventHandlers.isNullOrEmpty()) {
+                    log.warn("No handlers registered for event type: {}", eventType)
+                } else {
+                    for (handler in eventHandlers) {
+                        handler.handle(eventType, dataPayload)
+                    }
+                }
+
                 event.processedAt = Instant.now()
                 outboxRepository.save(event)
                 meterRegistry.counter("outbox.processed").increment()
@@ -45,6 +60,15 @@ class OutboxProcessor(
                 log.error("Failed to process outbox event {}: {}", event.id, e.message)
                 meterRegistry.counter("outbox.failed").increment()
             }
+        }
+    }
+
+    private fun extractDataPayload(payload: String): String {
+        val tree = objectMapper.readTree(payload)
+        return if (tree is ObjectNode && tree.has("version") && tree.has("data")) {
+            objectMapper.writeValueAsString(tree.get("data"))
+        } else {
+            payload
         }
     }
 }

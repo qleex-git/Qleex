@@ -7,6 +7,7 @@ import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.common.exception.BusinessRuleException
+import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.entity.MasterProfile
@@ -141,7 +142,7 @@ class BookingServiceTest {
 
         assertEquals(bookingId, result.id)
         assertEquals(BookingStatus.PENDING, result.status)
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CREATED"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingCreated })
         assertEquals(1.0, meterRegistry.counter("bookings.created").count())
     }
 
@@ -243,7 +244,7 @@ class BookingServiceTest {
         val result = bookingService.confirmBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.CONFIRMED, result.status)
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CONFIRMED"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingConfirmed })
     }
 
     @Test
@@ -276,7 +277,7 @@ class BookingServiceTest {
         assertEquals(BookingStatus.CANCELLED, result.status)
         assertEquals(CancelledBy.CLIENT, result.cancelledBy)
         assertEquals("Changed plans", result.cancelReason)
-        verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CANCELLED"), any())
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingCancelled })
         assertEquals(1.0, meterRegistry.counter("bookings.cancelled").count())
     }
 
