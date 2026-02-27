@@ -11,6 +11,7 @@ import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.core.userdetails.UsernameNotFoundException
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
@@ -28,7 +29,7 @@ class SecurityConfig(
         val config = CorsConfiguration().apply {
             allowedOriginPatterns = listOf("http://localhost:3000", "http://localhost:*", "https://*.vercel.app", "https://qlee.app")
             allowedMethods = listOf("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH")
-            allowedHeaders = listOf("*")
+            allowedHeaders = listOf("Authorization", "Content-Type", "X-Request-Id", "X-Turnstile-Token")
             allowCredentials = true
             maxAge = 3600L
         }
@@ -42,6 +43,24 @@ class SecurityConfig(
         http
             .cors { it.configurationSource(corsConfigurationSource()) }
             .csrf { it.disable() }
+            .headers { headers ->
+                headers.frameOptions { it.deny() }
+                headers.contentTypeOptions { }
+                headers.httpStrictTransportSecurity { hsts ->
+                    hsts.includeSubDomains(true)
+                    hsts.maxAgeInSeconds(31536000)
+                    hsts.preload(true)
+                }
+                headers.contentSecurityPolicy { csp ->
+                    csp.policyDirectives("default-src 'none'; frame-ancestors 'none'")
+                }
+                headers.permissionsPolicy { pp ->
+                    pp.policy("camera=(), microphone=(), geolocation=()")
+                }
+                headers.referrerPolicy {
+                    it.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)
+                }
+            }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .exceptionHandling { ex ->
                 ex.authenticationEntryPoint { _, response, _ ->

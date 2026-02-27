@@ -28,6 +28,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
 import java.time.Instant
+import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class AuthServiceTest {
@@ -40,6 +41,7 @@ class AuthServiceTest {
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+    @Mock lateinit var refreshTokenReuseService: RefreshTokenReuseService
 
     private lateinit var authService: AuthService
 
@@ -58,6 +60,7 @@ class AuthServiceTest {
             userRepository,
             userAuthIdentityRepository,
             refreshTokenRepository,
+            refreshTokenReuseService,
             meterRegistry,
             refreshTokenExpiration,
         )
@@ -207,6 +210,56 @@ class AuthServiceTest {
             authService.refresh(RefreshRequestDto(refreshToken = "expired-token"))
         }
         verify(refreshTokenRepository).delete(expiredToken)
+    }
+
+    @Test
+    fun `refresh throws on device mismatch`() {
+        val user = testUser()
+        val refreshToken = RefreshToken(
+            user = user,
+            tokenHash = "some-hash",
+            deviceId = "device1",
+            expiresAt = Instant.now().plusSeconds(3600),
+        )
+
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
+
+        val dto = RefreshRequestDto(refreshToken = "raw-token", deviceId = "device2")
+        assertThrows(BadCredentialsException::class.java) {
+            authService.refresh(dto)
+        }
+        verify(refreshTokenRepository).delete(refreshToken)
+    }
+
+    @Test
+    fun `refresh detects reuse and deletes all user tokens`() {
+        val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+        whenever(refreshTokenReuseService.checkReuse(any())).thenReturn(userId)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.refresh(RefreshRequestDto(refreshToken = "reused-token"))
+        }
+        verify(refreshTokenRepository).deleteAllByUserId(userId)
+    }
+
+    @Test
+    fun `refresh marks old token as used on successful rotation`() {
+        val user = testUser()
+        val refreshToken = RefreshToken(
+            user = user,
+            tokenHash = "some-hash",
+            deviceId = "device1",
+            expiresAt = Instant.now().plusSeconds(3600),
+        )
+
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("new-access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        authService.refresh(RefreshRequestDto(refreshToken = "raw-refresh-token"))
+
+        verify(refreshTokenReuseService).markAsUsed(any(), eq(user.id!!))
     }
 
     @Test

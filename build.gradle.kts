@@ -1,6 +1,7 @@
 plugins {
     id("org.springframework.boot") version "4.0.3"
     id("io.spring.dependency-management") version "1.1.7"
+    id("org.owasp.dependencycheck") version "12.1.1"
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
     kotlin("plugin.jpa") version "2.1.10"
@@ -85,6 +86,11 @@ tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("integration")
     }
+}
+
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    analyzers.assemblyEnabled = false
 }
 
 tasks.register<Test>("integrationTest") {

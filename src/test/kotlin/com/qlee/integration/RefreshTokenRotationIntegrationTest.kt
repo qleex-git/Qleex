@@ -71,6 +71,71 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `reusing old refresh token after rotation invalidates all user sessions`() {
+        val phone = "+79990000003"
+        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
+
+        val oldRefreshToken = initialResponse.refreshToken
+
+        // Rotate — old token is now marked as used in Redis
+        val rotatedResponse = authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
+
+        // Create a second session for the same user
+        val code2 = otpCodeService.generate(phone, OtpType.PHONE)
+        authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code2))
+
+        // 2 tokens in DB: one from rotation, one from second login
+        assertEquals(2, refreshTokenRepository.findAll().size)
+
+        // Reuse old token — should fail AND delete ALL tokens for this user
+        assertThrows<BadCredentialsException> {
+            authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
+        }
+
+        // All sessions invalidated
+        assertEquals(0, refreshTokenRepository.findAll().size)
+    }
+
+    @Test
+    fun `refresh with device mismatch throws BadCredentialsException`() {
+        val phone = "+79990000004"
+        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val initialResponse = authService.verifyPhoneOtp(
+            PhoneOtpVerifyDto(phone = phone, code = code, deviceId = "device-A"),
+        )
+
+        // Try refreshing with different deviceId
+        assertThrows<BadCredentialsException> {
+            authService.refresh(RefreshRequestDto(
+                refreshToken = initialResponse.refreshToken,
+                deviceId = "device-B",
+            ))
+        }
+
+        // Token was deleted due to mismatch
+        assertEquals(0, refreshTokenRepository.findAll().size)
+    }
+
+    @Test
+    fun `refresh with same device succeeds`() {
+        val phone = "+79990000005"
+        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val initialResponse = authService.verifyPhoneOtp(
+            PhoneOtpVerifyDto(phone = phone, code = code, deviceId = "device-X"),
+        )
+
+        val result = authService.refresh(RefreshRequestDto(
+            refreshToken = initialResponse.refreshToken,
+            deviceId = "device-X",
+        ))
+
+        assertNotNull(result.accessToken)
+        assertNotNull(result.refreshToken)
+        assertEquals(1, refreshTokenRepository.findAll().size)
+    }
+
+    @Test
     fun `verifyPhoneOtp creates new user first time and finds existing second time`() {
         val phone = "+79990000002"
 

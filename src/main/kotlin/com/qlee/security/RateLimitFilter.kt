@@ -39,6 +39,7 @@ class RateLimitFilter : OncePerRequestFilter() {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
+        path.contains("/verify") -> "verify"
         path.startsWith("/api/v1/auth/") -> "auth"
         else -> "default"
     }
@@ -46,6 +47,7 @@ class RateLimitFilter : OncePerRequestFilter() {
     private fun createBucket(path: String): Bucket {
         val bandwidth = when (resolveCategory(path)) {
             "otp" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
+            "verify" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build()
             "auth" -> Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build()
             else -> Bandwidth.builder().capacity(100).refillGreedy(100, Duration.ofMinutes(1)).build()
         }

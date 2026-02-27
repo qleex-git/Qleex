@@ -82,6 +82,11 @@ app:
         client-id: ${APPLE_CLIENT_ID:}
         jwks-uri: https://appleid.apple.com/auth/keys
         issuer: https://appleid.apple.com
+  security:
+    turnstile:
+      enabled: ${TURNSTILE_ENABLED:false}
+      secret-key: ${TURNSTILE_SECRET_KEY:}
+      verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     bot-username: ${TELEGRAM_BOT_USERNAME:QleeBot}

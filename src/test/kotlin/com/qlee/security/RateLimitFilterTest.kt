@@ -35,8 +35,8 @@ class RateLimitFilterTest {
     }
 
     @Test
-    fun `auth endpoint returns 429 after 20 requests`() {
-        repeat(20) {
+    fun `verify endpoint returns 429 after 10 requests`() {
+        repeat(10) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/verify")
             req.remoteAddr = "10.0.0.2"
             val res = MockHttpServletResponse()
@@ -46,6 +46,23 @@ class RateLimitFilterTest {
 
         val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/verify")
         req.remoteAddr = "10.0.0.2"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status)
+    }
+
+    @Test
+    fun `auth endpoint returns 429 after 20 requests`() {
+        repeat(20) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/refresh")
+            req.remoteAddr = "10.0.0.20"
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Request ${it + 1} should succeed")
+        }
+
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/refresh")
+        req.remoteAddr = "10.0.0.20"
         val res = MockHttpServletResponse()
         filter.doFilter(req, res, MockFilterChain())
         assertEquals(429, res.status)

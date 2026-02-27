@@ -18,6 +18,8 @@ import com.qlee.auth.telegram.TelegramLoginService
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.security.JwtAuthFilter
 import com.qlee.security.JwtService
+import com.qlee.security.TurnstileService
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
@@ -44,6 +46,12 @@ class AuthControllerTest {
     @MockitoBean lateinit var telegramLoginService: TelegramLoginService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var turnstileService: TurnstileService
+
+    @BeforeEach
+    fun setUp() {
+        whenever(turnstileService.verify(anyOrNull(), anyOrNull())).thenReturn(true)
+    }
 
     // Phone OTP tests
 

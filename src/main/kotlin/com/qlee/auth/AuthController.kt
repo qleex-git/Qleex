@@ -13,13 +13,17 @@ import com.qlee.auth.dto.TokenResponseDto
 import com.qlee.auth.oauth.AppleOAuthService
 import com.qlee.auth.oauth.GoogleOAuthService
 import com.qlee.auth.telegram.TelegramLoginService
+import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
 import com.qlee.common.response.ApiResponse
+import com.qlee.security.TurnstileService
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -30,12 +34,20 @@ class AuthController(
     private val telegramAuthService: TelegramAuthService,
     private val googleOAuthService: GoogleOAuthService,
     private val appleOAuthService: AppleOAuthService,
+    private val turnstileService: TurnstileService,
 ) {
     @Autowired(required = false)
     private val telegramLoginService: TelegramLoginService? = null
 
     @PostMapping("/phone/request")
-    fun requestPhoneOtp(@Valid @RequestBody dto: PhoneOtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
+    fun requestPhoneOtp(
+        @Valid @RequestBody dto: PhoneOtpRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+            throw BusinessRuleException("CAPTCHA verification failed")
+        }
         authService.requestPhoneOtp(dto.phone)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }
@@ -47,7 +59,14 @@ class AuthController(
     }
 
     @PostMapping("/email/request")
-    fun requestEmailOtp(@Valid @RequestBody dto: EmailOtpRequestDto): ResponseEntity<ApiResponse<Unit>> {
+    fun requestEmailOtp(
+        @Valid @RequestBody dto: EmailOtpRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+            throw BusinessRuleException("CAPTCHA verification failed")
+        }
         authService.requestEmailOtp(dto.email)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }

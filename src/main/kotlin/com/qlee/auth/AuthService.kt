@@ -39,6 +39,7 @@ class AuthService(
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val refreshTokenReuseService: RefreshTokenReuseService,
     private val meterRegistry: MeterRegistry,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
 ) {
@@ -98,11 +99,23 @@ class AuthService(
         )
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun refresh(dto: RefreshRequestDto): TokenResponseDto {
         val tokenHash = hashToken(dto.refreshToken)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
-            ?: throw BadCredentialsException("Invalid refresh token")
+
+        if (refreshToken == null) {
+            val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
+            if (compromisedUserId != null) {
+                refreshTokenRepository.deleteAllByUserId(compromisedUserId)
+                auditService.log(
+                    action = "REFRESH_TOKEN_REUSE_DETECTED",
+                    actorId = compromisedUserId,
+                    entityType = "AUTH",
+                )
+            }
+            throw BadCredentialsException("Invalid refresh token")
+        }
 
         if (refreshToken.expiresAt.isBefore(Instant.now())) {
             refreshTokenRepository.delete(refreshToken)
@@ -110,7 +123,22 @@ class AuthService(
         }
 
         val user = refreshToken.user
-        val deviceId = refreshToken.deviceId
+
+        if (refreshToken.deviceId != null && dto.deviceId != null
+            && refreshToken.deviceId != dto.deviceId
+        ) {
+            refreshTokenRepository.delete(refreshToken)
+            auditService.log(
+                action = "REFRESH_DEVICE_MISMATCH",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = """{"expected":"${refreshToken.deviceId}","received":"${dto.deviceId}"}""",
+            )
+            throw BadCredentialsException("Device mismatch")
+        }
+
+        val deviceId = refreshToken.deviceId ?: dto.deviceId
+        refreshTokenReuseService.markAsUsed(tokenHash, user.id!!)
         refreshTokenRepository.delete(refreshToken)
 
         val rawRefreshToken = generateRawToken()
