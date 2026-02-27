@@ -1,5 +1,7 @@
 # Qlee Backend
 
+[![Backend CI](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml)
+
 Kotlin + Spring Boot 4 backend для платформы записи к бьюти-мастерам.
 Обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
 
