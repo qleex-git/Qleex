@@ -1,6 +1,8 @@
 package com.qlee.common.outbox
 
 import jakarta.persistence.*
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.util.UUID
 
@@ -16,6 +18,7 @@ class OutboxEvent(
     @Column(name = "event_type", nullable = false)
     val eventType: String,
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
     val payload: String,
 

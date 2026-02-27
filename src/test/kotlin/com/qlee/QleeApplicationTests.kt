@@ -1,10 +1,9 @@
 package com.qlee
 
+import com.qlee.integration.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
-import org.springframework.boot.test.context.SpringBootTest
 
-@SpringBootTest
-class QleeApplicationTests {
+class QleeApplicationTests : AbstractIntegrationTest() {
 
     @Test
     fun contextLoads() {

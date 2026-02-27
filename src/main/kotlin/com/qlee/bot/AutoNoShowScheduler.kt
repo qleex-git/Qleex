@@ -21,7 +21,7 @@ class AutoNoShowScheduler(
         const val AUTO_NO_SHOW_DELAY_MINUTES = 30L
     }
 
-    @Scheduled(fixedDelay = 300_000)
+    @Scheduled(fixedDelayString = "\${app.scheduling.no-show-delay:300000}")
     @Transactional
     fun markNoShows() {
         val cutoff = Instant.now().minusSeconds(AUTO_NO_SHOW_DELAY_MINUTES * 60)

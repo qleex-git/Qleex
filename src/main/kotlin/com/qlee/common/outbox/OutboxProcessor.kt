@@ -19,7 +19,7 @@ class OutboxProcessor(
 ) {
     private val log = LoggerFactory.getLogger(OutboxProcessor::class.java)
 
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelayString = "\${app.scheduling.outbox-delay:5000}")
     @Transactional
     fun processEvents() {
         val events = outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()

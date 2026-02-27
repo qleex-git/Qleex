@@ -1,5 +1,6 @@
 package com.qlee.bot.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.CancelledBy
 import java.time.Instant
@@ -17,6 +18,7 @@ data class BookingNotificationData(
     val startsAt: Instant,
     val cancelledBy: CancelledBy? = null,
     val cancelReason: String? = null,
+    @JsonProperty("lateCancellation")
     val isLateCancellation: Boolean = false,
 )
 

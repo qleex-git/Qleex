@@ -1,0 +1,14 @@
+app:
+  scheduling:
+    outbox-delay: 9999999999
+    reminder-24h-delay: 9999999999
+    reminder-1h-delay: 9999999999
+    no-show-delay: 9999999999
+  telegram:
+    bot-token: ""
+sentry:
+  dsn: ""
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 5

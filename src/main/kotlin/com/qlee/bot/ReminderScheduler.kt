@@ -19,7 +19,7 @@ class ReminderScheduler(
     private val activeStatuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
 
     // Runs every 5 minutes; window ±5 min around the 24h mark
-    @Scheduled(fixedDelay = 300_000)
+    @Scheduled(fixedDelayString = "\${app.scheduling.reminder-24h-delay:300000}")
     @Transactional
     fun send24hReminders() {
         val now = Instant.now()
@@ -38,7 +38,7 @@ class ReminderScheduler(
     }
 
     // Runs every minute; window ±5 min around the 1h mark
-    @Scheduled(fixedDelay = 60_000)
+    @Scheduled(fixedDelayString = "\${app.scheduling.reminder-1h-delay:60000}")
     @Transactional
     fun send1hReminders() {
         val now = Instant.now()
