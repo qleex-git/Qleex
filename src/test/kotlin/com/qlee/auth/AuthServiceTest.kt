@@ -43,11 +43,12 @@ class AuthServiceTest {
 
     private lateinit var authService: AuthService
 
-    private val meterRegistry = SimpleMeterRegistry()
+    private lateinit var meterRegistry: SimpleMeterRegistry
     private val refreshTokenExpiration = 2_592_000_000L
 
     @BeforeEach
     fun setUp() {
+        meterRegistry = SimpleMeterRegistry()
         authService = AuthService(
             otpCodeService,
             smsSender,
@@ -70,6 +71,7 @@ class AuthServiceTest {
 
         verify(otpCodeService).generate("+79991234567", OtpType.PHONE)
         verify(smsSender).sendSms(eq("+79991234567"), argThat { this.contains("123456") })
+        assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "PHONE").count())
     }
 
     @Test
@@ -88,6 +90,7 @@ class AuthServiceTest {
         assertEquals("access-token", result.accessToken)
         assertNotNull(result.refreshToken)
         assertFalse(result.isNewUser)
+        assertEquals(1.0, meterRegistry.counter("auth.logins", "provider", "PHONE").count())
     }
 
     @Test
@@ -127,6 +130,7 @@ class AuthServiceTest {
 
         verify(otpCodeService).generate("user@example.com", OtpType.EMAIL)
         verify(emailSender).sendEmail(eq("user@example.com"), any(), argThat { this.contains("654321") })
+        assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "EMAIL").count())
     }
 
     @Test
@@ -144,6 +148,7 @@ class AuthServiceTest {
 
         assertEquals("access-token", result.accessToken)
         assertFalse(result.isNewUser)
+        assertEquals(1.0, meterRegistry.counter("auth.logins", "provider", "EMAIL").count())
     }
 
     @Test

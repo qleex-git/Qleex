@@ -21,11 +21,12 @@ class OutboxProcessorTest {
     @Mock lateinit var notificationService: NotificationService
     @Mock lateinit var objectMapper: ObjectMapper
 
-    private val meterRegistry = SimpleMeterRegistry()
+    private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var outboxProcessor: OutboxProcessor
 
     @BeforeEach
     fun setUp() {
+        meterRegistry = SimpleMeterRegistry()
         outboxProcessor = OutboxProcessor(outboxRepository, notificationService, objectMapper, meterRegistry)
     }
 
@@ -71,6 +72,7 @@ class OutboxProcessorTest {
         verify(notificationService).notifyMasterNewBooking(sampleData)
         assertNotNull(event.processedAt)
         verify(outboxRepository).save(event)
+        assertEquals(1.0, meterRegistry.counter("outbox.processed").count())
     }
 
     @Test
@@ -150,5 +152,7 @@ class OutboxProcessorTest {
         assertNotNull(event2.processedAt)
         verify(notificationService).notifyMasterNewBooking(sampleData)
         verify(notificationService).notifyClientBookingConfirmed(sampleData)
+        assertEquals(1.0, meterRegistry.counter("outbox.failed").count())
+        assertEquals(1.0, meterRegistry.counter("outbox.processed").count())
     }
 }

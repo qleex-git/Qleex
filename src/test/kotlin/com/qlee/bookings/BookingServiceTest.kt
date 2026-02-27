@@ -48,7 +48,7 @@ class BookingServiceTest {
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var subscriptionService: SubscriptionService
 
-    private val meterRegistry = SimpleMeterRegistry()
+    private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -97,6 +97,7 @@ class BookingServiceTest {
 
     @BeforeEach
     fun setUp() {
+        meterRegistry = SimpleMeterRegistry()
         bookingService = BookingService(
             bookingRepository,
             masterProfileRepository,
@@ -141,6 +142,7 @@ class BookingServiceTest {
         assertEquals(bookingId, result.id)
         assertEquals(BookingStatus.PENDING, result.status)
         verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CREATED"), any())
+        assertEquals(1.0, meterRegistry.counter("bookings.created").count())
     }
 
     @Test
@@ -275,6 +277,7 @@ class BookingServiceTest {
         assertEquals(CancelledBy.CLIENT, result.cancelledBy)
         assertEquals("Changed plans", result.cancelReason)
         verify(outboxService).publish(eq("BOOKING"), any(), eq("BOOKING_CANCELLED"), any())
+        assertEquals(1.0, meterRegistry.counter("bookings.cancelled").count())
     }
 
     @Test
