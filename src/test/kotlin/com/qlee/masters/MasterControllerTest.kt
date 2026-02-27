@@ -4,6 +4,7 @@ import com.qlee.bookings.BookingService
 import com.qlee.bookings.dto.SlotDto
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.dto.*
+import com.qlee.masters.enums.MasterSort
 import com.qlee.TestSecurityArgumentResolver
 import com.qlee.mockUser
 import com.qlee.security.JwtAuthFilter
@@ -54,14 +55,15 @@ class MasterControllerTest {
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
         averageRating = null, reviewCount = 0, isPremium = false,
-        salonId = null, salonName = null,
+        isFeatured = false, salonId = null, salonName = null,
     )
 
     // --- Public endpoints ---
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterProfileService.listMasters(null, null)).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT))
+            .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
             .andExpect(status().isOk)
@@ -71,9 +73,47 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterProfileService.listMasters("Moscow", null)).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters("Moscow", null, null, MasterSort.DEFAULT))
+            .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+    }
+
+    @Test
+    fun `GET public masters with search query`() {
+        whenever(masterProfileService.listMasters(null, null, "маник", MasterSort.DEFAULT))
+            .thenReturn(listOf(sampleSummaryDto()))
+
+        mockMvc.perform(get("/api/v1/public/masters").param("q", "маник"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+    }
+
+    @Test
+    fun `GET public masters with sort by rating`() {
+        whenever(masterProfileService.listMasters(null, null, null, MasterSort.RATING))
+            .thenReturn(listOf(sampleSummaryDto()))
+
+        mockMvc.perform(get("/api/v1/public/masters").param("sort", "RATING"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+    }
+
+    @Test
+    fun `GET public masters with all params`() {
+        val salonId = UUID.fromString("00000000-0000-0000-0000-000000000030")
+        whenever(masterProfileService.listMasters("Moscow", salonId, "cut", MasterSort.POPULAR))
+            .thenReturn(listOf(sampleSummaryDto()))
+
+        mockMvc.perform(
+            get("/api/v1/public/masters")
+                .param("city", "Moscow")
+                .param("salonId", salonId.toString())
+                .param("q", "cut")
+                .param("sort", "POPULAR")
+        )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
     }

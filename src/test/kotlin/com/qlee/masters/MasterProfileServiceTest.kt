@@ -8,12 +8,13 @@ import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterSchedule
 import com.qlee.masters.entity.MasterService
 import com.qlee.masters.enums.DayOfWeek
+import com.qlee.masters.enums.MasterSort
 import com.qlee.masters.repository.MasterPortfolioPhotoRepository
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
+import com.qlee.masters.repository.MasterSearchProjection
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.reviews.repository.ReviewRepository
-import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -34,7 +35,6 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
     @Mock lateinit var reviewRepository: ReviewRepository
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var service: MasterProfileService
 
@@ -71,6 +71,32 @@ class MasterProfileServiceTest {
         field.set(entity, id)
     }
 
+    private fun mockProjection(
+        id: UUID = masterId,
+        displayName: String = "Test Master",
+        avatarUrl: String? = null,
+        bio: String? = "Bio text",
+        city: String = "Moscow",
+        isFeatured: Boolean = false,
+        salonId: UUID? = null,
+        salonName: String? = null,
+        avgRating: Double = 0.0,
+        reviewCount: Long = 0,
+        isPremium: Boolean = false,
+    ): MasterSearchProjection = mock {
+        on { getId() } doReturn id
+        on { getDisplayName() } doReturn displayName
+        on { getAvatarUrl() } doReturn avatarUrl
+        on { getBio() } doReturn bio
+        on { getCity() } doReturn city
+        on { getIsFeatured() } doReturn isFeatured
+        on { getSalonId() } doReturn salonId
+        on { getSalonName() } doReturn salonName
+        on { getAvgRating() } doReturn avgRating
+        on { getReviewCount() } doReturn reviewCount
+        on { getIsPremium() } doReturn isPremium
+    }
+
     @BeforeEach
     fun setUp() {
         service = MasterProfileService(
@@ -79,22 +105,19 @@ class MasterProfileServiceTest {
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
             reviewRepository,
-            subscriptionService,
         )
     }
 
     // --- listMasters ---
 
     @Test
-    fun `listMasters returns all active profiles when no city filter`() {
-        val profile = testMasterProfile()
-        val ms = testMasterService(profile)
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(profile))
-        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(listOf(ms))
-        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+    fun `listMasters returns results from search query`() {
+        val projection = mockProjection()
+        val ms = testMasterService()
+        whenever(masterProfileRepository.searchMasters(null, null, null, "DEFAULT")).thenReturn(listOf(projection))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(listOf(ms))
 
-        val result = service.listMasters(null, null)
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
 
         assertEquals(1, result.size)
         assertEquals("Test Master", result[0].displayName)
@@ -103,56 +126,110 @@ class MasterProfileServiceTest {
     }
 
     @Test
-    fun `listMasters filters by city`() {
-        val profile = testMasterProfile()
-        whenever(masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase("Moscow")).thenReturn(listOf(profile))
-        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
-        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+    fun `listMasters passes query param to repository`() {
+        whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
 
-        val result = service.listMasters("Moscow", null)
+        service.listMasters(null, null, "маник", MasterSort.DEFAULT)
 
-        assertEquals(1, result.size)
-        verify(masterProfileRepository).findAllByIsActiveTrueAndCityIgnoreCase("Moscow")
+        verify(masterProfileRepository).searchMasters("маник", null, null, "DEFAULT")
     }
 
     @Test
-    fun `listMasters filters by salonId`() {
+    fun `listMasters passes city and salonId to repository`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
-        val profile = testMasterProfile()
-        whenever(masterProfileRepository.findAllByIsActiveTrueAndSalonId(salonId)).thenReturn(listOf(profile))
-        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
-        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"))).thenReturn(emptyList())
 
-        val result = service.listMasters(null, salonId)
+        service.listMasters("Moscow", salonId, null, MasterSort.DEFAULT)
 
-        assertEquals(1, result.size)
-        verify(masterProfileRepository).findAllByIsActiveTrueAndSalonId(salonId)
+        verify(masterProfileRepository).searchMasters(null, "Moscow", salonId, "DEFAULT")
     }
 
     @Test
-    fun `listMasters sorts PREMIUM masters first`() {
-        val user2 = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000003"), role = Role.MASTER)
-        val proProfile = testMasterProfile()
-        val regularProfile = MasterProfile(user = user2, displayName = "Regular", city = "Moscow")
-        val regularId = UUID.fromString("00000000-0000-0000-0000-000000000011")
-        setId(regularProfile, regularId)
+    fun `listMasters passes sort param to repository`() {
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"))).thenReturn(emptyList())
 
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(regularProfile, proProfile))
-        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(any())).thenReturn(emptyList())
-        whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
-        whenever(subscriptionService.isPremiumMaster(regularId)).thenReturn(false)
+        service.listMasters(null, null, null, MasterSort.RATING)
 
-        val result = service.listMasters(null, null)
+        verify(masterProfileRepository).searchMasters(null, null, null, "RATING")
+    }
+
+    @Test
+    fun `listMasters trims blank query to null`() {
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
+
+        service.listMasters(null, null, "  ", MasterSort.DEFAULT)
+
+        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT")
+    }
+
+    @Test
+    fun `listMasters batch loads services for all masters`() {
+        val id2 = UUID.fromString("00000000-0000-0000-0000-000000000011")
+        val p1 = mockProjection(id = masterId, displayName = "Master 1")
+        val p2 = mockProjection(id = id2, displayName = "Master 2")
+        val ms1 = testMasterService()
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(p1, p2))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId, id2))).thenReturn(listOf(ms1))
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
 
         assertEquals(2, result.size)
+        assertEquals(1, result[0].services.size)
+        assertEquals(0, result[1].services.size)
+        verify(masterServiceRepository).findAllByMasterIdInAndIsActiveTrue(listOf(masterId, id2))
+    }
+
+    @Test
+    fun `listMasters returns isFeatured from projection`() {
+        val projection = mockProjection(isFeatured = true)
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+
+        assertTrue(result[0].isFeatured)
+    }
+
+    @Test
+    fun `listMasters returns isPremium from projection`() {
+        val projection = mockProjection(isPremium = true)
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+
         assertTrue(result[0].isPremium)
-        assertEquals("Test Master", result[0].displayName)
-        assertFalse(result[1].isPremium)
-        assertEquals("Regular", result[1].displayName)
+    }
+
+    @Test
+    fun `listMasters returns avgRating null when zero`() {
+        val projection = mockProjection(avgRating = 0.0)
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+
+        assertNull(result[0].averageRating)
+    }
+
+    @Test
+    fun `listMasters returns avgRating when non-zero`() {
+        val projection = mockProjection(avgRating = 4.5)
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+
+        assertEquals(4.5, result[0].averageRating)
+    }
+
+    @Test
+    fun `listMasters returns empty list when no results`() {
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
+
+        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+
+        assertTrue(result.isEmpty())
     }
 
     // --- getMasterProfile ---

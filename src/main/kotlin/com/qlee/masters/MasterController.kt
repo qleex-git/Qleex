@@ -3,6 +3,7 @@ package com.qlee.masters
 import com.qlee.bookings.BookingService
 import com.qlee.common.response.ApiResponse
 import com.qlee.masters.dto.*
+import com.qlee.masters.enums.MasterSort
 import com.qlee.payments.PaymentService
 import com.qlee.payments.dto.EarningsDto
 import com.qlee.subscriptions.SubscriptionService
@@ -33,8 +34,10 @@ class MasterController(
     fun listMasters(
         @RequestParam(required = false) city: String?,
         @RequestParam(required = false) salonId: UUID?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false, defaultValue = "DEFAULT") sort: MasterSort,
     ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city, salonId)))
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city, salonId, q, sort)))
 
     @GetMapping("/api/v1/public/masters/{masterId}")
     fun getMaster(

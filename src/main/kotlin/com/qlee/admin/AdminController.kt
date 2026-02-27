@@ -11,6 +11,7 @@ import com.qlee.common.response.ApiResponse
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
+import org.springframework.cache.annotation.CacheEvict
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.http.ResponseEntity
@@ -114,6 +115,21 @@ class AdminController(
             .map { BookingDto.from(it) }
             .toList()
         return ResponseEntity.ok(ApiResponse.success(bookings))
+    }
+
+    @PatchMapping("/masters/{masterId}/featured")
+    @Transactional
+    @CacheEvict(value = ["masters-list"], allEntries = true)
+    fun toggleFeatured(
+        @PathVariable masterId: UUID,
+        @RequestBody dto: ToggleFeaturedDto,
+    ): ResponseEntity<ApiResponse<FeaturedMasterDto>> {
+        val master = masterRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        master.isFeatured = dto.featured
+        master.updatedAt = java.time.Instant.now()
+        masterRepository.save(master)
+        return ResponseEntity.ok(ApiResponse.success(FeaturedMasterDto(masterId, master.isFeatured)))
     }
 
     @GetMapping("/audit")

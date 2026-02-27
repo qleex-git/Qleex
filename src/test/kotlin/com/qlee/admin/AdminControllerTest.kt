@@ -182,6 +182,39 @@ class AdminControllerTest {
             .andExpect(jsonPath("$.data[0].masterName").value("Master"))
     }
 
+    // --- Featured ---
+
+    @Test
+    fun `PATCH toggle featured returns updated master`() {
+        val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+        val master = MasterProfile(user = testUser(role = Role.MASTER), displayName = "Master", city = "Moscow")
+        setId(master, masterId)
+        whenever(masterRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+
+        mockMvc.perform(
+            patch("/api/v1/admin/masters/$masterId/featured")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"featured":true}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.masterId").value(masterId.toString()))
+            .andExpect(jsonPath("$.data.featured").value(true))
+    }
+
+    @Test
+    fun `PATCH toggle featured returns 404 when master not found`() {
+        val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+        whenever(masterRepository.findById(masterId)).thenReturn(Optional.empty())
+
+        mockMvc.perform(
+            patch("/api/v1/admin/masters/$masterId/featured")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"featured":true}""")
+        )
+            .andExpect(status().isNotFound)
+    }
+
     // --- Audit ---
 
     @Test

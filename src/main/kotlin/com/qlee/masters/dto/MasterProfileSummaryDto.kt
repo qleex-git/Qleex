@@ -1,6 +1,7 @@
 package com.qlee.masters.dto
 
 import com.qlee.masters.entity.MasterProfile
+import com.qlee.masters.repository.MasterSearchProjection
 import java.util.UUID
 
 data class MasterProfileSummaryDto(
@@ -13,6 +14,7 @@ data class MasterProfileSummaryDto(
     val averageRating: Double?,
     val reviewCount: Long,
     val isPremium: Boolean,
+    val isFeatured: Boolean,
     val salonId: UUID?,
     val salonName: String?,
 ) {
@@ -33,8 +35,27 @@ data class MasterProfileSummaryDto(
             averageRating = averageRating,
             reviewCount = reviewCount,
             isPremium = isPremium,
+            isFeatured = profile.isFeatured,
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
+        )
+
+        fun from(
+            projection: MasterSearchProjection,
+            services: List<MasterServiceDto>,
+        ) = MasterProfileSummaryDto(
+            id = projection.getId(),
+            displayName = projection.getDisplayName(),
+            avatarUrl = projection.getAvatarUrl(),
+            bio = projection.getBio(),
+            city = projection.getCity(),
+            services = services,
+            averageRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating(),
+            reviewCount = projection.getReviewCount(),
+            isPremium = projection.getIsPremium(),
+            isFeatured = projection.getIsFeatured(),
+            salonId = projection.getSalonId(),
+            salonName = projection.getSalonName(),
         )
     }
 }

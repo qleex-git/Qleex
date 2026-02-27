@@ -3,6 +3,7 @@ package com.qlee.masters
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.dto.*
+import com.qlee.masters.enums.MasterSort
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import com.qlee.masters.entity.MasterPortfolioPhoto
@@ -11,7 +12,6 @@ import com.qlee.masters.entity.MasterSchedule
 import com.qlee.masters.entity.MasterService
 import com.qlee.masters.repository.*
 import com.qlee.reviews.repository.ReviewRepository
-import com.qlee.subscriptions.SubscriptionService
 import com.qlee.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,23 +25,34 @@ class MasterProfileService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val reviewRepository: ReviewRepository,
-    private val subscriptionService: SubscriptionService,
 ) {
-    @Cacheable("masters-list", key = "(#city ?: 'all') + ':' + (#salonId ?: 'none')")
-    fun listMasters(city: String?, salonId: UUID? = null): List<MasterProfileSummaryDto> {
-        val profiles = when {
-            salonId != null -> masterProfileRepository.findAllByIsActiveTrueAndSalonId(salonId)
-            city != null -> masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
-            else -> masterProfileRepository.findAllByIsActiveTrue()
+    @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none')")
+    fun listMasters(
+        city: String? = null,
+        salonId: UUID? = null,
+        q: String? = null,
+        sort: MasterSort = MasterSort.DEFAULT,
+    ): List<MasterProfileSummaryDto> {
+        val projections = masterProfileRepository.searchMasters(
+            query = q?.trim()?.takeIf { it.isNotBlank() },
+            city = city,
+            salonId = salonId,
+            sort = sort.name,
+        )
+
+        val masterIds = projections.map { it.getId() }
+        val servicesByMaster = if (masterIds.isNotEmpty()) {
+            masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
+                .groupBy { it.master.id!! }
+                .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+        } else emptyMap()
+
+        return projections.map { projection ->
+            MasterProfileSummaryDto.from(
+                projection,
+                servicesByMaster[projection.getId()] ?: emptyList(),
+            )
         }
-        return profiles.map { profile ->
-            val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
-                .map { MasterServiceDto.from(it) }
-            val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
-            val reviewCount = reviewRepository.countByMasterId(profile.id!!)
-            val isPremium = subscriptionService.isPremiumMaster(profile.id!!)
-            MasterProfileSummaryDto.from(profile, services, avgRating, reviewCount, isPremium)
-        }.sortedByDescending { it.isPremium }
     }
 
     @Cacheable("master-profile", key = "#masterId")

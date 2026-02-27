@@ -1,0 +1,18 @@
+package com.qlee.masters.repository
+
+import java.util.UUID
+
+interface MasterSearchProjection {
+    fun getId(): UUID
+    fun getDisplayName(): String
+    fun getAvatarUrl(): String?
+    fun getBio(): String?
+    fun getCity(): String
+    fun getIsFeatured(): Boolean
+    fun getSalonId(): UUID?
+    fun getSalonName(): String?
+    fun getAvgRating(): Double
+    fun getReviewCount(): Long
+    fun getBookingCount(): Long
+    fun getIsPremium(): Boolean
+}

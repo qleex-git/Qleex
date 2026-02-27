@@ -39,6 +39,9 @@ class MasterProfile(
     @JoinColumn(name = "salon_id")
     var salon: Salon? = null,
 
+    @Column(name = "is_featured", nullable = false)
+    var isFeatured: Boolean = false,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 
