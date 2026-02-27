@@ -1,0 +1,16 @@
+.gradle
+build
+.idea
+.kotlin
+.git
+.github
+.claude
+.env
+*.iws
+*.iml
+*.ipr
+out
+.DS_Store
+docker-compose.yml
+Dockerfile
+README.md
