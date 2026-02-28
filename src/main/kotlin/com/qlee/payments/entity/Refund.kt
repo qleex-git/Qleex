@@ -15,7 +15,7 @@ class Refund(
     val amountKopecks: Int,
 
     @Column(name = "provider_refund_id")
-    val providerRefundId: String?,
+    var providerRefundId: String?,
 
     @Column(name = "idempotency_key", nullable = false)
     val idempotencyKey: UUID,

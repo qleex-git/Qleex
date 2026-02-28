@@ -41,6 +41,7 @@ class RateLimitFilter : OncePerRequestFilter() {
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
         path.contains("/verify") -> "verify"
         path.startsWith("/api/v1/auth/") -> "auth"
+        path.startsWith("/api/v1/webhooks/") -> "webhook"
         else -> "default"
     }
 
@@ -49,6 +50,7 @@ class RateLimitFilter : OncePerRequestFilter() {
             "otp" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
             "verify" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build()
             "auth" -> Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build()
+            "webhook" -> Bandwidth.builder().capacity(300).refillGreedy(300, Duration.ofMinutes(1)).build()
             else -> Bandwidth.builder().capacity(100).refillGreedy(100, Duration.ofMinutes(1)).build()
         }
         return Bucket.builder().addLimit(bandwidth).build()

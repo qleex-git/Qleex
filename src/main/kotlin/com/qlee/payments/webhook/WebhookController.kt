@@ -24,12 +24,26 @@ class WebhookController(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    companion object {
+        private const val MAX_BODY_BYTES = 65_536
+    }
+
     @PostMapping("/yookassa")
     fun handleYooKassa(
         request: HttpServletRequest,
         @RequestBody body: String,
     ): ResponseEntity<ApiResponse<*>> {
         val clientIp = resolveClientIp(request)
+
+        val contentLength = request.contentLengthLong
+        if (contentLength > MAX_BODY_BYTES) {
+            log.warn("Webhook payload too large from {}: {} bytes", clientIp, contentLength)
+            return ResponseEntity.status(413).body(ApiResponse.error("Payload too large"))
+        }
+        if (body.length > MAX_BODY_BYTES) {
+            log.warn("Webhook payload too large from {} (body check): {} chars", clientIp, body.length)
+            return ResponseEntity.status(413).body(ApiResponse.error("Payload too large"))
+        }
 
         val isStub = providerName == "STUB"
         if (!isStub && !isAllowedIp(clientIp, yooKassaProperties.webhookAllowedCidrs)) {

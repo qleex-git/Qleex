@@ -10,6 +10,7 @@ import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
+import org.springframework.security.access.AccessDeniedException
 import com.qlee.masters.enums.DayOfWeek
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
@@ -103,13 +104,13 @@ class BookingService(
 
     @Transactional
     fun cancelBooking(requestingUser: User, bookingId: UUID, dto: CancelBookingDto): BookingDto {
-        val booking = bookingRepository.findById(bookingId)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Booking not found") }
 
         val cancelledBy = when {
             booking.client.id == requestingUser.id -> CancelledBy.CLIENT
             booking.master.user.id == requestingUser.id -> CancelledBy.MASTER
-            else -> throw NotFoundException("Booking not found")
+            else -> throw AccessDeniedException("Not authorized to cancel this booking")
         }
 
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {

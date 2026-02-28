@@ -20,8 +20,12 @@ class StubPaymentProviderPort : PaymentProviderPort {
     override fun getPaymentDetails(externalId: String): ProviderPaymentDetails =
         ProviderPaymentDetails(
             status = ProviderPaymentStatus.SUCCEEDED,
-            amountKopecks = 0,   // STUB: amount verification skipped (amountKopecks=0 signals stub mode)
+            amountKopecks = 0,      // STUB: amount verification skipped (amountKopecks=0 signals stub mode)
             currency = "RUB",
-            metadata = emptyMap(), // STUB: no metadata → booking_id verification skipped
+            metadata = emptyMap(),  // STUB: no metadata → booking_id verification skipped
+            recipientAccountId = null, // STUB: recipient check skipped
         )
+
+    override fun getRefundDetails(refundId: String): ProviderRefundDetails =
+        ProviderRefundDetails(status = ProviderRefundStatus.SUCCEEDED, refundId = refundId)
 }

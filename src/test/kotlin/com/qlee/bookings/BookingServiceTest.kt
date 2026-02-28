@@ -10,6 +10,7 @@ import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.outbox.DomainEvent
 import com.qlee.common.outbox.OutboxService
 import com.qlee.common.exception.NotFoundException
+import org.springframework.security.access.AccessDeniedException
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterSchedule
 import com.qlee.masters.entity.MasterService
@@ -270,7 +271,7 @@ class BookingServiceTest {
     @Test
     fun `cancelBooking by client sets CANCELLED and CLIENT`() {
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
@@ -285,7 +286,7 @@ class BookingServiceTest {
     @Test
     fun `cancelBooking by master sets CANCELLED and MASTER`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick day"))
@@ -297,7 +298,7 @@ class BookingServiceTest {
     @Test
     fun `cancelBooking throws when booking already completed`() {
         val booking = testBooking(BookingStatus.COMPLETED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
@@ -305,12 +306,12 @@ class BookingServiceTest {
     }
 
     @Test
-    fun `cancelBooking throws when user is not related`() {
+    fun `cancelBooking throws AccessDeniedException when user is not related`() {
         val strangerUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(NotFoundException::class.java) {
+        assertThrows(AccessDeniedException::class.java) {
             bookingService.cancelBooking(strangerUser, bookingId, CancelBookingDto())
         }
     }
@@ -508,7 +509,7 @@ class BookingServiceTest {
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Too late"))
@@ -528,7 +529,7 @@ class BookingServiceTest {
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Early cancel"))
@@ -548,7 +549,7 @@ class BookingServiceTest {
             status = BookingStatus.CONFIRMED,
         ).also { setId(it, bookingId) }
 
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick"))
@@ -568,7 +569,7 @@ class BookingServiceTest {
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))

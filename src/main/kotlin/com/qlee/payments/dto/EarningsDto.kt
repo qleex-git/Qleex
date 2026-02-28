@@ -1,11 +1,11 @@
 package com.qlee.payments.dto
 
 data class EarningsDto(
-    val totalKopecks: Int,
-    val total: Int,
-    val platformFeeKopecks: Int,
-    val platformFee: Int,
-    val payoutKopecks: Int,
-    val payout: Int,
+    val totalKopecks: Long,
+    val total: Long,
+    val platformFeeKopecks: Long,
+    val platformFee: Long,
+    val payoutKopecks: Long,
+    val payout: Long,
     val bookingsCount: Int,
 )

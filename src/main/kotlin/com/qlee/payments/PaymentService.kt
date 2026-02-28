@@ -17,8 +17,10 @@ import com.qlee.payments.repository.PaymentRepository
 import com.qlee.payments.repository.RefundRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
@@ -42,8 +44,17 @@ class PaymentService(
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
     transactionManager: PlatformTransactionManager,
 ) {
+    init {
+        require(depositPercent in 1..100) {
+            "app.payments.deposit-percent must be between 1 and 100, got: $depositPercent"
+        }
+    }
+
     private val log = LoggerFactory.getLogger(javaClass)
     private val tx = TransactionTemplate(transactionManager)
+    private val txNew = TransactionTemplate(transactionManager).apply {
+        propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+    }
 
     fun initiateDeposit(booking: Booking): InitiateDepositResult {
         // Idempotency: if a payment already exists for this booking+role, return it
@@ -57,18 +68,25 @@ class PaymentService(
         val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
 
         // Phase 1: Persist CREATING state and commit — if provider call fails, retry scheduler will pick this up
-        val payment = tx.execute {
-            paymentRepository.save(
-                Payment(
-                    booking = booking,
-                    amountKopecks = depositKopecks,
-                    role = PaymentRole.DEPOSIT,
-                    status = PaymentStatus.CREATING,
-                    provider = provider,
-                    idempotencyKey = idempotencyKey,
+        val payment = try {
+            tx.execute {
+                paymentRepository.save(
+                    Payment(
+                        booking = booking,
+                        amountKopecks = depositKopecks,
+                        role = PaymentRole.DEPOSIT,
+                        status = PaymentStatus.CREATING,
+                        provider = provider,
+                        idempotencyKey = idempotencyKey,
+                    )
                 )
-            )
-        }!!
+            }!!
+        } catch (e: DataIntegrityViolationException) {
+            // Concurrent request already inserted a payment for this booking+role — return it idempotently
+            log.info("Concurrent deposit initiation for booking {}, returning existing payment", booking.id)
+            val existing = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT) ?: throw e
+            return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
+        }
 
         // Phase 2: Call external provider — outside transaction boundary
         val resp = try {
@@ -102,6 +120,22 @@ class PaymentService(
         }
 
         return InitiateDepositResult(payment.id!!, resp.confirmationUrl)
+    }
+
+    /**
+     * Called by [CreatePaymentRetryScheduler] when a CREATING payment's idempotencyKey has expired
+     * (older than 23h — YooKassa guarantees idempotency for 24h only).
+     * Marks the payment FAILED so it will not be retried with a stale key.
+     */
+    @Transactional
+    fun expireCreatingPayment(payment: Payment) {
+        payment.status = PaymentStatus.FAILED
+        payment.updatedAt = Instant.now()
+        paymentRepository.save(payment)
+        log.warn(
+            "CREATING payment {} expired (idempotencyKey older than 23h), marked FAILED",
+            payment.id
+        )
     }
 
     /**
@@ -150,48 +184,88 @@ class PaymentService(
         log.info("Payment {} (external: {}) marked CAPTURED", payment.id, externalId)
     }
 
-    @Transactional
+    /**
+     * Initiates a deposit refund using split-transaction pattern:
+     * - TX1 (REQUIRES_NEW): pessimistic-lock payment, check guards, save Refund(PENDING), mark payment REFUNDED — committed before provider call
+     * - Provider call outside any transaction
+     * - TX2 (REQUIRES_NEW): update Refund to SUCCEEDED or FAILED
+     *
+     * This ensures that if the provider call fails, a PENDING refund record exists for [RefundReconcileScheduler] to pick up.
+     * The payment is marked REFUNDED in TX1 so cancellation is not rolled back even if the refund itself fails.
+     */
     fun refundDeposit(bookingId: UUID) {
-        val payment = paymentRepository.findByBookingId(bookingId) ?: return
-        if (payment.status != PaymentStatus.CAPTURED) return
+        data class RefundContext(val payment: Payment, val refund: Refund)
 
-        // Invariant: prevent over-refund (idempotency guard via sum check)
-        val existingRefundTotal = refundRepository.sumAmountKopecksByPaymentId(payment.id!!)
-        if (existingRefundTotal >= payment.amountKopecks) {
-            log.warn(
-                "Refund already fully processed for payment {} (existing={} kopecks, payment={} kopecks), skipping",
-                payment.id, existingRefundTotal, payment.amountKopecks
-            )
-            return
-        }
+        // TX1: read + guard + save PENDING refund + mark payment REFUNDED
+        val ctx = txNew.execute {
+            val payment = paymentRepository.findByBookingIdForUpdate(bookingId) ?: return@execute null
+            if (payment.status != PaymentStatus.CAPTURED) return@execute null
 
-        val idempotencyKey = UUID.randomUUID()
-        var providerRefundId: String? = null
+            // Invariant: prevent over-refund — count only SUCCEEDED refunds (not PENDING/FAILED)
+            val existingRefundTotal = refundRepository.sumSucceededAmountKopecksByPaymentId(payment.id!!)
+            if (existingRefundTotal >= payment.amountKopecks) {
+                log.warn(
+                    "Refund already fully processed for payment {} (existing={} kopecks, payment={} kopecks), skipping",
+                    payment.id, existingRefundTotal, payment.amountKopecks
+                )
+                return@execute null
+            }
 
-        if (payment.externalId != null) {
-            val refundResp = providerPort.refundPayment(
-                RefundRequest(
-                    idempotencyKey = idempotencyKey,
-                    externalId = payment.externalId!!,
+            val idempotencyKey = UUID.randomUUID()
+            val refund = refundRepository.save(
+                Refund(
+                    payment = payment,
                     amountKopecks = payment.amountKopecks,
+                    providerRefundId = null,
+                    idempotencyKey = idempotencyKey,
+                    status = "PENDING",
                 )
             )
-            providerRefundId = refundResp.refundId
+            payment.status = PaymentStatus.REFUNDED
+            payment.updatedAt = Instant.now()
+            paymentRepository.save(payment)
+            RefundContext(payment, refund)
+        } ?: return
+
+        // Provider call outside any transaction
+        if (ctx.payment.externalId != null) {
+            val refundResp = try {
+                providerPort.refundPayment(
+                    RefundRequest(
+                        idempotencyKey = ctx.refund.idempotencyKey,
+                        externalId = ctx.payment.externalId!!,
+                        amountKopecks = ctx.payment.amountKopecks,
+                    )
+                )
+            } catch (e: Exception) {
+                // TX2: mark refund FAILED — RefundReconcileScheduler will detect and investigate
+                txNew.execute {
+                    ctx.refund.status = "FAILED"
+                    ctx.refund.updatedAt = Instant.now()
+                    refundRepository.save(ctx.refund)
+                }
+                log.error(
+                    "Provider refund call failed for booking {}, refund {} marked FAILED: {}",
+                    bookingId, ctx.refund.id, e.message
+                )
+                return
+            }
+
+            // TX2: mark refund SUCCEEDED
+            txNew.execute {
+                ctx.refund.providerRefundId = refundResp.refundId
+                ctx.refund.status = "SUCCEEDED"
+                ctx.refund.updatedAt = Instant.now()
+                refundRepository.save(ctx.refund)
+            }
+        } else {
+            // No externalId (STUB mode) → mark SUCCEEDED directly
+            txNew.execute {
+                ctx.refund.status = "SUCCEEDED"
+                ctx.refund.updatedAt = Instant.now()
+                refundRepository.save(ctx.refund)
+            }
         }
-
-        payment.status = PaymentStatus.REFUNDED
-        payment.updatedAt = Instant.now()
-        paymentRepository.save(payment)
-
-        refundRepository.save(
-            Refund(
-                payment = payment,
-                amountKopecks = payment.amountKopecks,
-                providerRefundId = providerRefundId,
-                idempotencyKey = idempotencyKey,
-                status = "SUCCEEDED",
-            )
-        )
         log.info("Deposit refunded for booking {}", bookingId)
     }
 
@@ -204,9 +278,9 @@ class PaymentService(
         val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(
             masterId, PaymentStatus.CAPTURED, from, to,
         )
-        val totalKopecks = payments.sumOf { it.amountKopecks }
-        val feeKopecks = payments.sumOf { it.platformFeeKopecks }
-        val payoutKopecks = payments.sumOf { it.masterPayoutKopecks }
+        val totalKopecks = payments.sumOf { it.amountKopecks.toLong() }
+        val feeKopecks = payments.sumOf { it.platformFeeKopecks.toLong() }
+        val payoutKopecks = payments.sumOf { it.masterPayoutKopecks.toLong() }
         return EarningsDto(
             totalKopecks = totalKopecks,
             total = totalKopecks / 100,
@@ -220,6 +294,9 @@ class PaymentService(
 
     private fun calculateAndSaveFee(payment: Payment) {
         val feePercent = payment.booking.master.platformFeePercent
+        require(feePercent >= BigDecimal.ZERO && feePercent <= BigDecimal(100)) {
+            "platformFeePercent out of range: $feePercent"
+        }
         val fee = BigDecimal(payment.amountKopecks)
             .multiply(feePercent)
             .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)

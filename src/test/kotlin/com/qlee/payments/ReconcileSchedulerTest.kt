@@ -2,6 +2,7 @@ package com.qlee.payments
 
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
+import com.qlee.common.lock.SchedulerLockService
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
 import com.qlee.payments.entity.Payment
@@ -19,17 +20,21 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class ReconcileSchedulerTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var providerPort: PaymentProviderPort
+    @Mock lateinit var schedulerLockService: SchedulerLockService
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var scheduler: ReconcileScheduler
@@ -82,17 +87,26 @@ class ReconcileSchedulerTest {
         amountKopecks: Int = 20000,
         currency: String = "RUB",
         bookingIdStr: String? = null,
+        recipientAccountId: String? = null,
     ) = ProviderPaymentDetails(
         status = status,
         amountKopecks = amountKopecks,
         currency = currency,
         metadata = if (bookingIdStr != null) mapOf("booking_id" to bookingIdStr) else emptyMap(),
+        recipientAccountId = recipientAccountId,
     )
 
     @BeforeEach
     fun setUp() {
-        scheduler = ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry)
+        @Suppress("UNCHECKED_CAST")
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
+            (invocation.arguments[2] as () -> Any?)()
+        }
+        scheduler = ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService, expectedAccountId = "")
     }
+
+    private fun schedulerWithShopId(shopId: String) =
+        ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService, expectedAccountId = shopId)
 
     @Test
     fun `reconcile does nothing when no stale payments`() {
@@ -152,6 +166,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
     }
 
     @Test
@@ -166,6 +181,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
     }
 
     @Test
@@ -180,6 +196,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
     }
 
     @Test
@@ -235,5 +252,60 @@ class ReconcileSchedulerTest {
         scheduler.reconcile()
 
         assertEquals(1.0, meterRegistry.counter("payments.pending.stale").count(), 0.01)
+    }
+
+    @Test
+    fun `skips when lock not acquired`() {
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+
+        scheduler.reconcile()
+
+        verify(paymentRepository, never()).findPendingOlderThan(any())
+    }
+
+    // --- Task 4: recipient account verification ---
+
+    @Test
+    fun `reconcile skips CAPTURED when recipient account mismatches`() {
+        val sched = schedulerWithShopId("shop-12345")
+        val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
+        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = "shop-WRONG")
+        )
+
+        sched.reconcile()
+
+        verify(paymentService, never()).markDepositCaptured(any())
+        assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "recipient_mismatch").count(), 0.01)
+    }
+
+    @Test
+    fun `reconcile skips recipient check when expectedAccountId is blank (STUB mode)`() {
+        // scheduler with expectedAccountId="" — check disabled
+        val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
+        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = "any-shop-id")
+        )
+
+        scheduler.reconcile()
+
+        verify(paymentService).markDepositCaptured("ext-123")
+    }
+
+    @Test
+    fun `reconcile skips recipient check when recipientAccountId is null in response`() {
+        val sched = schedulerWithShopId("shop-12345")
+        val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
+        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = null)
+        )
+
+        sched.reconcile()
+
+        verify(paymentService).markDepositCaptured("ext-123")
     }
 }

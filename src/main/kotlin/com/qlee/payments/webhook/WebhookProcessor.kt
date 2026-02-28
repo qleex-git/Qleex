@@ -1,5 +1,6 @@
 package com.qlee.payments.webhook
 
+import com.qlee.common.lock.SchedulerLockService
 import com.qlee.payments.PaymentService
 import com.qlee.payments.enums.PaymentStatus
 import com.qlee.payments.provider.PaymentProviderPort
@@ -7,8 +8,10 @@ import com.qlee.payments.provider.ProviderPaymentStatus
 import com.qlee.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -19,6 +22,8 @@ class WebhookProcessor(
     private val paymentService: PaymentService,
     private val providerPort: PaymentProviderPort,
     private val meterRegistry: MeterRegistry,
+    private val schedulerLock: SchedulerLockService,
+    @Value("\${app.payments.yookassa.shop-id:}") private val expectedAccountId: String = "",
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -28,39 +33,51 @@ class WebhookProcessor(
 
     @Scheduled(fixedDelayString = "\${app.payments.webhook-processor-interval:5000}")
     fun processWebhooks() {
-        val events = webhookEventRepository.findReadyForProcessing(Instant.now())
-        if (events.isEmpty()) return
+        schedulerLock.withLock("webhook-processor", Duration.ofSeconds(25)) {
+            val events = webhookEventRepository.findReadyForProcessing(Instant.now())
+            if (events.isEmpty()) return@withLock
 
-        events.forEach { event ->
-            try {
-                processEvent(event)
-                event.processedAt = Instant.now()
-                event.error = null
-                meterRegistry.counter("webhook.processed").increment()
-            } catch (e: Exception) {
-                event.attempts++
-                event.error = e.message?.take(500)
-
-                if (event.attempts >= MAX_ATTEMPTS) {
-                    // Dead-letter: stop retrying, alert needed
+            events.forEach { event ->
+                try {
+                    processEvent(event)
                     event.processedAt = Instant.now()
+                    event.error = null
+                    meterRegistry.counter("webhook.processed").increment()
+                } catch (e: PermanentWebhookException) {
+                    // Security mismatch — will never fix itself; dead-letter immediately
+                    event.processedAt = Instant.now()
+                    event.attempts = MAX_ATTEMPTS
+                    event.error = e.message?.take(500)
                     log.error(
-                        "Webhook dead-letter after {} attempts: event={}, externalId={}, error={}",
-                        event.attempts, event.id, event.externalId, e.message
+                        "Webhook permanent failure: event={}, externalId={}, error={}",
+                        event.id, event.externalId, e.message
                     )
-                    meterRegistry.counter("webhook.dead_letter").increment()
-                } else {
-                    // Exponential backoff: 1, 2, 4, 8, 16 minutes
-                    val delayMinutes = (1L shl (event.attempts - 1))
-                    event.nextRetryAt = Instant.now().plus(delayMinutes, ChronoUnit.MINUTES)
-                    log.warn(
-                        "Webhook processing failed (attempt {}/{}), retry in {}min: event={}, error={}",
-                        event.attempts, MAX_ATTEMPTS, delayMinutes, event.id, e.message
-                    )
-                    meterRegistry.counter("webhook.failed").increment()
+                    meterRegistry.counter("webhook.permanent_failure").increment()
+                } catch (e: Exception) {
+                    event.attempts++
+                    event.error = e.message?.take(500)
+
+                    if (event.attempts >= MAX_ATTEMPTS) {
+                        // Dead-letter: stop retrying, alert needed
+                        event.processedAt = Instant.now()
+                        log.error(
+                            "Webhook dead-letter after {} attempts: event={}, externalId={}, error={}",
+                            event.attempts, event.id, event.externalId, e.message
+                        )
+                        meterRegistry.counter("webhook.dead_letter").increment()
+                    } else {
+                        // Exponential backoff: 1, 2, 4, 8, 16 minutes
+                        val delayMinutes = (1L shl (event.attempts - 1))
+                        event.nextRetryAt = Instant.now().plus(delayMinutes, ChronoUnit.MINUTES)
+                        log.warn(
+                            "Webhook processing failed (attempt {}/{}), retry in {}min: event={}, error={}",
+                            event.attempts, MAX_ATTEMPTS, delayMinutes, event.id, e.message
+                        )
+                        meterRegistry.counter("webhook.failed").increment()
+                    }
                 }
+                webhookEventRepository.save(event)
             }
-            webhookEventRepository.save(event)
         }
     }
 
@@ -89,19 +106,32 @@ class WebhookProcessor(
                         externalId, payment.amountKopecks, details.amountKopecks
                     )
                     meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw IllegalStateException(
+                    throw PermanentWebhookException(
                         "Amount mismatch: expected ${payment.amountKopecks}, got ${details.amountKopecks}"
                     )
                 }
 
-                // Verify currency (skip if STUB — empty metadata)
+                // Verify currency
                 if (details.currency != "RUB") {
                     log.error(
                         "SECURITY: unexpected currency {} for payment {}",
                         details.currency, externalId
                     )
                     meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw IllegalStateException("Unexpected currency: ${details.currency}")
+                    throw PermanentWebhookException("Unexpected currency: ${details.currency}")
+                }
+
+                // Verify recipient.account_id — skip if not available (STUB) or not configured
+                if (details.recipientAccountId != null && expectedAccountId.isNotBlank()
+                    && details.recipientAccountId != expectedAccountId) {
+                    log.error(
+                        "SECURITY: recipient account mismatch for payment {} — expected {}, got {}",
+                        externalId, expectedAccountId, details.recipientAccountId
+                    )
+                    meterRegistry.counter("booking.payment.mismatch").increment()
+                    throw PermanentWebhookException(
+                        "Recipient account mismatch: expected $expectedAccountId, got ${details.recipientAccountId}"
+                    )
                 }
 
                 // Verify metadata.booking_id — STUB returns empty metadata (null → skip)
@@ -112,7 +142,7 @@ class WebhookProcessor(
                         externalId, payment.booking.id, metaBookingId
                     )
                     meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw IllegalStateException("booking_id mismatch in payment metadata")
+                    throw PermanentWebhookException("booking_id mismatch in payment metadata")
                 }
 
                 paymentService.markDepositCaptured(externalId)

@@ -1,5 +1,6 @@
 package com.qlee.payments.webhook
 
+import com.qlee.common.lock.SchedulerLockService
 import com.qlee.bookings.entity.Booking
 import com.qlee.payments.PaymentService
 import com.qlee.payments.entity.Payment
@@ -8,8 +9,7 @@ import com.qlee.payments.provider.PaymentProviderPort
 import com.qlee.payments.provider.ProviderPaymentDetails
 import com.qlee.payments.provider.ProviderPaymentStatus
 import com.qlee.payments.repository.PaymentRepository
-import io.micrometer.core.instrument.Counter
-import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -30,9 +30,9 @@ class WebhookProcessorTest {
     @Mock lateinit var paymentRepository: PaymentRepository
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var providerPort: PaymentProviderPort
-    @Mock lateinit var meterRegistry: MeterRegistry
-    @Mock lateinit var counter: Counter
+    @Mock lateinit var schedulerLockService: SchedulerLockService
 
+    private val meterRegistry = SimpleMeterRegistry()
     private lateinit var processor: WebhookProcessor
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
@@ -45,9 +45,20 @@ class WebhookProcessorTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(meterRegistry.counter(any<String>())).thenReturn(counter)
-        processor = WebhookProcessor(webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry)
+        @Suppress("UNCHECKED_CAST")
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
+            (invocation.arguments[2] as () -> Any?)()
+        }
+        processor = WebhookProcessor(
+            webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
+            expectedAccountId = "",
+        )
     }
+
+    private fun processorWithShopId(shopId: String) = WebhookProcessor(
+        webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
+        expectedAccountId = shopId,
+    )
 
     private fun makePayment(externalId: String, status: PaymentStatus = PaymentStatus.PENDING, amountKopecks: Int = 20000): Payment {
         val mockBooking = mock<Booking>()
@@ -66,12 +77,13 @@ class WebhookProcessorTest {
         return event
     }
 
-    private fun succeeded(amountKopecks: Int = 20000, bookingIdStr: String? = null) =
+    private fun succeeded(amountKopecks: Int = 20000, bookingIdStr: String? = null, recipientAccountId: String? = null) =
         ProviderPaymentDetails(
             status = ProviderPaymentStatus.SUCCEEDED,
             amountKopecks = amountKopecks,
             currency = "RUB",
             metadata = if (bookingIdStr != null) mapOf("booking_id" to bookingIdStr) else emptyMap(),
+            recipientAccountId = recipientAccountId,
         )
 
     private fun pending() =
@@ -111,29 +123,29 @@ class WebhookProcessorTest {
     }
 
     @Test
-    fun `payment succeeded - amount mismatch triggers retry`() {
+    fun `payment succeeded - amount mismatch dead-letters immediately`() {
         val event = makeEvent("payment.succeeded", "ext-123")
         val payment = makePayment("ext-123", amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(succeeded(15000))  // wrong amount
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(succeeded(15000))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
         verify(paymentService, never()).markDepositCaptured(any())
-        assertNull(event.processedAt)           // not dead-lettered yet (attempt 1 of 5)
-        assertEquals(1, event.attempts)
-        assertNotNull(event.nextRetryAt)
+        assertNotNull(event.processedAt)
+        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
+        assertNull(event.nextRetryAt)
         assertNotNull(event.error)
+        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
     }
 
     @Test
-    fun `payment succeeded - currency mismatch triggers retry`() {
+    fun `payment succeeded - currency mismatch dead-letters immediately`() {
         val event = makeEvent("payment.succeeded", "ext-123")
         val payment = makePayment("ext-123", amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        // Wrong currency — someone injecting USD
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             ProviderPaymentDetails(ProviderPaymentStatus.SUCCEEDED, 20000, "USD")
         )
@@ -143,18 +155,19 @@ class WebhookProcessorTest {
         processor.processWebhooks()
 
         verify(paymentService, never()).markDepositCaptured(any())
-        assertNull(event.processedAt)
-        assertEquals(1, event.attempts)
+        assertNotNull(event.processedAt)
+        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
+        assertNull(event.nextRetryAt)
         assertNotNull(event.error)
         assertTrue(event.error!!.contains("currency", ignoreCase = true))
+        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
     }
 
     @Test
-    fun `payment succeeded - booking_id metadata mismatch triggers retry`() {
+    fun `payment succeeded - booking_id metadata mismatch dead-letters immediately`() {
         val event = makeEvent("payment.succeeded", "ext-123")
         val payment = makePayment("ext-123", amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        // Provider returns different booking_id in metadata
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             succeeded(20000, bookingIdStr = "00000000-0000-0000-0000-000000000099")
         )
@@ -164,10 +177,12 @@ class WebhookProcessorTest {
         processor.processWebhooks()
 
         verify(paymentService, never()).markDepositCaptured(any())
-        assertNull(event.processedAt)
-        assertEquals(1, event.attempts)
+        assertNotNull(event.processedAt)
+        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
+        assertNull(event.nextRetryAt)
         assertNotNull(event.error)
         assertTrue(event.error!!.contains("booking_id", ignoreCase = true))
+        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
     }
 
     @Test
@@ -325,5 +340,95 @@ class WebhookProcessorTest {
 
         verify(providerPort, never()).getPaymentDetails(any())
         verify(paymentService, never()).markDepositCaptured(any())
+    }
+
+    @Test
+    fun `skips when lock not acquired`() {
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+
+        processor.processWebhooks()
+
+        verify(webhookEventRepository, never()).findReadyForProcessing(any())
+    }
+
+    // --- Task 4: recipient account verification ---
+
+    @Test
+    fun `payment succeeded - recipient account mismatch dead-letters immediately`() {
+        val proc = processorWithShopId("shop-12345")
+        val event = makeEvent("payment.succeeded", "ext-123")
+        val payment = makePayment("ext-123", amountKopecks = 20000)
+        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            succeeded(20000, recipientAccountId = "shop-WRONG")
+        )
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        proc.processWebhooks()
+
+        verify(paymentService, never()).markDepositCaptured(any())
+        assertNotNull(event.processedAt)
+        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
+        assertNotNull(event.error)
+        assertTrue(event.error!!.contains("Recipient account mismatch", ignoreCase = true))
+        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
+    }
+
+    @Test
+    fun `payment succeeded - skips recipient check when expectedAccountId is blank (STUB mode)`() {
+        // processor with expectedAccountId="" → check disabled
+        val event = makeEvent("payment.succeeded", "ext-123")
+        val payment = makePayment("ext-123", amountKopecks = 20000)
+        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            succeeded(20000, recipientAccountId = "any-shop-id")
+        )
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        processor.processWebhooks()
+
+        verify(paymentService).markDepositCaptured("ext-123")
+        assertNotNull(event.processedAt)
+        assertNull(event.error)
+    }
+
+    @Test
+    fun `payment succeeded - skips recipient check when recipientAccountId is null in response`() {
+        val proc = processorWithShopId("shop-12345")
+        val event = makeEvent("payment.succeeded", "ext-123")
+        val payment = makePayment("ext-123", amountKopecks = 20000)
+        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            succeeded(20000, recipientAccountId = null) // provider didn't return recipient.account_id
+        )
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        proc.processWebhooks()
+
+        verify(paymentService).markDepositCaptured("ext-123")
+        assertNotNull(event.processedAt)
+        assertNull(event.error)
+    }
+
+    @Test
+    fun `payment succeeded - matching recipient account id allows CAPTURE`() {
+        val proc = processorWithShopId("shop-12345")
+        val event = makeEvent("payment.succeeded", "ext-123")
+        val payment = makePayment("ext-123", amountKopecks = 20000)
+        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
+        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
+            succeeded(20000, recipientAccountId = "shop-12345")
+        )
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        proc.processWebhooks()
+
+        verify(paymentService).markDepositCaptured("ext-123")
+        assertNotNull(event.processedAt)
+        assertNull(event.error)
     }
 }

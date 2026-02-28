@@ -5,4 +5,5 @@ interface PaymentProviderPort {
     fun refundPayment(request: RefundRequest): RefundResponse
     fun getPaymentStatus(externalId: String): ProviderPaymentStatus
     fun getPaymentDetails(externalId: String): ProviderPaymentDetails
+    fun getRefundDetails(refundId: String): ProviderRefundDetails
 }

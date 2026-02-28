@@ -38,4 +38,12 @@ data class ProviderPaymentDetails(
     val amountKopecks: Int,
     val currency: String = "RUB",
     val metadata: Map<String, String> = emptyMap(),
+    val recipientAccountId: String? = null, // null = skip check (STUB mode or field absent in response)
+)
+
+enum class ProviderRefundStatus { PENDING, SUCCEEDED, FAILED }
+
+data class ProviderRefundDetails(
+    val status: ProviderRefundStatus,
+    val refundId: String,
 )
