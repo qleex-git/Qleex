@@ -7,6 +7,7 @@ import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.repository.BookingRepository
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
+import com.qlee.masters.repository.MasterPortfolioPhotoRepository
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.security.JwtAuthFilter
 import com.qlee.security.JwtService
@@ -44,6 +45,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var masterRepository: MasterProfileRepository
     @MockitoBean lateinit var bookingRepository: BookingRepository
     @MockitoBean lateinit var auditRepository: AuditRepository
+    @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 

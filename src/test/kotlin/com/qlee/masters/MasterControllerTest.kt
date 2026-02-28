@@ -230,7 +230,7 @@ class MasterControllerTest {
 
     @Test
     fun `POST add portfolio photo returns 201`() {
-        val photoDto = PortfolioPhotoDto(id = UUID.randomUUID(), url = "https://example.com/photo.jpg", sortOrder = 0)
+        val photoDto = PortfolioPhotoDto(id = UUID.randomUUID(), url = "https://example.com/photo.jpg", thumbnailUrl = null, mediumUrl = null, sortOrder = 0, moderationStatus = "APPROVED")
         whenever(masterProfileService.addPortfolioPhoto(any(), any())).thenReturn(photoDto)
 
         mockMvc.perform(

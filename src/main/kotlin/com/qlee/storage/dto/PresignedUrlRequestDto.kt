@@ -1,0 +1,11 @@
+package com.qlee.storage.dto
+
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+
+data class PresignedUrlRequestDto(
+    @field:NotBlank
+    val contentType: String,
+    @field:Min(1)
+    val fileSize: Long,
+)

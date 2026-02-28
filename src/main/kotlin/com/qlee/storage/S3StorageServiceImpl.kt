@@ -1,0 +1,73 @@
+package com.qlee.storage
+
+import org.springframework.stereotype.Service
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
+import java.time.Duration
+
+@Service
+class S3StorageServiceImpl(
+    private val s3Client: S3Client,
+    private val s3Presigner: S3Presigner,
+    private val properties: StorageProperties,
+) : StorageService {
+
+    override fun generatePresignedUploadUrl(key: String, contentType: String, fileSizeBytes: Long): String {
+        val presignRequest = PutObjectPresignRequest.builder()
+            .signatureDuration(Duration.ofMinutes(5))
+            .putObjectRequest(
+                PutObjectRequest.builder()
+                    .bucket(properties.bucket)
+                    .key(key)
+                    .contentType(contentType)
+                    .contentLength(fileSizeBytes)
+                    .build()
+            )
+            .build()
+        return s3Presigner.presignPutObject(presignRequest).url().toString()
+    }
+
+    override fun getPublicUrl(key: String): String = "${properties.publicUrl}/$key"
+
+    override fun downloadObject(key: String): ByteArray {
+        val request = GetObjectRequest.builder()
+            .bucket(properties.bucket)
+            .key(key)
+            .build()
+        return s3Client.getObject(request).readAllBytes()
+    }
+
+    override fun uploadObject(key: String, bytes: ByteArray, contentType: String) {
+        val request = PutObjectRequest.builder()
+            .bucket(properties.bucket)
+            .key(key)
+            .contentType(contentType)
+            .contentLength(bytes.size.toLong())
+            .build()
+        s3Client.putObject(request, RequestBody.fromBytes(bytes))
+    }
+
+    override fun deleteObject(key: String) {
+        val request = DeleteObjectRequest.builder()
+            .bucket(properties.bucket)
+            .key(key)
+            .build()
+        s3Client.deleteObject(request)
+    }
+
+    override fun verifyObjectExists(key: String): Boolean {
+        return try {
+            s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
+            true
+        } catch (e: S3Exception) {
+            if (e.statusCode() == 404) false else throw e
+        }
+    }
+}

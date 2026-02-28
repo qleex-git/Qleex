@@ -91,3 +91,13 @@ app:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     bot-username: ${TELEGRAM_BOT_USERNAME:QleeBot}
     mini-app-url: ${TELEGRAM_MINI_APP_URL:}
+  storage:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    access-key: ${S3_ACCESS_KEY:minioadmin}
+    secret-key: ${S3_SECRET_KEY:minioadmin}
+    bucket: ${S3_BUCKET:qlee}
+    public-url: ${S3_PUBLIC_URL:http://localhost:9000/qlee}
+    path-style: ${S3_PATH_STYLE:true}
+    # Prod: S3_CORS_ORIGINS=https://qlee.app,https://*.vercel.app
+    cors-origins: ${S3_CORS_ORIGINS:*}

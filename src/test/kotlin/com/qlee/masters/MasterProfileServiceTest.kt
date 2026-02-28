@@ -14,7 +14,9 @@ import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterSearchProjection
 import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.common.outbox.OutboxService
 import com.qlee.reviews.repository.ReviewRepository
+import com.qlee.storage.StorageService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -35,6 +37,8 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
     @Mock lateinit var reviewRepository: ReviewRepository
+    @Mock lateinit var outboxService: OutboxService
+    @Mock lateinit var storageService: StorageService
 
     private lateinit var service: MasterProfileService
 
@@ -105,6 +109,8 @@ class MasterProfileServiceTest {
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
             reviewRepository,
+            outboxService,
+            storageService,
         )
     }
 

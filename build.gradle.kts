@@ -53,6 +53,13 @@ dependencies {
     // Error tracking (opt-in via SENTRY_DSN env var)
     implementation("io.sentry:sentry-spring-boot-starter-jakarta:8.13.0")
 
+    // S3-compatible storage (MinIO local / Yandex Object Storage prod)
+    implementation(platform("software.amazon.awssdk:bom:2.29.52"))
+    implementation("software.amazon.awssdk:s3")
+
+    // Image processing
+    implementation("net.coobird:thumbnailator:0.4.20")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

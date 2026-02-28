@@ -56,4 +56,18 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.REMINDER_1H
     }
+
+    data class ImageProcessingRequested(
+        override val aggregateId: UUID,
+        val data: ImageProcessingData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.IMAGE_PROCESSING_REQUESTED
+    }
 }
+
+data class ImageProcessingData(
+    val photoId: UUID,
+    val storageKey: String,
+    val masterId: UUID,
+)

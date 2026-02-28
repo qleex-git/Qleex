@@ -1,5 +1,6 @@
 package com.qlee.masters.entity
 
+import com.qlee.masters.enums.ModerationStatus
 import jakarta.persistence.*
 import java.time.Instant
 import java.util.UUID
@@ -14,8 +15,21 @@ class MasterPortfolioPhoto(
     @Column(nullable = false)
     val url: String,
 
+    @Column(name = "storage_key")
+    val storageKey: String? = null,
+
     @Column(name = "sort_order", nullable = false)
     var sortOrder: Int = 0,
+
+    @Column(name = "thumbnail_url")
+    var thumbnailUrl: String? = null,
+
+    @Column(name = "medium_url")
+    var mediumUrl: String? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false)
+    var moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

@@ -8,6 +8,8 @@ import com.qlee.bookings.repository.BookingRepository
 import com.qlee.common.exception.NotFoundException
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.response.ApiResponse
+import com.qlee.masters.enums.ModerationStatus
+import com.qlee.masters.repository.MasterPortfolioPhotoRepository
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
@@ -28,6 +30,7 @@ class AdminController(
     private val masterRepository: MasterProfileRepository,
     private val bookingRepository: BookingRepository,
     private val auditRepository: AuditRepository,
+    private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
 ) {
 
     @GetMapping("/stats")
@@ -130,6 +133,20 @@ class AdminController(
         master.updatedAt = java.time.Instant.now()
         masterRepository.save(master)
         return ResponseEntity.ok(ApiResponse.success(FeaturedMasterDto(masterId, master.isFeatured)))
+    }
+
+    @PatchMapping("/portfolio/{photoId}/moderate")
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun moderatePortfolioPhoto(
+        @PathVariable photoId: UUID,
+        @RequestParam status: ModerationStatus,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        val photo = portfolioPhotoRepository.findById(photoId)
+            .orElseThrow { NotFoundException("Photo not found") }
+        photo.moderationStatus = status
+        portfolioPhotoRepository.save(photo)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     @GetMapping("/audit")

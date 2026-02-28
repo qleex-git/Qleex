@@ -2,8 +2,12 @@ package com.qlee.masters
 
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.exception.NotFoundException
+import com.qlee.common.outbox.DomainEvent
+import com.qlee.common.outbox.ImageProcessingData
+import com.qlee.common.outbox.OutboxService
 import com.qlee.masters.dto.*
 import com.qlee.masters.enums.MasterSort
+import com.qlee.masters.enums.ModerationStatus
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import com.qlee.masters.entity.MasterPortfolioPhoto
@@ -12,6 +16,7 @@ import com.qlee.masters.entity.MasterSchedule
 import com.qlee.masters.entity.MasterService
 import com.qlee.masters.repository.*
 import com.qlee.reviews.repository.ReviewRepository
+import com.qlee.storage.StorageService
 import com.qlee.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,6 +30,8 @@ class MasterProfileService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val reviewRepository: ReviewRepository,
+    private val outboxService: OutboxService,
+    private val storageService: StorageService,
 ) {
     @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none')")
     fun listMasters(
@@ -55,13 +62,15 @@ class MasterProfileService(
         }
     }
 
+    // Public endpoint: filters out REJECTED photos
     @Cacheable("master-profile", key = "#masterId")
     fun getMasterProfile(masterId: UUID): MasterProfileDto {
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
-        return buildProfileDto(profile)
+        return buildProfileDto(profile, filterRejected = true)
     }
 
+    // Master's own view: shows all photos including REJECTED
     fun getMyProfile(user: User): MasterProfileDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found. Create one first.")
@@ -172,13 +181,29 @@ class MasterProfileService(
         if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
             throw BusinessRuleException("Portfolio photo limit reached (max 20)")
         }
+        if (dto.storageKey != null && !storageService.verifyObjectExists(dto.storageKey)) {
+            throw BusinessRuleException("File not found in storage — upload to S3 may have failed or not completed")
+        }
         val photo = masterPortfolioPhotoRepository.save(
             MasterPortfolioPhoto(
                 master = profile,
                 url = dto.url,
+                storageKey = dto.storageKey,
                 sortOrder = dto.sortOrder,
             )
         )
+        if (dto.storageKey != null) {
+            outboxService.publish(
+                DomainEvent.ImageProcessingRequested(
+                    aggregateId = photo.id!!,
+                    data = ImageProcessingData(
+                        photoId = photo.id!!,
+                        storageKey = dto.storageKey,
+                        masterId = profile.id!!,
+                    )
+                )
+            )
+        }
         return PortfolioPhotoDto.from(photo)
     }
 
@@ -188,6 +213,17 @@ class MasterProfileService(
         val profile = getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
             ?: throw NotFoundException("Photo not found")
+        // Best-effort S3 cleanup for S3-uploaded photos
+        if (photo.storageKey != null) {
+            runCatching {
+                storageService.deleteObject(photo.storageKey!!)
+                val parts = photo.storageKey!!.split("/")
+                val masterId = parts[2]
+                val filename = parts[3].substringBeforeLast(".")
+                storageService.deleteObject("portfolio/thumb/$masterId/$filename.jpg")
+                storageService.deleteObject("portfolio/medium/$masterId/$filename.jpg")
+            }
+        }
         masterPortfolioPhotoRepository.delete(photo)
     }
 
@@ -195,12 +231,13 @@ class MasterProfileService(
         masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
 
-    fun buildProfileDto(profile: MasterProfile): MasterProfileDto {
+    fun buildProfileDto(profile: MasterProfile, filterRejected: Boolean = false): MasterProfileDto {
         val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
             .map { MasterServiceDto.from(it) }
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }
-        val portfolio = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+        val allPhotos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+        val portfolio = (if (filterRejected) allPhotos.filter { it.moderationStatus != ModerationStatus.REJECTED } else allPhotos)
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
         val reviewCount = reviewRepository.countByMasterId(profile.id!!)
