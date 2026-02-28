@@ -567,6 +567,55 @@ class PaymentServiceTest {
 
     // --- Security: initiateDeposit DataIntegrityViolationException idempotency ---
 
+    // --- validateConfirmationUrl (tested via public API) ---
+
+    @Test
+    fun `initiateDeposit stores null when provider returns non-HTTPS confirmationUrl`() {
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "http://yookassa.ru/pay")
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        val result = paymentService.initiateDeposit(booking)
+
+        // URL must not be returned to the client
+        assertNull(result.confirmationUrl)
+    }
+
+    @Test
+    fun `initiateDeposit stores null when provider returns disallowed host confirmationUrl`() {
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://evil.com/steal")
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        val result = paymentService.initiateDeposit(booking)
+
+        assertNull(result.confirmationUrl)
+    }
+
+    @Test
+    fun `retryCreatingPayment stores null when provider returns disallowed host confirmationUrl`() {
+        val booking = testBooking()
+        val payment = testPayment(booking, PaymentStatus.CREATING, null).also {
+            it.idempotencyKey = UUID.randomUUID()
+        }
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-retry-1", ProviderPaymentStatus.PENDING, "https://evil.com/steal")
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        paymentService.retryCreatingPayment(payment)
+
+        assertNull(payment.confirmationUrl)
+    }
+
     @Test
     fun `initiateDeposit returns existing payment on concurrent insert DataIntegrityViolationException`() {
         val booking = testBooking()

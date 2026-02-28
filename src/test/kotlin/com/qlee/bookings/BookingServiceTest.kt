@@ -20,6 +20,8 @@ import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.payments.InitiateDepositResult
 import com.qlee.payments.PaymentService
+import com.qlee.payments.entity.Payment
+import com.qlee.payments.enums.PaymentStatus
 import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
@@ -421,6 +423,20 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(NotFoundException::class.java) { bookingService.getBooking(stranger, bookingId) }
+    }
+
+    @Test
+    fun `getBooking includes depositConfirmationUrl from PENDING payment record`() {
+        val booking = testBooking()
+        val payment = mock<Payment>()
+        whenever(payment.status).thenReturn(PaymentStatus.PENDING)
+        whenever(payment.confirmationUrl).thenReturn("https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertEquals("https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=abc", result.depositConfirmationUrl)
     }
 
     // --- getAvailableSlots ---
