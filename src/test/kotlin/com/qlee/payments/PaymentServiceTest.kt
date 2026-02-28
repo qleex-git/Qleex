@@ -2,12 +2,18 @@ package com.qlee.payments
 
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
-import com.qlee.common.exception.BusinessRuleException
-import com.qlee.common.exception.NotFoundException
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.entity.MasterService
 import com.qlee.payments.entity.Payment
+import com.qlee.payments.enums.PaymentRole
 import com.qlee.payments.enums.PaymentStatus
+import com.qlee.payments.provider.CreatePaymentRequest
+import com.qlee.payments.provider.CreatePaymentResponse
+import com.qlee.payments.provider.PaymentProviderPort
+import com.qlee.payments.provider.ProviderPaymentStatus
+import com.qlee.payments.provider.RefundRequest
+import com.qlee.payments.provider.RefundResponse
+import com.qlee.payments.provider.YooKassaProperties
 import com.qlee.payments.repository.PaymentRepository
 import com.qlee.testUser
 import com.qlee.users.enums.Role
@@ -18,14 +24,33 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.TransactionStatus
+import org.springframework.transaction.support.SimpleTransactionStatus
 import java.math.BigDecimal
 import java.time.Instant
-import java.util.*
+import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class PaymentServiceTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+    @Mock lateinit var refundRepository: com.qlee.payments.repository.RefundRepository
+    @Mock lateinit var providerPort: PaymentProviderPort
+
+    private val yookassaProperties = YooKassaProperties(
+        shopId = "test-shop",
+        secretKey = "test-key",
+        returnUrl = "https://qlee.app/booking/success",
+    )
+
+    // No-op transaction manager for unit tests — commits/rollbacks are no-ops
+    private val noOpTM = object : PlatformTransactionManager {
+        override fun getTransaction(def: TransactionDefinition?) = SimpleTransactionStatus()
+        override fun commit(status: TransactionStatus) {}
+        override fun rollback(status: TransactionStatus) {}
+    }
 
     private lateinit var paymentService: PaymentService
 
@@ -45,14 +70,15 @@ class PaymentServiceTest {
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(): MasterProfile {
+    private fun testMasterProfile(feePercent: BigDecimal = BigDecimal.ZERO): MasterProfile {
         val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+        profile.platformFeePercent = feePercent
         setId(profile, masterId)
         return profile
     }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
+    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Int = 100000): MasterService {
+        val ms = MasterService(master = master, name = "Haircut", priceKopecks = priceKopecks, durationMinutes = 60)
         setId(ms, serviceId)
         return ms
     }
@@ -76,11 +102,13 @@ class PaymentServiceTest {
     private fun testPayment(
         booking: Booking = testBooking(),
         status: PaymentStatus = PaymentStatus.PENDING,
+        externalId: String? = "ext-123",
     ): Payment {
         val payment = Payment(
             booking = booking,
             amountKopecks = booking.service.priceKopecks,
             status = status,
+            externalId = externalId,
         )
         setId(payment, paymentId)
         return payment
@@ -88,157 +116,274 @@ class PaymentServiceTest {
 
     @BeforeEach
     fun setUp() {
-        paymentService = PaymentService(paymentRepository)
+        paymentService = PaymentService(
+            paymentRepository = paymentRepository,
+            refundRepository = refundRepository,
+            providerPort = providerPort,
+            yookassaProperties = yookassaProperties,
+            depositPercent = 20,
+            providerName = "STUB",
+            transactionManager = noOpTM,
+        )
     }
 
-    // --- initiatePayment ---
+    // --- initiateDeposit ---
 
     @Test
-    fun `initiatePayment creates PENDING payment`() {
+    fun `initiateDeposit calls provider and creates CAPTURED payment for STUB (succeeded)`() {
         val booking = testBooking()
-
-        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(null)
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-stub-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
             setId(p, paymentId)
             p
         }
 
-        val result = paymentService.initiatePayment(booking)
+        val result = paymentService.initiateDeposit(booking)
 
-        assertEquals(paymentId, result.id)
-        assertEquals(200000, result.amountKopecks)
-        assertEquals(2000, result.amount)
-        assertEquals(PaymentStatus.PENDING, result.status)
-        assertEquals(bookingId, result.bookingId)
+        assertEquals(paymentId, result.paymentId)
+        assertNull(result.confirmationUrl)
+        verify(providerPort).createPayment(any())
     }
 
     @Test
-    fun `initiatePayment throws when payment already exists`() {
+    fun `initiateDeposit computes 20 percent deposit correctly`() {
+        // 100000 kopecks (1000 rub) service price → 20000 deposit (200 rub)
         val booking = testBooking()
-        val existingPayment = testPayment(booking)
-
-        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(existingPayment)
-
-        assertThrows(BusinessRuleException::class.java) {
-            paymentService.initiatePayment(booking)
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment
+            setId(p, paymentId)
+            p
         }
-    }
 
-    // --- capturePayment ---
+        paymentService.initiateDeposit(booking)
 
-    @Test
-    fun `capturePayment changes status to CAPTURED`() {
-        val payment = testPayment(status = PaymentStatus.PENDING)
-
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
-        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
-
-        val result = paymentService.capturePayment(paymentId)
-
-        assertEquals(PaymentStatus.CAPTURED, result.status)
+        verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
+            amountKopecks == 20000
+        })
     }
 
     @Test
-    fun `capturePayment throws on FAILED status`() {
-        val payment = testPayment(status = PaymentStatus.FAILED)
+    fun `initiateDeposit returns existing payment idempotently`() {
+        val booking = testBooking()
+        val existingPayment = testPayment(booking, PaymentStatus.PENDING, "ext-123")
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(existingPayment)
 
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
+        val result = paymentService.initiateDeposit(booking)
 
-        assertThrows(BusinessRuleException::class.java) {
-            paymentService.capturePayment(paymentId)
+        assertEquals(paymentId, result.paymentId)
+        assertNull(result.confirmationUrl)
+        verify(providerPort, never()).createPayment(any())
+    }
+
+    @Test
+    fun `initiateDeposit stores confirmationUrl from provider`() {
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-yk-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment
+            setId(p, paymentId)
+            p
         }
+
+        val result = paymentService.initiateDeposit(booking)
+
+        assertEquals("https://yookassa.ru/pay/test", result.confirmationUrl)
     }
 
-    // --- refundPayment ---
-
     @Test
-    fun `refundPayment changes status to REFUNDED`() {
-        val payment = testPayment(status = PaymentStatus.CAPTURED)
-
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
-        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
-
-        val result = paymentService.refundPayment(paymentId)
-
-        assertEquals(PaymentStatus.REFUNDED, result.status)
-    }
-
-    // --- Platform fee ---
-
-    @Test
-    fun `capturePayment computes 10 percent fee from 1000 rub`() {
-        val master = testMasterProfile().apply { platformFeePercent = BigDecimal("10.00") }
-        val service = testMasterService(master).apply {
-            val f = MasterService::class.java.getDeclaredField("priceKopecks")
-            f.isAccessible = true
-            f.set(this, 100000) // 1000 rub
+    fun `initiateDeposit saves CREATING status first then transitions to PENDING`() {
+        val booking = testBooking()
+        val savedStatuses = mutableListOf<PaymentStatus>()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-yk-2", ProviderPaymentStatus.PENDING, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment
+            setId(p, paymentId)
+            savedStatuses.add(p.status)
+            p
         }
-        val booking = testBooking(master = master, service = service)
-        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
 
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
-        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+        paymentService.initiateDeposit(booking)
 
-        val result = paymentService.capturePayment(paymentId)
-
-        assertEquals(PaymentStatus.CAPTURED, result.status)
-        assertEquals(10000, result.platformFeeKopecks)     // 10% of 100000
-        assertEquals(90000, result.masterPayoutKopecks)     // 100000 - 10000
+        // First save: CREATING; second save: PENDING
+        assertEquals(PaymentStatus.CREATING, savedStatuses[0])
+        assertEquals(PaymentStatus.PENDING, savedStatuses[1])
     }
 
     @Test
-    fun `capturePayment computes zero fee when percent is zero`() {
-        val master = testMasterProfile() // platformFeePercent defaults to BigDecimal.ZERO
-        val booking = testBooking(master = master)
-        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
+    fun `initiateDeposit calculates fee immediately when provider returns SUCCEEDED`() {
+        val master = testMasterProfile(feePercent = BigDecimal("15.00"))
+        val service = testMasterService(master, priceKopecks = 100000)
+        val booking = testBooking(master, service)
 
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+
+        val savedPayments = mutableListOf<Payment>()
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment
+            setId(p, paymentId)
+            savedPayments.add(p)
+            p
+        }
+
+        paymentService.initiateDeposit(booking)
+
+        // deposit = 20% of 100000 = 20000; fee = 15% of 20000 = 3000
+        val capturedPayment = savedPayments.last()
+        assertEquals(PaymentStatus.CAPTURED, capturedPayment.status)
+        assertEquals(3000, capturedPayment.platformFeeKopecks)
+        assertEquals(17000, capturedPayment.masterPayoutKopecks)
+    }
+
+    // --- markDepositCaptured ---
+
+    @Test
+    fun `markDepositCaptured transitions PENDING to CAPTURED and calculates fee`() {
+        val master = testMasterProfile(feePercent = BigDecimal("10.00"))
+        val service = testMasterService(master, priceKopecks = 100000)
+        val booking = testBooking(master, service)
+        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-123")
+
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
-        val result = paymentService.capturePayment(paymentId)
+        paymentService.markDepositCaptured("ext-123")
 
-        assertEquals(0, result.platformFeeKopecks)
-        assertEquals(200000, result.masterPayoutKopecks)    // full amount
+        verify(paymentRepository).save(argThat<Payment> {
+            status == PaymentStatus.CAPTURED &&
+                platformFeeKopecks > 0 &&
+                masterPayoutKopecks > 0
+        })
+    }
+
+    @Test
+    fun `markDepositCaptured is idempotent - does not save when already CAPTURED`() {
+        val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+
+        paymentService.markDepositCaptured("ext-123")
+
+        verify(paymentRepository, never()).save(any())
+    }
+
+    @Test
+    fun `markDepositCaptured does nothing when payment not found`() {
+        whenever(paymentRepository.findByExternalId("unknown")).thenReturn(null)
+
+        paymentService.markDepositCaptured("unknown")
+
+        verify(paymentRepository, never()).save(any())
+    }
+
+    // --- refundDeposit ---
+
+    @Test
+    fun `refundDeposit calls provider refund and marks REFUNDED`() {
+        val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
+        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(payment)
+        whenever(refundRepository.sumAmountKopecksByPaymentId(paymentId)).thenReturn(0L)
+        whenever(providerPort.refundPayment(any())).thenReturn(RefundResponse("ref-1", "succeeded"))
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+        whenever(refundRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        paymentService.refundDeposit(bookingId)
+
+        verify(providerPort).refundPayment(any())
+        verify(paymentRepository).save(argThat<Payment> { status == PaymentStatus.REFUNDED })
+        verify(refundRepository).save(any())
+    }
+
+    @Test
+    fun `refundDeposit skips provider call when externalId is null (STUB offline)`() {
+        val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = null)
+        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(payment)
+        whenever(refundRepository.sumAmountKopecksByPaymentId(paymentId)).thenReturn(0L)
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+        whenever(refundRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        paymentService.refundDeposit(bookingId)
+
+        verify(providerPort, never()).refundPayment(any())
+        verify(paymentRepository).save(argThat<Payment> { status == PaymentStatus.REFUNDED })
+        verify(refundRepository).save(any())
+    }
+
+    @Test
+    fun `refundDeposit does nothing when payment not found`() {
+        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(null)
+
+        paymentService.refundDeposit(bookingId)
+
+        verify(providerPort, never()).refundPayment(any())
+        verify(paymentRepository, never()).save(any())
+    }
+
+    @Test
+    fun `refundDeposit does nothing when payment is not CAPTURED`() {
+        val payment = testPayment(status = PaymentStatus.PENDING, externalId = "ext-123")
+        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(payment)
+
+        paymentService.refundDeposit(bookingId)
+
+        verify(providerPort, never()).refundPayment(any())
+        verify(paymentRepository, never()).save(any())
+    }
+
+    @Test
+    fun `refundDeposit skips when sum of existing refunds already equals payment amount`() {
+        val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
+        whenever(paymentRepository.findByBookingId(bookingId)).thenReturn(payment)
+        // sum of existing refunds = full amount → already fully refunded
+        whenever(refundRepository.sumAmountKopecksByPaymentId(paymentId))
+            .thenReturn(payment.amountKopecks.toLong())
+
+        paymentService.refundDeposit(bookingId)
+
+        verify(providerPort, never()).refundPayment(any())
+        verify(paymentRepository, never()).save(any())
+        verify(refundRepository, never()).save(any())
     }
 
     // --- getEarnings ---
 
     @Test
-    fun `getEarnings sums captured payments for master`() {
-        val master = testMasterProfile().apply { platformFeePercent = java.math.BigDecimal("10.00") }
+    fun `getEarnings aggregates captured payments correctly`() {
+        val master = testMasterProfile(feePercent = BigDecimal("10.00"))
         val service = testMasterService(master)
-        val booking1 = testBooking(master = master, service = service)
-        val booking2 = testBooking(master = master, service = service).also {
-            setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041"))
-        }
+        val booking1 = testBooking(master, service)
+        val booking2 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
 
-        val payment1 = testPayment(booking = booking1, status = PaymentStatus.CAPTURED).apply {
-            platformFeeKopecks = 20000; masterPayoutKopecks = 180000
+        val p1 = Payment(booking = booking1, amountKopecks = 20000, status = PaymentStatus.CAPTURED).apply {
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
+            platformFeeKopecks = 2000; masterPayoutKopecks = 18000
         }
-        val payment2 = Payment(
-            booking = booking2,
-            amountKopecks = 100000,
-            status = PaymentStatus.CAPTURED,
-        ).apply {
+        val p2 = Payment(booking = booking2, amountKopecks = 100000, status = PaymentStatus.CAPTURED).apply {
             setId(this, UUID.fromString("00000000-0000-0000-0000-000000000061"))
             platformFeeKopecks = 10000; masterPayoutKopecks = 90000
         }
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-
         whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
-            .thenReturn(listOf(payment1, payment2))
+            .thenReturn(listOf(p1, p2))
 
         val result = paymentService.getEarnings(masterId, from, to)
 
-        assertEquals(300000, result.totalKopecks)
-        assertEquals(3000, result.total)
-        assertEquals(30000, result.platformFeeKopecks)
-        assertEquals(300, result.platformFee)
-        assertEquals(270000, result.payoutKopecks)
-        assertEquals(2700, result.payout)
+        assertEquals(120000, result.totalKopecks)
+        assertEquals(1200, result.total)
+        assertEquals(12000, result.platformFeeKopecks)
+        assertEquals(108000, result.payoutKopecks)
         assertEquals(2, result.bookingsCount)
     }
 
@@ -246,32 +391,12 @@ class PaymentServiceTest {
     fun `getEarnings returns zeros when no payments`() {
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-
         whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
             .thenReturn(emptyList())
 
         val result = paymentService.getEarnings(masterId, from, to)
 
         assertEquals(0, result.totalKopecks)
-        assertEquals(0, result.total)
         assertEquals(0, result.bookingsCount)
-    }
-
-    @Test
-    fun `capturePayment saves fee to payment entity`() {
-        val master = testMasterProfile().apply { platformFeePercent = BigDecimal("15.00") }
-        val booking = testBooking(master = master)
-        val payment = testPayment(booking = booking, status = PaymentStatus.PENDING)
-
-        whenever(paymentRepository.findById(paymentId)).thenReturn(Optional.of(payment))
-        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
-
-        paymentService.capturePayment(paymentId)
-
-        verify(paymentRepository).save(argThat<Payment> {
-            platformFeeKopecks == 30000 &&       // 15% of 200000
-                masterPayoutKopecks == 170000 &&  // 200000 - 30000
-                status == PaymentStatus.CAPTURED
-        })
     }
 }

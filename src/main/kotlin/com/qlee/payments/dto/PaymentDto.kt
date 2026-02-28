@@ -2,6 +2,7 @@ package com.qlee.payments.dto
 
 import com.qlee.payments.entity.Payment
 import com.qlee.payments.enums.PaymentProvider
+import com.qlee.payments.enums.PaymentRole
 import com.qlee.payments.enums.PaymentStatus
 import java.time.Instant
 import java.util.UUID
@@ -14,11 +15,13 @@ data class PaymentDto(
     val platformFeeKopecks: Int,
     val masterPayoutKopecks: Int,
     val status: PaymentStatus,
+    val role: PaymentRole,
     val provider: PaymentProvider,
+    val confirmationUrl: String?,
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(p: Payment) = PaymentDto(
+        fun from(p: Payment, confirmationUrl: String? = null) = PaymentDto(
             id = p.id!!,
             bookingId = p.booking.id!!,
             amountKopecks = p.amountKopecks,
@@ -26,7 +29,9 @@ data class PaymentDto(
             platformFeeKopecks = p.platformFeeKopecks,
             masterPayoutKopecks = p.masterPayoutKopecks,
             status = p.status,
+            role = p.role,
             provider = p.provider,
+            confirmationUrl = confirmationUrl,
             createdAt = p.createdAt,
         )
     }

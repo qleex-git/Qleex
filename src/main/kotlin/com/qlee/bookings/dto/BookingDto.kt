@@ -21,10 +21,15 @@ data class BookingDto(
     val cancelReason: String?,
     val isLateCancellation: Boolean,
     val paymentStatus: PaymentStatus?,
+    val depositConfirmationUrl: String?,
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(b: Booking, paymentStatus: PaymentStatus? = null) = BookingDto(
+        fun from(
+            b: Booking,
+            paymentStatus: PaymentStatus? = null,
+            depositConfirmationUrl: String? = null,
+        ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
             masterId = b.master.id!!,
@@ -38,6 +43,7 @@ data class BookingDto(
             cancelReason = b.cancelReason,
             isLateCancellation = b.isLateCancellation,
             paymentStatus = paymentStatus,
+            depositConfirmationUrl = depositConfirmationUrl,
             createdAt = b.createdAt,
         )
     }

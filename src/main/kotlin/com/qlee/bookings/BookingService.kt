@@ -15,7 +15,6 @@ import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.payments.PaymentService
-import com.qlee.payments.enums.PaymentStatus
 import com.qlee.subscriptions.SubscriptionService
 import com.qlee.users.entity.User
 import com.qlee.users.enums.Role
@@ -79,12 +78,12 @@ class BookingService(
             )
         )
 
-        paymentService.initiatePayment(booking)
+        val depositResult = paymentService.initiateDeposit(booking)
 
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
 
-        return toDto(booking)
+        return toDto(booking, depositConfirmationUrl = depositResult.confirmationUrl)
     }
 
     @Transactional
@@ -128,12 +127,11 @@ class BookingService(
         booking.updatedAt = Instant.now()
         bookingRepository.save(booking)
 
-        // Refund payment if authorized or captured
-        paymentService.findByBookingId(booking.id!!)?.let { payment ->
-            if (payment.status in listOf(PaymentStatus.AUTHORIZED, PaymentStatus.CAPTURED)) {
-                paymentService.refundPayment(payment.id!!)
-            }
+        // Refund deposit on normal cancellation; keep deposit on late cancel / master cancel
+        if (cancelledBy == CancelledBy.CLIENT && !isLate) {
+            paymentService.refundDeposit(booking.id!!)
         }
+        // Late cancel and master-initiated cancel: deposit stays with master (no refund)
 
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
@@ -263,8 +261,8 @@ class BookingService(
         return booking
     }
 
-    private fun toDto(booking: Booking): BookingDto {
+    private fun toDto(booking: Booking, depositConfirmationUrl: String? = null): BookingDto {
         val paymentStatus = paymentService.findByBookingId(booking.id!!)?.status
-        return BookingDto.from(booking, paymentStatus)
+        return BookingDto.from(booking, paymentStatus, depositConfirmationUrl)
     }
 }

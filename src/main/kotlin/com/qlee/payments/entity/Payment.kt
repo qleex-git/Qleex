@@ -2,6 +2,7 @@ package com.qlee.payments.entity
 
 import com.qlee.bookings.entity.Booking
 import com.qlee.payments.enums.PaymentProvider
+import com.qlee.payments.enums.PaymentRole
 import com.qlee.payments.enums.PaymentStatus
 import jakarta.persistence.*
 import java.time.Instant
@@ -25,6 +26,10 @@ class Payment(
     @Column(nullable = false)
     var provider: PaymentProvider = PaymentProvider.STUB,
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var role: PaymentRole = PaymentRole.DEPOSIT,
+
     @Column(name = "platform_fee_kopecks", nullable = false)
     var platformFeeKopecks: Int = 0,
 
@@ -33,6 +38,12 @@ class Payment(
 
     @Column(name = "external_id")
     var externalId: String? = null,
+
+    @Column(name = "confirmation_url")
+    var confirmationUrl: String? = null,
+
+    @Column(name = "idempotency_key")
+    var idempotencyKey: UUID? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

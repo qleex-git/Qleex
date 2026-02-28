@@ -91,6 +91,23 @@ app:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     bot-username: ${TELEGRAM_BOT_USERNAME:QleeBot}
     mini-app-url: ${TELEGRAM_MINI_APP_URL:}
+  payments:
+    provider: ${PAYMENT_PROVIDER:STUB}
+    deposit-percent: ${PAYMENT_DEPOSIT_PERCENT:20}
+    webhook-processor-interval: 5000   # ms
+    reconcile-interval: 3600000        # ms (1 hour)
+    yookassa:
+      shop-id: ${YOOKASSA_SHOP_ID:}
+      secret-key: ${YOOKASSA_SECRET_KEY:}
+      return-url: ${YOOKASSA_RETURN_URL:https://qlee.app/booking/success}
+      webhook-allowed-cidrs:
+        - "185.71.76.0/27"
+        - "185.71.77.0/27"
+        - "77.75.153.0/25"
+        - "77.75.156.11/32"
+        - "77.75.156.35/32"
+        - "77.75.154.128/25"
+        - "2a02:5180::/32"
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     region: ${S3_REGION:us-east-1}

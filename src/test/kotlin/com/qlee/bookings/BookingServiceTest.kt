@@ -17,6 +17,7 @@ import com.qlee.masters.enums.DayOfWeek
 import com.qlee.masters.repository.MasterProfileRepository
 import com.qlee.masters.repository.MasterScheduleRepository
 import com.qlee.masters.repository.MasterServiceRepository
+import com.qlee.payments.InitiateDepositResult
 import com.qlee.payments.PaymentService
 import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
@@ -110,7 +111,7 @@ class BookingServiceTest {
             meterRegistry,
         )
         // Default stubs — lenient because not every test reaches these calls
-        lenient().whenever(paymentService.initiatePayment(any())).thenReturn(mock())
+        lenient().whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
     }
