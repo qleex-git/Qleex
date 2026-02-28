@@ -67,10 +67,6 @@ jobs:
           DATABASE_PASSWORD: qlee
           JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
 
-      - name: OWASP Dependency Check
-        run: ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
-        continue-on-error: true
-
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
