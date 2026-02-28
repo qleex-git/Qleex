@@ -41,7 +41,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 "capture" to true,
                 "confirmation" to mapOf(
                     "type" to "redirect",
-                    "return_url" to "${props.returnUrl}/${request.metadata["booking_id"]}",
+                    "return_url" to props.returnUrl,
                 ),
                 "description" to request.description,
                 "metadata" to request.metadata,

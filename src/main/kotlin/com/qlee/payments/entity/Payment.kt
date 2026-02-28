@@ -5,6 +5,7 @@ import com.qlee.payments.enums.PaymentProvider
 import com.qlee.payments.enums.PaymentRole
 import com.qlee.payments.enums.PaymentStatus
 import jakarta.persistence.*
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 
@@ -35,6 +36,11 @@ class Payment(
 
     @Column(name = "master_payout_kopecks", nullable = false)
     var masterPayoutKopecks: Int = 0,
+
+    /** Snapshot of master's platform fee % at the time this payment was created.
+     *  Immune to later admin changes to master_profiles.platform_fee_percent. */
+    @Column(name = "platform_fee_percent_snapshot", nullable = false)
+    var platformFeePercentSnapshot: BigDecimal = BigDecimal.ZERO,
 
     @Column(name = "external_id")
     var externalId: String? = null,

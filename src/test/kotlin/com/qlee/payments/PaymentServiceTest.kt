@@ -104,12 +104,14 @@ class PaymentServiceTest {
         booking: Booking = testBooking(),
         status: PaymentStatus = PaymentStatus.PENDING,
         externalId: String? = "ext-123",
+        platformFeePercentSnapshot: BigDecimal = BigDecimal.ZERO,
     ): Payment {
         val payment = Payment(
             booking = booking,
             amountKopecks = booking.service.priceKopecks,
             status = status,
             externalId = externalId,
+            platformFeePercentSnapshot = platformFeePercentSnapshot,
         )
         setId(payment, paymentId)
         return payment
@@ -247,6 +249,25 @@ class PaymentServiceTest {
         assertEquals(17000, capturedPayment.masterPayoutKopecks)
     }
 
+    @Test
+    fun `initiateDeposit snapshots platformFeePercent from master at creation time`() {
+        val master = testMasterProfile(feePercent = BigDecimal("25.00"))
+        val service = testMasterService(master)
+        val booking = testBooking(master, service)
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, null)
+        )
+        val savedPayments = mutableListOf<Payment>()
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); savedPayments.add(p); p
+        }
+
+        paymentService.initiateDeposit(booking)
+
+        // First save is CREATING — snapshot must already be set
+        assertEquals(BigDecimal("25.00"), savedPayments.first().platformFeePercentSnapshot)
+    }
+
     // --- markDepositCaptured ---
 
     @Test
@@ -254,7 +275,9 @@ class PaymentServiceTest {
         val master = testMasterProfile(feePercent = BigDecimal("10.00"))
         val service = testMasterService(master, priceKopecks = 100000)
         val booking = testBooking(master, service)
-        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-123")
+        // Snapshot must match what initiateDeposit would have stored at booking time
+        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-123",
+            platformFeePercentSnapshot = BigDecimal("10.00"))
 
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
@@ -510,10 +533,10 @@ class PaymentServiceTest {
 
     @Test
     fun `markDepositCaptured throws when platformFeePercent is negative`() {
-        val master = testMasterProfile(feePercent = BigDecimal("-5.00"))
-        val service = testMasterService(master)
-        val booking = testBooking(master, service)
-        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad")
+        val booking = testBooking()
+        // Snapshot simulates a corrupted/imported record with invalid fee
+        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad",
+            platformFeePercentSnapshot = BigDecimal("-5.00"))
         whenever(paymentRepository.findByExternalId("ext-bad")).thenReturn(payment)
 
         assertThrows(IllegalArgumentException::class.java) {
@@ -523,10 +546,9 @@ class PaymentServiceTest {
 
     @Test
     fun `markDepositCaptured throws when platformFeePercent exceeds 100`() {
-        val master = testMasterProfile(feePercent = BigDecimal("101.00"))
-        val service = testMasterService(master)
-        val booking = testBooking(master, service)
-        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad2")
+        val booking = testBooking()
+        val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad2",
+            platformFeePercentSnapshot = BigDecimal("101.00"))
         whenever(paymentRepository.findByExternalId("ext-bad2")).thenReturn(payment)
 
         assertThrows(IllegalArgumentException::class.java) {

@@ -81,6 +81,8 @@ class PaymentService(
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
+                        // Snapshot fee % at creation time — immune to later admin changes
+                        platformFeePercentSnapshot = booking.master.platformFeePercent,
                     )
                 )
             }!!
@@ -322,9 +324,10 @@ class PaymentService(
     }
 
     private fun calculateAndSaveFee(payment: Payment) {
-        val feePercent = payment.booking.master.platformFeePercent
+        // Use snapshot captured at booking time — not current master profile value
+        val feePercent = payment.platformFeePercentSnapshot
         require(feePercent >= BigDecimal.ZERO && feePercent <= BigDecimal(100)) {
-            "platformFeePercent out of range: $feePercent"
+            "platformFeePercentSnapshot out of range: $feePercent"
         }
         val fee = BigDecimal(payment.amountKopecks)
             .multiply(feePercent)

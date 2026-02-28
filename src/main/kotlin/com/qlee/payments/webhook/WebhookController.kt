@@ -3,10 +3,12 @@ package com.qlee.payments.webhook
 import tools.jackson.databind.ObjectMapper
 import com.qlee.common.response.ApiResponse
 import com.qlee.payments.provider.YooKassaProperties
+import com.qlee.payments.repository.PaymentRepository
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -18,6 +20,7 @@ import java.net.InetAddress
 @RequestMapping("/api/v1/webhooks")
 class WebhookController(
     private val webhookEventRepository: WebhookEventRepository,
+    private val paymentRepository: PaymentRepository,
     private val yooKassaProperties: YooKassaProperties,
     private val objectMapper: ObjectMapper,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
@@ -26,6 +29,17 @@ class WebhookController(
 
     companion object {
         private const val MAX_BODY_BYTES = 65_536
+
+        /**
+         * Only event types we process. Unknown types are silently acknowledged (200, no DB write)
+         * so YooKassa does not retry them. This also prevents table pollution from future
+         * YooKassa event types we haven't opted in to.
+         */
+        private val ALLOWED_EVENT_TYPES = setOf(
+            "payment.succeeded",
+            "payment.canceled",
+            "refund.succeeded",
+        )
     }
 
     @PostMapping("/yookassa")
@@ -34,6 +48,13 @@ class WebhookController(
         @RequestBody body: String,
     ): ResponseEntity<ApiResponse<*>> {
         val clientIp = resolveClientIp(request)
+
+        // Check 1: Content-Type must be application/json — rejects non-JSON probes
+        val contentType = request.contentType
+        if (contentType == null || !contentType.startsWith(MediaType.APPLICATION_JSON_VALUE)) {
+            log.warn("Webhook rejected: wrong Content-Type '{}' from {}", contentType, clientIp)
+            return ResponseEntity.status(415).body(ApiResponse.error("Unsupported Media Type"))
+        }
 
         val contentLength = request.contentLengthLong
         if (contentLength > MAX_BODY_BYTES) {
@@ -56,9 +77,30 @@ class WebhookController(
             return ResponseEntity.badRequest().body(ApiResponse.error("Invalid payload"))
         }
 
-        val eventType = node.get("event")?.asText()
+        @Suppress("DEPRECATION")
+        val eventType = node.get("event")?.textValue()
             ?: return ResponseEntity.badRequest().body(ApiResponse.error("Missing event field"))
-        val externalId = node.get("object")?.get("id")?.asText()
+        @Suppress("DEPRECATION")
+        val externalId = node.get("object")?.get("id")?.textValue()
+
+        // Check 2: Event type allowlist — return 200 silently to avoid spurious YooKassa retries
+        if (eventType !in ALLOWED_EVENT_TYPES) {
+            log.debug("Webhook: ignoring unlisted event type '{}' from {}", eventType, clientIp)
+            return ResponseEntity.ok(ApiResponse.success(Unit))
+        }
+
+        // Check 3: Phantom guard — externalId must match a known payment to prevent DB pollution
+        // Skip for refund.succeeded: YooKassa sends refund_id in object.id, not payment_id
+        if (externalId != null
+            && eventType != "refund.succeeded"
+            && paymentRepository.findByExternalId(externalId) == null
+        ) {
+            log.warn(
+                "Webhook: externalId '{}' not in payments table, discarding phantom event '{}'",
+                externalId, eventType
+            )
+            return ResponseEntity.ok(ApiResponse.success(Unit))
+        }
 
         try {
             webhookEventRepository.save(WebhookEvent("YOOKASSA", externalId, eventType, body))
