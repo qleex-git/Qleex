@@ -101,7 +101,7 @@ app:
     yookassa:
       shop-id: ${YOOKASSA_SHOP_ID:}
       secret-key: ${YOOKASSA_SECRET_KEY:}
-      return-url: ${YOOKASSA_RETURN_URL:https://qlee.app/booking/success}
+      return-url: ${YOOKASSA_RETURN_URL:https://qlee.app/bookings/payment-return}
       webhook-allowed-cidrs:
         - "185.71.76.0/27"
         - "185.71.77.0/27"

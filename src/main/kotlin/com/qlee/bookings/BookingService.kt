@@ -263,7 +263,7 @@ class BookingService(
     }
 
     private fun toDto(booking: Booking, depositConfirmationUrl: String? = null): BookingDto {
-        val paymentStatus = paymentService.findByBookingId(booking.id!!)?.status
-        return BookingDto.from(booking, paymentStatus, depositConfirmationUrl)
+        val payment = paymentService.findByBookingId(booking.id!!)
+        return BookingDto.from(booking, payment?.status, depositConfirmationUrl ?: payment?.confirmationUrl)
     }
 }

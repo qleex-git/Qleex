@@ -25,9 +25,12 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
+
+private val ALLOWED_PAYMENT_HOSTS = setOf("yookassa.ru", "yoomoney.ru")
 
 data class InitiateDepositResult(
     val paymentId: UUID,
@@ -110,16 +113,17 @@ class PaymentService(
 
         // Phase 3: Update payment with provider result
         val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
+        val safeConfirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
         tx.execute {
             payment.externalId = resp.externalId
-            payment.confirmationUrl = resp.confirmationUrl
+            payment.confirmationUrl = safeConfirmationUrl
             payment.status = status
             payment.updatedAt = Instant.now()
             if (status == PaymentStatus.CAPTURED) calculateAndSaveFee(payment)
             paymentRepository.save(payment)
         }
 
-        return InitiateDepositResult(payment.id!!, resp.confirmationUrl)
+        return InitiateDepositResult(payment.id!!, safeConfirmationUrl)
     }
 
     /**
@@ -164,7 +168,7 @@ class PaymentService(
 
         val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
         payment.externalId = resp.externalId
-        payment.confirmationUrl = resp.confirmationUrl
+        payment.confirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
         payment.status = status
         payment.updatedAt = Instant.now()
         if (status == PaymentStatus.CAPTURED) calculateAndSaveFee(payment)
@@ -290,6 +294,31 @@ class PaymentService(
             payout = payoutKopecks / 100,
             bookingsCount = payments.size,
         )
+    }
+
+    /**
+     * Validates that a confirmationUrl from the payment provider is HTTPS and belongs to an
+     * allowed YooKassa domain. Returns null for any URL that fails validation so that a
+     * misconfigured or compromised provider response cannot store a redirect to an arbitrary host.
+     */
+    private fun validateConfirmationUrl(url: String?): String? {
+        if (url == null) return null
+        return try {
+            val uri = URI(url)
+            if (uri.scheme != "https") {
+                log.warn("[payment] rejected confirmationUrl with non-https scheme: {}", uri.scheme)
+                return null
+            }
+            val host = uri.host ?: return null
+            val allowed = ALLOWED_PAYMENT_HOSTS.any { h -> host == h || host.endsWith(".$h") }
+            if (!allowed) {
+                log.warn("[payment] rejected confirmationUrl from disallowed host: {}", host)
+                null
+            } else url
+        } catch (e: Exception) {
+            log.warn("[payment] rejected malformed confirmationUrl: {}", e.message)
+            null
+        }
     }
 
     private fun calculateAndSaveFee(payment: Payment) {
