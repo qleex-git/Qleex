@@ -1,5 +1,6 @@
 package com.qlee.auth
 
+import tools.jackson.databind.ObjectMapper
 import com.qlee.auth.dto.EmailOtpVerifyDto
 import com.qlee.auth.dto.PhoneOtpVerifyDto
 import com.qlee.auth.dto.RefreshRequestDto
@@ -36,6 +37,7 @@ class AuthService(
     private val emailSender: EmailSender,
     private val auditService: AuditService,
     private val jwtService: JwtService,
+    private val objectMapper: ObjectMapper,
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
@@ -47,19 +49,22 @@ class AuthService(
         val code = otpCodeService.generate(phone, OtpType.PHONE)
         smsSender.sendSms(phone, "Qlee: код $code")
         meterRegistry.counter("otp.requests", "type", "PHONE").increment()
-        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"PHONE","identifier":"$phone"}""")
+        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to phone)))
     }
 
     @Transactional
     fun verifyPhoneOtp(dto: PhoneOtpVerifyDto): TokenResponseDto {
         if (!otpCodeService.verify(dto.phone, OtpType.PHONE, dto.code)) {
-            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH", metadata = """{"type":"PHONE","identifier":"${dto.phone}"}""")
+            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to dto.phone)))
             throw BadCredentialsException("Invalid OTP code")
         }
 
         val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone)
         meterRegistry.counter("auth.logins", "provider", "PHONE").increment()
-        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"PHONE"}""")
+        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE")))
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, dto.deviceId)
@@ -75,19 +80,22 @@ class AuthService(
         val code = otpCodeService.generate(email, OtpType.EMAIL)
         emailSender.sendEmail(email, "Qlee: код для входа", "Ваш код: $code")
         meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
-        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH", metadata = """{"type":"EMAIL","identifier":"$email"}""")
+        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to email)))
     }
 
     @Transactional
     fun verifyEmailOtp(dto: EmailOtpVerifyDto): TokenResponseDto {
         if (!otpCodeService.verify(dto.email, OtpType.EMAIL, dto.code)) {
-            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH", metadata = """{"type":"EMAIL","identifier":"${dto.email}"}""")
+            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to dto.email)))
             throw BadCredentialsException("Invalid OTP code")
         }
 
         val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email)
         meterRegistry.counter("auth.logins", "provider", "EMAIL").increment()
-        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH", metadata = """{"type":"EMAIL"}""")
+        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL")))
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, dto.deviceId)
@@ -132,7 +140,9 @@ class AuthService(
                 action = "REFRESH_DEVICE_MISMATCH",
                 actorId = user.id,
                 entityType = "AUTH",
-                metadata = """{"expected":"${refreshToken.deviceId}","received":"${dto.deviceId}"}""",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId)
+                ),
             )
             throw BadCredentialsException("Device mismatch")
         }

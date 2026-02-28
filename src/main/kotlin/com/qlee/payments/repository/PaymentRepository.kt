@@ -25,9 +25,9 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
     @Query("SELECT p FROM Payment p WHERE p.booking.master.id = :masterId AND p.status = :status AND p.updatedAt >= :from AND p.updatedAt < :to")
     fun findByMasterIdAndStatusAndPeriod(masterId: UUID, status: PaymentStatus, from: Instant, to: Instant): List<Payment>
 
-    @Query("SELECT p FROM Payment p WHERE p.status = 'PENDING' AND p.externalId IS NOT NULL AND p.createdAt < :threshold")
-    fun findPendingOlderThan(threshold: Instant): List<Payment>
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qlee.payments.enums.PaymentStatus.PENDING AND p.externalId IS NOT NULL AND p.createdAt < :threshold")
+    fun findPendingOlderThan(@Param("threshold") threshold: Instant): List<Payment>
 
-    @Query("SELECT p FROM Payment p WHERE p.status = 'CREATING' AND p.createdAt < :threshold")
-    fun findCreatingOlderThan(threshold: Instant): List<Payment>
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qlee.payments.enums.PaymentStatus.CREATING AND p.createdAt < :threshold")
+    fun findCreatingOlderThan(@Param("threshold") threshold: Instant): List<Payment>
 }

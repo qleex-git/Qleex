@@ -25,7 +25,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
-import org.springframework.data.domain.Sort
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -92,9 +91,7 @@ class AdminControllerTest {
         whenever(userRepository.count()).thenReturn(100)
         whenever(masterRepository.count()).thenReturn(15)
         whenever(bookingRepository.count()).thenReturn(50)
-        whenever(bookingRepository.findAll()).thenReturn(
-            listOf(sampleBooking().apply { status = BookingStatus.PENDING })
-        )
+        whenever(bookingRepository.countByStatus(BookingStatus.PENDING)).thenReturn(1)
 
         mockMvc.perform(get("/api/v1/admin/stats"))
             .andExpect(status().isOk)
@@ -109,7 +106,7 @@ class AdminControllerTest {
     @Test
     fun `GET users returns list`() {
         val user = sampleUser()
-        whenever(userRepository.findAll(any<Sort>())).thenReturn(listOf(user))
+        whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(listOf(user)))
         whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
 
         mockMvc.perform(get("/api/v1/admin/users"))

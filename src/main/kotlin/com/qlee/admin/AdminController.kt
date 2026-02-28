@@ -39,20 +39,24 @@ class AdminController(
             totalUsers = userRepository.count(),
             totalMasters = masterRepository.count(),
             totalBookings = bookingRepository.count(),
-            pendingBookings = bookingRepository.findAll()
-                .count { it.status == BookingStatus.PENDING }.toLong(),
+            pendingBookings = bookingRepository.countByStatus(BookingStatus.PENDING),
         )
         return ResponseEntity.ok(ApiResponse.success(stats))
     }
 
     @GetMapping("/users")
-    fun listUsers(): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
-        val users = userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+    fun listUsers(
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
+        val users = userRepository
+            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
             .map { user ->
                 val identities = identityRepository.findAllByUserId(user.id!!)
                 val master = masterRepository.findByUserId(user.id!!)
                 AdminUserDto.from(user, identities, master)
             }
+            .toList()
         return ResponseEntity.ok(ApiResponse.success(users))
     }
 

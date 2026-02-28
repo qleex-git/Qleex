@@ -10,6 +10,7 @@ import com.qlee.auth.sender.EmailSender
 import com.qlee.auth.sender.SmsSender
 import com.qlee.security.JwtService
 import com.qlee.testUser
+import tools.jackson.databind.ObjectMapper
 import com.qlee.users.entity.RefreshToken
 import com.qlee.users.entity.User
 import com.qlee.users.entity.UserAuthIdentity
@@ -57,6 +58,7 @@ class AuthServiceTest {
             emailSender,
             auditService,
             jwtService,
+            ObjectMapper(),
             userRepository,
             userAuthIdentityRepository,
             refreshTokenRepository,

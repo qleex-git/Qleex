@@ -67,4 +67,6 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff")
     fun findByStatusAndEndsAtBefore(@Param("status") status: BookingStatus, @Param("cutoff") cutoff: Instant): List<Booking>
+
+    fun countByStatus(status: BookingStatus): Long
 }
