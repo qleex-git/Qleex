@@ -1,8 +1,10 @@
 package com.qlee.auth.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
+
 data class TokenResponseDto(
     val accessToken: String,
     val refreshToken: String,
     val tokenType: String = "Bearer",
-    val isNewUser: Boolean = false,
+    @get:JsonProperty("newUser") val isNewUser: Boolean = false,
 )

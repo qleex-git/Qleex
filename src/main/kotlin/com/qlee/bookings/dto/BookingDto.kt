@@ -1,5 +1,6 @@
 package com.qlee.bookings.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.qlee.bookings.entity.Booking
 import com.qlee.bookings.enums.BookingStatus
 import com.qlee.bookings.enums.CancelledBy
@@ -19,7 +20,7 @@ data class BookingDto(
     val status: BookingStatus,
     val cancelledBy: CancelledBy?,
     val cancelReason: String?,
-    val isLateCancellation: Boolean,
+    @get:JsonProperty("lateCancellation") val isLateCancellation: Boolean,
     val paymentStatus: PaymentStatus?,
     val depositConfirmationUrl: String?,
     val createdAt: Instant,

@@ -1,5 +1,6 @@
 package com.qlee.masters.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.qlee.masters.entity.MasterProfile
 import com.qlee.masters.repository.MasterSearchProjection
 import java.util.UUID
@@ -13,8 +14,8 @@ data class MasterProfileSummaryDto(
     val services: List<MasterServiceDto>,
     val averageRating: Double?,
     val reviewCount: Long,
-    val isPremium: Boolean,
-    val isFeatured: Boolean,
+    @get:JsonProperty("premium") val isPremium: Boolean,
+    @get:JsonProperty("featured") val isFeatured: Boolean,
     val salonId: UUID?,
     val salonName: String?,
 ) {

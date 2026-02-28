@@ -61,6 +61,7 @@ class BookingControllerTest {
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.id").value(bookingId.toString()))
             .andExpect(jsonPath("$.data.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.lateCancellation").value(false))
     }
 
     @Test

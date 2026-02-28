@@ -1,5 +1,6 @@
 package com.qlee.masters.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.qlee.masters.entity.MasterProfile
 import java.time.Instant
 import java.util.UUID
@@ -11,7 +12,7 @@ data class MasterProfileDto(
     val avatarUrl: String?,
     val bio: String?,
     val city: String,
-    val isActive: Boolean,
+    @get:JsonProperty("active") val isActive: Boolean,
     val cancellationWindowHours: Int,
     val timezone: String,
     val services: List<MasterServiceDto>,
@@ -19,6 +20,7 @@ data class MasterProfileDto(
     val portfolio: List<PortfolioPhotoDto>,
     val averageRating: Double?,
     val reviewCount: Long,
+    @get:JsonProperty("premium") val isPremium: Boolean,
     val createdAt: Instant,
 ) {
     companion object {
@@ -29,6 +31,7 @@ data class MasterProfileDto(
             portfolio: List<PortfolioPhotoDto>,
             averageRating: Double? = null,
             reviewCount: Long = 0,
+            isPremium: Boolean = false,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -44,6 +47,7 @@ data class MasterProfileDto(
             portfolio = portfolio,
             averageRating = averageRating,
             reviewCount = reviewCount,
+            isPremium = isPremium,
             createdAt = profile.createdAt,
         )
     }

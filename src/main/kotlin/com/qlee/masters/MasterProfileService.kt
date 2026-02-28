@@ -17,6 +17,7 @@ import com.qlee.masters.entity.MasterService
 import com.qlee.masters.repository.*
 import com.qlee.reviews.repository.ReviewRepository
 import com.qlee.storage.StorageService
+import com.qlee.subscriptions.SubscriptionService
 import com.qlee.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -32,6 +33,7 @@ class MasterProfileService(
     private val reviewRepository: ReviewRepository,
     private val outboxService: OutboxService,
     private val storageService: StorageService,
+    private val subscriptionService: SubscriptionService,
 ) {
     @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none')")
     fun listMasters(
@@ -241,6 +243,7 @@ class MasterProfileService(
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
         val reviewCount = reviewRepository.countByMasterId(profile.id!!)
-        return MasterProfileDto.from(profile, services, schedule, portfolio, avgRating, reviewCount)
+        val isPremium = subscriptionService.isPremiumMaster(profile.id!!)
+        return MasterProfileDto.from(profile, services, schedule, portfolio, avgRating, reviewCount, isPremium)
     }
 }

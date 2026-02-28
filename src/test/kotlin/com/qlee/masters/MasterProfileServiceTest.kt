@@ -17,6 +17,7 @@ import com.qlee.masters.repository.MasterServiceRepository
 import com.qlee.common.outbox.OutboxService
 import com.qlee.reviews.repository.ReviewRepository
 import com.qlee.storage.StorageService
+import com.qlee.subscriptions.SubscriptionService
 import com.qlee.testUser
 import com.qlee.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -25,11 +26,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
 import java.time.LocalTime
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class MasterProfileServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
@@ -39,6 +43,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var storageService: StorageService
+    @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var service: MasterProfileService
 
@@ -103,6 +108,7 @@ class MasterProfileServiceTest {
 
     @BeforeEach
     fun setUp() {
+        whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         service = MasterProfileService(
             masterProfileRepository,
             masterServiceRepository,
@@ -111,6 +117,7 @@ class MasterProfileServiceTest {
             reviewRepository,
             outboxService,
             storageService,
+            subscriptionService,
         )
     }
 

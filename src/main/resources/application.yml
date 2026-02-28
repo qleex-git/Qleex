@@ -45,8 +45,10 @@ management:
 springdoc:
   api-docs:
     path: /v3/api-docs
+    enabled: false      # disabled by default; enabled in application-local.yml for dev
   swagger-ui:
     path: /swagger-ui.html
+    enabled: false      # disabled by default
     try-it-out-enabled: true
     filter: true
   paths-to-match: /api/**

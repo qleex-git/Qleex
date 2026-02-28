@@ -8,6 +8,7 @@ import com.qlee.subscriptions.entity.Subscription
 import com.qlee.subscriptions.enums.SubscriptionPlan
 import com.qlee.subscriptions.enums.SubscriptionStatus
 import com.qlee.subscriptions.repository.SubscriptionRepository
+import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -28,6 +29,7 @@ class SubscriptionService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun subscribe(master: MasterProfile, plan: SubscriptionPlan): SubscriptionDto {
         if (plan == SubscriptionPlan.FREE) {
             throw BusinessRuleException("Cannot subscribe to FREE plan")
@@ -55,6 +57,7 @@ class SubscriptionService(
     }
 
     @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun cancel(masterId: UUID): SubscriptionDto {
         val subscription = getActiveSubscription(masterId)
             ?: throw NotFoundException("No active subscription found")
