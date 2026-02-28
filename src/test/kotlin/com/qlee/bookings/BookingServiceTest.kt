@@ -35,6 +35,7 @@ import org.mockito.kotlin.*
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.mockito.Mockito.lenient
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -112,6 +113,7 @@ class BookingServiceTest {
             paymentService,
             subscriptionService,
             meterRegistry,
+            Clock.systemUTC(),
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))

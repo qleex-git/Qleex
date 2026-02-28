@@ -22,6 +22,7 @@ import com.qlee.users.enums.Role
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -39,6 +40,7 @@ class BookingService(
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) {
     companion object {
         const val MAX_LATE_CANCELLATIONS = 3
@@ -47,7 +49,7 @@ class BookingService(
 
     @Transactional
     fun createBooking(client: User, dto: CreateBookingDto): BookingDto {
-        val since = Instant.now().minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
+        val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
         val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
             throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
@@ -94,7 +96,7 @@ class BookingService(
             throw BusinessRuleException("Only PENDING bookings can be confirmed")
         }
         booking.status = BookingStatus.CONFIRMED
-        booking.updatedAt = Instant.now()
+        booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
         outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
@@ -122,10 +124,10 @@ class BookingService(
         booking.cancelReason = dto.reason
 
         val isLate = cancelledBy == CancelledBy.CLIENT &&
-            Duration.between(Instant.now(), booking.startsAt).toHours() < booking.master.cancellationWindowHours
+            Duration.between(Instant.now(clock), booking.startsAt).toHours() < booking.master.cancellationWindowHours
         booking.isLateCancellation = isLate
 
-        booking.updatedAt = Instant.now()
+        booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
         // Refund deposit on normal cancellation; keep deposit on late cancel / master cancel
@@ -147,7 +149,7 @@ class BookingService(
             throw BusinessRuleException("Only CONFIRMED bookings can be completed")
         }
         booking.status = BookingStatus.COMPLETED
-        booking.updatedAt = Instant.now()
+        booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
         return toDto(booking)
     }
@@ -159,7 +161,7 @@ class BookingService(
             throw BusinessRuleException("Only CONFIRMED bookings can be marked as no-show")
         }
         booking.status = BookingStatus.NO_SHOW
-        booking.updatedAt = Instant.now()
+        booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
         return toDto(booking)
     }

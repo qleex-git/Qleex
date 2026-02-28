@@ -2,35 +2,71 @@ package com.qlee.auth.otp
 
 import com.qlee.common.exception.BusinessRuleException
 import com.qlee.common.response.ErrorCode
+import jakarta.annotation.PostConstruct
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.core.env.Environment
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Clock
 import java.time.Instant
 import java.util.Base64
 
 @Service
 class OtpCodeService(
     private val otpCodeRepository: OtpCodeRepository,
+    private val clock: Clock,
+    private val environment: Environment,
     @Value("\${app.auth.otp.code-length}") private val codeLength: Int,
     @Value("\${app.auth.otp.ttl-seconds}") private val ttlSeconds: Long,
     @Value("\${app.auth.otp.max-attempts}") private val maxAttempts: Int,
     @Value("\${app.auth.otp.request-limit}") private val requestLimit: Long,
     @Value("\${app.auth.otp.request-limit-window-seconds}") private val requestLimitWindowSeconds: Long,
+    @Value("\${app.auth.otp.fixed-code:}") private val fixedCode: String = "",
+    @Value("\${app.auth.otp.test-phone-pattern:\\+7999000\\d{4}}") private val testPhonePattern: String = "\\+7999000\\d{4}",
+    @Value("\${app.auth.otp.test-email-pattern:test\\+.*@qlee\\.local}") private val testEmailPattern: String = "test\\+.*@qlee\\.local",
 ) {
+    private val log = LoggerFactory.getLogger(OtpCodeService::class.java)
     private val secureRandom = SecureRandom()
+    private lateinit var testPhoneRegex: Regex
+    private lateinit var testEmailRegex: Regex
+
+    @PostConstruct
+    fun init() {
+        testPhoneRegex = Regex(testPhonePattern)
+        testEmailRegex = Regex(testEmailPattern)
+
+        if (fixedCode.isNotBlank()) {
+            val profiles = environment.activeProfiles.toSet()
+            if ("e2e" !in profiles && "test" !in profiles) {
+                throw IllegalStateException(
+                    "app.auth.otp.fixed-code is set but active profiles $profiles do not include 'e2e' or 'test'. " +
+                        "Fixed OTP codes are only allowed in e2e/test profiles to prevent security risks in production."
+                )
+            }
+            log.warn("[E2E] Fixed OTP code enabled for test identifiers only (profiles: {})", profiles)
+        }
+    }
 
     @Transactional
     fun generate(identifier: String, type: OtpType): String {
-        val since = Instant.now().minusSeconds(requestLimitWindowSeconds)
+        val now = Instant.now(clock)
+        val since = now.minusSeconds(requestLimitWindowSeconds)
         val recentCount = otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(identifier, type, since)
         if (recentCount >= requestLimit) {
             throw BusinessRuleException("Too many OTP requests", ErrorCode.OTP_RATE_LIMITED)
         }
 
-        val code = generateRandomCode()
+        val code = if (fixedCode.isNotBlank() && isTestIdentifier(identifier)) {
+            log.warn("[E2E] Fixed OTP used for {}", identifier)
+            fixedCode
+        } else {
+            generateRandomCode()
+        }
+
         val codeHash = hashCode(code)
 
         otpCodeRepository.save(
@@ -39,7 +75,8 @@ class OtpCodeService(
                 type = type,
                 codeHash = codeHash,
                 maxAttempts = maxAttempts,
-                expiresAt = Instant.now().plusSeconds(ttlSeconds),
+                expiresAt = now.plusSeconds(ttlSeconds),
+                createdAt = now,
             ),
         )
 
@@ -48,11 +85,12 @@ class OtpCodeService(
 
     @Transactional
     fun verify(identifier: String, type: OtpType, rawCode: String): Boolean {
+        val now = Instant.now(clock)
         val otpCode = otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
             identifier, type,
         ) ?: return false
 
-        if (otpCode.expiresAt.isBefore(Instant.now())) {
+        if (otpCode.expiresAt.isBefore(now)) {
             throw BusinessRuleException("OTP expired or not found", ErrorCode.OTP_EXPIRED)
         }
 
@@ -62,7 +100,7 @@ class OtpCodeService(
 
         val inputHash = hashCode(rawCode)
         if (inputHash == otpCode.codeHash) {
-            otpCode.verifiedAt = Instant.now()
+            otpCode.verifiedAt = now
             otpCodeRepository.save(otpCode)
             return true
         }
@@ -71,6 +109,9 @@ class OtpCodeService(
         otpCodeRepository.save(otpCode)
         return false
     }
+
+    private fun isTestIdentifier(identifier: String): Boolean =
+        testPhoneRegex.matches(identifier) || testEmailRegex.matches(identifier)
 
     private fun generateRandomCode(): String {
         val bound = Math.pow(10.0, codeLength.toDouble()).toInt()

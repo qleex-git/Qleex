@@ -8,26 +8,36 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
+import org.springframework.core.env.Environment
+import java.time.Clock
 import java.time.Instant
 
 @ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class OtpCodeServiceTest {
 
     @Mock lateinit var otpCodeRepository: OtpCodeRepository
+    @Mock lateinit var environment: Environment
 
     private lateinit var otpCodeService: OtpCodeService
 
     @BeforeEach
     fun setUp() {
+        whenever(environment.activeProfiles).thenReturn(arrayOf("test"))
         otpCodeService = OtpCodeService(
             otpCodeRepository = otpCodeRepository,
+            clock = Clock.systemUTC(),
+            environment = environment,
             codeLength = 6,
             ttlSeconds = 300,
             maxAttempts = 5,
             requestLimit = 3,
             requestLimitWindowSeconds = 600,
         )
+        otpCodeService.init()
     }
 
     @Test
@@ -171,5 +181,107 @@ class OtpCodeServiceTest {
             otpCodeService.generate("+79991234567", OtpType.PHONE)
         }
         assertEquals(ErrorCode.OTP_RATE_LIMITED, ex.errorCode)
+    }
+
+    // --- Fixed OTP guardrails ---
+
+    @Test
+    fun `fixed-code returns deterministic code for whitelisted test phone`() {
+        val env = mock<Environment>()
+        whenever(env.activeProfiles).thenReturn(arrayOf("e2e"))
+        val service = OtpCodeService(
+            otpCodeRepository = otpCodeRepository,
+            clock = Clock.systemUTC(),
+            environment = env,
+            codeLength = 6,
+            ttlSeconds = 300,
+            maxAttempts = 5,
+            requestLimit = 3,
+            requestLimitWindowSeconds = 600,
+            fixedCode = "123456",
+        )
+        service.init()
+
+        whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+
+        val code = service.generate("+79990000001", OtpType.PHONE)
+
+        assertEquals("123456", code)
+    }
+
+    @Test
+    fun `fixed-code returns deterministic code for whitelisted test email`() {
+        val env = mock<Environment>()
+        whenever(env.activeProfiles).thenReturn(arrayOf("e2e"))
+        val service = OtpCodeService(
+            otpCodeRepository = otpCodeRepository,
+            clock = Clock.systemUTC(),
+            environment = env,
+            codeLength = 6,
+            ttlSeconds = 300,
+            maxAttempts = 5,
+            requestLimit = 3,
+            requestLimitWindowSeconds = 600,
+            fixedCode = "123456",
+        )
+        service.init()
+
+        whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+
+        val code = service.generate("test+e2e@qlee.local", OtpType.EMAIL)
+
+        assertEquals("123456", code)
+    }
+
+    @Test
+    fun `fixed-code uses random code for non-whitelisted phone even in e2e profile`() {
+        val env = mock<Environment>()
+        whenever(env.activeProfiles).thenReturn(arrayOf("e2e"))
+        val service = OtpCodeService(
+            otpCodeRepository = otpCodeRepository,
+            clock = Clock.systemUTC(),
+            environment = env,
+            codeLength = 6,
+            ttlSeconds = 300,
+            maxAttempts = 5,
+            requestLimit = 3,
+            requestLimitWindowSeconds = 600,
+            fixedCode = "123456",
+        )
+        service.init()
+
+        whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+
+        val code = service.generate("+79991234567", OtpType.PHONE)
+
+        // Non-whitelisted phone should get random code, not fixed
+        assertEquals(6, code.length)
+        assertTrue(code.all { it.isDigit() })
+        // With overwhelming probability, a random code won't be exactly "123456"
+        // but we can't assert != since it could randomly be. So just verify it's a valid 6-digit code.
+    }
+
+    @Test
+    fun `fixed-code throws on init when profile is not e2e or test`() {
+        val env = mock<Environment>()
+        whenever(env.activeProfiles).thenReturn(arrayOf("local"))
+        val service = OtpCodeService(
+            otpCodeRepository = otpCodeRepository,
+            clock = Clock.systemUTC(),
+            environment = env,
+            codeLength = 6,
+            ttlSeconds = 300,
+            maxAttempts = 5,
+            requestLimit = 3,
+            requestLimitWindowSeconds = 600,
+            fixedCode = "123456",
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            service.init()
+        }
     }
 }
