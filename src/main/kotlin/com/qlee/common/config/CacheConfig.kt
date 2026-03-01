@@ -1,5 +1,8 @@
 package com.qlee.common.config
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.springframework.cache.annotation.EnableCaching
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -17,11 +20,19 @@ class CacheConfig {
     @Bean
     @Suppress("DEPRECATION")
     fun cacheManager(connectionFactory: RedisConnectionFactory): RedisCacheManager {
+        val mapper = ObjectMapper()
+            .registerModule(JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        mapper.activateDefaultTyping(
+            mapper.polymorphicTypeValidator,
+            ObjectMapper.DefaultTyping.NON_FINAL,
+        )
+
         val defaultConfig = RedisCacheConfiguration.defaultCacheConfig()
             .entryTtl(Duration.ofSeconds(60))
             .serializeValuesWith(
                 RedisSerializationContext.SerializationPair.fromSerializer(
-                    GenericJackson2JsonRedisSerializer()
+                    GenericJackson2JsonRedisSerializer(mapper)
                 )
             )
 
