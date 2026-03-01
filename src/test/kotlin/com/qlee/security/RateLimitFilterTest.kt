@@ -13,7 +13,7 @@ class RateLimitFilterTest {
 
     @BeforeEach
     fun setUp() {
-        filter = RateLimitFilter()
+        filter = RateLimitFilter(enabled = true)
     }
 
     @Test
@@ -76,6 +76,18 @@ class RateLimitFilterTest {
             val res = MockHttpServletResponse()
             filter.doFilter(req, res, MockFilterChain())
             assertEquals(200, res.status, "Request ${it + 1} should succeed")
+        }
+    }
+
+    @Test
+    fun `disabled filter passes all requests through`() {
+        val disabled = RateLimitFilter(enabled = false)
+        repeat(20) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+            req.remoteAddr = "10.0.0.99"
+            val res = MockHttpServletResponse()
+            disabled.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Request ${it + 1} should pass when disabled")
         }
     }
 

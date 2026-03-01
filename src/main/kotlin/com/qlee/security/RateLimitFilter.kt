@@ -5,6 +5,7 @@ import io.github.bucket4j.Bucket
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
@@ -12,7 +13,9 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
 @Component
-class RateLimitFilter : OncePerRequestFilter() {
+class RateLimitFilter(
+    @Value("\${app.rate-limit.enabled:true}") private val enabled: Boolean,
+) : OncePerRequestFilter() {
 
     private val buckets = ConcurrentHashMap<String, Bucket>()
 
@@ -21,6 +24,11 @@ class RateLimitFilter : OncePerRequestFilter() {
         response: HttpServletResponse,
         filterChain: FilterChain,
     ) {
+        if (!enabled) {
+            filterChain.doFilter(request, response)
+            return
+        }
+
         val ip = request.remoteAddr ?: "unknown"
         val path = request.requestURI
         val key = "$ip:${resolveCategory(path)}"

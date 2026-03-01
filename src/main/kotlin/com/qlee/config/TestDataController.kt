@@ -17,6 +17,7 @@ import com.qlee.users.repository.UserAuthIdentityRepository
 import com.qlee.users.repository.UserRepository
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.cache.CacheManager
 import org.springframework.context.annotation.Profile
 import org.springframework.core.env.Environment
 import org.springframework.http.ResponseEntity
@@ -38,6 +39,7 @@ class TestDataController(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val environment: Environment,
+    private val cacheManager: CacheManager,
 ) {
     private val log = LoggerFactory.getLogger(TestDataController::class.java)
 
@@ -52,7 +54,7 @@ class TestDataController(
 
     @PostMapping("/reset")
     fun reset(): ResponseEntity<ApiResponse<Nothing?>> {
-        log.warn("[E2E] Resetting database")
+        log.warn("[E2E] Resetting database and caches")
         jdbcTemplate.execute(
             """
             TRUNCATE outbox_events, webhook_events, refunds, payments, master_payout_settings, bookings,
@@ -63,6 +65,7 @@ class TestDataController(
             audit_events, analytics_events, users CASCADE
             """.trimIndent()
         )
+        cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
         return ResponseEntity.ok(ApiResponse(success = true, data = null, message = "Database reset"))
     }
 
