@@ -2,8 +2,8 @@
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
 
-    <!-- Dev: human-readable console -->
-    <springProfile name="default,local">
+    <!-- Dev / E2E: human-readable console -->
+    <springProfile name="default,local,e2e,test">
         <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
         <root level="INFO">
             <appender-ref ref="CONSOLE"/>
