@@ -88,7 +88,7 @@ class TestDataController(
             masterUser,
             UpsertMasterProfileDto(
                 displayName = "Test Master",
-                city = "Moscow",
+                city = "Екатеринбург",
                 timezone = "Europe/Moscow",
                 bio = "E2E test master profile",
             ),
