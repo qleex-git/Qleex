@@ -1,0 +1,36 @@
+package com.qlee.bot
+
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class TelegramBotClientTest {
+
+    @Test
+    fun `isConfigured returns false for blank token`() {
+        val client = TelegramBotClient("")
+        assertFalse(client.isConfigured)
+    }
+
+    @Test
+    fun `isConfigured returns true for non-blank token`() {
+        val client = TelegramBotClient("test-bot-token")
+        assertTrue(client.isConfigured)
+    }
+
+    @Test
+    fun `sendMessage does nothing when not configured`() {
+        val client = TelegramBotClient("")
+        // Should not throw — returns early before creating RestClient
+        assertDoesNotThrow {
+            client.sendMessage(123L, "test message")
+        }
+    }
+
+    @Test
+    fun `sendMessageWithWebAppButton does nothing when not configured`() {
+        val client = TelegramBotClient("")
+        assertDoesNotThrow {
+            client.sendMessageWithWebAppButton(123L, "text", "button", "https://example.com")
+        }
+    }
+}
