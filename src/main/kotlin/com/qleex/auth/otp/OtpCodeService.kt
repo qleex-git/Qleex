@@ -27,7 +27,7 @@ class OtpCodeService(
     @Value("\${app.auth.otp.request-limit-window-seconds}") private val requestLimitWindowSeconds: Long,
     @Value("\${app.auth.otp.fixed-code:}") private val fixedCode: String = "",
     @Value("\${app.auth.otp.test-phone-pattern:\\+7999000\\d{4}}") private val testPhonePattern: String = "\\+7999000\\d{4}",
-    @Value("\${app.auth.otp.test-email-pattern:test\\+.*@qlee\\.local}") private val testEmailPattern: String = "test\\+.*@qlee\\.local",
+    @Value("\${app.auth.otp.test-email-pattern:test\\+.*@qleex\\.local}") private val testEmailPattern: String = "test\\+.*@qleex\\.local",
 ) {
     private val log = LoggerFactory.getLogger(OtpCodeService::class.java)
     private val secureRandom = SecureRandom()

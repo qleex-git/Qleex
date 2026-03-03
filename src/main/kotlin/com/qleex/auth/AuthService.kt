@@ -47,7 +47,7 @@ class AuthService(
 ) {
     fun requestPhoneOtp(phone: String) {
         val code = otpCodeService.generate(phone, OtpType.PHONE)
-        smsSender.sendSms(phone, "Qlee: код $code")
+        smsSender.sendSms(phone, "Qleex: код $code")
         meterRegistry.counter("otp.requests", "type", "PHONE").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to phone)))
@@ -78,7 +78,7 @@ class AuthService(
 
     fun requestEmailOtp(email: String) {
         val code = otpCodeService.generate(email, OtpType.EMAIL)
-        emailSender.sendEmail(email, "Qlee: код для входа", "Ваш код: $code")
+        emailSender.sendEmail(email, "Qleex: код для входа", "Ваш код: $code")
         meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to email)))

@@ -15,7 +15,7 @@ class OpenApiConfig {
     fun openApi(): OpenAPI = OpenAPI()
         .info(
             Info()
-                .title("Qlee API")
+                .title("Qleex API")
                 .description("Backend для платформы записи к бьюти-мастерам")
                 .version("1.0.0")
         )

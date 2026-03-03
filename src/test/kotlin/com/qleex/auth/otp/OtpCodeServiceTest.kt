@@ -230,7 +230,7 @@ class OtpCodeServiceTest {
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
         whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
 
-        val code = service.generate("test+e2e@qlee.local", OtpType.EMAIL)
+        val code = service.generate("test+e2e@qleex.local", OtpType.EMAIL)
 
         assertEquals("123456", code)
     }

@@ -75,12 +75,12 @@ class TelegramUpdateHandler(
 
     private fun sendWelcome(chatId: Long, returning: Boolean) {
         val text = if (returning)
-            "👋 С возвращением! Нажмите кнопку ниже, чтобы открыть Qlee."
+            "👋 С возвращением! Нажмите кнопку ниже, чтобы открыть Qleex."
         else
-            "👋 Привет! Нажмите кнопку ниже, чтобы открыть Qlee и записаться к мастеру."
+            "👋 Привет! Нажмите кнопку ниже, чтобы открыть Qleex и записаться к мастеру."
 
         if (miniAppUrl.isNotBlank()) {
-            telegramBotClient.sendMessageWithWebAppButton(chatId, text, "Открыть Qlee", miniAppUrl)
+            telegramBotClient.sendMessageWithWebAppButton(chatId, text, "Открыть Qleex", miniAppUrl)
         } else {
             telegramBotClient.sendMessage(chatId, text)
         }

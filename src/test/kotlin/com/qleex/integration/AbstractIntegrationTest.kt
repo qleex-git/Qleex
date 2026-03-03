@@ -38,9 +38,9 @@ abstract class AbstractIntegrationTest {
     companion object {
         @JvmStatic
         val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:18")
-            .withDatabaseName("qlee_test")
-            .withUsername("qlee")
-            .withPassword("qlee")
+            .withDatabaseName("qleex_test")
+            .withUsername("qleex")
+            .withPassword("qleex")
 
         @JvmStatic
         val redis: GenericContainer<*> = GenericContainer("redis:7-alpine")
