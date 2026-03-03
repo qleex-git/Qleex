@@ -9,7 +9,17 @@
       "Bash(./gradlew:*)",
       "Bash(ls:*)",
       "Bash(cmd:*)",
-      "Bash(npx vitest:*)"
+      "Bash(npx vitest:*)",
+      "Bash(docker compose:*)",
+      "Bash(NEXT_PUBLIC_API_URL= npm run:*)",
+      "Bash(curl:*)",
+      "Bash(\"C:/Users/accfo/Downloads/ngrok-v3-stable-windows-amd64/ngrok.exe\" http:*)",
+      "Bash(TELEGRAM_MINI_APP_URL=https://unfatted-logan-postmenopausal.ngrok-free.dev ./gradlew bootRun:*)",
+      "Bash(rm:*)",
+      "Bash(cloudflared tunnel:*)",
+      "Bash(cloudflared update:*)",
+      "Bash(cloudflared:*)",
+      "Bash(/c/Users/accfo/Downloads/cloudflared.exe:*)"
     ]
   }
 }
