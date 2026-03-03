@@ -1,0 +1,60 @@
+package com.qleex.bot
+
+import com.qleex.bot.dto.TelegramUpdate
+import com.qleex.bot.dto.TelegramUpdatesResponse
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class TelegramUpdatePollerTest {
+
+    @Test
+    fun `skips polling when bot is not configured`() {
+        val botClient: TelegramBotClient = mock()
+        val handler: TelegramUpdateHandler = mock()
+        whenever(botClient.isConfigured).thenReturn(false)
+
+        val poller = TelegramUpdatePoller()
+        val runner = poller.telegramPollerRunner(botClient, handler)
+        runner.run(mock())
+
+        verify(botClient, never()).getUpdates(any(), any())
+        verifyNoInteractions(handler)
+    }
+
+    @Test
+    fun `polling loop processes updates and advances offset`() {
+        val botClient: TelegramBotClient = mock()
+        val handler: TelegramUpdateHandler = mock()
+        whenever(botClient.isConfigured).thenReturn(true)
+
+        val update1 = TelegramUpdate(updateId = 100, message = null)
+        val update2 = TelegramUpdate(updateId = 101, message = null)
+
+        val handlerLatch = CountDownLatch(2)
+        doAnswer { handlerLatch.countDown() }.whenever(handler).handle(any())
+
+        var callCount = 0
+        whenever(botClient.getUpdates(any(), any())).thenAnswer {
+            callCount++
+            when (callCount) {
+                1 -> TelegramUpdatesResponse(ok = true, result = listOf(update1, update2))
+                else -> {
+                    Thread.currentThread().interrupt()
+                    TelegramUpdatesResponse(ok = false)
+                }
+            }
+        }
+
+        val poller = TelegramUpdatePoller()
+        val runner = poller.telegramPollerRunner(botClient, handler)
+        runner.run(mock()) // starts daemon thread
+
+        assertTrue(handlerLatch.await(5, TimeUnit.SECONDS), "Handler should be called for both updates")
+
+        verify(handler).handle(update1)
+        verify(handler).handle(update2)
+    }
+}

@@ -1,1 +1,1 @@
-rootProject.name = "qlee"
+rootProject.name = "qleex"

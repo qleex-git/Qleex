@@ -1,0 +1,12 @@
+package com.qleex.bookings.dto
+
+import jakarta.validation.constraints.Future
+import jakarta.validation.constraints.NotNull
+import java.time.Instant
+import java.util.UUID
+
+data class CreateBookingDto(
+    @field:NotNull val masterId: UUID,
+    @field:NotNull val serviceId: UUID,
+    @field:NotNull @field:Future val startsAt: Instant,
+)

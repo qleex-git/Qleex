@@ -18,9 +18,9 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_DB: qlee
-          POSTGRES_USER: qlee
-          POSTGRES_PASSWORD: qlee
+          POSTGRES_DB: qleex
+          POSTGRES_USER: qleex
+          POSTGRES_PASSWORD: qleex
         ports:
           - 5433:5432
         options: >-
@@ -55,16 +55,16 @@ jobs:
       - name: Build
         run: chmod +x gradlew && ./gradlew build -x test -Dorg.gradle.java.home=$JAVA_HOME
         env:
-          DATABASE_URL: jdbc:postgresql://localhost:5433/qlee
-          DATABASE_USERNAME: qlee
-          DATABASE_PASSWORD: qlee
+          DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
+          DATABASE_USERNAME: qleex
+          DATABASE_PASSWORD: qleex
 
       - name: Test
         run: ./gradlew test -Dorg.gradle.java.home=$JAVA_HOME
         env:
-          DATABASE_URL: jdbc:postgresql://localhost:5433/qlee
-          DATABASE_USERNAME: qlee
-          DATABASE_PASSWORD: qlee
+          DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
+          DATABASE_USERNAME: qleex
+          DATABASE_PASSWORD: qleex
           JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
 
       - name: OWASP Dependency Check

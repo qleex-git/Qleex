@@ -1,24 +1,24 @@
 services:
   postgres:
     image: postgres:18
-    container_name: qlee-postgres
+    container_name: qleex-postgres
     environment:
-      POSTGRES_DB: qlee
-      POSTGRES_USER: qlee
-      POSTGRES_PASSWORD: qlee
+      POSTGRES_DB: qleex
+      POSTGRES_USER: qleex
+      POSTGRES_PASSWORD: qleex
     ports:
       - "5433:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qlee"]
+      test: ["CMD-SHELL", "pg_isready -U qleex"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:7-alpine
-    container_name: qlee-redis
+    container_name: qleex-redis
     ports:
       - "6379:6379"
     healthcheck:
@@ -31,16 +31,16 @@ services:
   backend:
     profiles: [full]
     build: .
-    container_name: qlee-backend
+    container_name: qleex-backend
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/qlee
-      DATABASE_USERNAME: qlee
-      DATABASE_PASSWORD: qlee
+      DATABASE_URL: jdbc:postgresql://postgres:5432/qleex
+      DATABASE_USERNAME: qleex
+      DATABASE_PASSWORD: qleex
       SPRING_DATA_REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
     ports:
@@ -55,8 +55,8 @@ services:
   frontend:
     profiles: [full]
     build:
-      context: ../qlee-web
-    container_name: qlee-frontend
+      context: ../qleex-web
+    container_name: qleex-frontend
     depends_on:
       backend:
         condition: service_healthy
@@ -69,7 +69,7 @@ services:
   prometheus:
     profiles: [monitoring]
     image: prom/prometheus:latest
-    container_name: qlee-prometheus
+    container_name: qleex-prometheus
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -78,7 +78,7 @@ services:
   grafana:
     profiles: [monitoring]
     image: grafana/grafana:latest
-    container_name: qlee-grafana
+    container_name: qleex-grafana
     depends_on:
       - prometheus
     environment:
@@ -94,7 +94,7 @@ services:
 
   minio:
     image: minio/minio:latest
-    container_name: qlee-minio
+    container_name: qleex-minio
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
@@ -112,15 +112,15 @@ services:
 
   minio-init:
     image: minio/mc:latest
-    container_name: qlee-minio-init
+    container_name: qleex-minio-init
     depends_on:
       minio:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
       mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing local/qlee;
-      mc anonymous set download local/qlee;
+      mc mb --ignore-existing local/qleex;
+      mc anonymous set download local/qleex;
       exit 0
       "
 

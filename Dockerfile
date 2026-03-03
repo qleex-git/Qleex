@@ -15,7 +15,7 @@ WORKDIR /app
 # OpenTelemetry agent (opt-in: set OTEL_JAVAAGENT_ENABLED=true + OTEL_EXPORTER_OTLP_ENDPOINT)
 ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
 
-COPY --from=builder /app/build/libs/qlee-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=builder /app/build/libs/qleex-0.0.1-SNAPSHOT.jar app.jar
 
 ENV OTEL_JAVAAGENT_ENABLED=false
 

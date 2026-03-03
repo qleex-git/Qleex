@@ -1,0 +1,62 @@
+package com.qleex.bookings.entity
+
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
+import com.qleex.users.entity.User
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "bookings")
+class Booking(
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_id", nullable = false)
+    val client: User,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "master_id", nullable = false)
+    val master: MasterProfile,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id", nullable = false)
+    val service: MasterService,
+
+    @Column(name = "starts_at", nullable = false)
+    val startsAt: Instant,
+
+    @Column(name = "ends_at", nullable = false)
+    val endsAt: Instant,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var status: BookingStatus = BookingStatus.PENDING,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancelled_by")
+    var cancelledBy: CancelledBy? = null,
+
+    @Column(name = "cancel_reason")
+    var cancelReason: String? = null,
+
+    @Column(name = "is_late_cancellation", nullable = false)
+    var isLateCancellation: Boolean = false,
+
+    @Column(name = "reminder_24h_sent_at")
+    var reminder24hSentAt: Instant? = null,
+
+    @Column(name = "reminder_1h_sent_at")
+    var reminder1hSentAt: Instant? = null,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

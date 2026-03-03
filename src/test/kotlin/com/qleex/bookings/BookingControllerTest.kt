@@ -1,0 +1,162 @@
+package com.qleex.bookings
+
+import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.TestSecurityArgumentResolver
+import com.qleex.mockUser
+import com.qleex.security.JwtAuthFilter
+import com.qleex.security.JwtService
+import org.springframework.context.annotation.Import
+import com.qleex.users.enums.Role
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.*
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.http.MediaType
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import java.time.Instant
+import java.util.UUID
+
+@WebMvcTest(BookingController::class)
+@AutoConfigureMockMvc(addFilters = false)
+@Import(TestSecurityArgumentResolver::class)
+class BookingControllerTest {
+
+    @Autowired lateinit var mockMvc: MockMvc
+
+    @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var jwtService: JwtService
+    @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
+    private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+    private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
+    private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+
+    private fun sampleBookingDto(status: BookingStatus = BookingStatus.PENDING) = BookingDto(
+        id = bookingId, clientId = clientId, masterId = masterId,
+        masterName = "Master", serviceId = serviceId, serviceTitle = "Haircut",
+        startsAt = Instant.parse("2025-06-02T10:00:00Z"), endsAt = Instant.parse("2025-06-02T11:00:00Z"),
+        status = status, cancelledBy = null, cancelReason = null, isLateCancellation = false,
+        paymentStatus = null, depositConfirmationUrl = null, createdAt = Instant.parse("2025-06-01T12:00:00Z"),
+    )
+
+    @Test
+    fun `POST create booking returns 201`() {
+        whenever(bookingService.createBooking(any(), any())).thenReturn(sampleBookingDto())
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"masterId":"$masterId","serviceId":"$serviceId","startsAt":"2099-06-02T10:00:00Z"}""")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.id").value(bookingId.toString()))
+            .andExpect(jsonPath("$.data.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.lateCancellation").value(false))
+    }
+
+    @Test
+    fun `GET my bookings returns list`() {
+        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+
+        mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].masterName").value("Master"))
+    }
+
+    @Test
+    fun `GET booking by id returns booking`() {
+        whenever(bookingService.getBooking(any(), eq(bookingId))).thenReturn(sampleBookingDto())
+
+        mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.serviceTitle").value("Haircut"))
+    }
+
+    @Test
+    fun `GET booking by id returns 404 when not found`() {
+        whenever(bookingService.getBooking(any(), eq(bookingId))).thenThrow(NotFoundException("Booking not found"))
+
+        mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `DELETE cancel booking returns 200`() {
+        whenever(bookingService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
+            sampleBookingDto(BookingStatus.CANCELLED)
+        )
+
+        mockMvc.perform(
+            delete("/api/v1/app/bookings/$bookingId")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Changed plans"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+    }
+
+    @Test
+    fun `POST confirm booking returns 200`() {
+        whenever(bookingService.confirmBooking(any(), eq(bookingId))).thenReturn(
+            sampleBookingDto(BookingStatus.CONFIRMED)
+        )
+
+        mockMvc.perform(post("/api/v1/app/bookings/$bookingId/confirm").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+    }
+
+    @Test
+    fun `POST confirm returns 409 when not PENDING`() {
+        whenever(bookingService.confirmBooking(any(), eq(bookingId)))
+            .thenThrow(BusinessRuleException("Only PENDING bookings can be confirmed"))
+
+        mockMvc.perform(post("/api/v1/app/bookings/$bookingId/confirm").with(mockUser(Role.MASTER)))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.error").value("Only PENDING bookings can be confirmed"))
+    }
+
+    @Test
+    fun `POST complete booking returns 200`() {
+        whenever(bookingService.completeBooking(any(), eq(bookingId))).thenReturn(
+            sampleBookingDto(BookingStatus.COMPLETED)
+        )
+
+        mockMvc.perform(post("/api/v1/app/bookings/$bookingId/complete").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+    }
+
+    @Test
+    fun `POST no-show returns 200`() {
+        whenever(bookingService.markNoShow(any(), eq(bookingId))).thenReturn(
+            sampleBookingDto(BookingStatus.NO_SHOW)
+        )
+
+        mockMvc.perform(post("/api/v1/app/bookings/$bookingId/no-show").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("NO_SHOW"))
+    }
+
+    @Test
+    fun `POST cancel as master returns 200`() {
+        whenever(bookingService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
+            sampleBookingDto(BookingStatus.CANCELLED)
+        )
+
+        mockMvc.perform(post("/api/v1/app/bookings/$bookingId/cancel").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+    }
+}

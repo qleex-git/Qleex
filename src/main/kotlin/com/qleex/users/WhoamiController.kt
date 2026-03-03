@@ -1,0 +1,37 @@
+package com.qleex.users
+
+import com.qleex.common.response.ApiResponse
+import com.qleex.users.dto.UpdateUserDto
+import com.qleex.users.dto.UserDto
+import com.qleex.users.entity.User
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
+import jakarta.validation.Valid
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.*
+
+@RestController
+@RequestMapping("/api/v1/app")
+class WhoamiController(
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val userRepository: UserRepository,
+) {
+
+    @GetMapping("/me")
+    fun me(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<UserDto>> {
+        val identities = userAuthIdentityRepository.findAllByUserId(user.id!!)
+        return ResponseEntity.ok(ApiResponse.success(UserDto.from(user, identities)))
+    }
+
+    @PutMapping("/me")
+    fun updateMe(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpdateUserDto,
+    ): ResponseEntity<ApiResponse<UserDto>> {
+        user.name = dto.name
+        val saved = userRepository.save(user)
+        val identities = userAuthIdentityRepository.findAllByUserId(saved.id!!)
+        return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))
+    }
+}

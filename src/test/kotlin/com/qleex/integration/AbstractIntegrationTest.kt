@@ -1,0 +1,152 @@
+package com.qleex.integration
+
+import com.qleex.auth.sender.EmailSender
+import com.qleex.auth.sender.SmsSender
+import com.qleex.bookings.BookingService
+import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bot.NotificationService
+import com.qleex.masters.MasterProfileService
+import com.qleex.masters.dto.CreateMasterServiceDto
+import com.qleex.masters.dto.ScheduleSlotDto
+import com.qleex.masters.dto.UpsertMasterProfileDto
+import com.qleex.masters.dto.UpsertScheduleDto
+import com.qleex.masters.enums.DayOfWeek
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserRepository
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.testcontainers.containers.GenericContainer
+import org.testcontainers.containers.PostgreSQLContainer
+import java.time.LocalTime
+import java.util.UUID
+import javax.sql.DataSource
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ActiveProfiles("test")
+@Tag("integration")
+abstract class AbstractIntegrationTest {
+
+    companion object {
+        @JvmStatic
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:18")
+            .withDatabaseName("qlee_test")
+            .withUsername("qlee")
+            .withPassword("qlee")
+
+        @JvmStatic
+        val redis: GenericContainer<*> = GenericContainer("redis:7-alpine")
+            .withExposedPorts(6379)
+
+        init {
+            postgres.start()
+            redis.start()
+        }
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun overrideProperties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+            registry.add("spring.data.redis.host", redis::getHost)
+            registry.add("spring.data.redis.port") { redis.getMappedPort(6379) }
+        }
+    }
+
+    @MockitoBean
+    lateinit var notificationService: NotificationService
+
+    @MockitoBean
+    lateinit var smsSender: SmsSender
+
+    @MockitoBean
+    lateinit var emailSender: EmailSender
+
+    @Autowired
+    lateinit var dataSource: DataSource
+
+    @Autowired
+    lateinit var userRepository: UserRepository
+
+    @Autowired
+    lateinit var masterProfileService: MasterProfileService
+
+    @Autowired
+    lateinit var masterServiceRepository: MasterServiceRepository
+
+    @Autowired
+    lateinit var masterProfileRepository: MasterProfileRepository
+
+    @AfterEach
+    fun cleanDatabase() {
+        dataSource.connection.use { conn ->
+            conn.createStatement().execute(
+                """
+                TRUNCATE outbox_events, payments, master_payout_settings, bookings,
+                master_portfolio_photos, master_schedules, master_services, master_profiles,
+                subscriptions, salons, reviews,
+                refresh_tokens, user_auth_identities, otp_codes,
+                telegram_login_sessions, telegram_link_tokens,
+                audit_events, analytics_events, users CASCADE
+                """.trimIndent()
+            )
+        }
+    }
+
+    data class MasterSetup(
+        val masterUser: User,
+        val clientUser: User,
+        val masterId: UUID,
+        val serviceId: UUID,
+    )
+
+    protected fun setupMasterWithSchedule(
+        timezone: String = "Europe/Moscow",
+        dayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        startTime: LocalTime = LocalTime.of(9, 0),
+        endTime: LocalTime = LocalTime.of(18, 0),
+        serviceDurationMinutes: Int = 60,
+    ): MasterSetup {
+        val masterUser = userRepository.save(User(role = Role.MASTER))
+        val clientUser = userRepository.save(User(role = Role.CLIENT))
+
+        masterProfileService.createProfile(
+            masterUser,
+            UpsertMasterProfileDto(
+                displayName = "Test Master",
+                city = "Moscow",
+                timezone = timezone,
+            ),
+        )
+
+        val serviceDto = masterProfileService.addService(
+            masterUser,
+            CreateMasterServiceDto(title = "Haircut", price = 1000, durationMinutes = serviceDurationMinutes),
+        )
+
+        masterProfileService.replaceSchedule(
+            masterUser,
+            UpsertScheduleDto(
+                slots = listOf(ScheduleSlotDto(dayOfWeek = dayOfWeek, startTime = startTime, endTime = endTime)),
+            ),
+        )
+
+        val masterProfile = masterProfileRepository.findByUserId(masterUser.id!!)!!
+
+        return MasterSetup(
+            masterUser = masterUser,
+            clientUser = clientUser,
+            masterId = masterProfile.id!!,
+            serviceId = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterProfile.id!!).first().id!!,
+        )
+    }
+}

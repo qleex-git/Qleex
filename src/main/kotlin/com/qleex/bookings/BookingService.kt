@@ -1,0 +1,271 @@
+package com.qleex.bookings
+
+import com.qleex.bookings.dto.*
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bot.dto.toNotificationData
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.common.exception.NotFoundException
+import org.springframework.security.access.AccessDeniedException
+import com.qleex.masters.enums.DayOfWeek
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterScheduleRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.payments.PaymentService
+import com.qleex.subscriptions.SubscriptionService
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
+import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+@Service
+class BookingService(
+    private val bookingRepository: BookingRepository,
+    private val masterProfileRepository: MasterProfileRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val masterScheduleRepository: MasterScheduleRepository,
+    private val outboxService: OutboxService,
+    private val paymentService: PaymentService,
+    private val subscriptionService: SubscriptionService,
+    private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
+) {
+    companion object {
+        const val MAX_LATE_CANCELLATIONS = 3
+        const val LATE_CANCELLATION_WINDOW_DAYS = 7L
+    }
+
+    @Transactional
+    fun createBooking(client: User, dto: CreateBookingDto): BookingDto {
+        val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
+        val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
+        if (count >= MAX_LATE_CANCELLATIONS) {
+            throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
+        }
+
+        val master = masterProfileRepository.findById(dto.masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+        if (!master.isActive) throw BusinessRuleException("Master is not active")
+
+        val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, master.id!!)
+            ?: throw NotFoundException("Service not found for this master")
+        if (!service.isActive) throw BusinessRuleException("Service is not active")
+
+        val endsAt = dto.startsAt.plusSeconds(service.durationMinutes * 60L)
+
+        validateWithinSchedule(master.id, dto.startsAt, endsAt, master.timezone)
+        checkNoOverlap(master.id, dto.startsAt, endsAt, master.timezone)
+
+        val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
+
+        val booking = bookingRepository.save(
+            Booking(
+                client = client,
+                master = master,
+                service = service,
+                startsAt = dto.startsAt,
+                endsAt = endsAt,
+                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+            )
+        )
+
+        val depositResult = paymentService.initiateDeposit(booking)
+
+        outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
+        meterRegistry.counter("bookings.created").increment()
+
+        return toDto(booking, depositConfirmationUrl = depositResult.confirmationUrl)
+    }
+
+    @Transactional
+    fun confirmBooking(masterUser: User, bookingId: UUID): BookingDto {
+        val booking = getBookingOwnedByMaster(masterUser, bookingId)
+        if (booking.status != BookingStatus.PENDING) {
+            throw BusinessRuleException("Only PENDING bookings can be confirmed")
+        }
+        booking.status = BookingStatus.CONFIRMED
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
+
+        return toDto(booking)
+    }
+
+    @Transactional
+    fun cancelBooking(requestingUser: User, bookingId: UUID, dto: CancelBookingDto): BookingDto {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+
+        val cancelledBy = when {
+            booking.client.id == requestingUser.id -> CancelledBy.CLIENT
+            booking.master.user.id == requestingUser.id -> CancelledBy.MASTER
+            else -> throw AccessDeniedException("Not authorized to cancel this booking")
+        }
+
+        if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
+            throw BusinessRuleException("Cannot cancel a booking with status ${booking.status}")
+        }
+
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelledBy = cancelledBy
+        booking.cancelReason = dto.reason
+
+        val isLate = cancelledBy == CancelledBy.CLIENT &&
+            Duration.between(Instant.now(clock), booking.startsAt).toHours() < booking.master.cancellationWindowHours
+        booking.isLateCancellation = isLate
+
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        // Refund deposit on normal cancellation; keep deposit on late cancel / master cancel
+        if (cancelledBy == CancelledBy.CLIENT && !isLate) {
+            paymentService.refundDeposit(booking.id!!)
+        }
+        // Late cancel and master-initiated cancel: deposit stays with master (no refund)
+
+        outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
+        meterRegistry.counter("bookings.cancelled").increment()
+
+        return toDto(booking)
+    }
+
+    @Transactional
+    fun completeBooking(masterUser: User, bookingId: UUID): BookingDto {
+        val booking = getBookingOwnedByMaster(masterUser, bookingId)
+        if (booking.status != BookingStatus.CONFIRMED) {
+            throw BusinessRuleException("Only CONFIRMED bookings can be completed")
+        }
+        booking.status = BookingStatus.COMPLETED
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+        return toDto(booking)
+    }
+
+    @Transactional
+    fun markNoShow(masterUser: User, bookingId: UUID): BookingDto {
+        val booking = getBookingOwnedByMaster(masterUser, bookingId)
+        if (booking.status != BookingStatus.CONFIRMED) {
+            throw BusinessRuleException("Only CONFIRMED bookings can be marked as no-show")
+        }
+        booking.status = BookingStatus.NO_SHOW
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+        return toDto(booking)
+    }
+
+    fun getMyBookings(user: User): List<BookingDto> {
+        return if (user.role == Role.MASTER) {
+            val master = masterProfileRepository.findByUserId(user.id!!)
+                ?: return emptyList()
+            bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
+                .map { toDto(it) }
+        } else {
+            bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
+                .map { toDto(it) }
+        }
+    }
+
+    fun getBooking(user: User, bookingId: UUID): BookingDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val isClient = booking.client.id == user.id
+        val isMaster = booking.master.user.id == user.id
+        if (!isClient && !isMaster) throw NotFoundException("Booking not found")
+        return toDto(booking)
+    }
+
+    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceId: UUID): List<SlotDto> {
+        val master = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, master.id!!)
+            ?: throw NotFoundException("Service not found for this master")
+
+        val javaDayOfWeek = date.dayOfWeek
+        val customDayOfWeek = DayOfWeek.valueOf(javaDayOfWeek.name)
+        val schedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(master.id!!, customDayOfWeek)
+
+        if (schedules.isEmpty()) return emptyList()
+
+        val zone = ZoneId.of(master.timezone)
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
+            master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
+        )
+
+        val durationSeconds = service.durationMinutes * 60L
+        val slots = mutableListOf<SlotDto>()
+
+        for (schedule in schedules) {
+            var candidateStart = date.atTime(schedule.startTime).atZone(zone).toInstant()
+            val blockEnd = date.atTime(schedule.endTime).atZone(zone).toInstant()
+
+            while (!candidateStart.plusSeconds(durationSeconds).isAfter(blockEnd)) {
+                val candidateEnd = candidateStart.plusSeconds(durationSeconds)
+                val overlaps = existingBookings.any { b ->
+                    b.startsAt < candidateEnd && b.endsAt > candidateStart
+                }
+                if (!overlaps) {
+                    slots.add(SlotDto(candidateStart, candidateEnd))
+                }
+                candidateStart = candidateStart.plusSeconds(durationSeconds)
+            }
+        }
+
+        return slots
+    }
+
+    private fun validateWithinSchedule(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
+        val zone = ZoneId.of(timezone)
+        val date = startsAt.atZone(zone).toLocalDate()
+        val slotTime = startsAt.atZone(zone).toLocalTime()
+        val slotEndTime = endsAt.atZone(zone).toLocalTime()
+        val dayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
+
+        val schedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, dayOfWeek)
+        val withinSchedule = schedules.any { s ->
+            !slotTime.isBefore(s.startTime) && !slotEndTime.isAfter(s.endTime)
+        }
+        if (!withinSchedule) {
+            throw BusinessRuleException("Selected time is outside the master's working hours")
+        }
+    }
+
+    private fun checkNoOverlap(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
+        val zone = ZoneId.of(timezone)
+        val date = startsAt.atZone(zone).toLocalDate()
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val existing = bookingRepository.findNonCancelledForMasterOnDay(
+            masterId, dayStart, dayEnd, BookingStatus.CANCELLED
+        )
+        val overlaps = existing.any { b -> b.startsAt < endsAt && b.endsAt > startsAt }
+        if (overlaps) throw BusinessRuleException("The selected time slot is already taken")
+    }
+
+    private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+        return booking
+    }
+
+    private fun toDto(booking: Booking, depositConfirmationUrl: String? = null): BookingDto {
+        val payment = paymentService.findByBookingId(booking.id!!)
+        return BookingDto.from(booking, payment?.status, depositConfirmationUrl ?: payment?.confirmationUrl)
+    }
+}

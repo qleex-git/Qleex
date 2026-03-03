@@ -1,0 +1,37 @@
+package com.qleex.common.outbox
+
+import org.springframework.stereotype.Service
+import tools.jackson.databind.ObjectMapper
+
+@Service
+class OutboxService(
+    private val outboxRepository: OutboxRepository,
+    private val objectMapper: ObjectMapper,
+) {
+    fun publish(event: DomainEvent) {
+        val envelope = EventEnvelope(
+            version = 1,
+            type = event.type.name,
+            aggregateId = event.aggregateId,
+            occurredAt = event.occurredAt,
+            data = when (event) {
+                is DomainEvent.BookingCreated -> event.data
+                is DomainEvent.BookingConfirmed -> event.data
+                is DomainEvent.BookingCancelled -> event.data
+                is DomainEvent.AutoNoShow -> event.data
+                is DomainEvent.Reminder24h -> event.data
+                is DomainEvent.Reminder1h -> event.data
+            is DomainEvent.ImageProcessingRequested -> event.data
+            },
+        )
+        val json = objectMapper.writeValueAsString(envelope)
+        outboxRepository.save(
+            OutboxEvent(
+                aggregateType = event.type.aggregateType,
+                aggregateId = event.aggregateId,
+                eventType = event.type.name,
+                payload = json,
+            )
+        )
+    }
+}

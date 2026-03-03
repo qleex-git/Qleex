@@ -7,7 +7,7 @@ plugins {
     kotlin("plugin.jpa") version "2.1.10"
 }
 
-group = "com.qlee"
+group = "com.qleex"
 version = "0.0.1-SNAPSHOT"
 
 repositories {

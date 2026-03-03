@@ -1,6 +1,6 @@
-# Qlee Backend
+# Qleex Backend
 
-[![Backend CI](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/risandkiss/Qlee/actions/workflows/backend-ci.yml)
+[![Backend CI](https://github.com/risandkiss/Qleex/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/risandkiss/Qleex/actions/workflows/backend-ci.yml)
 
 Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
 API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
@@ -42,7 +42,7 @@ docker-compose up -d
 ```
 
 PostgreSQL на `localhost:5433`, Redis на `localhost:6379`.
-База `qlee`, пользователь `qlee`, пароль `qlee`.
+База `qleex`, пользователь `qleex`, пароль `qleex`.
 
 ### 3. Запуск приложения
 
@@ -75,14 +75,14 @@ docker compose --profile monitoring up -d  # + prometheus + grafana
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
-| `DATABASE_URL` | `jdbc:postgresql://localhost:5433/qlee` | JDBC URL |
-| `DATABASE_USERNAME` | `qlee` | Пользователь БД |
-| `DATABASE_PASSWORD` | `qlee` | Пароль БД |
+| `DATABASE_URL` | `jdbc:postgresql://localhost:5433/qleex` | JDBC URL |
+| `DATABASE_USERNAME` | `qleex` | Пользователь БД |
+| `DATABASE_PASSWORD` | `qleex` | Пароль БД |
 | `REDIS_HOST` | `localhost` | Хост Redis |
 | `REDIS_PORT` | `6379` | Порт Redis |
 | `JWT_SECRET` | (дев-секрет) | Секрет для подписи JWT, минимум 32 символа |
 | `TELEGRAM_BOT_TOKEN` | — | Токен бота (auth + уведомления) |
-| `TELEGRAM_BOT_USERNAME` | `QleeBot` | Username бота без @ |
+| `TELEGRAM_BOT_USERNAME` | `QleexBot` | Username бота без @ |
 | `TELEGRAM_MINI_APP_URL` | — | URL Mini App |
 | `GOOGLE_CLIENT_ID` | — | Google OAuth client ID |
 | `APPLE_CLIENT_ID` | — | Apple OAuth client ID |
@@ -205,7 +205,7 @@ GET    /api/v1/support/users                       # Пользователи (�
 ## Структура пакетов
 
 ```
-com/qlee/
+com/qleex/
 ├── admin/           — ADMIN эндпоинты, toggle featured
 ├── analytics/       — Трекинг событий, агрегация, аналитика
 ├── audit/           — Append-only лог действий

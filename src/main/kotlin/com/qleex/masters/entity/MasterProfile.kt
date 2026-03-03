@@ -1,0 +1,57 @@
+package com.qleex.masters.entity
+
+import com.qleex.salons.entity.Salon
+import com.qleex.users.entity.User
+import jakarta.persistence.*
+import java.math.BigDecimal
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "master_profiles")
+class MasterProfile(
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
+    val user: User,
+
+    @Column(name = "display_name", nullable = false)
+    var displayName: String,
+
+    @Column(name = "avatar_url")
+    var avatarUrl: String? = null,
+
+    @Column
+    var bio: String? = null,
+
+    @Column(nullable = false)
+    var city: String,
+
+    @Column(name = "cancellation_window_hours", nullable = false)
+    var cancellationWindowHours: Int = 24,
+
+    @Column(nullable = false)
+    var timezone: String = "Europe/Moscow",
+
+    @Column(name = "platform_fee_percent", nullable = false)
+    var platformFeePercent: BigDecimal = BigDecimal.ZERO,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salon_id")
+    var salon: Salon? = null,
+
+    @Column(name = "is_featured", nullable = false)
+    var isFeatured: Boolean = false,
+
+    @Column(name = "is_active", nullable = false)
+    var isActive: Boolean = true,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

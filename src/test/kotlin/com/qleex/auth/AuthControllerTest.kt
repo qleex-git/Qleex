@@ -1,0 +1,330 @@
+package com.qleex.auth
+
+import tools.jackson.databind.ObjectMapper
+import com.qleex.auth.dto.EmailOtpRequestDto
+import com.qleex.auth.dto.EmailOtpVerifyDto
+import com.qleex.auth.dto.OAuthLoginDto
+import com.qleex.auth.dto.PhoneOtpRequestDto
+import com.qleex.auth.dto.PhoneOtpVerifyDto
+import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.dto.TelegramAuthDto
+import com.qleex.auth.dto.TelegramLoginIntentResponseDto
+import com.qleex.auth.dto.TelegramLoginVerifyDto
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.auth.oauth.AppleOAuthService
+import com.qleex.auth.oauth.GoogleOAuthService
+import com.qleex.auth.oauth.OAuthProviderDisabledException
+import com.qleex.auth.telegram.TelegramLoginService
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.security.JwtAuthFilter
+import com.qleex.security.JwtService
+import com.qleex.security.TurnstileService
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.*
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.http.MediaType
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+
+@WebMvcTest(AuthController::class)
+@AutoConfigureMockMvc(addFilters = false)
+class AuthControllerTest {
+
+    @Autowired lateinit var mockMvc: MockMvc
+    @Autowired lateinit var objectMapper: ObjectMapper
+
+    @MockitoBean lateinit var authService: AuthService
+    @MockitoBean lateinit var telegramAuthService: TelegramAuthService
+    @MockitoBean lateinit var googleOAuthService: GoogleOAuthService
+    @MockitoBean lateinit var appleOAuthService: AppleOAuthService
+    @MockitoBean lateinit var telegramLoginService: TelegramLoginService
+    @MockitoBean lateinit var jwtService: JwtService
+    @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var turnstileService: TurnstileService
+
+    @BeforeEach
+    fun setUp() {
+        whenever(turnstileService.verify(anyOrNull(), anyOrNull())).thenReturn(true)
+    }
+
+    // Phone OTP tests
+
+    @Test
+    fun `POST phone request returns success`() {
+        val dto = PhoneOtpRequestDto(phone = "+79991234567")
+
+        mockMvc.perform(
+            post("/api/v1/auth/phone/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.message").value("OTP sent"))
+
+        verify(authService).requestPhoneOtp("+79991234567")
+    }
+
+    @Test
+    fun `POST phone verify returns tokens`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
+        whenever(authService.verifyPhoneOtp(any())).thenReturn(tokens)
+
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.accessToken").value("access"))
+            .andExpect(jsonPath("$.data.refreshToken").value("refresh"))
+            .andExpect(jsonPath("$.data.newUser").value(false))
+    }
+
+    @Test
+    fun `POST phone verify returns 401 on bad credentials`() {
+        whenever(authService.verifyPhoneOtp(any()))
+            .thenThrow(BadCredentialsException("Invalid OTP code"))
+
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "000000")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error").value("Invalid OTP code"))
+    }
+
+    @Test
+    fun `POST phone request returns 409 when rate limited`() {
+        whenever(authService.requestPhoneOtp(any()))
+            .thenThrow(BusinessRuleException("Too many OTP requests"))
+
+        val dto = PhoneOtpRequestDto(phone = "+79991234567")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.error").value("Too many OTP requests"))
+    }
+
+    // Email OTP tests
+
+    @Test
+    fun `POST email request returns success`() {
+        val dto = EmailOtpRequestDto(email = "user@example.com")
+
+        mockMvc.perform(
+            post("/api/v1/auth/email/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.message").value("OTP sent"))
+
+        verify(authService).requestEmailOtp("user@example.com")
+    }
+
+    @Test
+    fun `POST email verify returns tokens`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
+        whenever(authService.verifyEmailOtp(any())).thenReturn(tokens)
+
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/email/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accessToken").value("access"))
+            .andExpect(jsonPath("$.data.newUser").value(true))
+    }
+
+    @Test
+    fun `POST email verify returns 401 on bad credentials`() {
+        whenever(authService.verifyEmailOtp(any()))
+            .thenThrow(BadCredentialsException("Invalid OTP code"))
+
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "000000")
+        mockMvc.perform(
+            post("/api/v1/auth/email/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `POST email request returns 400 for invalid email format`() {
+        mockMvc.perform(
+            post("/api/v1/auth/email/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"email":"not-an-email"}""")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    // Telegram Mini App tests
+
+    @Test
+    fun `POST telegram auth returns tokens`() {
+        val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh")
+        whenever(telegramAuthService.authenticate(any())).thenReturn(tokens)
+
+        val dto = TelegramAuthDto(initData = "user=test&hash=abc")
+        mockMvc.perform(
+            post("/api/v1/auth/telegram")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.accessToken").value("tg-access"))
+    }
+
+    @Test
+    fun `POST telegram auth returns 401 on invalid signature`() {
+        whenever(telegramAuthService.authenticate(any()))
+            .thenThrow(BadCredentialsException("Invalid Telegram initData signature"))
+
+        val dto = TelegramAuthDto(initData = "invalid-data")
+        mockMvc.perform(
+            post("/api/v1/auth/telegram")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isUnauthorized)
+    }
+
+    // Telegram deep-link tests
+
+    @Test
+    fun `POST telegram intent returns deep link`() {
+        val intent = TelegramLoginIntentResponseDto(
+            sessionToken = "abc123",
+            deepLink = "https://t.me/QleexBot?start=login_abc123",
+            expiresInSeconds = 600,
+        )
+        whenever(telegramLoginService.createIntent()).thenReturn(intent)
+
+        mockMvc.perform(
+            post("/api/v1/auth/telegram/intent")
+                .contentType(MediaType.APPLICATION_JSON)
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.sessionToken").value("abc123"))
+            .andExpect(jsonPath("$.data.deepLink").value("https://t.me/QleexBot?start=login_abc123"))
+    }
+
+    @Test
+    fun `POST telegram verify returns tokens`() {
+        val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh", isNewUser = true)
+        whenever(telegramLoginService.verify(any())).thenReturn(tokens)
+
+        val dto = TelegramLoginVerifyDto(sessionToken = "abc123", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/telegram/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accessToken").value("tg-access"))
+            .andExpect(jsonPath("$.data.newUser").value(true))
+    }
+
+    @Test
+    fun `POST telegram verify returns 401 on invalid session`() {
+        whenever(telegramLoginService.verify(any()))
+            .thenThrow(BadCredentialsException("Session not found"))
+
+        val dto = TelegramLoginVerifyDto(sessionToken = "invalid", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/telegram/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isUnauthorized)
+    }
+
+    // OAuth tests
+
+    @Test
+    fun `POST google with disabled provider returns 403`() {
+        whenever(googleOAuthService.authenticate(any()))
+            .thenThrow(OAuthProviderDisabledException("google"))
+
+        val dto = OAuthLoginDto(idToken = "some-id-token")
+        mockMvc.perform(
+            post("/api/v1/auth/google")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error").value("OAuth provider 'google' is currently disabled"))
+    }
+
+    @Test
+    fun `POST apple with disabled provider returns 403`() {
+        whenever(appleOAuthService.authenticate(any()))
+            .thenThrow(OAuthProviderDisabledException("apple"))
+
+        val dto = OAuthLoginDto(idToken = "some-id-token")
+        mockMvc.perform(
+            post("/api/v1/auth/apple")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error").value("OAuth provider 'apple' is currently disabled"))
+    }
+
+    // Refresh tests
+
+    @Test
+    fun `POST refresh returns new tokens`() {
+        val tokens = TokenResponseDto(accessToken = "new-access", refreshToken = "new-refresh")
+        whenever(authService.refresh(any())).thenReturn(tokens)
+
+        val dto = RefreshRequestDto(refreshToken = "old-refresh")
+        mockMvc.perform(
+            post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accessToken").value("new-access"))
+            .andExpect(jsonPath("$.data.refreshToken").value("new-refresh"))
+    }
+
+    @Test
+    fun `POST refresh returns 401 on invalid token`() {
+        whenever(authService.refresh(any()))
+            .thenThrow(BadCredentialsException("Invalid refresh token"))
+
+        val dto = RefreshRequestDto(refreshToken = "invalid")
+        mockMvc.perform(
+            post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.error").value("Invalid refresh token"))
+    }
+}

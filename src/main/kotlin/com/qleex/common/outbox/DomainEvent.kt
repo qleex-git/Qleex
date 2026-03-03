@@ -1,0 +1,73 @@
+package com.qleex.common.outbox
+
+import com.qleex.bot.dto.BookingNotificationData
+import java.time.Instant
+import java.util.UUID
+
+sealed class DomainEvent {
+    abstract val type: DomainEventType
+    abstract val aggregateId: UUID
+    abstract val occurredAt: Instant
+
+    data class BookingCreated(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_CREATED
+    }
+
+    data class BookingConfirmed(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_CONFIRMED
+    }
+
+    data class BookingCancelled(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_CANCELLED
+    }
+
+    data class AutoNoShow(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.AUTO_NO_SHOW
+    }
+
+    data class Reminder24h(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.REMINDER_24H
+    }
+
+    data class Reminder1h(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.REMINDER_1H
+    }
+
+    data class ImageProcessingRequested(
+        override val aggregateId: UUID,
+        val data: ImageProcessingData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.IMAGE_PROCESSING_REQUESTED
+    }
+}
+
+data class ImageProcessingData(
+    val photoId: UUID,
+    val storageKey: String,
+    val masterId: UUID,
+)

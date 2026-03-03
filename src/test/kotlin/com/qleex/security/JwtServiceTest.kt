@@ -1,0 +1,85 @@
+package com.qleex.security
+
+import com.qleex.testUser
+import com.qleex.users.enums.Role
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.util.Base64
+
+class JwtServiceTest {
+
+    private lateinit var jwtService: JwtService
+
+    private val secret = Base64.getEncoder().encodeToString("super-secret-key-for-tests-32chars!!".toByteArray())
+    private val accessTokenExpiration = 900_000L // 15 min
+
+    @BeforeEach
+    fun setUp() {
+        jwtService = JwtService(secret, accessTokenExpiration)
+    }
+
+    @Test
+    fun `generateAccessToken returns valid JWT`() {
+        val user = testUser(role = Role.CLIENT)
+        val token = jwtService.generateAccessToken(user)
+
+        assertNotNull(token)
+        assertTrue(token.split(".").size == 3)
+    }
+
+    @Test
+    fun `extractUserId returns correct user id`() {
+        val user = testUser()
+        val token = jwtService.generateAccessToken(user)
+
+        assertEquals(user.id, jwtService.extractUserId(token))
+    }
+
+    @Test
+    fun `extractRole returns correct role`() {
+        val user = testUser(role = Role.MASTER)
+        val token = jwtService.generateAccessToken(user)
+
+        assertEquals("MASTER", jwtService.extractRole(token))
+    }
+
+    @Test
+    fun `isTokenValid returns true for valid token`() {
+        val user = testUser()
+        val token = jwtService.generateAccessToken(user)
+
+        assertTrue(jwtService.isTokenValid(token))
+    }
+
+    @Test
+    fun `isTokenValid returns false for expired token`() {
+        val shortLivedService = JwtService(secret, -1000L) // already expired
+        val user = testUser()
+        val token = shortLivedService.generateAccessToken(user)
+
+        assertFalse(jwtService.isTokenValid(token))
+    }
+
+    @Test
+    fun `isTokenValid returns false for tampered token`() {
+        val user = testUser()
+        val token = jwtService.generateAccessToken(user) + "tampered"
+
+        assertFalse(jwtService.isTokenValid(token))
+    }
+
+    @Test
+    fun `isTokenValid returns false for garbage string`() {
+        assertFalse(jwtService.isTokenValid("not.a.jwt"))
+    }
+
+    @Test
+    fun `different roles are encoded correctly`() {
+        for (role in Role.entries) {
+            val user = testUser(role = role)
+            val token = jwtService.generateAccessToken(user)
+            assertEquals(role.name, jwtService.extractRole(token))
+        }
+    }
+}

@@ -1,0 +1,51 @@
+package com.qleex.admin.dto
+
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.users.entity.User
+import com.qleex.users.entity.UserAuthIdentity
+import com.qleex.users.enums.Role
+import com.qleex.users.enums.UserStatus
+import java.math.BigDecimal
+import java.time.Instant
+import java.util.UUID
+
+data class AdminUserDto(
+    val id: UUID,
+    val role: Role,
+    val status: UserStatus,
+    val telegramChatId: Long?,
+    val createdAt: Instant,
+    val identifiers: List<IdentifierDto>,
+    val platformFeePercent: BigDecimal?,
+) {
+    data class IdentifierDto(
+        val provider: String,
+        val value: String,
+        val verified: Boolean,
+    )
+
+    companion object {
+        fun from(user: User, identities: List<UserAuthIdentity>, masterProfile: MasterProfile? = null) = AdminUserDto(
+            id = user.id!!,
+            role = user.role,
+            status = user.status,
+            telegramChatId = user.telegramChatId,
+            createdAt = user.createdAt,
+            identifiers = identities.map {
+                IdentifierDto(it.provider.name, it.providerUserId, it.verified)
+            },
+            platformFeePercent = masterProfile?.platformFeePercent,
+        )
+    }
+}
+
+data class StatsDto(
+    val totalUsers: Long,
+    val totalMasters: Long,
+    val totalBookings: Long,
+    val pendingBookings: Long,
+)
+
+data class ChangeRoleDto(val role: Role)
+data class ChangeStatusDto(val status: UserStatus)
+data class ChangePlatformFeeDto(val platformFeePercent: BigDecimal)

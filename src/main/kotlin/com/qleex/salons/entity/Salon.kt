@@ -1,0 +1,39 @@
+package com.qleex.salons.entity
+
+import com.qleex.users.entity.User
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "salons")
+class Salon(
+    @Column(nullable = false)
+    var name: String,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id", nullable = false)
+    val owner: User,
+
+    @Column(name = "logo_url")
+    var logoUrl: String? = null,
+
+    @Column(name = "primary_color")
+    var primaryColor: String = "#000000",
+
+    @Column(columnDefinition = "JSONB")
+    var settings: String = "{}",
+
+    @Column(name = "is_active", nullable = false)
+    var isActive: Boolean = true,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

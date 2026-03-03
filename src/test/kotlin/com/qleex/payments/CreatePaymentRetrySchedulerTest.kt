@@ -1,0 +1,112 @@
+package com.qleex.payments
+
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.payments.entity.Payment
+import com.qleex.payments.repository.PaymentRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class CreatePaymentRetrySchedulerTest {
+
+    @Mock lateinit var paymentRepository: PaymentRepository
+    @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var schedulerLockService: SchedulerLockService
+
+    private val meterRegistry = SimpleMeterRegistry()
+    private lateinit var scheduler: CreatePaymentRetryScheduler
+
+    @BeforeEach
+    fun setUp() {
+        @Suppress("UNCHECKED_CAST")
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
+            (invocation.arguments[2] as () -> Any?)()
+        }
+        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentService, meterRegistry, schedulerLockService, creatingExpiryHours = 23L)
+    }
+
+    @Test
+    fun `does nothing when no stale creating payments`() {
+        whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(emptyList())
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentService, never()).retryCreatingPayment(any())
+    }
+
+    @Test
+    fun `retries each stale creating payment and increments metric`() {
+        val payment = mock<Payment>()
+        whenever(payment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(payment))
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentService).retryCreatingPayment(payment)
+        assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
+        assertEquals(0.0, meterRegistry.counter("create_payment.failed").count(), 0.01)
+    }
+
+    @Test
+    fun `increments failed metric on exception and continues processing remaining payments`() {
+        val failPayment = mock<Payment>()
+        val okPayment = mock<Payment>()
+        whenever(failPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(okPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(failPayment, okPayment))
+        doThrow(RuntimeException("Provider down")).whenever(paymentService).retryCreatingPayment(failPayment)
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentService).retryCreatingPayment(okPayment)
+        assertEquals(1.0, meterRegistry.counter("create_payment.failed").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
+    }
+
+    @Test
+    fun `skips when lock not acquired`() {
+        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentRepository, never()).findCreatingOlderThan(any())
+    }
+
+    @Test
+    fun `expires CREATING payments older than 23h instead of retrying`() {
+        val expiredPayment = mock<Payment>()
+        whenever(expiredPayment.createdAt).thenReturn(Instant.now().minus(24, ChronoUnit.HOURS))
+        whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(expiredPayment))
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentService).expireCreatingPayment(expiredPayment)
+        verify(paymentService, never()).retryCreatingPayment(any())
+        assertEquals(1.0, meterRegistry.counter("payments.creating.expired").count(), 0.01)
+    }
+
+    @Test
+    fun `retries fresh CREATING payments within 23h window`() {
+        val freshPayment = mock<Payment>()
+        whenever(freshPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(freshPayment))
+
+        scheduler.retryCreatingPayments()
+
+        verify(paymentService).retryCreatingPayment(freshPayment)
+        verify(paymentService, never()).expireCreatingPayment(any())
+        assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
+        assertEquals(0.0, meterRegistry.counter("payments.creating.expired").count(), 0.01)
+    }
+}

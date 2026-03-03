@@ -18,7 +18,7 @@ docker-compose up -d
 ./gradlew test
 
 # Запустить один тестовый класс
-./gradlew test --tests "com.qlee.auth.AuthServiceTest"
+./gradlew test --tests "com.qleex.auth.AuthServiceTest"
 ```
 
 ## Стек
@@ -37,9 +37,9 @@ docker-compose up -d
 
 ## Архитектура
 
-**Qlee** — Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам. API-first: один backend обслуживает Telegram Mini App (MVP), Web, Android, iOS, Admin и Support.
+**Qleex** — Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам. API-first: один backend обслуживает Telegram Mini App (MVP), Web, Android, iOS, Admin и Support.
 
-### Структура пакетов (`com.qlee`)
+### Структура пакетов (`com.qleexx`)
 
 | Пакет | Содержимое |
 |---|---|
@@ -179,18 +179,18 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 
 Двойная запись предотвращается на уровне БД: `EXCLUDE USING GIST (master_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE status != 'CANCELLED'`.
 
-Для локальной разработки — Docker Compose поднимает PostgreSQL 18 на порту **5433**, credentials: `qlee/qlee/qlee`.
+Для локальной разработки — Docker Compose поднимает PostgreSQL 18 на порту **5433**, credentials: `qleex/qleex/qleex`.
 
 ### Переменные окружения
 
 | Переменная | Описание |
 |---|---|
-| `DATABASE_URL` | JDBC URL (дефолт: `jdbc:postgresql://localhost:5433/qlee`) |
+| `DATABASE_URL` | JDBC URL (дефолт: `jdbc:postgresql://localhost:5433/qleex`) |
 | `DATABASE_USERNAME` | Пользователь БД |
 | `DATABASE_PASSWORD` | Пароль БД |
 | `JWT_SECRET` | Секрет для подписи JWT (мин. 32 символа) |
 | `TELEGRAM_BOT_TOKEN` | Токен бота (валидация initData + отправка уведомлений) |
-| `TELEGRAM_BOT_USERNAME` | Username бота без @ (дефолт: `QleeBot`) — для deep-link URL |
+| `TELEGRAM_BOT_USERNAME` | Username бота без @ (дефолт: `QleexBot`) — для deep-link URL |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID (требуется если `app.auth.oauth.google.enabled: true`) |
 | `APPLE_CLIENT_ID` | Apple OAuth client ID (требуется если `app.auth.oauth.apple.enabled: true`) |
 
@@ -199,7 +199,7 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 - Зависимость: `springdoc-openapi-starter-webmvc-ui:3.0.1` (версия для Spring Boot 4)
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - JSON-схема: `http://localhost:8080/v3/api-docs`
-- CORS разрешён для: `localhost:3000`, `*.vercel.app`, `qlee.app`
+- CORS разрешён для: `localhost:3000`, `*.vercel.app`, `qleex.app`
 
 ### Директива точности
 
@@ -221,4 +221,4 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 - **Услуги**: в Entity поле называется `name`, в `MasterServiceDto` и `CreateMasterServiceDto` — `title`.
 - **Сводка мастера**: `MasterProfileSummaryDto` содержит `services: List<MasterServiceDto>` и `bio: String?` (вместо `serviceCount`).
 - **Расписание**: в `MasterProfileDto` поле `schedule: List<MasterScheduleDto>` (не `schedules`).
-- **Фронтенд**: `qlee-web` — отдельный репозиторий Next.js, ожидает поля `title`, `price`, `schedule`, `active`.
+- **Фронтенд**: `qleex-web` — отдельный репозиторий Next.js, ожидает поля `title`, `price`, `schedule`, `active`.

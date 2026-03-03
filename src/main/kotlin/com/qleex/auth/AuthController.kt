@@ -1,0 +1,119 @@
+package com.qleex.auth
+
+import com.qleex.auth.dto.EmailOtpRequestDto
+import com.qleex.auth.dto.EmailOtpVerifyDto
+import com.qleex.auth.dto.OAuthLoginDto
+import com.qleex.auth.dto.PhoneOtpRequestDto
+import com.qleex.auth.dto.PhoneOtpVerifyDto
+import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.dto.TelegramAuthDto
+import com.qleex.auth.dto.TelegramLoginIntentResponseDto
+import com.qleex.auth.dto.TelegramLoginVerifyDto
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.auth.oauth.AppleOAuthService
+import com.qleex.auth.oauth.GoogleOAuthService
+import com.qleex.auth.telegram.TelegramLoginService
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.ApiResponse
+import com.qleex.security.TurnstileService
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+@RequestMapping("/api/v1/auth")
+class AuthController(
+    private val authService: AuthService,
+    private val telegramAuthService: TelegramAuthService,
+    private val googleOAuthService: GoogleOAuthService,
+    private val appleOAuthService: AppleOAuthService,
+    private val turnstileService: TurnstileService,
+) {
+    @Autowired(required = false)
+    private val telegramLoginService: TelegramLoginService? = null
+
+    @PostMapping("/phone/request")
+    fun requestPhoneOtp(
+        @Valid @RequestBody dto: PhoneOtpRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+            throw BusinessRuleException("CAPTCHA verification failed")
+        }
+        authService.requestPhoneOtp(dto.phone)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
+    }
+
+    @PostMapping("/phone/verify")
+    fun verifyPhoneOtp(@Valid @RequestBody dto: PhoneOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = authService.verifyPhoneOtp(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/email/request")
+    fun requestEmailOtp(
+        @Valid @RequestBody dto: EmailOtpRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+            throw BusinessRuleException("CAPTCHA verification failed")
+        }
+        authService.requestEmailOtp(dto.email)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
+    }
+
+    @PostMapping("/email/verify")
+    fun verifyEmailOtp(@Valid @RequestBody dto: EmailOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = authService.verifyEmailOtp(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/telegram")
+    fun telegramAuth(@Valid @RequestBody dto: TelegramAuthDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = telegramAuthService.authenticate(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/telegram/intent")
+    fun telegramLoginIntent(): ResponseEntity<ApiResponse<TelegramLoginIntentResponseDto>> {
+        val service = telegramLoginService
+            ?: throw NotFoundException("Telegram login is not available")
+        val intent = service.createIntent()
+        return ResponseEntity.ok(ApiResponse.success(intent))
+    }
+
+    @PostMapping("/telegram/verify")
+    fun telegramLoginVerify(@Valid @RequestBody dto: TelegramLoginVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val service = telegramLoginService
+            ?: throw NotFoundException("Telegram login is not available")
+        val tokens = service.verify(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/google")
+    fun googleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = googleOAuthService.authenticate(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/apple")
+    fun appleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = appleOAuthService.authenticate(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/refresh")
+    fun refresh(@Valid @RequestBody dto: RefreshRequestDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val tokens = authService.refresh(dto)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+}
