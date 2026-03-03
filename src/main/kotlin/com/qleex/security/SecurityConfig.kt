@@ -23,15 +23,17 @@ class SecurityConfig(
     private val jwtAuthFilter: JwtAuthFilter,
     private val rateLimitFilter: RateLimitFilter,
     private val correlationIdFilter: CorrelationIdFilter,
+    private val corsProperties: CorsProperties,
 ) {
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
         val config = CorsConfiguration().apply {
-            allowedOriginPatterns = listOf("http://localhost:3000", "http://localhost:*", "https://*.vercel.app", "https://qleex.app")
+            allowedOrigins = corsProperties.allowedOrigins
             allowedMethods = listOf("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH")
             allowedHeaders = listOf("Authorization", "Content-Type", "X-Request-Id", "X-Turnstile-Token")
+            exposedHeaders = listOf("X-Request-Id")
             allowCredentials = true
-            maxAge = 3600L
+            maxAge = 86400L
         }
         return UrlBasedCorsConfigurationSource().apply {
             registerCorsConfiguration("/**", config)

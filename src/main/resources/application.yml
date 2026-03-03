@@ -110,6 +110,8 @@ app:
         - "77.75.156.35/32"
         - "77.75.154.128/25"
         - "2a02:5180::/32"
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     region: ${S3_REGION:us-east-1}
