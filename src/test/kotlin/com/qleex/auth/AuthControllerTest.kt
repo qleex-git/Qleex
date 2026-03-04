@@ -184,7 +184,7 @@ class AuthControllerTest {
     @Test
     fun `POST telegram auth returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh")
-        whenever(telegramAuthService.authenticate(any(), any())).thenReturn(tokens)
+        whenever(telegramAuthService.authenticate(any())).thenReturn(tokens)
 
         val dto = TelegramAuthDto(initData = "user=test&hash=abc")
         mockMvc.perform(
@@ -199,7 +199,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST telegram auth returns 401 on invalid signature`() {
-        whenever(telegramAuthService.authenticate(any(), any()))
+        whenever(telegramAuthService.authenticate(any()))
             .thenThrow(BadCredentialsException("Invalid Telegram initData signature"))
 
         val dto = TelegramAuthDto(initData = "invalid-data")

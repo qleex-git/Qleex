@@ -1,58 +1,69 @@
 package com.qleex.bot
 
 import org.slf4j.LoggerFactory
-import org.springframework.boot.ApplicationRunner
-import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.Configuration
+import java.util.concurrent.ConcurrentHashMap
 
-@Configuration
-class TelegramUpdatePoller {
-
+object TelegramUpdatePoller {
     private val log = LoggerFactory.getLogger(TelegramUpdatePoller::class.java)
+    private val activePollers = ConcurrentHashMap.newKeySet<String>()
 
-    @Bean
-    fun telegramPollerRunner(
-        telegramBotClient: TelegramBotClient,
-        telegramUpdateHandler: TelegramUpdateHandler,
-    ) = ApplicationRunner {
-        if (!telegramBotClient.isConfigured) {
-            log.warn("TELEGRAM_BOT_TOKEN is not set — bot polling disabled")
-            return@ApplicationRunner
+    fun startPolling(threadName: String, botClient: TelegramBotClient, handler: TelegramUpdateHandler) {
+        if (!botClient.isConfigured) {
+            log.info("{}: bot token not set — polling disabled", threadName)
+            return
+        }
+
+        if (!activePollers.add(threadName)) {
+            log.warn("{}: already running — skipping duplicate start", threadName)
+            return
         }
 
         val thread = Thread({
             var offset = 0L
-            log.info("Telegram bot polling started")
+            var backoffMs = 1_000L
+            val maxBackoffMs = 60_000L
+
+            log.info("{}: polling started", threadName)
             while (!Thread.currentThread().isInterrupted) {
                 try {
-                    val response = telegramBotClient.getUpdates(offset, timeout = 25)
+                    val response = botClient.getUpdates(offset, timeout = 25)
                     if (response.ok) {
+                        backoffMs = 1_000L
                         for (update in response.result) {
                             try {
-                                telegramUpdateHandler.handle(update)
+                                handler.handle(update)
                             } catch (ex: Exception) {
-                                log.error("Error handling update id={}: {}", update.updateId, ex.message, ex)
+                                log.error("{}: error handling update id={}: {}", threadName, update.updateId, ex.message, ex)
                             }
                             offset = update.updateId + 1
                         }
                     } else {
-                        Thread.sleep(5_000)
+                        log.warn("{}: getUpdates returned ok=false, backing off {}ms", threadName, backoffMs)
+                        Thread.sleep(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
                     }
                 } catch (ex: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } catch (ex: Exception) {
-                    log.error("Polling error: {}. Retrying in 10s...", ex.message)
+                    log.error("{}: polling error: {}. Retrying in {}ms...", threadName, ex.message, backoffMs)
                     try {
-                        Thread.sleep(10_000)
+                        Thread.sleep(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
                     } catch (ie: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
                 }
             }
-            log.info("Telegram bot polling stopped")
-        }, "telegram-poller")
+            activePollers.remove(threadName)
+            log.info("{}: polling stopped", threadName)
+        }, threadName)
 
         thread.isDaemon = true
         thread.start()
+    }
+
+    /** Visible for testing — reset active pollers set */
+    internal fun resetForTest() {
+        activePollers.clear()
     }
 }

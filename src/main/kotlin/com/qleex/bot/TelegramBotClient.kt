@@ -2,13 +2,10 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.TelegramUpdatesResponse
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 
-@Component
 class TelegramBotClient(
-    @Value("\${app.telegram.bot-token:}") private val botToken: String,
+    private val botToken: String,
 ) {
     private val log = LoggerFactory.getLogger(TelegramBotClient::class.java)
 

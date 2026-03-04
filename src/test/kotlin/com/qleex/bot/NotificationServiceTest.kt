@@ -7,13 +7,17 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.Instant
 
 @ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class NotificationServiceTest {
 
-    @Mock lateinit var telegramBotClient: TelegramBotClient
+    @Mock lateinit var clientBot: TelegramBotClient
+    @Mock lateinit var masterBot: TelegramBotClient
 
     private lateinit var notificationService: NotificationService
 
@@ -36,107 +40,115 @@ class NotificationServiceTest {
 
     @BeforeEach
     fun setUp() {
-        notificationService = NotificationService(telegramBotClient)
+        whenever(clientBot.isConfigured).thenReturn(true)
+        whenever(masterBot.isConfigured).thenReturn(true)
+        notificationService = NotificationService(clientBot, masterBot)
     }
 
     // --- notifyMasterNewBooking ---
 
     @Test
-    fun `notifyMasterNewBooking sends message to master`() {
+    fun `notifyMasterNewBooking sends message to master via masterBot`() {
         notificationService.notifyMasterNewBooking(data())
 
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Новая запись") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Новая запись") })
+        verify(clientBot, never()).sendMessage(any(), any())
     }
 
     @Test
     fun `notifyMasterNewBooking skips when masterChatId is null`() {
         notificationService.notifyMasterNewBooking(data(masterChatId = null))
 
-        verify(telegramBotClient, never()).sendMessage(any(), any())
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     // --- notifyClientBookingConfirmed ---
 
     @Test
-    fun `notifyClientBookingConfirmed sends to client`() {
+    fun `notifyClientBookingConfirmed sends to client via clientBot`() {
         notificationService.notifyClientBookingConfirmed(data())
 
-        verify(telegramBotClient).sendMessage(eq(200L), argThat { contains("подтверждена") })
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("подтверждена") })
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     @Test
     fun `notifyClientBookingConfirmed skips when clientChatId is null`() {
         notificationService.notifyClientBookingConfirmed(data(clientChatId = null))
 
-        verify(telegramBotClient, never()).sendMessage(any(), any())
+        verify(clientBot, never()).sendMessage(any(), any())
     }
 
     // --- notifyBookingCancelled ---
 
     @Test
-    fun `notifyBookingCancelled by CLIENT sends to master`() {
+    fun `notifyBookingCancelled by CLIENT sends to master via masterBot`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.CLIENT))
 
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("отменена клиентом") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("отменена клиентом") })
+        verify(clientBot, never()).sendMessage(any(), any())
     }
 
     @Test
-    fun `notifyBookingCancelled by MASTER sends to client`() {
+    fun `notifyBookingCancelled by MASTER sends to client via clientBot`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.MASTER))
 
-        verify(telegramBotClient).sendMessage(eq(200L), argThat { contains("отменена мастером") })
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("отменена мастером") })
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     @Test
-    fun `notifyBookingCancelled by SYSTEM sends to client`() {
+    fun `notifyBookingCancelled by SYSTEM sends to client via clientBot`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.SYSTEM))
 
-        verify(telegramBotClient).sendMessage(eq(200L), argThat { contains("отменена системой") })
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("отменена системой") })
     }
 
     @Test
     fun `notifyBookingCancelled by CLIENT includes reason`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.CLIENT, cancelReason = "Changed plans"))
 
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Changed plans") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Changed plans") })
     }
 
     @Test
     fun `notifyBookingCancelled by CLIENT skips when masterChatId is null`() {
         notificationService.notifyBookingCancelled(data(masterChatId = null, cancelledBy = CancelledBy.CLIENT))
 
-        verify(telegramBotClient, never()).sendMessage(any(), any())
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     @Test
     fun `notifyBookingCancelled with null cancelledBy does nothing`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = null))
 
-        verify(telegramBotClient, never()).sendMessage(any(), any())
+        verify(clientBot, never()).sendMessage(any(), any())
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     // --- notifyReminder ---
 
     @Test
-    fun `notifyReminder sends to both client and master`() {
+    fun `notifyReminder sends to client via clientBot and master via masterBot`() {
         notificationService.notifyReminder(data(), 24)
 
-        verify(telegramBotClient).sendMessage(eq(200L), argThat { contains("24 часов") })
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("24 часов") })
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("24 часов") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("24 часов") })
     }
 
     @Test
     fun `notifyReminder 1 hour uses singular form`() {
         notificationService.notifyReminder(data(), 1)
 
-        verify(telegramBotClient).sendMessage(eq(200L), argThat { contains("1 час") })
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("1 час") })
     }
 
     @Test
     fun `notifyReminder skips null chatIds`() {
         notificationService.notifyReminder(data(masterChatId = null, clientChatId = null), 24)
 
-        verify(telegramBotClient, never()).sendMessage(any(), any())
+        verify(clientBot, never()).sendMessage(any(), any())
+        verify(masterBot, never()).sendMessage(any(), any())
     }
 
     // --- Late cancellation label ---
@@ -145,15 +157,71 @@ class NotificationServiceTest {
     fun `notifyBookingCancelled by CLIENT includes late label`() {
         notificationService.notifyBookingCancelled(data(cancelledBy = CancelledBy.CLIENT, isLateCancellation = true))
 
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Поздняя отмена") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Поздняя отмена") })
     }
 
     // --- notifyAutoNoShow ---
 
     @Test
-    fun `notifyAutoNoShow sends to master`() {
+    fun `notifyAutoNoShow sends to master via masterBot`() {
         notificationService.notifyAutoNoShow(data())
 
-        verify(telegramBotClient).sendMessage(eq(100L), argThat { contains("Неявка клиента") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Неявка клиента") })
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    // --- Graceful degradation ---
+
+    @Test
+    fun `unconfigured masterBot logs warn and skips`() {
+        whenever(masterBot.isConfigured).thenReturn(false)
+        notificationService = NotificationService(clientBot, masterBot)
+
+        notificationService.notifyMasterNewBooking(data())
+
+        verify(masterBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `unconfigured clientBot logs warn and skips`() {
+        whenever(clientBot.isConfigured).thenReturn(false)
+        notificationService = NotificationService(clientBot, masterBot)
+
+        notificationService.notifyClientBookingConfirmed(data())
+
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `null chatId skips without error or warn`() {
+        // Should not even check isConfigured when chatId is null
+        notificationService.notifyMasterNewBooking(data(masterChatId = null))
+        notificationService.notifyClientBookingConfirmed(data(clientChatId = null))
+
+        verify(masterBot, never()).sendMessage(any(), any())
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `master notification NEVER uses clientBot even if masterChatId present`() {
+        notificationService.notifyMasterNewBooking(data())
+
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `reminder sends to client via clientBot`() {
+        notificationService.notifyReminder(data(masterChatId = null), 1)
+
+        verify(clientBot).sendMessage(eq(200L), any())
+        verify(masterBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `reminder sends to master via masterBot`() {
+        notificationService.notifyReminder(data(clientChatId = null), 1)
+
+        verify(masterBot).sendMessage(eq(100L), any())
+        verify(clientBot, never()).sendMessage(any(), any())
     }
 }

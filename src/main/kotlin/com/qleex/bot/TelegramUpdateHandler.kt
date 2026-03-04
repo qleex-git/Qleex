@@ -3,27 +3,24 @@ package com.qleex.bot
 import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.bot.dto.TelegramUpdate
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.entity.User
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
-@Component
+@Transactional
 class TelegramUpdateHandler(
+    val botContext: BotContext,
     private val telegramBotClient: TelegramBotClient,
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val telegramLinkTokenRepository: TelegramLinkTokenRepository,
-    @Value("\${app.telegram.mini-app-url:}") private val miniAppUrl: String,
+    private val miniAppUrl: String,
+    private val telegramLoginService: TelegramLoginService?,
 ) {
-    @Autowired(required = false)
-    private val telegramLoginService: TelegramLoginService? = null
-
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)
 
     @Transactional
@@ -56,31 +53,53 @@ class TelegramUpdateHandler(
             return
         }
 
-        // Auto-link if user already has a Telegram auth identity
+        // Auto-link if user already has a Telegram auth identity for this bot context
         val identity = userAuthIdentityRepository
-            .findByProviderAndProviderUserId(AuthProvider.TELEGRAM, telegramUserId.toString())
+            .findByProviderAndProviderUserIdAndAccountContext(
+                AuthProvider.TELEGRAM, telegramUserId.toString(), botContext.toAccountContext()
+            )
 
         if (identity != null) {
-            val user = identity.user
-            if (user.telegramClientChatId != chatId) {
-                user.telegramClientChatId = chatId
-                userRepository.save(user)
-                log.info("Linked telegramClientChatId={} to userId={} via /start", chatId, user.id)
-            }
+            linkChatId(identity.user, chatId)
             sendWelcome(chatId, returning = true)
         } else {
             sendWelcome(chatId, returning = false)
         }
     }
 
-    private fun sendWelcome(chatId: Long, returning: Boolean) {
-        val text = if (returning)
-            "👋 С возвращением! Нажмите кнопку ниже, чтобы открыть Qleex."
-        else
-            "👋 Привет! Нажмите кнопку ниже, чтобы открыть Qleex и записаться к мастеру."
+    private fun linkChatId(user: User, chatId: Long) {
+        when (botContext) {
+            BotContext.CLIENT -> {
+                if (user.telegramClientChatId == chatId) return
+                user.telegramClientChatId = chatId
+            }
+            BotContext.MASTER -> {
+                if (user.telegramMasterChatId == chatId) return
+                user.telegramMasterChatId = chatId
+            }
+        }
+        userRepository.save(user)
+        log.info(
+            "Linked telegram{}ChatId={} to userId={}",
+            botContext.name.lowercase().replaceFirstChar { it.uppercase() }, chatId, user.id
+        )
+    }
 
+    private fun sendWelcome(chatId: Long, returning: Boolean) {
+        val (text, buttonText) = when (botContext) {
+            BotContext.CLIENT -> {
+                val t = if (returning) "С возвращением! Нажмите кнопку ниже, чтобы открыть Qleex."
+                else "Привет! Нажмите кнопку ниже, чтобы открыть Qleex и записаться к мастеру."
+                t to "Открыть Qleex"
+            }
+            BotContext.MASTER -> {
+                val t = if (returning) "С возвращением! Нажмите кнопку ниже, чтобы открыть кабинет мастера."
+                else "Привет! Нажмите кнопку ниже, чтобы открыть кабинет мастера Qleex."
+                t to "Открыть кабинет"
+            }
+        }
         if (miniAppUrl.isNotBlank()) {
-            telegramBotClient.sendMessageWithWebAppButton(chatId, text, "Открыть Qleex", miniAppUrl)
+            telegramBotClient.sendMessageWithWebAppButton(chatId, text, buttonText, miniAppUrl)
         } else {
             telegramBotClient.sendMessage(chatId, text)
         }
@@ -91,18 +110,16 @@ class TelegramUpdateHandler(
             .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, Instant.now())
 
         if (linkToken == null) {
-            telegramBotClient.sendMessage(chatId, "❌ Ссылка недействительна или истекла. Запросите новую в приложении.")
+            telegramBotClient.sendMessage(chatId, "Ссылка недействительна или истекла. Запросите новую в приложении.")
             return
         }
 
         val user = linkToken.user
-        user.telegramClientChatId = chatId
-        userRepository.save(user)
+        linkChatId(user, chatId)
 
         linkToken.usedAt = Instant.now()
         telegramLinkTokenRepository.save(linkToken)
 
-        log.info("Linked telegramClientChatId={} to userId={} via deep link token", chatId, user.id)
-        telegramBotClient.sendMessage(chatId, "✅ Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")
+        telegramBotClient.sendMessage(chatId, "Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")
     }
 }

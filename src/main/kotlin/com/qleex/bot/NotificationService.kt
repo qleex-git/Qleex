@@ -3,43 +3,35 @@ package com.qleex.bot
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import org.slf4j.LoggerFactory
-
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @Service
 class NotificationService(
-    private val telegramBotClient: TelegramBotClient,
+    @Qualifier("clientBotClient") private val clientBot: TelegramBotClient,
+    @Qualifier("masterBotClient") private val masterBot: TelegramBotClient,
 ) {
     private val log = LoggerFactory.getLogger(NotificationService::class.java)
     private val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneOffset.UTC)
 
-    /**
-     * Уведомить мастера о новой записи.
-     * Вызывается из OutboxProcessor — синхронно.
-     */
     fun notifyMasterNewBooking(data: BookingNotificationData) {
-        val chatId = data.masterChatId ?: return
         val text = """
-            📅 <b>Новая запись!</b>
+            <b>Новая запись!</b>
 
             Услуга: ${data.serviceName}
             Время: ${dateFormatter.format(data.startsAt)}
 
             Подтвердите или отмените запись в приложении.
         """.trimIndent()
-        telegramBotClient.sendMessage(chatId, text)
-        log.debug("Notified master (chatId={}) about new booking", chatId)
+        sendToMaster(data.masterChatId, text)
+        log.debug("Notified master (chatId={}) about new booking", data.masterChatId)
     }
 
-    /**
-     * Уведомить клиента о подтверждении записи.
-     */
     fun notifyClientBookingConfirmed(data: BookingNotificationData) {
-        val chatId = data.clientChatId ?: return
         val text = """
-            ✅ <b>Запись подтверждена!</b>
+            <b>Запись подтверждена!</b>
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
@@ -47,44 +39,41 @@ class NotificationService(
 
             Ждём вас!
         """.trimIndent()
-        telegramBotClient.sendMessage(chatId, text)
-        log.debug("Notified client (chatId={}) about confirmed booking", chatId)
+        sendToClient(data.clientChatId, text)
+        log.debug("Notified client (chatId={}) about confirmed booking", data.clientChatId)
     }
 
-    /**
-     * Уведомить об отмене записи.
-     */
     fun notifyBookingCancelled(data: BookingNotificationData) {
         val reason = data.cancelReason?.let { " Причина: $it" } ?: ""
 
         when (data.cancelledBy) {
             CancelledBy.CLIENT -> {
                 val masterChatId = data.masterChatId ?: return
-                val lateLabel = if (data.isLateCancellation) "\n⚠️ <i>Поздняя отмена</i>" else ""
+                val lateLabel = if (data.isLateCancellation) "\n<i>Поздняя отмена</i>" else ""
                 val text = """
-                    ❌ <b>Запись отменена клиентом.</b>
+                    <b>Запись отменена клиентом.</b>
 
                     Услуга: ${data.serviceName}
                     Время: ${dateFormatter.format(data.startsAt)}$reason$lateLabel
                 """.trimIndent()
-                telegramBotClient.sendMessage(masterChatId, text)
+                sendToMaster(masterChatId, text)
             }
             CancelledBy.MASTER -> {
                 val clientChatId = data.clientChatId ?: return
                 val text = """
-                    ❌ <b>Запись отменена мастером.</b>
+                    <b>Запись отменена мастером.</b>
 
                     Мастер: ${data.masterDisplayName}
                     Услуга: ${data.serviceName}
                     Время: ${dateFormatter.format(data.startsAt)}$reason
                 """.trimIndent()
-                telegramBotClient.sendMessage(clientChatId, text)
+                sendToClient(clientChatId, text)
             }
             CancelledBy.SYSTEM -> {
                 data.clientChatId?.let { chatId ->
-                    telegramBotClient.sendMessage(
+                    sendToClient(
                         chatId,
-                        "❌ Ваша запись на ${dateFormatter.format(data.startsAt)} была отменена системой."
+                        "Ваша запись на ${dateFormatter.format(data.startsAt)} была отменена системой."
                     )
                 }
             }
@@ -93,38 +82,49 @@ class NotificationService(
         log.debug("Notified about cancellation")
     }
 
-    /**
-     * Уведомить мастера об автоматической неявке клиента.
-     */
     fun notifyAutoNoShow(data: BookingNotificationData) {
-        val chatId = data.masterChatId ?: return
         val text = """
-            ⚠️ <b>Неявка клиента</b>
+            <b>Неявка клиента</b>
 
             Услуга: ${data.serviceName}
             Время: ${dateFormatter.format(data.startsAt)}
 
             Запись автоматически отмечена как неявка.
         """.trimIndent()
-        telegramBotClient.sendMessage(chatId, text)
-        log.debug("Notified master (chatId={}) about auto no-show", chatId)
+        sendToMaster(data.masterChatId, text)
+        log.debug("Notified master (chatId={}) about auto no-show", data.masterChatId)
     }
 
-    /**
-     * Напоминание за hoursAhead часов до записи.
-     */
     fun notifyReminder(data: BookingNotificationData, hoursAhead: Int) {
         val timeLabel = if (hoursAhead == 1) "1 час" else "$hoursAhead часов"
         val text = """
-            ⏰ <b>Напоминание!</b> Через $timeLabel у вас запись.
+            <b>Напоминание!</b> Через $timeLabel у вас запись.
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
             Время: ${dateFormatter.format(data.startsAt)}
         """.trimIndent()
 
-        data.clientChatId?.let { telegramBotClient.sendMessage(it, text) }
-        data.masterChatId?.let { telegramBotClient.sendMessage(it, text) }
+        sendToClient(data.clientChatId, text)
+        sendToMaster(data.masterChatId, text)
         log.debug("Sent {}h reminder", hoursAhead)
+    }
+
+    private fun sendToMaster(chatId: Long?, text: String) {
+        if (chatId == null) return
+        if (!masterBot.isConfigured) {
+            log.warn("tg_notify_skipped: master bot not configured (masterChatId={})", chatId)
+            return
+        }
+        masterBot.sendMessage(chatId, text)
+    }
+
+    private fun sendToClient(chatId: Long?, text: String) {
+        if (chatId == null) return
+        if (!clientBot.isConfigured) {
+            log.warn("tg_notify_skipped: client bot not configured (clientChatId={})", chatId)
+            return
+        }
+        clientBot.sendMessage(chatId, text)
     }
 }

@@ -1,6 +1,6 @@
 package com.qleex.auth.telegram
 
-import com.qleex.auth.AccountContext
+import com.qleex.bot.BotContext
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -30,7 +30,7 @@ class TelegramLoginSession(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "bot_context", nullable = false)
-    var botContext: AccountContext = AccountContext.CLIENT,
+    var botContext: BotContext = BotContext.CLIENT,
 
     @Column(name = "expires_at", nullable = false)
     val expiresAt: Instant,

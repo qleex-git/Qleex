@@ -7,9 +7,13 @@ import com.qleex.auth.dto.TelegramLoginVerifyDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.bot.BotContext
 import com.qleex.bot.TelegramBotClient
+import com.qleex.bot.TelegramBotProperties
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -26,24 +30,31 @@ class TelegramLoginServiceTest {
 
     @Mock lateinit var telegramLoginSessionRepository: TelegramLoginSessionRepository
     @Mock lateinit var otpCodeService: OtpCodeService
-    @Mock lateinit var telegramBotClient: TelegramBotClient
+    @Mock lateinit var clientBotClient: TelegramBotClient
+    @Mock lateinit var masterBotClient: TelegramBotClient
     @Mock lateinit var authService: AuthService
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var userRepository: UserRepository
 
     private lateinit var telegramLoginService: TelegramLoginService
 
+    private val props = TelegramBotProperties(
+        clientBot = TelegramBotProperties.BotConfig(token = "client-token", username = "QleeTestBot"),
+        masterBot = TelegramBotProperties.BotConfig(token = "master-token", username = "QleeTestProBot"),
+    )
+
     @BeforeEach
     fun setUp() {
         telegramLoginService = TelegramLoginService(
             telegramLoginSessionRepository = telegramLoginSessionRepository,
             otpCodeService = otpCodeService,
-            telegramBotClient = telegramBotClient,
+            props = props,
+            clientBotClient = clientBotClient,
+            masterBotClient = masterBotClient,
             authService = authService,
             auditService = auditService,
             userRepository = userRepository,
             sessionTtlSeconds = 600,
-            botUsername = "QleeTestBot",
         )
     }
 
@@ -65,6 +76,7 @@ class TelegramLoginServiceTest {
         val session = TelegramLoginSession(
             sessionToken = "test-session-token",
             status = TelegramLoginStatus.PENDING,
+            botContext = BotContext.CLIENT,
             expiresAt = Instant.now().plusSeconds(600),
         )
 
@@ -75,13 +87,14 @@ class TelegramLoginServiceTest {
         ).thenReturn(session)
         whenever(otpCodeService.generate("test-session-token", OtpType.TELEGRAM_LOGIN)).thenReturn("123456")
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
+        whenever(clientBotClient.isConfigured).thenReturn(true)
 
         telegramLoginService.handleBotCallback("test-session-token", 99999L, 12345L)
 
         assertEquals(12345L, session.telegramUserId)
         assertEquals(99999L, session.telegramChatId)
         assertEquals(TelegramLoginStatus.CODE_SENT, session.status)
-        verify(telegramBotClient).sendMessage(eq(99999L), argThat { this.contains("123456") })
+        verify(clientBotClient).sendMessage(eq(99999L), argThat { this.contains("123456") })
     }
 
     @Test
@@ -89,7 +102,7 @@ class TelegramLoginServiceTest {
         val session = TelegramLoginSession(
             sessionToken = "test-session-token",
             status = TelegramLoginStatus.CODE_SENT,
-            botContext = AccountContext.CLIENT,
+            botContext = BotContext.CLIENT,
             expiresAt = Instant.now().plusSeconds(600),
         ).apply {
             telegramUserId = 12345L
@@ -147,21 +160,21 @@ class TelegramLoginServiceTest {
         }
     }
 
-    // --- I25-A1: bot_context ---
+    // --- I25 Part 1: bot_context ---
 
     @Test
     fun `verify reads context from session botContext`() {
         val session = TelegramLoginSession(
             sessionToken = "test-session-token",
             status = TelegramLoginStatus.CODE_SENT,
-            botContext = AccountContext.MASTER,
+            botContext = BotContext.MASTER,
             expiresAt = Instant.now().plusSeconds(600),
         ).apply {
             telegramUserId = 12345L
             telegramChatId = 99999L
         }
 
-        val user = testUser(role = com.qleex.users.enums.Role.MASTER, accountContext = AccountContext.MASTER)
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
         val tokens = TokenResponseDto(accessToken = "master-access", refreshToken = "master-refresh", isNewUser = true)
 
         whenever(telegramLoginSessionRepository.findBySessionToken("test-session-token")).thenReturn(session)
@@ -175,7 +188,6 @@ class TelegramLoginServiceTest {
         val result = telegramLoginService.verify(dto)
 
         assertEquals("master-access", result.accessToken)
-        // Verify context came from session.botContext, not from a parameter
         verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)
     }
 
@@ -186,7 +198,7 @@ class TelegramLoginServiceTest {
         telegramLoginService.createIntent(AccountContext.MASTER)
 
         verify(telegramLoginSessionRepository).save(argThat<TelegramLoginSession> {
-            botContext == AccountContext.MASTER
+            botContext == BotContext.MASTER
         })
     }
 
@@ -197,7 +209,123 @@ class TelegramLoginServiceTest {
         telegramLoginService.createIntent()
 
         verify(telegramLoginSessionRepository).save(argThat<TelegramLoginSession> {
-            botContext == AccountContext.CLIENT
+            botContext == BotContext.CLIENT
         })
+    }
+
+    // --- I25 Part 2: dual bot ---
+
+    @Test
+    fun `createIntent MASTER uses master bot username in deep-link`() {
+        whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
+
+        val result = telegramLoginService.createIntent(AccountContext.MASTER)
+
+        assertTrue(result.deepLink.startsWith("https://t.me/QleeTestProBot?start=login_"))
+    }
+
+    @Test
+    fun `createIntent MASTER throws if master bot not configured`() {
+        val propsNoMaster = TelegramBotProperties(
+            clientBot = TelegramBotProperties.BotConfig(token = "client-token", username = "QleeTestBot"),
+            masterBot = TelegramBotProperties.BotConfig(token = "", username = "QleeTestProBot"),
+        )
+        val service = TelegramLoginService(
+            telegramLoginSessionRepository = telegramLoginSessionRepository,
+            otpCodeService = otpCodeService,
+            props = propsNoMaster,
+            clientBotClient = clientBotClient,
+            masterBotClient = masterBotClient,
+            authService = authService,
+            auditService = auditService,
+            userRepository = userRepository,
+            sessionTtlSeconds = 600,
+        )
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.createIntent(AccountContext.MASTER)
+        }
+    }
+
+    @Test
+    fun `handleBotCallback sends OTP via bot matching session botContext`() {
+        val session = TelegramLoginSession(
+            sessionToken = "master-session",
+            status = TelegramLoginStatus.PENDING,
+            botContext = BotContext.MASTER,
+            expiresAt = Instant.now().plusSeconds(600),
+        )
+
+        whenever(
+            telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
+                eq("master-session"), eq(TelegramLoginStatus.EXPIRED), any()
+            )
+        ).thenReturn(session)
+        whenever(otpCodeService.generate("master-session", OtpType.TELEGRAM_LOGIN)).thenReturn("654321")
+        whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
+        whenever(masterBotClient.isConfigured).thenReturn(true)
+
+        telegramLoginService.handleBotCallback("master-session", 88888L, 77777L)
+
+        verify(masterBotClient).sendMessage(eq(88888L), argThat { contains("654321") })
+        verify(clientBotClient, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `verify MASTER links telegramMasterChatId`() {
+        val session = TelegramLoginSession(
+            sessionToken = "master-session",
+            status = TelegramLoginStatus.CODE_SENT,
+            botContext = BotContext.MASTER,
+            expiresAt = Instant.now().plusSeconds(600),
+        ).apply {
+            telegramUserId = 12345L
+            telegramChatId = 88888L
+        }
+
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
+
+        whenever(telegramLoginSessionRepository.findBySessionToken("master-session")).thenReturn(session)
+        whenever(otpCodeService.verify("master-session", OtpType.TELEGRAM_LOGIN, "654321")).thenReturn(true)
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)).thenReturn(Pair(user, true))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(true))).thenReturn(tokens)
+        whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val dto = TelegramLoginVerifyDto(sessionToken = "master-session", code = "654321")
+        telegramLoginService.verify(dto)
+
+        assertEquals(88888L, user.telegramMasterChatId)
+        assertNull(user.telegramClientChatId)
+    }
+
+    @Test
+    fun `verify CLIENT links telegramClientChatId`() {
+        val session = TelegramLoginSession(
+            sessionToken = "client-session",
+            status = TelegramLoginStatus.CODE_SENT,
+            botContext = BotContext.CLIENT,
+            expiresAt = Instant.now().plusSeconds(600),
+        ).apply {
+            telegramUserId = 12345L
+            telegramChatId = 77777L
+        }
+
+        val user = testUser()
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
+
+        whenever(telegramLoginSessionRepository.findBySessionToken("client-session")).thenReturn(session)
+        whenever(otpCodeService.verify("client-session", OtpType.TELEGRAM_LOGIN, "111111")).thenReturn(true)
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val dto = TelegramLoginVerifyDto(sessionToken = "client-session", code = "111111")
+        telegramLoginService.verify(dto)
+
+        assertEquals(77777L, user.telegramClientChatId)
+        assertNull(user.telegramMasterChatId)
     }
 }

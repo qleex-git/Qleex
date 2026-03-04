@@ -19,6 +19,7 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.security.TurnstileService
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
@@ -36,6 +37,8 @@ class AuthController(
     private val appleOAuthService: AppleOAuthService,
     private val turnstileService: TurnstileService,
 ) {
+    private val log = LoggerFactory.getLogger(AuthController::class.java)
+
     @Autowired(required = false)
     private val telegramLoginService: TelegramLoginService? = null
 
@@ -91,10 +94,11 @@ class AuthController(
     fun telegramAuth(
         @Valid @RequestBody dto: TelegramAuthDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
-        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val context = resolveContext(contextHeader, request)
-        val tokens = telegramAuthService.authenticate(dto, context)
+        if (!contextHeader.isNullOrBlank()) {
+            log.debug("X-Registration-Context={} ignored for Mini App auth — context determined by signature", contextHeader)
+        }
+        val tokens = telegramAuthService.authenticate(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 

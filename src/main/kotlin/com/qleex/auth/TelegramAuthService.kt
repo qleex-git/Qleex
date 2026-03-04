@@ -2,9 +2,9 @@ package com.qleex.auth
 
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.bot.TelegramBotProperties
 import com.qleex.users.enums.AuthProvider
-import com.qleex.auth.AccountContext
-import org.springframework.beans.factory.annotation.Value
+import org.slf4j.LoggerFactory
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -16,20 +16,27 @@ import javax.crypto.spec.SecretKeySpec
 @Service
 class TelegramAuthService(
     private val authService: AuthService,
-    @Value("\${app.telegram.bot-token}") private val botToken: String,
+    private val props: TelegramBotProperties,
 ) {
+    private val log = LoggerFactory.getLogger(TelegramAuthService::class.java)
+
     @Transactional
-    fun authenticate(dto: TelegramAuthDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
+    fun authenticate(dto: TelegramAuthDto): TokenResponseDto {
         val params = parseInitData(dto.initData)
         val receivedHash = params["hash"] ?: throw BadCredentialsException("Missing hash in initData")
 
-        if (!validateHash(params, receivedHash)) {
-            throw BadCredentialsException("Invalid Telegram initData signature")
+        val resolvedContext = when {
+            props.clientBot.isConfigured && validateHash(params, receivedHash, props.clientBot.token) ->
+                AccountContext.CLIENT
+            props.masterBot.isConfigured && validateHash(params, receivedHash, props.masterBot.token) ->
+                AccountContext.MASTER
+            else -> throw BadCredentialsException("Invalid Telegram initData signature")
         }
 
-        val telegramUserId = extractTelegramUserId(params)
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId, context)
+        log.debug("Telegram Mini App auth: resolved context={}", resolvedContext)
 
+        val telegramUserId = extractTelegramUserId(params)
+        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId, resolvedContext)
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }
 
@@ -41,7 +48,7 @@ class TelegramAuthService(
             key to value
         }
 
-    private fun validateHash(params: Map<String, String>, receivedHash: String): Boolean {
+    internal fun validateHash(params: Map<String, String>, receivedHash: String, botToken: String): Boolean {
         val dataCheckString = params
             .filterKeys { it != "hash" }
             .entries
@@ -55,7 +62,7 @@ class TelegramAuthService(
         return computedHash == receivedHash
     }
 
-    private fun extractTelegramUserId(params: Map<String, String>): String {
+    internal fun extractTelegramUserId(params: Map<String, String>): String {
         val userJson = params["user"] ?: throw BadCredentialsException("Missing user in initData")
         return Regex(""""id"\s*:\s*(\d+)""").find(userJson)?.groupValues?.get(1)
             ?: throw BadCredentialsException("Missing user.id in initData")

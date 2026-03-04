@@ -1,8 +1,8 @@
 package com.qleex.auth
 
-import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.bot.TelegramBotProperties
 import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
 import org.junit.jupiter.api.Assertions.*
@@ -25,17 +25,20 @@ class TelegramAuthServiceTest {
 
     private lateinit var telegramAuthService: TelegramAuthService
 
-    private val botToken = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+    private val clientBotToken = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+    private val masterBotToken = "654321:XYZ-MasterBotToken-abcdef123456"
+
+    private val props = TelegramBotProperties(
+        clientBot = TelegramBotProperties.BotConfig(token = clientBotToken, username = "TestBot"),
+        masterBot = TelegramBotProperties.BotConfig(token = masterBotToken, username = "TestProBot"),
+    )
 
     @BeforeEach
     fun setUp() {
-        telegramAuthService = TelegramAuthService(
-            authService,
-            botToken,
-        )
+        telegramAuthService = TelegramAuthService(authService, props)
     }
 
-    private fun buildValidInitData(telegramUserId: Long = 12345): String {
+    private fun buildValidInitData(telegramUserId: Long = 12345, token: String = clientBotToken): String {
         val userJson = """{"id":$telegramUserId,"first_name":"Test","last_name":"User"}"""
         val authDate = System.currentTimeMillis() / 1000
 
@@ -49,7 +52,7 @@ class TelegramAuthServiceTest {
             .sortedBy { it.key }
             .joinToString("\n") { "${it.key}=${it.value}" }
 
-        val secretKey = hmacSha256("WebAppData".toByteArray(), botToken.toByteArray())
+        val secretKey = hmacSha256("WebAppData".toByteArray(), token.toByteArray())
         val hash = hmacSha256(secretKey, dataCheckString.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
@@ -68,7 +71,7 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate returns tokens for valid initData with existing user`() {
         val user = testUser()
-        val initData = buildValidInitData(12345)
+        val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = false)
 
         whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
@@ -84,7 +87,7 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate creates new user when not found`() {
         val newUser = testUser()
-        val initData = buildValidInitData(99999)
+        val initData = buildValidInitData(99999, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = true)
 
         whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(Pair(newUser, true))
@@ -120,7 +123,7 @@ class TelegramAuthServiceTest {
         val dataCheckString = params.entries
             .sortedBy { it.key }
             .joinToString("\n") { "${it.key}=${it.value}" }
-        val secretKey = hmacSha256("WebAppData".toByteArray(), botToken.toByteArray())
+        val secretKey = hmacSha256("WebAppData".toByteArray(), clientBotToken.toByteArray())
         val hash = hmacSha256(secretKey, dataCheckString.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
@@ -134,7 +137,7 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate passes deviceId to generateTokens`() {
         val user = testUser()
-        val initData = buildValidInitData(12345)
+        val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token")
 
         whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
@@ -143,5 +146,46 @@ class TelegramAuthServiceTest {
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData, deviceId = "my-device"))
 
         verify(authService).generateTokens(eq(user), eq("my-device"), eq(false))
+    }
+
+    // --- P2-B: dual signature ---
+
+    @Test
+    fun `client initData validated by client token returns CLIENT context`() {
+        val user = testUser()
+        val initData = buildValidInitData(12345, clientBotToken)
+        val tokens = TokenResponseDto(accessToken = "client-access", refreshToken = "refresh")
+
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+
+        val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+
+        verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)
+        assertEquals("client-access", result.accessToken)
+    }
+
+    @Test
+    fun `master initData validated by master token returns MASTER context`() {
+        val user = testUser(role = com.qleex.users.enums.Role.MASTER, accountContext = AccountContext.MASTER)
+        val initData = buildValidInitData(12345, masterBotToken)
+        val tokens = TokenResponseDto(accessToken = "master-access", refreshToken = "refresh")
+
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+
+        val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+
+        verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)
+        assertEquals("master-access", result.accessToken)
+    }
+
+    @Test
+    fun `initData not matching either token throws Unauthorized`() {
+        val initData = buildValidInitData(12345, "completely-wrong-token")
+
+        assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+        }
     }
 }

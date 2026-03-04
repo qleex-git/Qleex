@@ -1,5 +1,6 @@
 package com.qleex.bot
 
+import com.qleex.auth.AccountContext
 import com.qleex.bot.dto.TelegramChat
 import com.qleex.bot.dto.TelegramMessage
 import com.qleex.bot.dto.TelegramUpdate
@@ -12,6 +13,7 @@ import com.qleex.users.enums.Role
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -35,11 +37,13 @@ class TelegramUpdateHandlerTest {
     @BeforeEach
     fun setUp() {
         handler = TelegramUpdateHandler(
-            telegramBotClient,
-            userRepository,
-            userAuthIdentityRepository,
-            telegramLinkTokenRepository,
-            miniAppUrl,
+            botContext = BotContext.CLIENT,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = miniAppUrl,
+            telegramLoginService = null,
         )
     }
 
@@ -60,19 +64,19 @@ class TelegramUpdateHandlerTest {
     fun `start links chatId and sends returning welcome with webapp button`() {
         val user = testUser(role = Role.CLIENT)
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(identity)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(identity)
 
         handler.handle(update("/start"))
 
         verify(userRepository).save(user)
-        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), argThat { contains("С возвращением") }, any(), eq(miniAppUrl))
+        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), argThat { contains("С возвращением") }, eq("Открыть Qleex"), eq(miniAppUrl))
     }
 
     @Test
     fun `start with already linked chatId does not re-save`() {
         val user = testUser(role = Role.CLIENT, telegramClientChatId = 12345L)
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(identity)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(identity)
 
         handler.handle(update("/start"))
 
@@ -83,11 +87,11 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun `start for unknown user sends new welcome`() {
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
 
         handler.handle(update("/start"))
 
-        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), argThat { contains("Привет") }, any(), eq(miniAppUrl))
+        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), argThat { contains("Привет") }, eq("Открыть Qleex"), eq(miniAppUrl))
     }
 
     // --- /start link_<token> ---
@@ -142,13 +146,146 @@ class TelegramUpdateHandlerTest {
     @Test
     fun `start sends plain message when miniAppUrl is blank`() {
         val handlerNoApp = TelegramUpdateHandler(
-            telegramBotClient, userRepository, userAuthIdentityRepository, telegramLinkTokenRepository, "",
+            botContext = BotContext.CLIENT,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "",
+            telegramLoginService = null,
         )
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
 
         handlerNoApp.handle(update("/start"))
 
         verify(telegramBotClient).sendMessage(eq(12345L), any())
         verify(telegramBotClient, never()).sendMessageWithWebAppButton(any(), any(), any(), any())
+    }
+
+    // --- BotContext-aware: CLIENT ---
+
+    @Test
+    fun `CLIENT bot start links telegramClientChatId`() {
+        val user = testUser(role = Role.CLIENT)
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(identity)
+
+        handler.handle(update("/start"))
+
+        assertEquals(12345L, user.telegramClientChatId)
+        assertNull(user.telegramMasterChatId)
+    }
+
+    @Test
+    fun `CLIENT bot NEVER writes telegramMasterChatId`() {
+        val user = testUser(role = Role.CLIENT)
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(identity)
+
+        handler.handle(update("/start"))
+
+        assertNull(user.telegramMasterChatId)
+    }
+
+    @Test
+    fun `CLIENT bot welcome says Открыть Qleex`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+
+        handler.handle(update("/start"))
+
+        verify(telegramBotClient).sendMessageWithWebAppButton(any(), any(), eq("Открыть Qleex"), any())
+    }
+
+    // --- BotContext-aware: MASTER ---
+
+    @Test
+    fun `MASTER bot start links telegramMasterChatId`() {
+        val masterHandler = TelegramUpdateHandler(
+            botContext = BotContext.MASTER,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "https://master.qleex.com",
+            telegramLoginService = null,
+        )
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(identity)
+
+        masterHandler.handle(update("/start"))
+
+        assertEquals(12345L, user.telegramMasterChatId)
+        assertNull(user.telegramClientChatId)
+    }
+
+    @Test
+    fun `MASTER bot NEVER writes telegramClientChatId`() {
+        val masterHandler = TelegramUpdateHandler(
+            botContext = BotContext.MASTER,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "https://master.qleex.com",
+            telegramLoginService = null,
+        )
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(identity)
+
+        masterHandler.handle(update("/start"))
+
+        assertNull(user.telegramClientChatId)
+    }
+
+    @Test
+    fun `MASTER bot welcome says Открыть кабинет`() {
+        val masterHandler = TelegramUpdateHandler(
+            botContext = BotContext.MASTER,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "https://master.qleex.com",
+            telegramLoginService = null,
+        )
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(null)
+
+        masterHandler.handle(update("/start"))
+
+        verify(telegramBotClient).sendMessageWithWebAppButton(any(), any(), eq("Открыть кабинет"), any())
+    }
+
+    @Test
+    fun `auto-link uses findByProviderAndProviderUserIdAndAccountContext with correct context`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+
+        handler.handle(update("/start"))
+
+        verify(userAuthIdentityRepository).findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)
+        verify(userAuthIdentityRepository, never()).findByProviderAndProviderUserId(any(), any())
+    }
+
+    @Test
+    fun `MASTER bot link_token links telegramMasterChatId`() {
+        val masterHandler = TelegramUpdateHandler(
+            botContext = BotContext.MASTER,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "https://master.qleex.com",
+            telegramLoginService = null,
+        )
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val linkToken = TelegramLinkToken(user = user, token = "master-link", expiresAt = Instant.now().plusSeconds(3600))
+        whenever(telegramLinkTokenRepository.findByTokenAndUsedAtIsNullAndExpiresAtAfter(eq("master-link"), any())).thenReturn(linkToken)
+
+        masterHandler.handle(update("/start link_master-link"))
+
+        assertEquals(12345L, user.telegramMasterChatId)
+        assertNull(user.telegramClientChatId)
+        verify(userRepository).save(user)
     }
 }

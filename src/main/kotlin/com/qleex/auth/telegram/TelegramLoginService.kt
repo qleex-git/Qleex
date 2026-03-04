@@ -8,9 +8,14 @@ import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.audit.AuditService
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.bot.BotContext
 import com.qleex.bot.TelegramBotClient
+import com.qleex.bot.TelegramBotProperties
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserRepository
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
@@ -22,20 +27,30 @@ import java.util.UUID
 class TelegramLoginService(
     private val telegramLoginSessionRepository: TelegramLoginSessionRepository,
     private val otpCodeService: OtpCodeService,
-    private val telegramBotClient: TelegramBotClient,
+    private val props: TelegramBotProperties,
+    @Qualifier("clientBotClient") private val clientBotClient: TelegramBotClient,
+    @Qualifier("masterBotClient") private val masterBotClient: TelegramBotClient,
     private val authService: AuthService,
     private val auditService: AuditService,
     private val userRepository: UserRepository,
     @Value("\${app.auth.telegram-login.session-ttl-seconds}") private val sessionTtlSeconds: Long,
-    @Value("\${app.telegram.bot-username}") private val botUsername: String,
 ) {
+    private val log = LoggerFactory.getLogger(TelegramLoginService::class.java)
+
     @Transactional
     fun createIntent(context: AccountContext = AccountContext.CLIENT): TelegramLoginIntentResponseDto {
+        val botCtx = BotContext.fromAccountContext(context)
+        val botConfig = props.configFor(botCtx)
+
+        if (!botConfig.isConfigured) {
+            throw BusinessRuleException("Telegram bot for ${botCtx.name} context is not configured")
+        }
+
         val sessionToken = UUID.randomUUID().toString().replace("-", "")
         val session = TelegramLoginSession(
             sessionToken = sessionToken,
             status = TelegramLoginStatus.PENDING,
-            botContext = context,
+            botContext = botCtx,
             expiresAt = Instant.now().plusSeconds(sessionTtlSeconds),
         )
         telegramLoginSessionRepository.save(session)
@@ -43,7 +58,7 @@ class TelegramLoginService(
 
         return TelegramLoginIntentResponseDto(
             sessionToken = sessionToken,
-            deepLink = "https://t.me/$botUsername?start=login_$sessionToken",
+            deepLink = "https://t.me/${botConfig.username}?start=login_$sessionToken",
             expiresInSeconds = sessionTtlSeconds,
         )
     }
@@ -53,15 +68,21 @@ class TelegramLoginService(
         val session = telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
             sessionToken, TelegramLoginStatus.EXPIRED, Instant.now(),
         ) ?: run {
-            telegramBotClient.sendMessage(chatId, "❌ Сессия не найдена или истекла.")
+            clientBotClient.sendMessage(chatId, "Сессия не найдена или истекла.")
             return
         }
 
         session.telegramUserId = telegramUserId
         session.telegramChatId = chatId
 
+        val botClient = botClientFor(session.botContext)
+        if (!botClient.isConfigured) {
+            log.warn("Bot not configured for context={}, cannot send OTP", session.botContext)
+            return
+        }
+
         val code = otpCodeService.generate(sessionToken, OtpType.TELEGRAM_LOGIN)
-        telegramBotClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: $code\n\nВведите этот код на сайте.")
+        botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: $code\n\nВведите этот код на сайте.")
 
         session.status = TelegramLoginStatus.CODE_SENT
         telegramLoginSessionRepository.save(session)
@@ -87,13 +108,25 @@ class TelegramLoginService(
         val telegramUserId = session.telegramUserId
             ?: throw BadCredentialsException("Telegram user not linked to session")
 
-        val context = session.botContext
+        val context = session.botContext.toAccountContext()
         val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId.toString(), context)
 
-        // Link telegram chat ID
-        if (user.telegramClientChatId == null && session.telegramChatId != null) {
-            user.telegramClientChatId = session.telegramChatId  // TODO Part2: → telegramMasterChatId based on context
-            userRepository.save(user)
+        // Link chat ID by bot context
+        if (session.telegramChatId != null) {
+            when (session.botContext) {
+                BotContext.CLIENT -> {
+                    if (user.telegramClientChatId == null) {
+                        user.telegramClientChatId = session.telegramChatId
+                        userRepository.save(user)
+                    }
+                }
+                BotContext.MASTER -> {
+                    if (user.telegramMasterChatId == null) {
+                        user.telegramMasterChatId = session.telegramChatId
+                        userRepository.save(user)
+                    }
+                }
+            }
         }
 
         session.status = TelegramLoginStatus.VERIFIED
@@ -101,5 +134,10 @@ class TelegramLoginService(
         auditService.log(action = "TELEGRAM_LOGIN_VERIFIED", actorId = user.id, entityType = "AUTH")
 
         return authService.generateTokens(user, dto.deviceId, isNewUser)
+    }
+
+    private fun botClientFor(ctx: BotContext): TelegramBotClient = when (ctx) {
+        BotContext.CLIENT -> clientBotClient
+        BotContext.MASTER -> masterBotClient
     }
 }
