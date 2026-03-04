@@ -60,6 +60,10 @@ sentry:
   environment: ${SPRING_PROFILES_ACTIVE:local}
 
 app:
+  urls:
+    client-base-url: ${APP_CLIENT_BASE_URL:http://localhost:3000}
+    master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}
+    admin-base-url: ${APP_ADMIN_BASE_URL:http://localhost:3000}
   jwt:
     secret: ${JWT_SECRET:qleexDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
     access-token-expiration: 900000       # 15 минут в мс
@@ -101,7 +105,7 @@ app:
     yookassa:
       shop-id: ${YOOKASSA_SHOP_ID:}
       secret-key: ${YOOKASSA_SECRET_KEY:}
-      return-url: ${YOOKASSA_RETURN_URL:https://qleex.app/bookings/payment-return}
+      return-url: ${YOOKASSA_RETURN_URL:}
       webhook-allowed-cidrs:
         - "185.71.76.0/27"
         - "185.71.77.0/27"
@@ -120,5 +124,5 @@ app:
     bucket: ${S3_BUCKET:qleex}
     public-url: ${S3_PUBLIC_URL:http://localhost:9000/qleex}
     path-style: ${S3_PATH_STYLE:true}
-    # Prod: S3_CORS_ORIGINS=https://qleex.app,https://*.vercel.app
+    # Prod: S3_CORS_ORIGINS=https://qleex.com,https://master.qleex.com,https://admin.qleex.com
     cors-origins: ${S3_CORS_ORIGINS:*}

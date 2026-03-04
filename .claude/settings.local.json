@@ -19,7 +19,15 @@
       "Bash(cloudflared tunnel:*)",
       "Bash(cloudflared update:*)",
       "Bash(cloudflared:*)",
-      "Bash(/c/Users/accfo/Downloads/cloudflared.exe:*)"
+      "Bash(/c/Users/accfo/Downloads/cloudflared.exe:*)",
+      "Bash(npx next:*)",
+      "Bash(npx tsc:*)",
+      "Bash(gh run:*)",
+      "Bash(npx eslint:*)",
+      "Bash(npm run:*)",
+      "Bash(xargs grep:*)",
+      "Bash(test:*)",
+      "Bash(grep:*)"
     ]
   }
 }

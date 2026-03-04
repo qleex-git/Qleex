@@ -7,6 +7,7 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.payments.provider.CreatePaymentRequest
 import com.qleex.payments.provider.CreatePaymentResponse
 import com.qleex.payments.provider.PaymentProviderPort
@@ -40,10 +41,14 @@ class PaymentServiceTest {
     @Mock lateinit var refundRepository: com.qleex.payments.repository.RefundRepository
     @Mock lateinit var providerPort: PaymentProviderPort
 
+    private val appUrlProperties = AppUrlProperties(
+        clientBaseUrl = "https://qleex.com",
+    )
+
     private val yookassaProperties = YooKassaProperties(
         shopId = "test-shop",
         secretKey = "test-key",
-        returnUrl = "https://qleex.app/booking/success",
+        returnUrl = "",
     )
 
     // No-op transaction manager for unit tests — commits/rollbacks are no-ops
@@ -124,6 +129,7 @@ class PaymentServiceTest {
             refundRepository = refundRepository,
             providerPort = providerPort,
             yookassaProperties = yookassaProperties,
+            appUrlProperties = appUrlProperties,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -168,6 +174,82 @@ class PaymentServiceTest {
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             amountKopecks == 20000
+        })
+    }
+
+    // --- returnUrl resolution ---
+
+    @Test
+    fun `initiateDeposit uses AppUrlProperties when YOOKASSA_RETURN_URL is blank`() {
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        paymentService.initiateDeposit(booking)
+
+        verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
+            returnUrl == "https://qleex.com/bookings/payment-return"
+        })
+    }
+
+    @Test
+    fun `initiateDeposit uses explicit YOOKASSA_RETURN_URL when set`() {
+        val explicitUrl = "https://custom.example.com/return"
+        val customYookassa = YooKassaProperties(shopId = "s", secretKey = "k", returnUrl = explicitUrl)
+        val svc = PaymentService(
+            paymentRepository = paymentRepository,
+            refundRepository = refundRepository,
+            providerPort = providerPort,
+            yookassaProperties = customYookassa,
+            appUrlProperties = appUrlProperties,
+            depositPercent = 20,
+            providerName = "STUB",
+            transactionManager = noOpTM,
+        )
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        svc.initiateDeposit(booking)
+
+        verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
+            returnUrl == explicitUrl
+        })
+    }
+
+    @Test
+    fun `initiateDeposit returnUrl has no double slash when clientBaseUrl has trailing slash`() {
+        val trailingSlashProps = AppUrlProperties(clientBaseUrl = "https://qleex.com/")
+        val svc = PaymentService(
+            paymentRepository = paymentRepository,
+            refundRepository = refundRepository,
+            providerPort = providerPort,
+            yookassaProperties = yookassaProperties,
+            appUrlProperties = trailingSlashProps,
+            depositPercent = 20,
+            providerName = "STUB",
+            transactionManager = noOpTM,
+        )
+        val booking = testBooking()
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        svc.initiateDeposit(booking)
+
+        verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
+            returnUrl == "https://qleex.com/bookings/payment-return" && !returnUrl.contains("//bookings")
         })
     }
 
@@ -492,6 +574,7 @@ class PaymentServiceTest {
                 refundRepository = refundRepository,
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
+                appUrlProperties = appUrlProperties,
                 depositPercent = 0,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -507,6 +590,7 @@ class PaymentServiceTest {
                 refundRepository = refundRepository,
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
+                appUrlProperties = appUrlProperties,
                 depositPercent = 101,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -522,6 +606,7 @@ class PaymentServiceTest {
                 refundRepository = refundRepository,
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
+                appUrlProperties = appUrlProperties,
                 depositPercent = 1,
                 providerName = "STUB",
                 transactionManager = noOpTM,

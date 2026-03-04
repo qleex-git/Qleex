@@ -12,6 +12,6 @@ data class StorageProperties(
     val publicUrl: String,
     val pathStyle: Boolean = true,
     // Comma-separated origins allowed to PUT directly to S3 (browser presigned upload)
-    // Local: "*"  |  Prod: "https://qleex.app,https://*.vercel.app"
+    // Local: "*"  |  Prod: "https://qleex.com,https://master.qleex.com,https://admin.qleex.com"
     val corsOrigins: String = "*",
 )

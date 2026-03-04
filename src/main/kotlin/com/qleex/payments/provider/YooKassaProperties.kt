@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class YooKassaProperties(
     val shopId: String = "",
     val secretKey: String = "",
-    val returnUrl: String = "https://qleex.app/booking/success",
+    val returnUrl: String = "",
     val webhookAllowedCidrs: List<String> = listOf(
         "185.71.76.0/27",
         "185.71.77.0/27",

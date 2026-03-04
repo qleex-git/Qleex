@@ -199,7 +199,7 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 - Зависимость: `springdoc-openapi-starter-webmvc-ui:3.0.1` (версия для Spring Boot 4)
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - JSON-схема: `http://localhost:8080/v3/api-docs`
-- CORS разрешён для: `localhost:3000`, `*.vercel.app`, `qleex.app`
+- CORS разрешён для: `localhost:3000`, `qleex.com`, `master.qleex.com`, `admin.qleex.com`
 
 ### Директива точности
 

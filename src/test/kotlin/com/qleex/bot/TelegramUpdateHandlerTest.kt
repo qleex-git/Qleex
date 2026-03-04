@@ -30,7 +30,7 @@ class TelegramUpdateHandlerTest {
 
     private lateinit var handler: TelegramUpdateHandler
 
-    private val miniAppUrl = "https://app.qleex.app"
+    private val miniAppUrl = "https://qleex.com"
 
     @BeforeEach
     fun setUp() {

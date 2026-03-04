@@ -18,7 +18,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception
  *
  * Origins controlled via: S3_CORS_ORIGINS env var
  *   Local:  "*"  (default)
- *   Prod:   "https://qleex.app,https://app.vercel.app"
+ *   Prod:   "https://qleex.com,https://master.qleex.com,https://admin.qleex.com"
  */
 @Component
 class StorageInitializer(

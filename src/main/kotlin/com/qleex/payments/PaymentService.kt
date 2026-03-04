@@ -1,6 +1,7 @@
 package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.PaymentDto
 import com.qleex.payments.entity.Payment
@@ -43,10 +44,14 @@ class PaymentService(
     private val refundRepository: RefundRepository,
     private val providerPort: PaymentProviderPort,
     private val yookassaProperties: YooKassaProperties,
+    private val appUrlProperties: AppUrlProperties,
     @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
     transactionManager: PlatformTransactionManager,
 ) {
+    companion object {
+        const val PAYMENT_RETURN_PATH = "/bookings/payment-return"
+    }
     init {
         require(depositPercent in 1..100) {
             "app.payments.deposit-percent must be between 1 and 100, got: $depositPercent"
@@ -54,6 +59,12 @@ class PaymentService(
     }
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private fun resolveReturnUrl(): String =
+        yookassaProperties.returnUrl.ifBlank {
+            appUrlProperties.clientUrl(PAYMENT_RETURN_PATH)
+        }
+
     private val tx = TransactionTemplate(transactionManager)
     private val txNew = TransactionTemplate(transactionManager).apply {
         propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
@@ -100,7 +111,7 @@ class PaymentService(
                     idempotencyKey = idempotencyKey,
                     amountKopecks = depositKopecks,
                     description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
-                    returnUrl = yookassaProperties.returnUrl,
+                    returnUrl = resolveReturnUrl(),
                     metadata = mapOf(
                         "booking_id" to booking.id.toString(),
                         "payment_role" to "DEPOSIT",
