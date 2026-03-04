@@ -1,6 +1,7 @@
 package com.qleex.auth.oauth
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
 import com.qleex.auth.AuthService
 import com.qleex.auth.dto.OAuthLoginDto
 import com.qleex.auth.dto.TokenResponseDto
@@ -26,7 +27,7 @@ class AppleOAuthService(
     private val auditService: AuditService,
 ) {
     @Transactional
-    fun authenticate(dto: OAuthLoginDto): TokenResponseDto {
+    fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.apple.enabled) {
             auditService.log(action = "OAUTH_PROVIDER_DISABLED", entityType = "AUTH", metadata = """{"provider":"apple"}""")
             throw OAuthProviderDisabledException("apple")
@@ -35,7 +36,7 @@ class AppleOAuthService(
         val claims = verifyIdToken(dto.idToken)
         val sub = claims.subject ?: throw BadCredentialsException("Missing sub in Apple ID token")
 
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.APPLE, sub)
+        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.APPLE, sub, context)
         auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }

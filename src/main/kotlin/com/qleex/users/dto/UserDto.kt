@@ -15,7 +15,9 @@ data class UserDto(
     val status: UserStatus,
     val phone: String?,
     val email: String?,
-    val telegramChatId: Long?,
+    val telegramClientChatId: Long?,
+    val telegramMasterChatId: Long?,
+    val accountContext: String,
     val createdAt: Instant,
 ) {
     companion object {
@@ -26,7 +28,9 @@ data class UserDto(
             status = user.status,
             phone = identities.find { it.provider == AuthProvider.PHONE }?.providerUserId,
             email = identities.find { it.provider == AuthProvider.EMAIL }?.providerUserId,
-            telegramChatId = user.telegramChatId,
+            telegramClientChatId = user.telegramClientChatId,
+            telegramMasterChatId = user.telegramMasterChatId,
+            accountContext = user.accountContext.name,
             createdAt = user.createdAt,
         )
     }

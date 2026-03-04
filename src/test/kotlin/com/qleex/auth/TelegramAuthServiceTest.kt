@@ -1,5 +1,6 @@
 package com.qleex.auth
 
+import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.testUser
@@ -70,7 +71,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = false)
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345")).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -86,7 +87,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(99999)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = true)
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "99999")).thenReturn(Pair(newUser, true))
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(Pair(newUser, true))
         whenever(authService.generateTokens(eq(newUser), isNull(), eq(true))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -136,7 +137,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345")).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), eq("my-device"), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData, deviceId = "my-device"))

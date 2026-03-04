@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccountContext
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -81,5 +82,24 @@ class JwtServiceTest {
             val token = jwtService.generateAccessToken(user)
             assertEquals(role.name, jwtService.extractRole(token))
         }
+    }
+
+    // --- I25-A0: ctx claim ---
+
+    @Test
+    fun `generateAccessToken includes ctx claim`() {
+        val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val token = jwtService.generateAccessToken(user)
+
+        assertEquals(AccountContext.MASTER, jwtService.extractContext(token))
+    }
+
+    @Test
+    fun `extractContext returns AccountContext enum`() {
+        val clientUser = testUser(role = Role.CLIENT, accountContext = AccountContext.CLIENT)
+        val token = jwtService.generateAccessToken(clientUser)
+
+        val ctx = jwtService.extractContext(token)
+        assertEquals(AccountContext.CLIENT, ctx)
     }
 }

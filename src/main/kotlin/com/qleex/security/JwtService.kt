@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccountContext
 import com.qleex.users.entity.User
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jwts
@@ -25,6 +26,7 @@ class JwtService(
         return Jwts.builder()
             .subject(user.id!!.toString())
             .claim("role", user.role.name)
+            .claim("ctx", user.accountContext.name)
             .issuedAt(Date(now))
             .expiration(Date(now + accessTokenExpiration))
             .signWith(signingKey)
@@ -36,6 +38,11 @@ class JwtService(
 
     fun extractRole(token: String): String =
         extractClaims(token).get("role", String::class.java)
+
+    fun extractContext(token: String): AccountContext {
+        val raw = extractClaims(token).get("ctx", String::class.java) ?: "CLIENT"
+        return AccountContext.fromHeader(raw) ?: AccountContext.CLIENT
+    }
 
     fun isTokenValid(token: String): Boolean =
         runCatching { extractClaims(token).expiration.after(Date()) }.getOrElse { false }

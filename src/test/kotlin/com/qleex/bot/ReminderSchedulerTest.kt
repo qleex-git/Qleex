@@ -34,8 +34,8 @@ class ReminderSchedulerTest {
     }
 
     private fun testBooking(): Booking {
-        val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramChatId = 100L)
-        val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramChatId = 200L)
+        val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramClientChatId = 100L)
+        val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramClientChatId = 200L)
         val master = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
         setId(master, UUID.fromString("00000000-0000-0000-0000-000000000010"))
         val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)

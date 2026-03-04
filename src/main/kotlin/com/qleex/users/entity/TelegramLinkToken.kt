@@ -1,5 +1,6 @@
 package com.qleex.users.entity
 
+import com.qleex.auth.AccountContext
 import jakarta.persistence.*
 import java.time.Instant
 import java.util.UUID
@@ -19,6 +20,10 @@ class TelegramLinkToken(
 
     @Column(name = "used_at")
     var usedAt: Instant? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bot_context", nullable = false)
+    var botContext: AccountContext = AccountContext.CLIENT,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

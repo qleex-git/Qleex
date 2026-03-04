@@ -1,10 +1,12 @@
 package com.qleex
 
+import com.qleex.auth.AccountContext
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContext
@@ -23,6 +25,7 @@ import java.util.UUID
  * Import this in every @WebMvcTest class: @Import(TestSecurityArgumentResolver::class)
  */
 @TestConfiguration
+@EnableMethodSecurity
 class TestSecurityArgumentResolver : WebMvcConfigurer {
     override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {
         resolvers.add(AuthenticationPrincipalArgumentResolver())
@@ -79,13 +82,17 @@ fun testUser(
     role: Role = Role.CLIENT,
     status: UserStatus = UserStatus.ACTIVE,
     name: String? = null,
-    telegramChatId: Long? = null,
+    telegramClientChatId: Long? = null,
+    telegramMasterChatId: Long? = null,
+    accountContext: AccountContext = if (role == Role.MASTER) AccountContext.MASTER else AccountContext.CLIENT,
     createdAt: Instant = Instant.parse("2025-01-01T00:00:00Z"),
 ): User = User(
     role = role,
     status = status,
     name = name,
-    telegramChatId = telegramChatId,
+    telegramClientChatId = telegramClientChatId,
+    telegramMasterChatId = telegramMasterChatId,
+    accountContext = accountContext,
     createdAt = createdAt,
 ).apply {
     // Set the id via reflection since it's val with @GeneratedValue

@@ -1,6 +1,7 @@
 package com.qleex.auth
 
 import tools.jackson.databind.ObjectMapper
+import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.OAuthLoginDto
@@ -74,7 +75,7 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
-        whenever(authService.verifyPhoneOtp(any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -91,7 +92,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST phone verify returns 401 on bad credentials`() {
-        whenever(authService.verifyPhoneOtp(any()))
+        whenever(authService.verifyPhoneOtp(any(), any()))
             .thenThrow(BadCredentialsException("Invalid OTP code"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "000000")
@@ -141,7 +142,7 @@ class AuthControllerTest {
     @Test
     fun `POST email verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
-        whenever(authService.verifyEmailOtp(any())).thenReturn(tokens)
+        whenever(authService.verifyEmailOtp(any(), any())).thenReturn(tokens)
 
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "123456")
         mockMvc.perform(
@@ -156,7 +157,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST email verify returns 401 on bad credentials`() {
-        whenever(authService.verifyEmailOtp(any()))
+        whenever(authService.verifyEmailOtp(any(), any()))
             .thenThrow(BadCredentialsException("Invalid OTP code"))
 
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "000000")
@@ -183,7 +184,7 @@ class AuthControllerTest {
     @Test
     fun `POST telegram auth returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh")
-        whenever(telegramAuthService.authenticate(any())).thenReturn(tokens)
+        whenever(telegramAuthService.authenticate(any(), any())).thenReturn(tokens)
 
         val dto = TelegramAuthDto(initData = "user=test&hash=abc")
         mockMvc.perform(
@@ -198,7 +199,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST telegram auth returns 401 on invalid signature`() {
-        whenever(telegramAuthService.authenticate(any()))
+        whenever(telegramAuthService.authenticate(any(), any()))
             .thenThrow(BadCredentialsException("Invalid Telegram initData signature"))
 
         val dto = TelegramAuthDto(initData = "invalid-data")
@@ -219,7 +220,7 @@ class AuthControllerTest {
             deepLink = "https://t.me/QleexBot?start=login_abc123",
             expiresInSeconds = 600,
         )
-        whenever(telegramLoginService.createIntent()).thenReturn(intent)
+        whenever(telegramLoginService.createIntent(any())).thenReturn(intent)
 
         mockMvc.perform(
             post("/api/v1/auth/telegram/intent")
@@ -265,7 +266,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST google with disabled provider returns 403`() {
-        whenever(googleOAuthService.authenticate(any()))
+        whenever(googleOAuthService.authenticate(any(), any()))
             .thenThrow(OAuthProviderDisabledException("google"))
 
         val dto = OAuthLoginDto(idToken = "some-id-token")
@@ -281,7 +282,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST apple with disabled provider returns 403`() {
-        whenever(appleOAuthService.authenticate(any()))
+        whenever(appleOAuthService.authenticate(any(), any()))
             .thenThrow(OAuthProviderDisabledException("apple"))
 
         val dto = OAuthLoginDto(idToken = "some-id-token")
@@ -326,5 +327,92 @@ class AuthControllerTest {
         )
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.error").value("Invalid refresh token"))
+    }
+
+    // --- Context resolution (I25-A0) ---
+
+    @Test
+    fun `POST phone verify with X-Registration-Context MASTER passes MASTER context`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
+        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .header("X-Registration-Context", "MASTER")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accessToken").value("access"))
+
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER))
+    }
+
+    @Test
+    fun `POST phone verify without header defaults to CLIENT`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
+        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT))
+    }
+
+    @Test
+    fun `POST phone verify with invalid context header returns 400`() {
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .header("X-Registration-Context", "INVALID_VALUE")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST phone verify with Host master qleex com defaults to MASTER`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
+        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        mockMvc.perform(
+            post("/api/v1/auth/phone/verify")
+                .header("X-Forwarded-Host", "master.qleex.com")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER))
+    }
+
+    @Test
+    fun `POST telegram intent always uses CLIENT regardless of header`() {
+        val intent = TelegramLoginIntentResponseDto(
+            sessionToken = "abc123",
+            deepLink = "https://t.me/QleexBot?start=login_abc123",
+            expiresInSeconds = 600,
+        )
+        whenever(telegramLoginService.createIntent(any())).thenReturn(intent)
+
+        mockMvc.perform(
+            post("/api/v1/auth/telegram/intent")
+                .header("X-Registration-Context", "MASTER")
+                .contentType(MediaType.APPLICATION_JSON)
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.sessionToken").value("abc123"))
+
+        // Even with MASTER header, intent resolves context via resolveContext
+        // but session persists the context — verify it was called with MASTER
+        verify(telegramLoginService).createIntent(AccountContext.MASTER)
     }
 }

@@ -62,10 +62,10 @@ class TelegramUpdateHandler(
 
         if (identity != null) {
             val user = identity.user
-            if (user.telegramChatId != chatId) {
-                user.telegramChatId = chatId
+            if (user.telegramClientChatId != chatId) {
+                user.telegramClientChatId = chatId
                 userRepository.save(user)
-                log.info("Linked telegramChatId={} to userId={} via /start", chatId, user.id)
+                log.info("Linked telegramClientChatId={} to userId={} via /start", chatId, user.id)
             }
             sendWelcome(chatId, returning = true)
         } else {
@@ -96,13 +96,13 @@ class TelegramUpdateHandler(
         }
 
         val user = linkToken.user
-        user.telegramChatId = chatId
+        user.telegramClientChatId = chatId
         userRepository.save(user)
 
         linkToken.usedAt = Instant.now()
         telegramLinkTokenRepository.save(linkToken)
 
-        log.info("Linked telegramChatId={} to userId={} via deep link token", chatId, user.id)
+        log.info("Linked telegramClientChatId={} to userId={} via deep link token", chatId, user.id)
         telegramBotClient.sendMessage(chatId, "✅ Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")
     }
 }

@@ -3,6 +3,7 @@ package com.qleex.auth
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.users.enums.AuthProvider
+import com.qleex.auth.AccountContext
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
@@ -18,7 +19,7 @@ class TelegramAuthService(
     @Value("\${app.telegram.bot-token}") private val botToken: String,
 ) {
     @Transactional
-    fun authenticate(dto: TelegramAuthDto): TokenResponseDto {
+    fun authenticate(dto: TelegramAuthDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         val params = parseInitData(dto.initData)
         val receivedHash = params["hash"] ?: throw BadCredentialsException("Missing hash in initData")
 
@@ -27,7 +28,7 @@ class TelegramAuthService(
         }
 
         val telegramUserId = extractTelegramUserId(params)
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId)
+        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId, context)
 
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }

@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.auth.AccountContext
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.*
@@ -554,5 +555,36 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(null)
 
         assertThrows(NotFoundException::class.java) { service.deletePortfolioPhoto(user, photoId) }
+    }
+
+    // --- I25-A0: account context guard ---
+
+    @Test
+    fun `createProfile with CLIENT accountContext throws`() {
+        val user = testUser(id = userId, role = Role.CLIENT, accountContext = AccountContext.CLIENT)
+        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Moscow")
+
+        assertThrows(IllegalArgumentException::class.java) { service.createProfile(user, dto) }
+    }
+
+    @Test
+    fun `createProfile with MASTER accountContext succeeds`() {
+        val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Moscow")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
+            val p = it.arguments[0] as MasterProfile
+            setId(p, masterId)
+            p
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.createProfile(user, dto)
+
+        assertEquals("Master", result.displayName)
     }
 }

@@ -27,8 +27,8 @@ class AutoNoShowSchedulerTest {
 
     private lateinit var scheduler: AutoNoShowScheduler
 
-    private val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramChatId = 200L)
-    private val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramChatId = 100L)
+    private val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramClientChatId = 200L)
+    private val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramClientChatId = 100L)
 
     private fun setId(entity: Any, id: UUID) {
         val field = entity.javaClass.getDeclaredField("id")

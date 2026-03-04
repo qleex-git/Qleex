@@ -1,5 +1,6 @@
 package com.qleex.users.entity
 
+import com.qleex.auth.AccountContext
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import jakarta.persistence.*
@@ -19,8 +20,15 @@ class User(
 
     var name: String? = null,
 
-    @Column(name = "telegram_chat_id")
-    var telegramChatId: Long? = null,
+    @Column(name = "telegram_client_chat_id")
+    var telegramClientChatId: Long? = null,
+
+    @Column(name = "telegram_master_chat_id")
+    var telegramMasterChatId: Long? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_context", nullable = false)
+    var accountContext: AccountContext = AccountContext.CLIENT,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

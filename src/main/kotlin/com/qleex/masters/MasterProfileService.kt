@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.auth.AccountContext
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
@@ -82,6 +83,9 @@ class MasterProfileService(
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
+        require(user.accountContext == AccountContext.MASTER) {
+            "Master profile requires MASTER account context"
+        }
         if (masterProfileRepository.findByUserId(user.id!!) != null) {
             throw BusinessRuleException("Master profile already exists")
         }

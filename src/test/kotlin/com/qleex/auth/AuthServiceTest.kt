@@ -1,6 +1,7 @@
 package com.qleex.auth
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
@@ -86,7 +87,7 @@ class AuthServiceTest {
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", deviceId = "device1")
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(identity)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
         whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
@@ -104,7 +105,7 @@ class AuthServiceTest {
         val newUser = testUser()
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(null)
         whenever(userRepository.save(any<User>())).thenReturn(newUser)
         whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
         whenever(jwtService.generateAccessToken(newUser)).thenReturn("access-token")
@@ -145,7 +146,7 @@ class AuthServiceTest {
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "654321")
 
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "user@example.com")).thenReturn(identity)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.EMAIL, "user@example.com", AccountContext.CLIENT)).thenReturn(identity)
         whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
@@ -275,5 +276,145 @@ class AuthServiceTest {
     fun `generateRawToken produces unique tokens`() {
         val tokens = (1..100).map { authService.generateRawToken() }.toSet()
         assertEquals(100, tokens.size)
+    }
+
+    // --- Parallel accounts (I25-A0) ---
+
+    @Test
+    fun `findOrCreateUser context CLIENT creates CLIENT user with CLIENT role`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        val (user, isNew) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)
+
+        assertTrue(isNew)
+        assertEquals(com.qleex.users.enums.Role.CLIENT, user.role)
+        assertEquals(AccountContext.CLIENT, user.accountContext)
+    }
+
+    @Test
+    fun `findOrCreateUser context MASTER creates MASTER user with MASTER role`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        val (user, isNew) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.MASTER)
+
+        assertTrue(isNew)
+        assertEquals(com.qleex.users.enums.Role.MASTER, user.role)
+        assertEquals(AccountContext.MASTER, user.accountContext)
+    }
+
+    @Test
+    fun `same phone two contexts creates two separate users`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT
+        )).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        val (clientUser, _) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)
+        val (masterUser, _) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.MASTER)
+
+        assertEquals(com.qleex.users.enums.Role.CLIENT, clientUser.role)
+        assertEquals(com.qleex.users.enums.Role.MASTER, masterUser.role)
+        assertEquals(AccountContext.CLIENT, clientUser.accountContext)
+        assertEquals(AccountContext.MASTER, masterUser.accountContext)
+    }
+
+    @Test
+    fun `existing user same context reuses user`() {
+        val existingUser = testUser()
+        val identity = UserAuthIdentity(user = existingUser, provider = AuthProvider.PHONE,
+            providerUserId = "+79991234567", verified = true, accountContext = AccountContext.CLIENT)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT
+        )).thenReturn(identity)
+
+        val (user, isNew) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)
+
+        assertFalse(isNew)
+        assertEquals(existingUser, user)
+        verify(userRepository, never()).save(any<User>())
+    }
+
+    @Test
+    fun `existing user other context creates new user`() {
+        // MASTER context lookup returns null → new user is created
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        val (masterUser, isNew) = authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.MASTER)
+
+        assertTrue(isNew)
+        assertEquals(com.qleex.users.enums.Role.MASTER, masterUser.role)
+        assertEquals(AccountContext.MASTER, masterUser.accountContext)
+    }
+
+    @Test
+    fun `verifyPhoneOtp passes context to findOrCreateUser`() {
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        val user = testUser(accountContext = AccountContext.MASTER, role = com.qleex.users.enums.Role.MASTER)
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenReturn(user)
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyPhoneOtp(dto, AccountContext.MASTER)
+
+        assertEquals("access-token", result.accessToken)
+        assertTrue(result.isNewUser)
+    }
+
+    @Test
+    fun `verifyEmailOtp passes context to findOrCreateUser`() {
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "654321")
+        val user = testUser(accountContext = AccountContext.MASTER, role = com.qleex.users.enums.Role.MASTER)
+
+        whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.EMAIL, "user@example.com", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenReturn(user)
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyEmailOtp(dto, AccountContext.MASTER)
+
+        assertEquals("access-token", result.accessToken)
+        assertTrue(result.isNewUser)
+    }
+
+    @Test
+    fun `findOrCreateUser sets accountContext on identity`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
+        )).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        authService.findOrCreateUser(AuthProvider.PHONE, "+79991234567", AccountContext.MASTER)
+
+        verify(userAuthIdentityRepository).save(argThat<UserAuthIdentity> {
+            accountContext == AccountContext.MASTER
+        })
     }
 }

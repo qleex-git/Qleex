@@ -53,8 +53,13 @@ class AuthController(
     }
 
     @PostMapping("/phone/verify")
-    fun verifyPhoneOtp(@Valid @RequestBody dto: PhoneOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = authService.verifyPhoneOtp(dto)
+    fun verifyPhoneOtp(
+        @Valid @RequestBody dto: PhoneOtpVerifyDto,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val context = resolveContext(contextHeader, request)
+        val tokens = authService.verifyPhoneOtp(dto, context)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -72,22 +77,36 @@ class AuthController(
     }
 
     @PostMapping("/email/verify")
-    fun verifyEmailOtp(@Valid @RequestBody dto: EmailOtpVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = authService.verifyEmailOtp(dto)
+    fun verifyEmailOtp(
+        @Valid @RequestBody dto: EmailOtpVerifyDto,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val context = resolveContext(contextHeader, request)
+        val tokens = authService.verifyEmailOtp(dto, context)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
     @PostMapping("/telegram")
-    fun telegramAuth(@Valid @RequestBody dto: TelegramAuthDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = telegramAuthService.authenticate(dto)
+    fun telegramAuth(
+        @Valid @RequestBody dto: TelegramAuthDto,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val context = resolveContext(contextHeader, request)
+        val tokens = telegramAuthService.authenticate(dto, context)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
     @PostMapping("/telegram/intent")
-    fun telegramLoginIntent(): ResponseEntity<ApiResponse<TelegramLoginIntentResponseDto>> {
+    fun telegramLoginIntent(
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TelegramLoginIntentResponseDto>> {
         val service = telegramLoginService
             ?: throw NotFoundException("Telegram login is not available")
-        val intent = service.createIntent()
+        val context = resolveContext(contextHeader, request)
+        val intent = service.createIntent(context)
         return ResponseEntity.ok(ApiResponse.success(intent))
     }
 
@@ -95,19 +114,30 @@ class AuthController(
     fun telegramLoginVerify(@Valid @RequestBody dto: TelegramLoginVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val service = telegramLoginService
             ?: throw NotFoundException("Telegram login is not available")
+        // CLIENT-only in A0: verify reads context from session in A1
         val tokens = service.verify(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
     @PostMapping("/google")
-    fun googleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = googleOAuthService.authenticate(dto)
+    fun googleAuth(
+        @Valid @RequestBody dto: OAuthLoginDto,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val context = resolveContext(contextHeader, request)
+        val tokens = googleOAuthService.authenticate(dto, context)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
     @PostMapping("/apple")
-    fun appleAuth(@Valid @RequestBody dto: OAuthLoginDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = appleOAuthService.authenticate(dto)
+    fun appleAuth(
+        @Valid @RequestBody dto: OAuthLoginDto,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        val context = resolveContext(contextHeader, request)
+        val tokens = appleOAuthService.authenticate(dto, context)
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -115,5 +145,14 @@ class AuthController(
     fun refresh(@Valid @RequestBody dto: RefreshRequestDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val tokens = authService.refresh(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    private fun resolveContext(contextHeader: String?, request: HttpServletRequest): AccountContext {
+        if (!contextHeader.isNullOrBlank() && AccountContext.fromHeader(contextHeader) == null) {
+            throw IllegalArgumentException("Invalid X-Registration-Context: $contextHeader")
+        }
+        val host = request.getHeader("X-Forwarded-Host") ?: request.getHeader("Host")
+        val origin = request.getHeader("Origin")
+        return AccountContext.resolve(contextHeader, host, origin)
     }
 }

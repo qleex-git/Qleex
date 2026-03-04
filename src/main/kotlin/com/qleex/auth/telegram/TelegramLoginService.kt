@@ -1,5 +1,6 @@
 package com.qleex.auth.telegram
 
+import com.qleex.auth.AccountContext
 import com.qleex.auth.AuthService
 import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
@@ -29,11 +30,12 @@ class TelegramLoginService(
     @Value("\${app.telegram.bot-username}") private val botUsername: String,
 ) {
     @Transactional
-    fun createIntent(): TelegramLoginIntentResponseDto {
+    fun createIntent(context: AccountContext = AccountContext.CLIENT): TelegramLoginIntentResponseDto {
         val sessionToken = UUID.randomUUID().toString().replace("-", "")
         val session = TelegramLoginSession(
             sessionToken = sessionToken,
             status = TelegramLoginStatus.PENDING,
+            botContext = context,
             expiresAt = Instant.now().plusSeconds(sessionTtlSeconds),
         )
         telegramLoginSessionRepository.save(session)
@@ -85,11 +87,12 @@ class TelegramLoginService(
         val telegramUserId = session.telegramUserId
             ?: throw BadCredentialsException("Telegram user not linked to session")
 
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId.toString())
+        val context = session.botContext
+        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId.toString(), context)
 
         // Link telegram chat ID
-        if (user.telegramChatId == null && session.telegramChatId != null) {
-            user.telegramChatId = session.telegramChatId
+        if (user.telegramClientChatId == null && session.telegramChatId != null) {
+            user.telegramClientChatId = session.telegramChatId  // TODO Part2: → telegramMasterChatId based on context
             userRepository.save(user)
         }
 

@@ -70,7 +70,7 @@ class TelegramUpdateHandlerTest {
 
     @Test
     fun `start with already linked chatId does not re-save`() {
-        val user = testUser(role = Role.CLIENT, telegramChatId = 12345L)
+        val user = testUser(role = Role.CLIENT, telegramClientChatId = 12345L)
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.TELEGRAM, "99999")).thenReturn(identity)
 

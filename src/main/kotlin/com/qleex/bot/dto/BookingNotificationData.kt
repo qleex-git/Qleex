@@ -27,8 +27,8 @@ data class BookingNotificationData(
  * загружаются в открытой Hibernate-сессии.
  */
 fun Booking.toNotificationData() = BookingNotificationData(
-    masterChatId       = master.user.telegramChatId,
-    clientChatId       = client.telegramChatId,
+    masterChatId       = master.user.telegramClientChatId,  // TODO Part2: → telegramMasterChatId
+    clientChatId       = client.telegramClientChatId,
     masterDisplayName  = master.displayName,
     serviceName        = service.name,
     startsAt           = startsAt,

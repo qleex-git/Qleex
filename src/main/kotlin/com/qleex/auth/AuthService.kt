@@ -15,7 +15,6 @@ import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.Role
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
@@ -54,14 +53,14 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto): TokenResponseDto {
+    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!otpCodeService.verify(dto.phone, OtpType.PHONE, dto.code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to dto.phone)))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone)
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone, context)
         meterRegistry.counter("auth.logins", "provider", "PHONE").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE")))
@@ -85,14 +84,14 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyEmailOtp(dto: EmailOtpVerifyDto): TokenResponseDto {
+    fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!otpCodeService.verify(dto.email, OtpType.EMAIL, dto.code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to dto.email)))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email)
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email, context)
         meterRegistry.counter("auth.logins", "provider", "EMAIL").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL")))
@@ -161,22 +160,29 @@ class AuthService(
     }
 
     @Transactional
-    fun findOrCreateUser(provider: AuthProvider, providerUserId: String): Pair<User, Boolean> {
+    fun findOrCreateUser(
+        provider: AuthProvider,
+        providerUserId: String,
+        context: AccountContext = AccountContext.CLIENT,
+    ): Pair<User, Boolean> {
         val existingIdentity = userAuthIdentityRepository
-            .findByProviderAndProviderUserId(provider, providerUserId)
+            .findByProviderAndProviderUserIdAndAccountContext(provider, providerUserId, context)
         if (existingIdentity != null) {
             return Pair(existingIdentity.user, false)
         }
 
-        val user = userRepository.save(User(role = Role.CLIENT))
+        val user = userRepository.save(User(role = context.toRole(), accountContext = context))
         userAuthIdentityRepository.save(
             UserAuthIdentity(
                 user = user,
                 provider = provider,
                 providerUserId = providerUserId,
                 verified = true,
+                accountContext = context,
             ),
         )
+        auditService.log(action = "USER_REGISTERED", actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("provider" to provider.name, "context" to context.name)))
         return Pair(user, true)
     }
 

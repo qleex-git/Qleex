@@ -13,7 +13,9 @@ data class AdminUserDto(
     val id: UUID,
     val role: Role,
     val status: UserStatus,
-    val telegramChatId: Long?,
+    val telegramClientChatId: Long?,
+    val telegramMasterChatId: Long?,
+    val accountContext: String,
     val createdAt: Instant,
     val identifiers: List<IdentifierDto>,
     val platformFeePercent: BigDecimal?,
@@ -29,7 +31,9 @@ data class AdminUserDto(
             id = user.id!!,
             role = user.role,
             status = user.status,
-            telegramChatId = user.telegramChatId,
+            telegramClientChatId = user.telegramClientChatId,
+            telegramMasterChatId = user.telegramMasterChatId,
+            accountContext = user.accountContext.name,
             createdAt = user.createdAt,
             identifiers = identities.map {
                 IdentifierDto(it.provider.name, it.providerUserId, it.verified)

@@ -41,6 +41,12 @@ class GlobalExceptionHandler {
             .body(ApiResponse.error(errors, ErrorCode.VALIDATION_ERROR))
     }
 
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun handleIllegalArgument(ex: IllegalArgumentException): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.error(ex.message ?: "Bad request", ErrorCode.VALIDATION_ERROR))
+
     @ExceptionHandler(NotFoundException::class)
     fun handleNotFound(ex: NotFoundException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity

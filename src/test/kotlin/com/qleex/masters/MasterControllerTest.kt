@@ -245,4 +245,17 @@ class MasterControllerTest {
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.url").value("https://example.com/photo.jpg"))
     }
+
+    // --- I25-C: Guard tests ---
+
+    @Test
+    fun `POST create profile with CLIENT role returns 403`() {
+        mockMvc.perform(
+            post("/api/v1/app/masters/me")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"displayName":"Should Fail","city":"Moscow"}""")
+        )
+            .andExpect(status().isForbidden)
+    }
 }
