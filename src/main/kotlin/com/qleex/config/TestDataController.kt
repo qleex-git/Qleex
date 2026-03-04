@@ -1,5 +1,6 @@
 package com.qleex.config
 
+import com.qleex.auth.AccountContext
 import com.qleex.common.response.ApiResponse
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.ScheduleSlotDto
@@ -62,7 +63,8 @@ class TestDataController(
             subscriptions, salons, reviews,
             refresh_tokens, user_auth_identities, otp_codes,
             telegram_login_sessions, telegram_link_tokens,
-            audit_events, analytics_events, users CASCADE
+            audit_events, analytics_events, daily_stats, hourly_booking_stats,
+            users CASCADE
             """.trimIndent()
         )
         cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
@@ -81,8 +83,8 @@ class TestDataController(
     fun seed(): ResponseEntity<ApiResponse<SeedResponse>> {
         log.warn("[E2E] Seeding test data")
 
-        val masterUser = userRepository.save(User(role = Role.MASTER, name = "Test Master"))
-        userAuthIdentityRepository.save(UserAuthIdentity(user = masterUser, provider = AuthProvider.PHONE, providerUserId = "+79990000001", verified = true))
+        val masterUser = userRepository.save(User(role = Role.MASTER, name = "Test Master", accountContext = AccountContext.MASTER))
+        userAuthIdentityRepository.save(UserAuthIdentity(user = masterUser, provider = AuthProvider.PHONE, providerUserId = "+79990000001", verified = true, accountContext = AccountContext.MASTER))
 
         val clientUser = userRepository.save(User(role = Role.CLIENT, name = "Test Client"))
         userAuthIdentityRepository.save(UserAuthIdentity(user = clientUser, provider = AuthProvider.PHONE, providerUserId = "+79990000002", verified = true))

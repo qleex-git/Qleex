@@ -2,7 +2,9 @@ package com.qleex.common.config
 
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.core.env.Environment
 
 @ConfigurationProperties(prefix = "app.urls")
 data class AppUrlProperties(
@@ -11,6 +13,9 @@ data class AppUrlProperties(
     val adminBaseUrl: String = "http://localhost:3000",
 ) {
     private val log = LoggerFactory.getLogger(AppUrlProperties::class.java)
+
+    @Autowired(required = false)
+    private var environment: Environment? = null
 
     val client: String get() = clientBaseUrl.trim().removeSuffix("/")
     val master: String get() = masterBaseUrl.trim().removeSuffix("/")
@@ -24,8 +29,10 @@ data class AppUrlProperties(
 
     @PostConstruct
     fun validate() {
-        val activeProfiles = System.getProperty("spring.profiles.active") ?: ""
-        val isLocalOrTest = "local" in activeProfiles || "test" in activeProfiles
+        val activeProfiles = environment?.activeProfiles?.toSet()
+            ?: System.getProperty("spring.profiles.active")?.split(",")?.map { it.trim() }?.toSet()
+            ?: emptySet()
+        val isLocalOrTest = activeProfiles.any { it in setOf("local", "test", "e2e") }
 
         listOf("client-base-url" to client, "master-base-url" to master, "admin-base-url" to admin)
             .forEach { (name, url) ->

@@ -3,7 +3,12 @@ package com.qleex.common.config
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import com.fasterxml.jackson.module.kotlin.KotlinModule
+import org.slf4j.LoggerFactory
+import org.springframework.cache.Cache
+import org.springframework.cache.annotation.CachingConfigurer
 import org.springframework.cache.annotation.EnableCaching
+import org.springframework.cache.interceptor.CacheErrorHandler
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.redis.cache.RedisCacheConfiguration
@@ -15,13 +20,18 @@ import java.time.Duration
 
 @Configuration
 @EnableCaching
-class CacheConfig {
+class CacheConfig(
+    private val connectionFactory: RedisConnectionFactory,
+) : CachingConfigurer {
+
+    override fun errorHandler(): CacheErrorHandler = ResilientCacheErrorHandler()
 
     @Bean
     @Suppress("DEPRECATION")
-    fun cacheManager(connectionFactory: RedisConnectionFactory): RedisCacheManager {
+    override fun cacheManager(): RedisCacheManager {
         val mapper = ObjectMapper()
             .registerModule(JavaTimeModule())
+            .registerModule(KotlinModule.Builder().build())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
         mapper.activateDefaultTyping(
             mapper.polymorphicTypeValidator,
@@ -41,5 +51,25 @@ class CacheConfig {
             .withCacheConfiguration("masters-list", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("master-profile", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .build()
+    }
+
+    private class ResilientCacheErrorHandler : CacheErrorHandler {
+        private val log = LoggerFactory.getLogger(ResilientCacheErrorHandler::class.java)
+
+        override fun handleCacheGetError(ex: RuntimeException, cache: Cache, key: Any) {
+            log.warn("Cache GET error [{}::{}]: {}", cache.name, key, ex.message)
+        }
+
+        override fun handleCachePutError(ex: RuntimeException, cache: Cache, key: Any, value: Any?) {
+            log.warn("Cache PUT error [{}::{}]: {}", cache.name, key, ex.message)
+        }
+
+        override fun handleCacheEvictError(ex: RuntimeException, cache: Cache, key: Any) {
+            log.warn("Cache EVICT error [{}::{}]: {}", cache.name, key, ex.message)
+        }
+
+        override fun handleCacheClearError(ex: RuntimeException, cache: Cache) {
+            log.warn("Cache CLEAR error [{}]: {}", cache.name, ex.message)
+        }
     }
 }

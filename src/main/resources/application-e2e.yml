@@ -4,6 +4,8 @@ app:
       fixed-code: "123456"
       test-phone-pattern: "\\+7999000\\d{4}"
       test-email-pattern: "test\\+.*@qleex\\.local"
+      request-limit: 999
+      max-attempts: 999
   clock:
     fixed: "2026-03-15T10:00:00Z"
   payments:
@@ -16,7 +18,10 @@ app:
     reminder-1h-delay: 9999999999
     no-show-delay: 9999999999
   telegram:
-    bot-token: ""
+    client-bot:
+      token: ""
+    master-bot:
+      token: ""
 
 spring:
   datasource:
