@@ -39,19 +39,29 @@ jobs:
           echo "image=${IMAGE}" >> $GITHUB_OUTPUT
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
           echo "skip_build=${{ github.event.inputs.image_tag != '' && 'true' || 'false' }}" >> $GITHUB_OUTPUT
+          # Guard: skip entire deploy if YC infra is not provisioned yet
+          if [ -z "${{ secrets.YCR_REGISTRY_ID }}" ]; then
+            echo "infra_ready=false" >> $GITHUB_OUTPUT
+          else
+            echo "infra_ready=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Skip deploy (infra not provisioned)
+        if: steps.vars.outputs.infra_ready != 'true'
+        run: echo "YC infrastructure not provisioned yet — skipping deploy."
 
       - name: Set up Docker Buildx
-        if: steps.vars.outputs.skip_build != 'true'
+        if: steps.vars.outputs.infra_ready == 'true' && steps.vars.outputs.skip_build != 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to Yandex Container Registry
-        if: steps.vars.outputs.skip_build != 'true'
+        if: steps.vars.outputs.infra_ready == 'true' && steps.vars.outputs.skip_build != 'true'
         run: |
           echo '${{ secrets.YC_SA_JSON_CREDENTIALS }}' \
             | docker login --username json_key --password-stdin cr.yandex
 
       - name: Build & push backend image
-        if: steps.vars.outputs.skip_build != 'true'
+        if: steps.vars.outputs.infra_ready == 'true' && steps.vars.outputs.skip_build != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -63,6 +73,7 @@ jobs:
             BUILD_SHA=${{ steps.vars.outputs.tag }}
 
       - name: Deploy on VM
+        if: steps.vars.outputs.infra_ready == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VM_HOST }}
