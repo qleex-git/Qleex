@@ -1,0 +1,71 @@
+{
+  "allowedLicenses": [
+    { "moduleLicense": "MIT" },
+    { "moduleLicense": "MIT License" },
+    { "moduleLicense": "The MIT License" },
+    { "moduleLicense": "MIT-0" },
+    { "moduleLicense": "Apache-2.0" },
+    { "moduleLicense": "Apache 2.0" },
+    { "moduleLicense": "Apache License 2.0" },
+    { "moduleLicense": "Apache License, Version 2.0" },
+    { "moduleLicense": "Apache License Version 2.0" },
+    { "moduleLicense": "The Apache License, Version 2.0" },
+    { "moduleLicense": "The Apache Software License, Version 2.0" },
+    { "moduleLicense": "BSD-2-Clause" },
+    { "moduleLicense": "BSD 2-Clause License" },
+    { "moduleLicense": "The BSD 2-Clause License" },
+    { "moduleLicense": "BSD-3-Clause" },
+    { "moduleLicense": "BSD 3-Clause License" },
+    { "moduleLicense": "The BSD 3-Clause License" },
+    { "moduleLicense": "New BSD License" },
+    { "moduleLicense": "ISC" },
+    { "moduleLicense": "ISC License" },
+    { "moduleLicense": "0BSD" },
+    { "moduleLicense": "Public Domain" },
+    { "moduleLicense": "Public Domain, per Creative Commons CC0" },
+    { "moduleLicense": "CC0-1.0" },
+    { "moduleLicense": "CC0" },
+    { "moduleLicense": "Unlicense" },
+    { "moduleLicense": "Python Software Foundation License" },
+    {
+      "moduleLicense": "Eclipse Public License - v 2.0",
+      "comment": "EPL-2.0 — Eclipse/Jakarta EE APIs; Spring ecosystem transitive dep"
+    },
+    {
+      "moduleLicense": "Eclipse Public License v. 2.0",
+      "comment": "EPL-2.0 variant string used in Jakarta EE POMs"
+    },
+    {
+      "moduleLicense": "EPL 2.0",
+      "comment": "EPL-2.0 short form"
+    },
+    {
+      "moduleLicense": "Eclipse Distribution License - v 1.0",
+      "comment": "EDL-1.0 = BSD-3-Clause variant; used by GlassFish / Jakarta EE"
+    },
+    {
+      "moduleLicense": "Eclipse Distribution License v. 1.0",
+      "comment": "EDL-1.0 variant"
+    },
+    {
+      "moduleLicense": "EDL 1.0",
+      "comment": "EDL-1.0 short form"
+    },
+    {
+      "moduleLicense": "GNU General Public License, version 2 with the GNU Classpath Exception",
+      "comment": "GPL-2.0 WITH Classpath Exception — NOT plain GPL. Classpath Exception explicitly permits proprietary linking. Standard for all Jakarta EE spec APIs (javax.*, jakarta.*)"
+    },
+    {
+      "moduleLicense": "GPL2 w/ CPE",
+      "comment": "Same as above — jk1 abbreviation for GPL-2.0 + Classpath Exception"
+    },
+    {
+      "moduleLicense": "GNU Lesser General Public License",
+      "comment": "LGPL-2.1 — Logback (transitive via Spring Boot); used as unmodified external library"
+    },
+    {
+      "moduleLicense": null,
+      "comment": "Null license = POM has multi-license entries and one entry has no name string. Actual licenses are declared in other entries for the same module. All affected modules have been reviewed (Jakarta EE APIs, Logback)."
+    }
+  ]
+}

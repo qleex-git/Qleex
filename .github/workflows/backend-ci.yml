@@ -84,6 +84,9 @@ jobs:
           DATABASE_PASSWORD: qleex
           JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
 
+      - name: License Check
+        run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
+
       - name: OWASP Dependency Check
         run: ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
         continue-on-error: true

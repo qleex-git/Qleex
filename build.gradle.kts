@@ -2,6 +2,7 @@ plugins {
     id("org.springframework.boot") version "4.0.3"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.owasp.dependencycheck") version "12.1.1"
+    id("com.github.jk1.dependency-license-report") version "2.9"
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
     kotlin("plugin.jpa") version "2.1.10"
@@ -99,6 +100,15 @@ tasks.named<Test>("test") {
 dependencyCheck {
     failBuildOnCVSS = 7.0f
     analyzers.assemblyEnabled = false
+}
+
+licenseReport {
+    configurations = arrayOf("runtimeClasspath")
+    allowedLicensesFile = file("$projectDir/config/allowed-licenses.json")
+    renderers = arrayOf(
+        com.github.jk1.license.render.JsonReportRenderer("licenses.json"),
+    )
+    excludeOwnGroup = true
 }
 
 tasks.register<Test>("integrationTest") {
