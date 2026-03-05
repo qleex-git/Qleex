@@ -1,0 +1,192 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "title": "k6 Load Tests",
+  "uid": "qleex-k6-load",
+  "schemaVersion": 38,
+  "templating": {
+    "list": [
+      {
+        "name": "test_run",
+        "label": "Test Run",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(k6_http_reqs_total, test_run)",
+        "query": "label_values(k6_http_reqs_total, test_run)",
+        "refresh": 2,
+        "sort": 2
+      },
+      {
+        "name": "scenario",
+        "label": "Scenario",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(k6_http_reqs_total{test_run=\"$test_run\"}, scenario)",
+        "query": "label_values(k6_http_reqs_total{test_run=\"$test_run\"}, scenario)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*"
+      },
+      {
+        "name": "endpoint",
+        "label": "Endpoint",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(k6_http_reqs_total{test_run=\"$test_run\"}, endpoint)",
+        "query": "label_values(k6_http_reqs_total{test_run=\"$test_run\"}, endpoint)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "title": "VUs over time",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "k6_vus{test_run=\"$test_run\"}",
+          "legendFormat": "VUs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Request Rate (RPS)",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(k6_http_reqs_total{test_run=\"$test_run\",scenario=~\"$scenario\"}[1m])",
+          "legendFormat": "{{scenario}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Error Rate",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(k6_http_req_failed_total{test_run=\"$test_run\",scenario=~\"$scenario\"}[1m])",
+          "legendFormat": "{{scenario}} errors"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Iterations/s",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(k6_iterations_total{test_run=\"$test_run\",scenario=~\"$scenario\"}[1m])",
+          "legendFormat": "{{scenario}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Request Duration p50 / p95 / p99",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        {
+          "expr": "k6_http_req_duration_seconds{quantile=\"0.5\",test_run=\"$test_run\",scenario=~\"$scenario\"} * 1000",
+          "legendFormat": "p50 {{scenario}}"
+        },
+        {
+          "expr": "k6_http_req_duration_seconds{quantile=\"0.95\",test_run=\"$test_run\",scenario=~\"$scenario\"} * 1000",
+          "legendFormat": "p95 {{scenario}}"
+        },
+        {
+          "expr": "k6_http_req_duration_seconds{quantile=\"0.99\",test_run=\"$test_run\",scenario=~\"$scenario\"} * 1000",
+          "legendFormat": "p99 {{scenario}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Duration p95 by Endpoint",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        {
+          "expr": "k6_http_req_duration_seconds{quantile=\"0.95\",test_run=\"$test_run\",endpoint=~\"$endpoint\"} * 1000",
+          "legendFormat": "p95 {{endpoint}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Top Failing Checks",
+      "type": "table",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "sort_desc(k6_checks_total{result=\"fail\",test_run=\"$test_run\"})",
+          "legendFormat": "{{check}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Concurrent Slots — Success vs Conflict",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 14 },
+      "targets": [
+        {
+          "expr": "k6_slot_success_total{test_run=\"$test_run\"}",
+          "legendFormat": "Booked"
+        },
+        {
+          "expr": "k6_slot_conflict_total{test_run=\"$test_run\"}",
+          "legendFormat": "Conflicts (409)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Booked" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Conflicts (409)" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }]
+          }
+        ]
+      }
+    }
+  ],
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "refresh": "10s"
+}

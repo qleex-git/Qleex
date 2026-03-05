@@ -1,6 +1,7 @@
 package com.qleex.config
 
 import com.qleex.auth.AccountContext
+import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.ScheduleSlotDto
@@ -10,6 +11,7 @@ import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.security.JwtService
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
@@ -18,12 +20,14 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.cache.CacheManager
 import org.springframework.context.annotation.Profile
 import org.springframework.core.env.Environment
 import org.springframework.http.ResponseEntity
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalTime
@@ -31,6 +35,7 @@ import java.util.UUID
 
 @RestController
 @Profile("e2e")
+@ConditionalOnProperty("app.test.enabled", havingValue = "true")
 @RequestMapping("/api/test")
 class TestDataController(
     private val jdbcTemplate: JdbcTemplate,
@@ -41,6 +46,7 @@ class TestDataController(
     private val masterServiceRepository: MasterServiceRepository,
     private val environment: Environment,
     private val cacheManager: CacheManager,
+    private val jwtService: JwtService,
 ) {
     private val log = LoggerFactory.getLogger(TestDataController::class.java)
 
@@ -134,5 +140,16 @@ class TestDataController(
         )
 
         return ResponseEntity.ok(ApiResponse(success = true, data = response, message = "Test data seeded"))
+    }
+
+    data class TokenRequest(val phone: String)
+    data class TokenResponse(val accessToken: String)
+
+    @PostMapping("/tokens")
+    fun getToken(@RequestBody request: TokenRequest): ResponseEntity<ApiResponse<TokenResponse>> {
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, request.phone)
+            ?: throw NotFoundException("Phone not found: ${request.phone}")
+        val accessToken = jwtService.generateAccessToken(identity.user)
+        return ResponseEntity.ok(ApiResponse(success = true, data = TokenResponse(accessToken = accessToken)))
     }
 }

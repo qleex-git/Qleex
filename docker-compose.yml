@@ -70,6 +70,9 @@ services:
     profiles: [monitoring]
     image: prom/prometheus:latest
     container_name: qleex-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--web.enable-remote-write-receiver'
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:

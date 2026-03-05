@@ -1,4 +1,6 @@
 app:
+  test:
+    enabled: true
   auth:
     otp:
       fixed-code: "123456"
