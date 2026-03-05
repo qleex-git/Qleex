@@ -1,0 +1,100 @@
+name: Deploy — Backend to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag (SHA). Leave empty to use current SHA'
+        required: false
+  workflow_run:
+    workflows: ["Backend CI"]
+    branches: [master]
+    types: [completed]
+
+concurrency:
+  group: prod-backend-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy Backend
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve image tag
+        id: vars
+        run: |
+          TAG="${{ github.event.inputs.image_tag || github.sha }}"
+          IMAGE="cr.yandex/${{ secrets.YCR_REGISTRY_ID }}/qleex-backend:${TAG}"
+          echo "image=${IMAGE}" >> $GITHUB_OUTPUT
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Yandex Container Registry
+        run: |
+          echo '${{ secrets.YC_SA_JSON_CREDENTIALS }}' \
+            | docker login --username json_key --password-stdin cr.yandex
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.vars.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_SHA=${{ steps.vars.outputs.tag }}
+
+      - name: Deploy on VM
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /opt/qleex
+            NEW_IMAGE="${{ steps.vars.outputs.image }}"
+
+            PREV_IMAGE="$(grep -E '^BACKEND_IMAGE=' .env.prod | cut -d= -f2- || true)"
+            echo "$(date -Is) [DEPLOY] start: $NEW_IMAGE (prev: $PREV_IMAGE)" >> deployments.log
+            cp .env.prod ".env.prod.bak.$(date +%s)"
+
+            if [[ -f /opt/qleex/yc-sa.json ]]; then
+              cat /opt/qleex/yc-sa.json \
+                | docker login --username json_key --password-stdin cr.yandex 2>/dev/null
+            fi
+
+            ./scripts/update-env.sh .env.prod BACKEND_IMAGE "$NEW_IMAGE"
+
+            docker compose -f docker-compose.prod.yml pull backend
+            docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend
+
+            if ./scripts/wait-health.sh "http://127.0.0.1:8080/actuator/health" 90; then
+              echo "$(date -Is) [DEPLOY] success: $NEW_IMAGE" >> deployments.log
+              exit 0
+            fi
+
+            echo "$(date -Is) [DEPLOY] FAILED: $NEW_IMAGE — rolling back to $PREV_IMAGE" >> deployments.log
+            if [[ -n "$PREV_IMAGE" ]]; then
+              ./scripts/update-env.sh .env.prod BACKEND_IMAGE "$PREV_IMAGE"
+              docker compose -f docker-compose.prod.yml pull backend
+              docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend
+              ./scripts/wait-health.sh "http://127.0.0.1:8080/actuator/health" 60 \
+                && echo "$(date -Is) [ROLLBACK] success: $PREV_IMAGE" >> deployments.log \
+                || echo "$(date -Is) [ROLLBACK] FAILED" >> deployments.log
+            fi
+            exit 1

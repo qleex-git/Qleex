@@ -1,0 +1,14 @@
+server:
+  forward-headers-strategy: framework
+
+spring:
+  datasource:
+    hikari:
+      connection-init-sql: "SET TIME ZONE 'Europe/Moscow'"
+      maximum-pool-size: 10
+      minimum-idle: 3
+
+logging:
+  level:
+    root: INFO
+    com.qleex: INFO
