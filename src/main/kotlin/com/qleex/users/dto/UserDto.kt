@@ -6,6 +6,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 data class UserDto(
@@ -19,6 +20,7 @@ data class UserDto(
     val telegramMasterChatId: Long?,
     val accountContext: String,
     val createdAt: Instant,
+    val deletionScheduledAt: Instant?,
 ) {
     companion object {
         fun from(user: User, identities: List<UserAuthIdentity> = emptyList()) = UserDto(
@@ -32,6 +34,8 @@ data class UserDto(
             telegramMasterChatId = user.telegramMasterChatId,
             accountContext = user.accountContext.name,
             createdAt = user.createdAt,
+            deletionScheduledAt = if (user.status == UserStatus.PENDING_DELETION)
+                user.deletionRequestedAt?.plus(30, ChronoUnit.DAYS) else null,
         )
     }
 }

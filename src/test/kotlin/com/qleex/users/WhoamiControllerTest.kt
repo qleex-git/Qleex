@@ -20,9 +20,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import com.qleex.users.AccountDeletionService
+import com.qleex.users.enums.UserStatus
 
 @WebMvcTest(WhoamiController::class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -33,6 +37,7 @@ class WhoamiControllerTest {
 
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @MockitoBean lateinit var userRepository: UserRepository
+    @MockitoBean lateinit var accountDeletionService: AccountDeletionService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
@@ -100,5 +105,27 @@ class WhoamiControllerTest {
                 .content("""{"name":""}""")
         )
             .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `DELETE me calls requestDeletion and returns updated user`() {
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+        doNothing().whenever(accountDeletionService).requestDeletion(any())
+
+        mockMvc.perform(delete("/api/v1/app/me").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.id").exists())
+    }
+
+    @Test
+    fun `POST me restore calls restoreAccount and returns updated user`() {
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+        doNothing().whenever(accountDeletionService).restoreAccount(any())
+
+        mockMvc.perform(post("/api/v1/app/me/restore").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.id").exists())
     }
 }

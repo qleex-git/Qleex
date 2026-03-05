@@ -30,6 +30,18 @@ class User(
     @Column(name = "account_context", nullable = false)
     var accountContext: AccountContext = AccountContext.CLIENT,
 
+    @Column(name = "deletion_requested_at")
+    var deletionRequestedAt: Instant? = null,
+
+    @Column(name = "deletion_finalized_at")
+    var deletionFinalizedAt: Instant? = null,
+
+    @Column(name = "deletion_previous_status")
+    var deletionPreviousStatus: String? = null,
+
+    @Column(name = "deletion_last_restored_at")
+    var deletionLastRestoredAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

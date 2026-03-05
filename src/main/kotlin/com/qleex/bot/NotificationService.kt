@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
@@ -108,6 +109,14 @@ class NotificationService(
         sendToClient(data.clientChatId, text)
         sendToMaster(data.masterChatId, text)
         log.debug("Sent {}h reminder", hoursAhead)
+    }
+
+    fun sendAccountDeletionWarning(user: User) {
+        val text = "⚠️ Запрошено удаление вашего аккаунта Qleex через 30 дней. " +
+            "Если это не вы — немедленно свяжитесь с поддержкой."
+        sendToClient(user.telegramClientChatId, text)
+        sendToMaster(user.telegramMasterChatId, text)
+        log.debug("Sent account deletion warning to user {}", user.id)
     }
 
     private fun sendToMaster(chatId: Long?, text: String) {

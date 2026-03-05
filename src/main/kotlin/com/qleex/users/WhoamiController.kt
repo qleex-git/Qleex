@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*
 class WhoamiController(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val userRepository: UserRepository,
+    private val accountDeletionService: AccountDeletionService,
 ) {
 
     @GetMapping("/me")
@@ -33,5 +34,19 @@ class WhoamiController(
         val saved = userRepository.save(user)
         val identities = userAuthIdentityRepository.findAllByUserId(saved.id!!)
         return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))
+    }
+
+    @DeleteMapping("/me")
+    fun deleteMe(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<UserDto>> {
+        accountDeletionService.requestDeletion(user)
+        val identities = userAuthIdentityRepository.findAllByUserId(user.id!!)
+        return ResponseEntity.ok(ApiResponse.success(UserDto.from(user, identities)))
+    }
+
+    @PostMapping("/me/restore")
+    fun restoreMe(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<UserDto>> {
+        accountDeletionService.restoreAccount(user)
+        val identities = userAuthIdentityRepository.findAllByUserId(user.id!!)
+        return ResponseEntity.ok(ApiResponse.success(UserDto.from(user, identities)))
     }
 }

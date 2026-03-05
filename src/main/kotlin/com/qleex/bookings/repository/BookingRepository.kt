@@ -69,4 +69,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     fun findByStatusAndEndsAtBefore(@Param("status") status: BookingStatus, @Param("cutoff") cutoff: Instant): List<Booking>
 
     fun countByStatus(status: BookingStatus): Long
+
+    fun existsByClientIdAndStatusIn(clientId: UUID, statuses: Collection<BookingStatus>): Boolean
+    fun existsByMasterIdAndStatusIn(masterId: UUID, statuses: Collection<BookingStatus>): Boolean
 }

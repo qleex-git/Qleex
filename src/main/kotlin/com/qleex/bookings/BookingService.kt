@@ -58,6 +58,9 @@ class BookingService(
         val master = masterProfileRepository.findById(dto.masterId)
             .orElseThrow { NotFoundException("Master not found") }
         if (!master.isActive) throw BusinessRuleException("Master is not active")
+        if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
+            throw BusinessRuleException("Мастер недоступен для записи")
+        }
 
         val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, master.id!!)
             ?: throw NotFoundException("Service not found for this master")
