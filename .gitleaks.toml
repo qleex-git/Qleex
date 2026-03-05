@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known safe patterns in Qleex backend"
+regexes = [
+  # Test/CI JWT secrets — not real
+  '''ci-test-secret-key-minimum-32-characters-long''',
+  # Example placeholders in docs
+  '''dev-secret-key-minimum-32-characters-long''',
+  # OTP fixed code for tests
+  '''"123456"''',
+]
+paths = [
+  # Generated reports and build output
+  '''build/''',
+  '''\.gradle/''',
+  # Test fixtures
+  '''src/test/''',
+]
