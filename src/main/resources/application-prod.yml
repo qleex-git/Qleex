@@ -1,12 +1,38 @@
 server:
   forward-headers-strategy: framework
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   datasource:
     hikari:
       connection-init-sql: "SET TIME ZONE 'Europe/Moscow'"
       maximum-pool-size: 10
       minimum-idle: 3
+      data-source-properties:
+        prepareThreshold: 0   # PgBouncer: отключить prepared statements
+  data:
+    redis:
+      ssl:
+        enabled: true         # Yandex Managed Redis требует TLS
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,flyway
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
 
 logging:
   level:

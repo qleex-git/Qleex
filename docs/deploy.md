@@ -9,6 +9,7 @@
 - [ ] UFW: allow 22, 80, 443; deny все остальное
 - [ ] Создать `/opt/qleex`, скопировать файлы проекта
 - [ ] `chmod 700 /opt/qleex/scripts/*.sh`
+- [ ] `mkdir -p /var/www/certbot && chown -R www-data:www-data /var/www/certbot`
 
 ```bash
 # Docker Engine (Ubuntu)
@@ -46,7 +47,7 @@ docker compose version
 ## Checklist I16-C: Secrets
 
 - [ ] `cp docs/env.prod.example /opt/qleex/.env.prod`
-- [ ] Заполнить все обязательные поля (отмечены `<...>`)
+- [ ] Заполнить все поля с маркером `# REQUIRED`
 - [ ] `chmod 600 /opt/qleex/.env.prod`
 
 ## Checklist I16-D: GitHub Secrets
@@ -61,9 +62,25 @@ docker compose version
 | `VM_USER` | SSH user (например `ubuntu`) |
 | `VM_SSH_KEY` | Приватный SSH ключ |
 
+Frontend-specific secrets (environment **production**, frontend repo):
+
+| Secret | Значение |
+|--------|----------|
+| `NEXT_PUBLIC_API_URL` | `https://qleex.com` |
+| `NEXT_PUBLIC_CLIENT_HOST` | `qleex.com` |
+| `NEXT_PUBLIC_MASTER_HOST` | `master.qleex.com` |
+| `NEXT_PUBLIC_ADMIN_HOST` | `admin.qleex.com` |
+| `NEXT_PUBLIC_CLIENT_URL` | `https://qleex.com` |
+| `NEXT_PUBLIC_MASTER_URL` | `https://master.qleex.com` |
+| `NEXT_PUBLIC_ADMIN_URL` | `https://admin.qleex.com` |
+| `NEXT_PUBLIC_SENTRY_DSN` | (optional) |
+| `NEXT_PUBLIC_GA` | (optional) |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | (optional) |
+
 ## Checklist I16-E: First Deploy
 
 - [ ] GitHub → Actions → "Deploy — Backend to Production" → Run workflow
+- [ ] GitHub → Actions → "Deploy — Frontend to Production" → Run workflow
 - [ ] Проверить `deployments.log` на VM: `tail -f /opt/qleex/deployments.log`
 
 ## Checklist I16-F: Pre-launch
@@ -104,8 +121,12 @@ curl -s https://qleex.com/api/v1/public/masters | jq .success
 # Посмотреть историю деплоев
 tail -30 /opt/qleex/deployments.log
 
-# Откатиться на конкретный образ
+# Откатиться на предыдущий образ (backend)
+cat /opt/qleex/.prev_backend_image
 bash /opt/qleex/scripts/rollback.sh cr.yandex/<registry>/qleex-backend:<sha>
+
+# Откатиться на предыдущий образ (frontend)
+cat /opt/qleex/.prev_frontend_image
 ```
 
 ## Важно: Flyway и Rollback
@@ -117,13 +138,108 @@ bash /opt/qleex/scripts/rollback.sh cr.yandex/<registry>/qleex-backend:<sha>
 1. Деплой 1: убрать из кода (колонка в БД остаётся)
 2. Деплой 2: `DROP COLUMN` в следующей миграции
 
+Когда rollback **возможен**: изменения только в коде, без новых миграций.
+Когда rollback **невозможен**: добавлены `NOT NULL` колонки без дефолта или удалены колонки, которые старый код читает.
+
+Проверить статус Flyway:
+```bash
+docker compose -f docker-compose.prod.yml exec backend \
+  curl -s localhost:8080/actuator/flyway | jq '.contexts[].flywayBeans[].migrations | map(select(.state != "SUCCESS"))'
+```
+
+## SSH Tunnel для Grafana
+
+Grafana слушает только на `127.0.0.1:3001`. Доступ через SSH tunnel:
+
+```bash
+ssh -L 3001:127.0.0.1:3001 ubuntu@<VM_IP> -N
+```
+
+Затем открыть: http://localhost:3001 (логин: admin / `GRAFANA_PASSWORD` из `.env.prod`)
+
+## Incident Quick Commands
+
+```bash
+# Статус контейнеров
+docker compose -f /opt/qleex/docker-compose.prod.yml ps
+
+# Логи последних 10 минут
+docker compose -f /opt/qleex/docker-compose.prod.yml logs --since 10m backend | tail -200
+docker compose -f /opt/qleex/docker-compose.prod.yml logs --since 10m frontend | tail -100
+
+# Nginx
+sudo nginx -t
+sudo systemctl status nginx
+sudo journalctl -u nginx --since "10 min ago" | tail -50
+
+# Backend health (изнутри VM)
+curl -fsS http://127.0.0.1:8080/actuator/health | jq .
+
+# Дисковое пространство и Docker
+docker system df
+df -h /
+
+# Полный диагностический дамп
+bash /opt/qleex/scripts/diag.sh
+```
+
+## DB Connectivity Test
+
+```bash
+# Прочитать переменные
+source /opt/qleex/.env.prod
+
+# PostgreSQL (через psql)
+PGPASSWORD="$DATABASE_PASSWORD" psql \
+  "${DATABASE_URL#jdbc:}" \
+  -U "$DATABASE_USERNAME" \
+  -c "SELECT version();"
+
+# Redis (если redis-cli установлен)
+redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" --tls PING
+```
+
+## TLS Certificate
+
+Сертификаты Let's Encrypt хранятся в `/etc/letsencrypt/live/qleex.com/`.
+
+```bash
+# Проверить без реального обновления
+certbot renew --dry-run
+
+# Форс-обновление если что-то сломано
+certbot certonly --force-renewal --nginx \
+  -d qleex.com -d www.qleex.com -d master.qleex.com -d admin.qleex.com
+
+# Проверить срок действия
+echo | openssl s_client -servername qleex.com -connect qleex.com:443 2>/dev/null \
+  | openssl x509 -noout -dates
+```
+
+## Security Hardening Checklist
+
+- [ ] YC Security Group: только порты 22, 80, 443 открыты извне
+- [ ] UFW: `ufw allow 22 && ufw allow 80 && ufw allow 443 && ufw enable`
+- [ ] fail2ban: `apt install fail2ban` (защита SSH от брутфорса)
+- [ ] unattended-upgrades: `apt install unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades`
+- [ ] `/opt/qleex/.env.prod` имеет права `600`
+- [ ] `/opt/qleex/yc-sa.json` имеет права `600`
+- [ ] YC SA puller key ротируется раз в год
+- [ ] `PermitRootLogin no` в `/etc/ssh/sshd_config`
+- [ ] `PasswordAuthentication no` в `/etc/ssh/sshd_config`
+
 ## Disk Pressure
+
+```bash
+# Запустить вручную
+bash /opt/qleex/scripts/prune.sh
+```
 
 Добавить в cron (`crontab -e`):
 
 ```cron
 # Раз в неделю чистим старые образы Docker
-0 3 * * 0 docker image prune -af --filter "until=168h" >> /var/log/docker-prune.log 2>&1
+0 3 * * 0 /opt/qleex/scripts/prune.sh
 ```
 
 ## Systemd Autostart (рекомендуется)

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: 'Image tag (SHA). Leave empty to use current SHA'
+        description: 'Image tag (SHA). Leave empty to build from current SHA'
         required: false
   workflow_run:
     workflows: ["Backend CI"]
@@ -22,6 +22,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     permissions:
       contents: read
@@ -37,16 +38,20 @@ jobs:
           IMAGE="cr.yandex/${{ secrets.YCR_REGISTRY_ID }}/qleex-backend:${TAG}"
           echo "image=${IMAGE}" >> $GITHUB_OUTPUT
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "skip_build=${{ github.event.inputs.image_tag != '' && 'true' || 'false' }}" >> $GITHUB_OUTPUT
 
       - name: Set up Docker Buildx
+        if: steps.vars.outputs.skip_build != 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to Yandex Container Registry
+        if: steps.vars.outputs.skip_build != 'true'
         run: |
           echo '${{ secrets.YC_SA_JSON_CREDENTIALS }}' \
             | docker login --username json_key --password-stdin cr.yandex
 
       - name: Build & push backend image
+        if: steps.vars.outputs.skip_build != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -70,6 +75,7 @@ jobs:
             NEW_IMAGE="${{ steps.vars.outputs.image }}"
 
             PREV_IMAGE="$(grep -E '^BACKEND_IMAGE=' .env.prod | cut -d= -f2- || true)"
+            echo "$PREV_IMAGE" > .prev_backend_image
             echo "$(date -Is) [DEPLOY] start: $NEW_IMAGE (prev: $PREV_IMAGE)" >> deployments.log
             cp .env.prod ".env.prod.bak.$(date +%s)"
 
