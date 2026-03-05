@@ -2,7 +2,10 @@ package com.qleex.security
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 import org.springframework.http.MediaType
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
@@ -15,6 +18,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+import java.net.InetAddress
 
 @Configuration
 @EnableWebSecurity
@@ -24,7 +28,14 @@ class SecurityConfig(
     private val rateLimitFilter: RateLimitFilter,
     private val correlationIdFilter: CorrelationIdFilter,
     private val corsProperties: CorsProperties,
+    private val environment: Environment,
 ) {
+    private fun isPrivateOrLoopback(ip: String?): Boolean {
+        if (ip.isNullOrBlank()) return false
+        val addr = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return false
+        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+    }
+
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
         val config = CorsConfiguration().apply {
@@ -41,8 +52,11 @@ class SecurityConfig(
     }
 
     @Bean
-    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain =
-        http
+    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
+        val isE2e = environment.acceptsProfiles(Profiles.of("e2e"))
+        val testEnabled = environment.getProperty("app.test.enabled", Boolean::class.java, false)
+
+        return http
             .cors { it.configurationSource(corsConfigurationSource()) }
             .csrf { it.disable() }
             .headers { headers ->
@@ -77,8 +91,14 @@ class SecurityConfig(
                 }
             }
             .authorizeHttpRequests { auth ->
+                if (isE2e && testEnabled) {
+                    auth.requestMatchers("/api/test/**").access { _, ctx ->
+                        AuthorizationDecision(isPrivateOrLoopback(ctx.request.remoteAddr))
+                    }
+                } else {
+                    auth.requestMatchers("/api/test/**").denyAll()
+                }
                 auth
-                    .requestMatchers("/api/test/**").permitAll()
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()
@@ -94,6 +114,7 @@ class SecurityConfig(
             .addFilterBefore(jwtAuthFilter, RateLimitFilter::class.java)
             .addFilterBefore(correlationIdFilter, JwtAuthFilter::class.java)
             .build()
+    }
 
     @Bean
     fun userDetailsService(): UserDetailsService =

@@ -1,0 +1,88 @@
+package com.qleex.security
+
+import com.qleex.common.exception.GlobalExceptionHandler
+import com.qleex.users.AccountDeletionService
+import com.qleex.users.WhoamiController
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.whenever
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
+import org.springframework.security.web.FilterChainProxy
+import org.springframework.security.web.SecurityFilterChain
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import org.springframework.web.context.WebApplicationContext
+import java.util.Optional
+import java.util.UUID
+
+// SecurityConfig is not auto-loaded in @WebMvcTest — import it explicitly.
+// Wraps SecurityFilterChain in FilterChainProxy and adds it to MockMvc so that
+// Spring Security authorization rules (denyAll, IP check) are evaluated.
+// JwtAuthFilter passes through (no Bearer token) and
+// RateLimitFilter passes through (mock props.enabled returns false by default).
+@WebMvcTest(WhoamiController::class)
+@Import(SecurityConfig::class, GlobalExceptionHandler::class)
+class SecurityConfigNonE2ETest {
+
+    @Autowired lateinit var context: WebApplicationContext
+    @Autowired lateinit var securityFilterChain: SecurityFilterChain
+
+    lateinit var mockMvc: MockMvc
+
+    // SecurityConfig deps
+    @MockitoBean lateinit var corsProperties: CorsProperties
+    // JwtAuthFilter deps (real filter bean)
+    @MockitoBean lateinit var jwtService: JwtService
+    @MockitoBean lateinit var userRepository: UserRepository
+    // RateLimitFilter deps (real filter bean); mock props.enabled returns false → passes through
+    @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
+    @MockitoBean lateinit var clientIpResolver: ClientIpResolver
+    @MockitoBean lateinit var meterRegistry: MeterRegistry
+    // WhoamiController deps
+    @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+    @MockitoBean lateinit var accountDeletionService: AccountDeletionService
+
+    @BeforeEach
+    fun setUp() {
+        whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))
+        mockMvc = MockMvcBuilders
+            .webAppContextSetup(context)
+            .addFilter<DefaultMockMvcBuilder>(FilterChainProxy(listOf(securityFilterChain)))
+            .build()
+    }
+
+    @Test
+    fun `api test reset returns 401 for anonymous request outside e2e profile`() {
+        // anonymous → denyAll() → ExceptionTranslationFilter → authenticationEntryPoint → 401
+        mockMvc.perform(post("/api/test/reset"))
+            .andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `api test reset returns 403 for authenticated user outside e2e profile`() {
+        // Simulate authenticated user via valid JWT; denyAll() → accessDeniedHandler → 403
+        val userId = UUID.randomUUID()
+        val user = User(role = Role.CLIENT)
+        whenever(jwtService.isTokenValid("token")).thenReturn(true)
+        whenever(jwtService.extractUserId("token")).thenReturn(userId)
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+        whenever(jwtService.extractRole("token")).thenReturn("CLIENT")
+
+        mockMvc.perform(
+            post("/api/test/reset")
+                .header("Authorization", "Bearer token"),
+        )
+            .andExpect(status().isForbidden)
+    }
+}
