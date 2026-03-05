@@ -20,4 +20,12 @@ object LogSanitizer {
 
     fun maskOtp(text: String): String =
         OTP_PATTERN.replace(text) { mr -> "${mr.groupValues[1]} ******" }
+
+    // Whitelist for X-Request-Id / correlation ID values.
+    // Allows UUID, W3C trace-id (hex + hyphens), and common vendor formats (Datadog, Jaeger).
+    // Strips everything else: \r \n \t ANSI ESC unicode — prevents log injection.
+    private val SAFE_REQUEST_ID = Regex("""[^A-Za-z0-9._:-]""")
+
+    fun sanitizeRequestId(value: String): String =
+        SAFE_REQUEST_ID.replace(value, "").take(64)
 }

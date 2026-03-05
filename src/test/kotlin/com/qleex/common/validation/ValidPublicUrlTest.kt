@@ -1,0 +1,148 @@
+package com.qleex.common.validation
+
+import jakarta.validation.ConstraintValidatorContext
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.mock
+
+class ValidPublicUrlTest {
+
+    private val validator = PublicUrlValidator("cdn.qleex.com,t.me,cdn.telegram.org")
+    private val ctx: ConstraintValidatorContext = mock()
+
+    private fun valid(url: String?) = validator.isValid(url, ctx)
+
+    // --- Valid URLs ---
+
+    @Test
+    fun `null is valid (optional field)`() {
+        assertTrue(valid(null))
+    }
+
+    @Test
+    fun `cdn qleex com is valid`() {
+        assertTrue(valid("https://cdn.qleex.com/avatar.jpg"))
+    }
+
+    @Test
+    fun `subdomain of allowed host is valid`() {
+        assertTrue(valid("https://sub.cdn.qleex.com/a.png"))
+    }
+
+    @Test
+    fun `t me is valid`() {
+        assertTrue(valid("https://t.me/user.jpg"))
+    }
+
+    @Test
+    fun `cdn telegram org is valid`() {
+        assertTrue(valid("https://cdn.telegram.org/file/abc.jpg"))
+    }
+
+    @Test
+    fun `case-insensitive host matching`() {
+        assertTrue(valid("https://CDN.QLEEX.COM/a.jpg"))
+    }
+
+    @Test
+    fun `leading and trailing spaces are trimmed`() {
+        assertTrue(valid("  https://cdn.qleex.com/a.jpg  "))
+    }
+
+    @Test
+    fun `port 443 does not affect host matching`() {
+        assertTrue(valid("https://cdn.qleex.com:443/a.png"))
+    }
+
+    // --- Invalid: wrong scheme or not in allowlist ---
+
+    @Test
+    fun `http scheme is invalid`() {
+        assertFalse(valid("http://cdn.qleex.com/a.png"))
+    }
+
+    @Test
+    fun `external domain not in allowlist is invalid`() {
+        assertFalse(valid("https://evil.com/tracker.png"))
+    }
+
+    @Test
+    fun `example com is invalid`() {
+        assertFalse(valid("https://example.com/a.png"))
+    }
+
+    @Test
+    fun `non-URL string is invalid`() {
+        assertFalse(valid("not-a-url"))
+    }
+
+    @Test
+    fun `https with empty host is invalid`() {
+        assertFalse(valid("https://"))
+    }
+
+    // --- Invalid: private/reserved IPv4 ---
+
+    @Test
+    fun `loopback IPv4 is invalid`() {
+        assertFalse(valid("https://127.0.0.1/a.png"))
+    }
+
+    @Test
+    fun `private 192 168 is invalid`() {
+        assertFalse(valid("https://192.168.1.1/a.png"))
+    }
+
+    @Test
+    fun `private 10 x is invalid`() {
+        assertFalse(valid("https://10.0.0.1/a.png"))
+    }
+
+    @Test
+    fun `private 172 16 is invalid`() {
+        assertFalse(valid("https://172.16.0.1/a.png"))
+    }
+
+    @Test
+    fun `link-local 169 254 is invalid`() {
+        assertFalse(valid("https://169.254.1.1/a.png"))
+    }
+
+    @Test
+    fun `CGNAT 100 64 is invalid`() {
+        assertFalse(valid("https://100.64.0.1/a.png"))
+    }
+
+    @Test
+    fun `invalid IP literal is rejected`() {
+        assertFalse(valid("https://999.999.999.999/a.png"))
+    }
+
+    // --- Invalid: private/reserved IPv6 ---
+
+    @Test
+    fun `IPv6 loopback is invalid`() {
+        assertFalse(valid("https://[::1]/a.png"))
+    }
+
+    @Test
+    fun `IPv6 ULA fd00 is invalid`() {
+        assertFalse(valid("https://[fd00::1]/a.png"))
+    }
+
+    @Test
+    fun `IPv6 ULA fc00 is invalid`() {
+        assertFalse(valid("https://[fc00::1]/a.png"))
+    }
+
+    @Test
+    fun `IPv6 link-local fe80 is invalid`() {
+        assertFalse(valid("https://[fe80::1]/a.png"))
+    }
+
+    @Test
+    fun `IPv6 loopback with port is invalid`() {
+        assertFalse(valid("https://[::1]:443/a.png"))
+    }
+}

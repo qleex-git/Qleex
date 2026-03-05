@@ -161,6 +161,11 @@ app:
         - "2a02:5180::/32"
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
+  media:
+    # Allowlist for avatarUrl. Only HTTPS URLs from these domains (or subdomains) are accepted.
+    # t.me / cdn.telegram.org: temporary for Telegram avatars; prefer cdn.qleex.com long-term.
+    # To add a domain: append to this list — no code change required.
+    allowed-image-hosts: cdn.qleex.com,t.me,cdn.telegram.org
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     region: ${S3_REGION:us-east-1}
