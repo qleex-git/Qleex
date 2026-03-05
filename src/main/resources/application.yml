@@ -99,6 +99,9 @@ app:
       smtp:
         from-address: ${SMTP_FROM_ADDRESS:noreply@qleex.com}
         from-name: ${SMTP_FROM_NAME:Qleex}
+    telegram-mini-app:
+      init-data-ttl-seconds: ${TMA_INIT_DATA_TTL:300}
+      enabled: ${TMA_AUTH_ENABLED:true}
     telegram-login:
       session-ttl-seconds: 600
     oauth:

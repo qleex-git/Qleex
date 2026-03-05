@@ -5,23 +5,35 @@ import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.bot.TelegramBotProperties
 import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import org.springframework.security.authentication.BadCredentialsException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 @ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class TelegramAuthServiceTest {
 
     @Mock lateinit var authService: AuthService
+    @Mock lateinit var redisTemplate: StringRedisTemplate
+    @Mock lateinit var valueOps: ValueOperations<String, String>
+    @Mock lateinit var meterRegistry: MeterRegistry
+    @Mock lateinit var counter: Counter
 
     private lateinit var telegramAuthService: TelegramAuthService
 
@@ -33,14 +45,24 @@ class TelegramAuthServiceTest {
         masterBot = TelegramBotProperties.BotConfig(token = masterBotToken, username = "TestProBot"),
     )
 
+    private var miniAppProps = TelegramMiniAppProperties()
+
     @BeforeEach
     fun setUp() {
-        telegramAuthService = TelegramAuthService(authService, props)
+        miniAppProps = TelegramMiniAppProperties()
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(any<String>(), any<String>(), any<Duration>())).thenReturn(true)
+        whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>())).thenReturn(counter)
+        whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>(), any<String>(), any<String>())).thenReturn(counter)
+        telegramAuthService = TelegramAuthService(authService, props, miniAppProps, redisTemplate, meterRegistry)
     }
 
-    private fun buildValidInitData(telegramUserId: Long = 12345, token: String = clientBotToken): String {
+    private fun buildValidInitData(
+        telegramUserId: Long = 12345,
+        token: String = clientBotToken,
+        authDate: Long = System.currentTimeMillis() / 1000,
+    ): String {
         val userJson = """{"id":$telegramUserId,"first_name":"Test","last_name":"User"}"""
-        val authDate = System.currentTimeMillis() / 1000
 
         val params = mapOf(
             "user" to userJson,
@@ -101,7 +123,7 @@ class TelegramAuthServiceTest {
 
     @Test
     fun `authenticate throws on invalid hash`() {
-        val initData = "user=%7B%22id%22%3A12345%7D&auth_date=1234567890&hash=invalidhash"
+        val initData = "user=%7B%22id%22%3A12345%7D&auth_date=${System.currentTimeMillis() / 1000}&hash=invalidhash"
 
         assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -110,7 +132,7 @@ class TelegramAuthServiceTest {
 
     @Test
     fun `authenticate throws on missing hash`() {
-        val initData = "user=%7B%22id%22%3A12345%7D&auth_date=1234567890"
+        val initData = "user=%7B%22id%22%3A12345%7D&auth_date=${System.currentTimeMillis() / 1000}"
 
         assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -119,7 +141,8 @@ class TelegramAuthServiceTest {
 
     @Test
     fun `authenticate throws on missing user in initData`() {
-        val params = mapOf("auth_date" to "1234567890")
+        val authDate = System.currentTimeMillis() / 1000
+        val params = mapOf("auth_date" to authDate.toString())
         val dataCheckString = params.entries
             .sortedBy { it.key }
             .joinToString("\n") { "${it.key}=${it.value}" }
@@ -127,7 +150,7 @@ class TelegramAuthServiceTest {
         val hash = hmacSha256(secretKey, dataCheckString.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-        val initData = "auth_date=1234567890&hash=$hash"
+        val initData = "auth_date=$authDate&hash=$hash"
 
         assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -187,5 +210,94 @@ class TelegramAuthServiceTest {
         assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
         }
+    }
+
+    // --- TMA hardening ---
+
+    @Test
+    fun `authenticate rejects expired auth_date`() {
+        val expiredAuthDate = System.currentTimeMillis() / 1000 - 600 // 10 min ago
+        val initData = buildValidInitData(12345, clientBotToken, authDate = expiredAuthDate)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+        }
+        assertEquals("initData expired", ex.message)
+    }
+
+    @Test
+    fun `authenticate rejects auth_date in the future`() {
+        val futureAuthDate = System.currentTimeMillis() / 1000 + 120 // 2 min ahead
+        val initData = buildValidInitData(12345, clientBotToken, authDate = futureAuthDate)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+        }
+        assertEquals("auth_date is in the future", ex.message)
+    }
+
+    @Test
+    fun `authenticate rejects replay initData`() {
+        whenever(valueOps.setIfAbsent(any<String>(), any(), any<Duration>())).thenReturn(false)
+
+        val initData = buildValidInitData(12345, clientBotToken)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+        }
+        assertEquals("initData already used", ex.message)
+    }
+
+    @Test
+    fun `authenticate stores replay key with hash as identifier`() {
+        val user = testUser()
+        val initData = buildValidInitData(12345, clientBotToken)
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+
+        telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+
+        // Extract hash from initData for verification
+        val params = initData.split("&").associate { pair ->
+            val idx = pair.indexOf('=')
+            java.net.URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8) to
+                java.net.URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
+        }
+        val expectedHash = params["hash"]!!
+        verify(valueOps).setIfAbsent(
+            eq("tma:replay:client:$expectedHash"),
+            eq("1"),
+            eq(Duration.ofSeconds(300)),
+        )
+    }
+
+    @Test
+    fun `authenticate rejects when feature flag disabled`() {
+        miniAppProps = TelegramMiniAppProperties(enabled = false)
+        telegramAuthService = TelegramAuthService(authService, props, miniAppProps, redisTemplate, meterRegistry)
+
+        val initData = buildValidInitData(12345, clientBotToken)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+        }
+        assertEquals("Mini App auth is disabled", ex.message)
+    }
+
+    @Test
+    fun `authenticate increments success metric`() {
+        val user = testUser()
+        val initData = buildValidInitData(12345, clientBotToken)
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+
+        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+
+        telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
+
+        verify(meterRegistry).counter("tma.auth", "result", "success", "context", "client")
+        verify(counter).increment()
     }
 }
