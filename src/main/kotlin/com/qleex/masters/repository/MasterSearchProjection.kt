@@ -15,4 +15,5 @@ interface MasterSearchProjection {
     fun getReviewCount(): Long
     fun getBookingCount(): Long
     fun getIsPremium(): Boolean
+    fun getSlug(): String?
 }

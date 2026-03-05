@@ -15,7 +15,10 @@ import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.repository.*
+import com.qleex.common.response.ErrorCode
+import com.qleex.users.enums.UserStatus
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
@@ -35,7 +38,18 @@ class MasterProfileService(
     private val outboxService: OutboxService,
     private val storageService: StorageService,
     private val subscriptionService: SubscriptionService,
+    private val slugService: SlugService,
+    private val slugHistoryRepository: MasterSlugHistoryRepository,
 ) {
+    companion object {
+        val SLUG_CHANGE_COOLDOWN: java.time.Duration = java.time.Duration.ofDays(7)
+    }
+
+    sealed class SlugLookupResult {
+        data class Found(val dto: MasterProfileDto) : SlugLookupResult()
+        data class Redirect(val newSlug: String) : SlugLookupResult()
+    }
+
     @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none')")
     fun listMasters(
         city: String? = null,
@@ -89,6 +103,7 @@ class MasterProfileService(
         if (masterProfileRepository.findByUserId(user.id!!) != null) {
             throw BusinessRuleException("Master profile already exists")
         }
+        val slug = slugService.generateSlug(dto.displayName)
         val profile = masterProfileRepository.save(
             MasterProfile(
                 user = user,
@@ -98,6 +113,7 @@ class MasterProfileService(
                 city = dto.city,
                 cancellationWindowHours = dto.cancellationWindowHours ?: 24,
                 timezone = dto.timezone ?: "Europe/Moscow",
+                slug = slug,
             )
         )
         return buildProfileDto(profile)
@@ -231,6 +247,65 @@ class MasterProfileService(
             }
         }
         masterPortfolioPhotoRepository.delete(photo)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    fun updateSlug(user: User, slugRaw: String): MasterProfileDto {
+        val profile = getMasterProfileByUser(user)
+
+        if (profile.slugChangedAt != null) {
+            val nextAllowed = profile.slugChangedAt!!.plus(SLUG_CHANGE_COOLDOWN)
+            if (Instant.now().isBefore(nextAllowed)) {
+                throw BusinessRuleException("Slug can be changed once every 7 days", ErrorCode.SLUG_COOLDOWN)
+            }
+        }
+
+        val result = slugService.validate(slugRaw, excludeMasterId = profile.id)
+        if (result.error != null) throw BusinessRuleException(result.error, ErrorCode.SLUG_TAKEN)
+        val newSlug = result.normalized
+
+        if (profile.slug == newSlug) return buildProfileDto(profile)
+
+        val oldSlug = profile.slug
+        if (oldSlug != null && !slugHistoryRepository.existsBySlug(oldSlug)) {
+            slugHistoryRepository.save(
+                MasterSlugHistory(master = profile, slug = oldSlug, replacedBy = newSlug)
+            )
+        }
+
+        profile.slug = newSlug
+        profile.slugChangedAt = Instant.now()
+        profile.updatedAt = Instant.now()
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    fun checkSlugAvailability(slugRaw: String, masterId: UUID): SlugCheckDto {
+        val normalized = slugService.normalize(slugRaw)
+        val taken = slugService.isTaken(normalized, excludeMasterId = masterId)
+        val suggestion = if (taken) slugService.ensureUnique(normalized) else null
+        return SlugCheckDto(available = !taken, suggestion = suggestion, normalized = normalized)
+    }
+
+    @Cacheable("master-profile-slug", key = "#slug")
+    fun getBySlug(slug: String): SlugLookupResult {
+        val profile = masterProfileRepository.findBySlug(slug)
+        if (profile != null) {
+            if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Master not found")
+            return SlugLookupResult.Found(buildProfileDto(profile, filterRejected = true))
+        }
+        val history = slugHistoryRepository.findBySlugAndActiveTrue(slug)
+        if (history != null && history.replacedBy != null) {
+            val master = history.master
+            if (!isMasterPubliclyVisible(master)) throw NotFoundException("Master not found")
+            return SlugLookupResult.Redirect(history.replacedBy)
+        }
+        throw NotFoundException("Master not found")
+    }
+
+    private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean {
+        return profile.isActive && profile.user.status == UserStatus.ACTIVE
     }
 
     fun getMasterProfileByUser(user: User): MasterProfile =

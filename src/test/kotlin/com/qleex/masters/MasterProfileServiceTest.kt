@@ -4,10 +4,12 @@ import com.qleex.auth.AccountContext
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.*
+import com.qleex.common.response.ErrorCode
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
@@ -15,10 +17,12 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterSearchProjection
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.common.outbox.OutboxService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.users.enums.UserStatus
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -30,6 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import java.time.Instant
 import java.time.LocalTime
 import java.util.*
 
@@ -45,6 +50,8 @@ class MasterProfileServiceTest {
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var storageService: StorageService
     @Mock lateinit var subscriptionService: SubscriptionService
+    @Mock lateinit var slugService: SlugService
+    @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
 
     private lateinit var service: MasterProfileService
 
@@ -105,11 +112,13 @@ class MasterProfileServiceTest {
         on { getAvgRating() } doReturn avgRating
         on { getReviewCount() } doReturn reviewCount
         on { getIsPremium() } doReturn isPremium
+        on { getSlug() } doReturn null
     }
 
     @BeforeEach
     fun setUp() {
         whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
+        whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
         service = MasterProfileService(
             masterProfileRepository,
             masterServiceRepository,
@@ -119,6 +128,8 @@ class MasterProfileServiceTest {
             outboxService,
             storageService,
             subscriptionService,
+            slugService,
+            slugHistoryRepository,
         )
     }
 
@@ -565,6 +576,185 @@ class MasterProfileServiceTest {
         val dto = UpsertMasterProfileDto(displayName = "Master", city = "Moscow")
 
         assertThrows(IllegalArgumentException::class.java) { service.createProfile(user, dto) }
+    }
+
+    @Test
+    fun `createProfile auto-generates slug`() {
+        val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val dto = UpsertMasterProfileDto(displayName = "Anna Nails", city = "Moscow")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        whenever(slugService.generateSlug("Anna Nails")).thenReturn("anna-nails")
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
+            val p = it.arguments[0] as MasterProfile
+            setId(p, masterId)
+            p
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.createProfile(user, dto)
+
+        assertEquals("anna-nails", result.slug)
+        verify(slugService).generateSlug("Anna Nails")
+    }
+
+    // --- updateSlug ---
+
+    @Test
+    fun `updateSlug changes slug and saves old to history`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "old-slug"
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(slugService.validate("new-slug", excludeMasterId = masterId))
+            .thenReturn(SlugService.SlugValidationResult("new-slug"))
+        whenever(slugHistoryRepository.existsBySlug("old-slug")).thenReturn(false)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(slugHistoryRepository.save(any<MasterSlugHistory>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateSlug(user, "new-slug")
+
+        assertEquals("new-slug", result.slug)
+        verify(slugHistoryRepository).save(argThat<MasterSlugHistory> {
+            slug == "old-slug" && replacedBy == "new-slug"
+        })
+    }
+
+    @Test
+    fun `updateSlug same slug as current is no-op`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "same-slug"
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(slugService.validate("same-slug", excludeMasterId = masterId))
+            .thenReturn(SlugService.SlugValidationResult("same-slug"))
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        service.updateSlug(user, "same-slug")
+
+        verify(slugHistoryRepository, never()).save(any())
+    }
+
+    @Test
+    fun `updateSlug throws on taken slug`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "my-slug"
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(slugService.validate("taken", excludeMasterId = masterId))
+            .thenReturn(SlugService.SlugValidationResult("taken", "This slug is already taken"))
+
+        val ex = assertThrows(BusinessRuleException::class.java) { service.updateSlug(user, "taken") }
+        assertEquals(ErrorCode.SLUG_TAKEN, ex.errorCode)
+    }
+
+    @Test
+    fun `updateSlug does not duplicate history entry`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "old-slug"
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(slugService.validate("new-slug", excludeMasterId = masterId))
+            .thenReturn(SlugService.SlugValidationResult("new-slug"))
+        whenever(slugHistoryRepository.existsBySlug("old-slug")).thenReturn(true)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        service.updateSlug(user, "new-slug")
+
+        verify(slugHistoryRepository, never()).save(any())
+    }
+
+    @Test
+    fun `updateSlug cooldown throws within 7 days`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "current"
+        profile.slugChangedAt = Instant.now().minus(java.time.Duration.ofDays(1))
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+
+        val ex = assertThrows(BusinessRuleException::class.java) { service.updateSlug(user, "new-slug") }
+        assertEquals(ErrorCode.SLUG_COOLDOWN, ex.errorCode)
+    }
+
+    @Test
+    fun `updateSlug owner can reclaim old slug`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        profile.slug = "current-slug"
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(slugService.validate("old-slug", excludeMasterId = masterId))
+            .thenReturn(SlugService.SlugValidationResult("old-slug"))
+        whenever(slugHistoryRepository.existsBySlug("current-slug")).thenReturn(false)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(slugHistoryRepository.save(any<MasterSlugHistory>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateSlug(user, "old-slug")
+
+        assertEquals("old-slug", result.slug)
+    }
+
+    // --- getBySlug ---
+
+    @Test
+    fun `getBySlug returns Found`() {
+        val profile = testMasterProfile()
+        profile.slug = "anna-nails"
+        whenever(masterProfileRepository.findBySlug("anna-nails")).thenReturn(profile)
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.getBySlug("anna-nails")
+
+        assertTrue(result is MasterProfileService.SlugLookupResult.Found)
+    }
+
+    @Test
+    fun `getBySlug old slug returns Redirect`() {
+        val profile = testMasterProfile()
+        profile.slug = "new-slug"
+        val history = MasterSlugHistory(master = profile, slug = "old-slug", replacedBy = "new-slug")
+        whenever(masterProfileRepository.findBySlug("old-slug")).thenReturn(null)
+        whenever(slugHistoryRepository.findBySlugAndActiveTrue("old-slug")).thenReturn(history)
+
+        val result = service.getBySlug("old-slug")
+
+        assertTrue(result is MasterProfileService.SlugLookupResult.Redirect)
+        assertEquals("new-slug", (result as MasterProfileService.SlugLookupResult.Redirect).newSlug)
+    }
+
+    @Test
+    fun `getBySlug banned master returns 404`() {
+        val user = testUser(id = userId, role = Role.MASTER, status = UserStatus.BANNED)
+        val profile = testMasterProfile(user)
+        profile.slug = "banned-slug"
+        whenever(masterProfileRepository.findBySlug("banned-slug")).thenReturn(profile)
+
+        assertThrows(NotFoundException::class.java) { service.getBySlug("banned-slug") }
     }
 
     @Test

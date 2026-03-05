@@ -45,6 +45,18 @@ class MasterController(
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getMasterProfile(masterId)))
 
+    @GetMapping("/api/v1/public/masters/by-slug/{slug}")
+    fun getMasterBySlug(@PathVariable slug: String): ResponseEntity<*> {
+        return when (val result = masterProfileService.getBySlug(slug)) {
+            is MasterProfileService.SlugLookupResult.Found ->
+                ResponseEntity.ok(ApiResponse.success(result.dto))
+            is MasterProfileService.SlugLookupResult.Redirect ->
+                ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+                    .header("Location", "/api/v1/public/masters/by-slug/${result.newSlug}")
+                    .body(ApiResponse.success(mapOf("slug" to result.newSlug)))
+        }
+    }
+
     @GetMapping("/api/v1/public/masters/{masterId}/slots")
     fun getAvailableSlots(
         @PathVariable masterId: UUID,
@@ -144,6 +156,26 @@ class MasterController(
     ): ResponseEntity<ApiResponse<Unit>> {
         masterProfileService.deletePortfolioPhoto(user, photoId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // ── Slug management ─────────────────────────────────────────────────────────
+
+    @PutMapping("/api/v1/app/masters/me/slug")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateSlug(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpdateSlugDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateSlug(user, dto.slug)))
+
+    @GetMapping("/api/v1/app/masters/me/slug/check")
+    @PreAuthorize("hasRole('MASTER')")
+    fun checkSlug(
+        @AuthenticationPrincipal user: User,
+        @RequestParam slug: String,
+    ): ResponseEntity<ApiResponse<SlugCheckDto>> {
+        val master = masterProfileService.getMasterProfileByUser(user)
+        return ResponseEntity.ok(ApiResponse.success(masterProfileService.checkSlugAvailability(slug, master.id!!)))
     }
 
     // ── Subscription ────────────────────────────────────────────────────────────

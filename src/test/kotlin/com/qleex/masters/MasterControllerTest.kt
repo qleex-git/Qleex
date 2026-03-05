@@ -2,8 +2,11 @@ package com.qleex.masters
 
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.ErrorCode
 import com.qleex.masters.dto.*
+import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.MasterSort
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
@@ -42,12 +45,13 @@ class MasterControllerTest {
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
 
-    private fun sampleProfileDto() = MasterProfileDto(
+    private fun sampleProfileDto(slug: String? = "master-slug") = MasterProfileDto(
         id = masterId, userId = userId, displayName = "Master", avatarUrl = null,
         bio = "Bio", city = "Moscow", isActive = true, cancellationWindowHours = 24,
         timezone = "Europe/Moscow",
         services = emptyList(), schedule = emptyList(), portfolio = emptyList(),
         averageRating = null, reviewCount = 0, isPremium = false,
+        slug = slug,
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
     )
 
@@ -55,7 +59,7 @@ class MasterControllerTest {
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
         averageRating = null, reviewCount = 0, isPremium = false,
-        isFeatured = false, salonId = null, salonName = null,
+        isFeatured = false, slug = "master-slug", salonId = null, salonName = null,
     )
 
     // --- Public endpoints ---
@@ -244,6 +248,114 @@ class MasterControllerTest {
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.url").value("https://example.com/photo.jpg"))
+    }
+
+    // --- Slug endpoints ---
+
+    @Test
+    fun `GET by-slug returns 200 with profile`() {
+        whenever(masterProfileService.getBySlug("anna-nails"))
+            .thenReturn(MasterProfileService.SlugLookupResult.Found(sampleProfileDto("anna-nails")))
+
+        mockMvc.perform(get("/api/v1/public/masters/by-slug/anna-nails"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.displayName").value("Master"))
+            .andExpect(jsonPath("$.data.slug").value("anna-nails"))
+    }
+
+    @Test
+    fun `GET by-slug old slug returns 301 with Location header`() {
+        whenever(masterProfileService.getBySlug("old-slug"))
+            .thenReturn(MasterProfileService.SlugLookupResult.Redirect("new-slug"))
+
+        mockMvc.perform(get("/api/v1/public/masters/by-slug/old-slug"))
+            .andExpect(status().isMovedPermanently)
+            .andExpect(header().string("Location", "/api/v1/public/masters/by-slug/new-slug"))
+    }
+
+    @Test
+    fun `GET by-slug not found returns 404`() {
+        whenever(masterProfileService.getBySlug("nonexistent"))
+            .thenThrow(NotFoundException("Master not found"))
+
+        mockMvc.perform(get("/api/v1/public/masters/by-slug/nonexistent"))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `PUT slug updates slug`() {
+        whenever(masterProfileService.updateSlug(any(), eq("new-slug")))
+            .thenReturn(sampleProfileDto("new-slug"))
+
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slug")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slug":"new-slug"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.slug").value("new-slug"))
+    }
+
+    @Test
+    fun `PUT slug invalid returns 409`() {
+        whenever(masterProfileService.updateSlug(any(), eq("taken")))
+            .thenThrow(BusinessRuleException("This slug is already taken", ErrorCode.SLUG_TAKEN))
+
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slug")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slug":"taken"}""")
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `GET slug check returns availability with normalized`() {
+        val profile = MasterProfile(
+            user = com.qleex.testUser(id = userId, role = Role.MASTER),
+            displayName = "Master", city = "Moscow",
+        )
+        val field = MasterProfile::class.java.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(profile, masterId)
+        whenever(masterProfileService.getMasterProfileByUser(any())).thenReturn(profile)
+        whenever(masterProfileService.checkSlugAvailability("Anna Nails", masterId))
+            .thenReturn(SlugCheckDto(available = false, suggestion = "anna-nails-1", normalized = "anna-nails"))
+
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/slug/check")
+                .with(mockUser(Role.MASTER))
+                .param("slug", "Anna Nails")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.available").value(false))
+            .andExpect(jsonPath("$.data.suggestion").value("anna-nails-1"))
+            .andExpect(jsonPath("$.data.normalized").value("anna-nails"))
+    }
+
+    @Test
+    fun `GET slug check available returns no suggestion`() {
+        val profile = MasterProfile(
+            user = com.qleex.testUser(id = userId, role = Role.MASTER),
+            displayName = "Master", city = "Moscow",
+        )
+        val field = MasterProfile::class.java.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(profile, masterId)
+        whenever(masterProfileService.getMasterProfileByUser(any())).thenReturn(profile)
+        whenever(masterProfileService.checkSlugAvailability("free-slug", masterId))
+            .thenReturn(SlugCheckDto(available = true, suggestion = null, normalized = "free-slug"))
+
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/slug/check")
+                .with(mockUser(Role.MASTER))
+                .param("slug", "free-slug")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.available").value(true))
+            .andExpect(jsonPath("$.data.suggestion").doesNotExist())
     }
 
     // --- I25-C: Guard tests ---

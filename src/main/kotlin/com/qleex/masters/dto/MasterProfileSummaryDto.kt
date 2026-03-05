@@ -16,6 +16,7 @@ data class MasterProfileSummaryDto(
     val reviewCount: Long,
     @get:JsonProperty("premium") val isPremium: Boolean,
     @get:JsonProperty("featured") val isFeatured: Boolean,
+    val slug: String?,
     val salonId: UUID?,
     val salonName: String?,
 ) {
@@ -37,6 +38,7 @@ data class MasterProfileSummaryDto(
             reviewCount = reviewCount,
             isPremium = isPremium,
             isFeatured = profile.isFeatured,
+            slug = profile.slug,
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
         )
@@ -55,6 +57,7 @@ data class MasterProfileSummaryDto(
             reviewCount = projection.getReviewCount(),
             isPremium = projection.getIsPremium(),
             isFeatured = projection.getIsFeatured(),
+            slug = projection.getSlug(),
             salonId = projection.getSalonId(),
             salonName = projection.getSalonName(),
         )

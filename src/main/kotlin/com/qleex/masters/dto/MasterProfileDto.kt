@@ -21,6 +21,7 @@ data class MasterProfileDto(
     val averageRating: Double?,
     val reviewCount: Long,
     @get:JsonProperty("premium") val isPremium: Boolean,
+    val slug: String?,
     val createdAt: Instant,
 ) {
     companion object {
@@ -48,6 +49,7 @@ data class MasterProfileDto(
             averageRating = averageRating,
             reviewCount = reviewCount,
             isPremium = isPremium,
+            slug = profile.slug,
             createdAt = profile.createdAt,
         )
     }

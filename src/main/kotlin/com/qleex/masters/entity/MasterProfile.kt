@@ -39,6 +39,12 @@ class MasterProfile(
     @JoinColumn(name = "salon_id")
     var salon: Salon? = null,
 
+    @Column(name = "slug")
+    var slug: String? = null,
+
+    @Column(name = "slug_changed_at")
+    var slugChangedAt: Instant? = null,
+
     @Column(name = "is_featured", nullable = false)
     var isFeatured: Boolean = false,
 

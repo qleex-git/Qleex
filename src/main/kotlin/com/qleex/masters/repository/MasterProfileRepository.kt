@@ -12,6 +12,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
     fun findAllByIsActiveTrueAndSalonId(salonId: UUID): List<MasterProfile>
     fun countBySalonId(salonId: UUID): Int
+    fun findBySlug(slug: String): MasterProfile?
+    fun existsBySlug(slug: String): Boolean
 
     @Query(
         value = """
@@ -27,7 +29,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             COALESCE(r.avg_rating, 0) AS "avgRating",
             COALESCE(r.review_count, 0) AS "reviewCount",
             COALESCE(b.booking_count, 0) AS "bookingCount",
-            CASE WHEN sub.id IS NOT NULL THEN true ELSE false END AS "isPremium"
+            CASE WHEN sub.id IS NOT NULL THEN true ELSE false END AS "isPremium",
+            mp.slug
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         LEFT JOIN LATERAL (
