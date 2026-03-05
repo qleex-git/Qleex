@@ -30,6 +30,15 @@ spring:
     open-in-view: false
     show-sql: false
 
+  mail:
+    host: ${SMTP_HOST:smtp.yandex.ru}
+    port: ${SMTP_PORT:465}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.ssl.enable: true
+
   flyway:
     enabled: false   # managed by explicit FlywayConfig bean
 
@@ -75,6 +84,21 @@ app:
       max-attempts: 5
       request-limit: 3
       request-limit-window-seconds: 600
+      cooldown-seconds: 60
+    senders:
+      telegram-gateway:
+        enabled: ${TG_GATEWAY_ENABLED:false}
+        token: ${TG_GATEWAY_TOKEN:}
+        ttl-seconds: 300
+        callback-url: ${TG_GATEWAY_CALLBACK_URL:}
+        fallback-mode: AFTER_DELAY
+        fallback-delay-seconds: 30
+      sms-ru:
+        enabled: ${SMS_RU_ENABLED:false}
+        api-id: ${SMS_RU_API_ID:}
+      smtp:
+        from-address: ${SMTP_FROM_ADDRESS:noreply@qleex.com}
+        from-name: ${SMTP_FROM_NAME:Qleex}
     telegram-login:
       session-ttl-seconds: 600
     oauth:

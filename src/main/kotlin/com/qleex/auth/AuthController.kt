@@ -4,8 +4,10 @@ import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.OAuthLoginDto
 import com.qleex.auth.dto.PhoneOtpRequestDto
+import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
@@ -47,12 +49,12 @@ class AuthController(
         @Valid @RequestBody dto: PhoneOtpRequestDto,
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<Unit>> {
+    ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
         if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
             throw BusinessRuleException("CAPTCHA verification failed")
         }
-        authService.requestPhoneOtp(dto.phone)
-        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
+        val response = authService.requestPhoneOtp(dto.phone, dto.channel ?: DeliveryChannel.TELEGRAM)
+        return ResponseEntity.ok(ApiResponse.success(response, "OTP sent"))
     }
 
     @PostMapping("/phone/verify")

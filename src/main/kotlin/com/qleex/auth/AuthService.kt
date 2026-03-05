@@ -2,13 +2,17 @@ package com.qleex.auth
 
 import tools.jackson.databind.ObjectMapper
 import com.qleex.auth.dto.EmailOtpVerifyDto
+import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.auth.sender.DeliveryChannel
+import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.EmailSender
-import com.qleex.auth.sender.SmsSender
+import com.qleex.auth.sender.PhoneCodeDeliveryService
+import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.audit.AuditService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
@@ -32,7 +36,7 @@ import java.util.UUID
 @Service
 class AuthService(
     private val otpCodeService: OtpCodeService,
-    private val smsSender: SmsSender,
+    private val phoneCodeDeliveryService: PhoneCodeDeliveryService,
     private val emailSender: EmailSender,
     private val auditService: AuditService,
     private val jwtService: JwtService,
@@ -43,24 +47,38 @@ class AuthService(
     private val refreshTokenReuseService: RefreshTokenReuseService,
     private val meterRegistry: MeterRegistry,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
+    @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
+    @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
 ) {
-    fun requestPhoneOtp(phone: String) {
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
-        smsSender.sendSms(phone, "Qleex: код $code")
-        meterRegistry.counter("otp.requests", "type", "PHONE").increment()
+    fun requestPhoneOtp(phone: String, channel: DeliveryChannel = DeliveryChannel.TELEGRAM): PhoneOtpResponseDto {
+        val normalized = PhoneNormalizer.normalize(phone)
+        val issue = otpCodeService.generate(normalized, OtpType.PHONE)
+        val result = phoneCodeDeliveryService.send(normalized, issue.code, channel, issue.otpId)
+        meterRegistry.counter("otp.delivery",
+            "type", "PHONE", "provider", result.channel.name.lowercase()).increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to phone)))
+            metadata = objectMapper.writeValueAsString(mapOf(
+                "type" to "PHONE",
+                "identifier" to maskIdentifier(normalized),
+                "channel" to result.channel.name,
+            )))
+        return PhoneOtpResponseDto(
+            deliveryChannel = result.channel,
+            cooldownSeconds = otpCooldownSeconds,
+            expiresInSeconds = otpTtlSeconds,
+        )
     }
 
     @Transactional
     fun verifyPhoneOtp(dto: PhoneOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
-        if (!otpCodeService.verify(dto.phone, OtpType.PHONE, dto.code)) {
+        val normalized = PhoneNormalizer.normalize(dto.phone)
+        if (!otpCodeService.verify(normalized, OtpType.PHONE, dto.code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to dto.phone)))
+                metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to maskIdentifier(normalized))))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, dto.phone, context)
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, normalized, context)
         meterRegistry.counter("auth.logins", "provider", "PHONE").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE")))
@@ -76,22 +94,24 @@ class AuthService(
     }
 
     fun requestEmailOtp(email: String) {
-        val code = otpCodeService.generate(email, OtpType.EMAIL)
-        emailSender.sendEmail(email, "Qleex: код для входа", "Ваш код: $code")
+        val normalized = EmailNormalizer.normalize(email)
+        val issue = otpCodeService.generate(normalized, OtpType.EMAIL)
+        emailSender.sendEmail(normalized, "Qleex: код для входа", "Ваш код: ${issue.code}")
         meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to email)))
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
     }
 
     @Transactional
     fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
-        if (!otpCodeService.verify(dto.email, OtpType.EMAIL, dto.code)) {
+        val normalized = EmailNormalizer.normalize(dto.email)
+        if (!otpCodeService.verify(normalized, OtpType.EMAIL, dto.code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to dto.email)))
+                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, dto.email, context)
+        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, normalized, context)
         meterRegistry.counter("auth.logins", "provider", "EMAIL").increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL")))
@@ -208,6 +228,12 @@ class AuthService(
                 expiresAt = Instant.now().plusMillis(refreshTokenExpiration),
             ),
         )
+    }
+
+    private fun maskIdentifier(id: String): String = when {
+        id.startsWith("+") -> id.take(4) + "***" + id.takeLast(2)
+        id.contains("@") -> id.take(2) + "***@" + id.substringAfter("@")
+        else -> "***"
     }
 
     private fun hashToken(token: String): String {

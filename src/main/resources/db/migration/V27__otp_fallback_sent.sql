@@ -1,0 +1,1 @@
+ALTER TABLE otp_codes ADD COLUMN fallback_sent BOOLEAN NOT NULL DEFAULT false;

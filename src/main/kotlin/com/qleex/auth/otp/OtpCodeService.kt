@@ -25,6 +25,7 @@ class OtpCodeService(
     @Value("\${app.auth.otp.max-attempts}") private val maxAttempts: Int,
     @Value("\${app.auth.otp.request-limit}") private val requestLimit: Long,
     @Value("\${app.auth.otp.request-limit-window-seconds}") private val requestLimitWindowSeconds: Long,
+    @Value("\${app.auth.otp.cooldown-seconds:60}") private val cooldownSeconds: Long = 60,
     @Value("\${app.auth.otp.fixed-code:}") private val fixedCode: String = "",
     @Value("\${app.auth.otp.test-phone-pattern:\\+7999000\\d{4}}") private val testPhonePattern: String = "\\+7999000\\d{4}",
     @Value("\${app.auth.otp.test-email-pattern:test\\+.*@qleex\\.local}") private val testEmailPattern: String = "test\\+.*@qleex\\.local",
@@ -52,8 +53,15 @@ class OtpCodeService(
     }
 
     @Transactional
-    fun generate(identifier: String, type: OtpType): String {
+    fun generate(identifier: String, type: OtpType): OtpIssue {
         val now = Instant.now(clock)
+
+        // Cooldown: prevent requesting too frequently
+        val lastOtp = otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(identifier, type)
+        if (lastOtp != null && lastOtp.createdAt.plusSeconds(cooldownSeconds).isAfter(now)) {
+            throw BusinessRuleException("Please wait before requesting another code", ErrorCode.OTP_COOLDOWN)
+        }
+
         val since = now.minusSeconds(requestLimitWindowSeconds)
         val recentCount = otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(identifier, type, since)
         if (recentCount >= requestLimit) {
@@ -68,19 +76,20 @@ class OtpCodeService(
         }
 
         val codeHash = hashCode(code)
+        val expiresAt = now.plusSeconds(ttlSeconds)
 
-        otpCodeRepository.save(
+        val saved = otpCodeRepository.save(
             OtpCode(
                 identifier = identifier,
                 type = type,
                 codeHash = codeHash,
                 maxAttempts = maxAttempts,
-                expiresAt = now.plusSeconds(ttlSeconds),
+                expiresAt = expiresAt,
                 createdAt = now,
             ),
         )
 
-        return code
+        return OtpIssue(otpId = saved.id!!, code = code, expiresAt = expiresAt)
     }
 
     @Transactional

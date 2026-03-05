@@ -31,7 +31,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     fun `refresh token rotation deletes old token and creates new one`() {
         // Generate and verify OTP to get initial tokens
         val phone = "+79990000001"
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
         val oldRefreshToken = initialResponse.refreshToken
@@ -56,7 +56,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     fun `reusing old refresh token after rotation throws BadCredentialsException`() {
         // Generate and verify OTP to get initial tokens
         val phone = "+79990000001"
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
         val oldRefreshToken = initialResponse.refreshToken
@@ -73,7 +73,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `reusing old refresh token after rotation invalidates all user sessions`() {
         val phone = "+79990000003"
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
         val oldRefreshToken = initialResponse.refreshToken
@@ -82,7 +82,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val rotatedResponse = authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
 
         // Create a second session for the same user
-        val code2 = otpCodeService.generate(phone, OtpType.PHONE)
+        val code2 = otpCodeService.generate(phone, OtpType.PHONE).code
         authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code2))
 
         // 2 tokens in DB: one from rotation, one from second login
@@ -100,7 +100,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `refresh with device mismatch throws BadCredentialsException`() {
         val phone = "+79990000004"
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(
             PhoneOtpVerifyDto(phone = phone, code = code, deviceId = "device-A"),
         )
@@ -120,7 +120,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `refresh with same device succeeds`() {
         val phone = "+79990000005"
-        val code = otpCodeService.generate(phone, OtpType.PHONE)
+        val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(
             PhoneOtpVerifyDto(phone = phone, code = code, deviceId = "device-X"),
         )
@@ -140,7 +140,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val phone = "+79990000002"
 
         // First OTP — new user
-        val code1 = otpCodeService.generate(phone, OtpType.PHONE)
+        val code1 = otpCodeService.generate(phone, OtpType.PHONE).code
         val firstResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code1))
 
         assertTrue(firstResponse.isNewUser)
@@ -148,7 +148,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         assertNotNull(firstResponse.refreshToken)
 
         // Second OTP — existing user
-        val code2 = otpCodeService.generate(phone, OtpType.PHONE)
+        val code2 = otpCodeService.generate(phone, OtpType.PHONE).code
         val secondResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code2))
 
         assertFalse(secondResponse.isNewUser)

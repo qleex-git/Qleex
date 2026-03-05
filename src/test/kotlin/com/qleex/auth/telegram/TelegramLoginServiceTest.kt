@@ -85,7 +85,8 @@ class TelegramLoginServiceTest {
                 eq("test-session-token"), eq(TelegramLoginStatus.EXPIRED), any()
             )
         ).thenReturn(session)
-        whenever(otpCodeService.generate("test-session-token", OtpType.TELEGRAM_LOGIN)).thenReturn("123456")
+        whenever(otpCodeService.generate("test-session-token", OtpType.TELEGRAM_LOGIN))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(java.util.UUID.randomUUID(), "123456", Instant.now().plusSeconds(300)))
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(clientBotClient.isConfigured).thenReturn(true)
 
@@ -261,7 +262,8 @@ class TelegramLoginServiceTest {
                 eq("master-session"), eq(TelegramLoginStatus.EXPIRED), any()
             )
         ).thenReturn(session)
-        whenever(otpCodeService.generate("master-session", OtpType.TELEGRAM_LOGIN)).thenReturn("654321")
+        whenever(otpCodeService.generate("master-session", OtpType.TELEGRAM_LOGIN))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(java.util.UUID.randomUUID(), "654321", Instant.now().plusSeconds(300)))
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(masterBotClient.isConfigured).thenReturn(true)
 

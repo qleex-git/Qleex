@@ -20,8 +20,8 @@ class OtpRateLimitIntegrationTest : AbstractIntegrationTest() {
 
         // First 3 requests succeed
         repeat(3) { i ->
-            val code = otpCodeService.generate(phone, OtpType.PHONE)
-            assertNotNull(code, "OTP request ${i + 1} should succeed")
+            val issue = otpCodeService.generate(phone, OtpType.PHONE)
+            assertNotNull(issue.code, "OTP request ${i + 1} should succeed")
         }
 
         // 4th request exceeds rate limit

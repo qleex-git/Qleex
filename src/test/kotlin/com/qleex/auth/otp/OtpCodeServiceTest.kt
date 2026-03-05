@@ -14,6 +14,7 @@ import org.mockito.quality.Strictness
 import org.springframework.core.env.Environment
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -40,55 +41,87 @@ class OtpCodeServiceTest {
         otpCodeService.init()
     }
 
+    private fun mockNoRecentOtp() {
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(any(), any())).thenReturn(null)
+    }
+
     @Test
-    fun `generate creates 6-digit code`() {
+    fun `generate creates 6-digit code and returns OtpIssue`() {
+        mockNoRecentOtp()
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = otpCodeService.generate("+79991234567", OtpType.PHONE)
+        val issue = otpCodeService.generate("+79991234567", OtpType.PHONE)
 
-        assertEquals(6, code.length)
-        assertTrue(code.all { it.isDigit() })
+        assertEquals(6, issue.code.length)
+        assertTrue(issue.code.all { it.isDigit() })
+        assertNotNull(issue.otpId)
+        assertNotNull(issue.expiresAt)
     }
 
     @Test
     fun `generate hashes code - not stored as plaintext`() {
+        mockNoRecentOtp()
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = otpCodeService.generate("+79991234567", OtpType.PHONE)
+        val issue = otpCodeService.generate("+79991234567", OtpType.PHONE)
 
-        val savedOtp = argumentCaptor<OtpCode>()
-        verify(otpCodeRepository).save(savedOtp.capture())
+        val savedCaptor = argumentCaptor<OtpCode>()
+        verify(otpCodeRepository).save(savedCaptor.capture())
 
-        assertNotEquals(code, savedOtp.firstValue.codeHash)
-        assertTrue(savedOtp.firstValue.codeHash.isNotBlank())
+        assertNotEquals(issue.code, savedCaptor.firstValue.codeHash)
+        assertTrue(savedCaptor.firstValue.codeHash.isNotBlank())
     }
 
     @Test
     fun `verify correct code returns true and sets verifiedAt`() {
-        // First generate to get the hash
+        mockNoRecentOtp()
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = otpCodeService.generate("+79991234567", OtpType.PHONE)
+        val issue = otpCodeService.generate("+79991234567", OtpType.PHONE)
 
         // Capture the saved OtpCode to get the hash
         val savedCaptor = argumentCaptor<OtpCode>()
         verify(otpCodeRepository).save(savedCaptor.capture())
-        val savedOtp = savedCaptor.firstValue
+        val capturedOtp = savedCaptor.firstValue
 
         // Mock the find for verify
         whenever(
             otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
                 "+79991234567", OtpType.PHONE
             )
-        ).thenReturn(savedOtp)
+        ).thenReturn(capturedOtp)
 
-        val result = otpCodeService.verify("+79991234567", OtpType.PHONE, code)
+        val result = otpCodeService.verify("+79991234567", OtpType.PHONE, issue.code)
 
         assertTrue(result)
-        assertNotNull(savedOtp.verifiedAt)
+        assertNotNull(capturedOtp.verifiedAt)
     }
 
     @Test
@@ -161,7 +194,6 @@ class OtpCodeServiceTest {
 
     @Test
     fun `verify already-verified code returns false (not found)`() {
-        // Already verified codes have verifiedAt set, so findFirst...VerifiedAtIsNull won't find them
         whenever(
             otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
                 "+79991234567", OtpType.PHONE
@@ -175,12 +207,63 @@ class OtpCodeServiceTest {
 
     @Test
     fun `generate throws OTP_RATE_LIMITED when rate limit exceeded`() {
+        mockNoRecentOtp()
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(3)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             otpCodeService.generate("+79991234567", OtpType.PHONE)
         }
         assertEquals(ErrorCode.OTP_RATE_LIMITED, ex.errorCode)
+    }
+
+    // --- Cooldown ---
+
+    @Test
+    fun `generate throws OTP_COOLDOWN when cooldown active`() {
+        val recentOtp = OtpCode(
+            identifier = "+79991234567",
+            type = OtpType.PHONE,
+            codeHash = "hash",
+            maxAttempts = 5,
+            expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now().minusSeconds(10), // 10 sec ago — within 60 sec cooldown
+        )
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc("+79991234567", OtpType.PHONE))
+            .thenReturn(recentOtp)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            otpCodeService.generate("+79991234567", OtpType.PHONE)
+        }
+        assertEquals(ErrorCode.OTP_COOLDOWN, ex.errorCode)
+    }
+
+    @Test
+    fun `generate succeeds when cooldown expired`() {
+        val oldOtp = OtpCode(
+            identifier = "+79991234567",
+            type = OtpType.PHONE,
+            codeHash = "hash",
+            maxAttempts = 5,
+            expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now().minusSeconds(120), // 120 sec ago — cooldown (60s) expired
+        )
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc("+79991234567", OtpType.PHONE))
+            .thenReturn(oldOtp)
+        whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
+        val savedOtp = OtpCode(
+            identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
+
+        val issue = otpCodeService.generate("+79991234567", OtpType.PHONE)
+
+        assertEquals(6, issue.code.length)
+        assertNotNull(issue.otpId)
     }
 
     // --- Fixed OTP guardrails ---
@@ -202,12 +285,21 @@ class OtpCodeServiceTest {
         )
         service.init()
 
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(any(), any())).thenReturn(null)
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "+79990000001", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = service.generate("+79990000001", OtpType.PHONE)
+        val issue = service.generate("+79990000001", OtpType.PHONE)
 
-        assertEquals("123456", code)
+        assertEquals("123456", issue.code)
     }
 
     @Test
@@ -227,12 +319,21 @@ class OtpCodeServiceTest {
         )
         service.init()
 
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(any(), any())).thenReturn(null)
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "test+e2e@qleex.local", type = OtpType.EMAIL, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = service.generate("test+e2e@qleex.local", OtpType.EMAIL)
+        val issue = service.generate("test+e2e@qleex.local", OtpType.EMAIL)
 
-        assertEquals("123456", code)
+        assertEquals("123456", issue.code)
     }
 
     @Test
@@ -252,16 +353,22 @@ class OtpCodeServiceTest {
         )
         service.init()
 
+        whenever(otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(any(), any())).thenReturn(null)
         whenever(otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(any(), any(), any())).thenReturn(0)
-        whenever(otpCodeRepository.save(any<OtpCode>())).thenAnswer { it.arguments[0] }
+        val savedOtp = OtpCode(
+            identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
+            maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+        ).apply {
+            val idField = OtpCode::class.java.getDeclaredField("id")
+            idField.isAccessible = true
+            idField.set(this, UUID.randomUUID())
+        }
+        whenever(otpCodeRepository.save(any<OtpCode>())).thenReturn(savedOtp)
 
-        val code = service.generate("+79991234567", OtpType.PHONE)
+        val issue = service.generate("+79991234567", OtpType.PHONE)
 
-        // Non-whitelisted phone should get random code, not fixed
-        assertEquals(6, code.length)
-        assertTrue(code.all { it.isDigit() })
-        // With overwhelming probability, a random code won't be exactly "123456"
-        // but we can't assert != since it could randomly be. So just verify it's a valid 6-digit code.
+        assertEquals(6, issue.code.length)
+        assertTrue(issue.code.all { it.isDigit() })
     }
 
     @Test

@@ -16,4 +16,9 @@ interface OtpCodeRepository : JpaRepository<OtpCode, UUID> {
         type: OtpType,
         since: Instant,
     ): Long
+
+    fun findFirstByIdentifierAndTypeOrderByCreatedAtDesc(
+        identifier: String,
+        type: OtpType,
+    ): OtpCode?
 }

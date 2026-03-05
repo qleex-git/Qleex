@@ -81,8 +81,8 @@ class TelegramLoginService(
             return
         }
 
-        val code = otpCodeService.generate(sessionToken, OtpType.TELEGRAM_LOGIN)
-        botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: $code\n\nВведите этот код на сайте.")
+        val issue = otpCodeService.generate(sessionToken, OtpType.TELEGRAM_LOGIN)
+        botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: ${issue.code}\n\nВведите этот код на сайте.")
 
         session.status = TelegramLoginStatus.CODE_SENT
         telegramLoginSessionRepository.save(session)

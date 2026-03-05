@@ -1,4 +1,7 @@
 app:
+  auth:
+    otp:
+      cooldown-seconds: 0
   scheduling:
     outbox-delay: 9999999999
     reminder-24h-delay: 9999999999

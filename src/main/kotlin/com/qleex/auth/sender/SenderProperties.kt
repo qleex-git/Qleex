@@ -1,0 +1,37 @@
+package com.qleex.auth.sender
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+
+@ConfigurationProperties(prefix = "app.auth.senders")
+data class SenderProperties(
+    val telegramGateway: TelegramGatewayProps = TelegramGatewayProps(),
+    val smsRu: SmsRuProps = SmsRuProps(),
+    val smtp: SmtpProps = SmtpProps(),
+) {
+    data class TelegramGatewayProps(
+        val enabled: Boolean = false,
+        val token: String = "",
+        val baseUrl: String = "https://gatewayapi.telegram.org",
+        val ttlSeconds: Int = 300,
+        val callbackUrl: String = "",
+        val fallbackMode: FallbackMode = FallbackMode.AFTER_DELAY,
+        val fallbackDelaySeconds: Long = 30,
+    )
+
+    data class SmsRuProps(
+        val enabled: Boolean = false,
+        val apiId: String = "",
+        val baseUrl: String = "https://sms.ru",
+    )
+
+    data class SmtpProps(
+        val fromAddress: String = "noreply@qleex.com",
+        val fromName: String = "Qleex",
+    )
+
+    enum class FallbackMode {
+        DISABLED,
+        ON_ERROR,
+        AFTER_DELAY,
+    }
+}

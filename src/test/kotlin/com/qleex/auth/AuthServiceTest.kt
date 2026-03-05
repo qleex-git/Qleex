@@ -6,9 +6,12 @@ import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.otp.OtpIssue
 import com.qleex.auth.otp.OtpType
+import com.qleex.auth.sender.DeliveryChannel
+import com.qleex.auth.sender.DeliveryResult
 import com.qleex.auth.sender.EmailSender
-import com.qleex.auth.sender.SmsSender
+import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.security.JwtService
 import com.qleex.testUser
 import tools.jackson.databind.ObjectMapper
@@ -36,7 +39,7 @@ import java.util.UUID
 class AuthServiceTest {
 
     @Mock lateinit var otpCodeService: OtpCodeService
-    @Mock lateinit var smsSender: SmsSender
+    @Mock lateinit var phoneCodeDeliveryService: PhoneCodeDeliveryService
     @Mock lateinit var emailSender: EmailSender
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var jwtService: JwtService
@@ -55,7 +58,7 @@ class AuthServiceTest {
         meterRegistry = SimpleMeterRegistry()
         authService = AuthService(
             otpCodeService,
-            smsSender,
+            phoneCodeDeliveryService,
             emailSender,
             auditService,
             jwtService,
@@ -70,14 +73,33 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `requestPhoneOtp generates code and sends SMS`() {
-        whenever(otpCodeService.generate("+79991234567", OtpType.PHONE)).thenReturn("123456")
+    fun `requestPhoneOtp generates code and sends via delivery service`() {
+        val otpId = UUID.randomUUID()
+        whenever(otpCodeService.generate("+79991234567", OtpType.PHONE))
+            .thenReturn(OtpIssue(otpId, "123456", Instant.now().plusSeconds(300)))
+        whenever(phoneCodeDeliveryService.send(eq("+79991234567"), eq("123456"), eq(DeliveryChannel.TELEGRAM), eq(otpId)))
+            .thenReturn(DeliveryResult(DeliveryChannel.TELEGRAM, "req-123"))
 
-        authService.requestPhoneOtp("+79991234567")
+        val result = authService.requestPhoneOtp("+79991234567")
 
         verify(otpCodeService).generate("+79991234567", OtpType.PHONE)
-        verify(smsSender).sendSms(eq("+79991234567"), argThat { this.contains("123456") })
-        assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "PHONE").count())
+        verify(phoneCodeDeliveryService).send(eq("+79991234567"), eq("123456"), eq(DeliveryChannel.TELEGRAM), eq(otpId))
+        assertEquals(DeliveryChannel.TELEGRAM, result.deliveryChannel)
+        assertEquals(60, result.cooldownSeconds)
+        assertEquals(300, result.expiresInSeconds)
+    }
+
+    @Test
+    fun `requestPhoneOtp with SMS channel sends via SMS`() {
+        val otpId = UUID.randomUUID()
+        whenever(otpCodeService.generate("+79991234567", OtpType.PHONE))
+            .thenReturn(OtpIssue(otpId, "123456", Instant.now().plusSeconds(300)))
+        whenever(phoneCodeDeliveryService.send(eq("+79991234567"), eq("123456"), eq(DeliveryChannel.SMS), eq(otpId)))
+            .thenReturn(DeliveryResult(DeliveryChannel.SMS))
+
+        val result = authService.requestPhoneOtp("+79991234567", DeliveryChannel.SMS)
+
+        assertEquals(DeliveryChannel.SMS, result.deliveryChannel)
     }
 
     @Test
@@ -130,7 +152,8 @@ class AuthServiceTest {
 
     @Test
     fun `requestEmailOtp generates code and sends email`() {
-        whenever(otpCodeService.generate("user@example.com", OtpType.EMAIL)).thenReturn("654321")
+        whenever(otpCodeService.generate("user@example.com", OtpType.EMAIL))
+            .thenReturn(OtpIssue(UUID.randomUUID(), "654321", Instant.now().plusSeconds(300)))
 
         authService.requestEmailOtp("user@example.com")
 
@@ -349,7 +372,6 @@ class AuthServiceTest {
 
     @Test
     fun `existing user other context creates new user`() {
-        // MASTER context lookup returns null → new user is created
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(
             AuthProvider.PHONE, "+79991234567", AccountContext.MASTER
         )).thenReturn(null)
@@ -416,5 +438,41 @@ class AuthServiceTest {
         verify(userAuthIdentityRepository).save(argThat<UserAuthIdentity> {
             accountContext == AccountContext.MASTER
         })
+    }
+
+    // --- Phone normalization in verify ---
+
+    @Test
+    fun `verifyPhoneOtp normalizes phone before verification`() {
+        val dto = PhoneOtpVerifyDto(phone = "8 999 123 45 67", code = "123456")
+        val user = testUser()
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79991234567", verified = true)
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyPhoneOtp(dto)
+
+        assertEquals("access-token", result.accessToken)
+        verify(otpCodeService).verify("+79991234567", OtpType.PHONE, "123456")
+    }
+
+    @Test
+    fun `verifyEmailOtp normalizes email before verification`() {
+        val dto = EmailOtpVerifyDto(email = "  User@Example.COM  ", code = "654321")
+        val user = testUser()
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.EMAIL, providerUserId = "user@example.com", verified = true)
+
+        whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.EMAIL, "user@example.com", AccountContext.CLIENT)).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyEmailOtp(dto)
+
+        assertEquals("access-token", result.accessToken)
+        verify(otpCodeService).verify("user@example.com", OtpType.EMAIL, "654321")
     }
 }

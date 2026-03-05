@@ -6,6 +6,7 @@ import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.OAuthLoginDto
 import com.qleex.auth.dto.PhoneOtpRequestDto
+import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.dto.TelegramAuthDto
@@ -15,6 +16,7 @@ import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.auth.oauth.AppleOAuthService
 import com.qleex.auth.oauth.GoogleOAuthService
 import com.qleex.auth.oauth.OAuthProviderDisabledException
+import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.security.JwtAuthFilter
@@ -57,9 +59,15 @@ class AuthControllerTest {
     // Phone OTP tests
 
     @Test
-    fun `POST phone request returns success`() {
-        val dto = PhoneOtpRequestDto(phone = "+79991234567")
+    fun `POST phone request returns success with delivery info`() {
+        val response = PhoneOtpResponseDto(
+            deliveryChannel = DeliveryChannel.TELEGRAM,
+            cooldownSeconds = 60,
+            expiresInSeconds = 300,
+        )
+        whenever(authService.requestPhoneOtp(eq("+79991234567"), any())).thenReturn(response)
 
+        val dto = PhoneOtpRequestDto(phone = "+79991234567")
         mockMvc.perform(
             post("/api/v1/auth/phone/request")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -68,8 +76,32 @@ class AuthControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.message").value("OTP sent"))
+            .andExpect(jsonPath("$.data.deliveryChannel").value("TELEGRAM"))
+            .andExpect(jsonPath("$.data.cooldownSeconds").value(60))
+            .andExpect(jsonPath("$.data.expiresInSeconds").value(300))
 
-        verify(authService).requestPhoneOtp("+79991234567")
+        verify(authService).requestPhoneOtp(eq("+79991234567"), eq(DeliveryChannel.TELEGRAM))
+    }
+
+    @Test
+    fun `POST phone request with SMS channel`() {
+        val response = PhoneOtpResponseDto(
+            deliveryChannel = DeliveryChannel.SMS,
+            cooldownSeconds = 60,
+            expiresInSeconds = 300,
+        )
+        whenever(authService.requestPhoneOtp(eq("+79991234567"), eq(DeliveryChannel.SMS))).thenReturn(response)
+
+        val dto = PhoneOtpRequestDto(phone = "+79991234567", channel = DeliveryChannel.SMS)
+        mockMvc.perform(
+            post("/api/v1/auth/phone/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.deliveryChannel").value("SMS"))
+
+        verify(authService).requestPhoneOtp(eq("+79991234567"), eq(DeliveryChannel.SMS))
     }
 
     @Test
@@ -108,7 +140,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST phone request returns 409 when rate limited`() {
-        whenever(authService.requestPhoneOtp(any()))
+        whenever(authService.requestPhoneOtp(any(), any()))
             .thenThrow(BusinessRuleException("Too many OTP requests"))
 
         val dto = PhoneOtpRequestDto(phone = "+79991234567")

@@ -39,6 +39,9 @@ class OtpCode(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
+    @Column(name = "fallback_sent", nullable = false)
+    var fallbackSent: Boolean = false,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
