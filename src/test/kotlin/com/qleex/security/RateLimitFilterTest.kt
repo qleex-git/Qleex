@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -13,8 +14,14 @@ class RateLimitFilterTest {
 
     @BeforeEach
     fun setUp() {
-        filter = RateLimitFilter(enabled = true)
+        filter = RateLimitFilter(
+            props = RateLimitProperties(enabled = true, maxBuckets = 100_000, bucketTtlMinutes = 15),
+            clientIpResolver = ClientIpResolver(IpSecurityProperties()),
+            meterRegistry = SimpleMeterRegistry(),
+        )
     }
+
+    // ── Existing bucket-limit tests ───────────────────────────────────────────
 
     @Test
     fun `OTP endpoint returns 429 after 5 requests`() {
@@ -81,7 +88,11 @@ class RateLimitFilterTest {
 
     @Test
     fun `disabled filter passes all requests through`() {
-        val disabled = RateLimitFilter(enabled = false)
+        val disabled = RateLimitFilter(
+            props = RateLimitProperties(enabled = false),
+            clientIpResolver = ClientIpResolver(IpSecurityProperties()),
+            meterRegistry = SimpleMeterRegistry(),
+        )
         repeat(20) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
             req.remoteAddr = "10.0.0.99"
@@ -106,5 +117,106 @@ class RateLimitFilterTest {
         val res = MockHttpServletResponse()
         filter.doFilter(req, res, MockFilterChain())
         assertEquals(200, res.status)
+    }
+
+    // ── New: behind-proxy IP resolution ──────────────────────────────────────
+
+    @Test
+    fun `behind proxy different XFF IPs have separate buckets`() {
+        // Exhaust bucket for 203.0.113.1
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+            req.remoteAddr = "127.0.0.1"
+            req.addHeader("X-Forwarded-For", "203.0.113.1")
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Request ${it + 1} should succeed")
+        }
+
+        // 6th from 203.0.113.1 → 429
+        val req6 = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req6.remoteAddr = "127.0.0.1"
+        req6.addHeader("X-Forwarded-For", "203.0.113.1")
+        val res6 = MockHttpServletResponse()
+        filter.doFilter(req6, res6, MockFilterChain())
+        assertEquals(429, res6.status)
+
+        // 203.0.113.2 has a fresh bucket → passes
+        val req2 = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req2.remoteAddr = "127.0.0.1"
+        req2.addHeader("X-Forwarded-For", "203.0.113.2")
+        val res2 = MockHttpServletResponse()
+        filter.doFilter(req2, res2, MockFilterChain())
+        assertEquals(200, res2.status)
+    }
+
+    @Test
+    fun `XFF spoof ignored when remoteAddr is public`() {
+        // Direct connection: public remoteAddr → XFF is ignored; limit tracks remoteAddr
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+            req.remoteAddr = "203.0.113.10"
+            req.addHeader("X-Forwarded-For", "1.2.3.4")  // attacker-controlled
+            filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+        }
+
+        // 6th request — 203.0.113.10 is rate-limited regardless of XFF value
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req.remoteAddr = "203.0.113.10"
+        req.addHeader("X-Forwarded-For", "9.9.9.9")  // different spoof
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status)
+    }
+
+    @Test
+    fun `otp category covers phone and email endpoints sharing one bucket`() {
+        // 3 phone + 2 email = 5 total → bucket exhausted
+        repeat(3) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+            req.remoteAddr = "127.0.0.1"
+            req.addHeader("X-Forwarded-For", "203.0.113.20")
+            filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+        }
+        repeat(2) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/email/request")
+            req.remoteAddr = "127.0.0.1"
+            req.addHeader("X-Forwarded-For", "203.0.113.20")
+            filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+        }
+
+        // 6th request on any OTP endpoint → 429
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/email/request")
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Forwarded-For", "203.0.113.20")
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status)
+    }
+
+    @Test
+    fun `metrics counter incremented on block`() {
+        val registry = SimpleMeterRegistry()
+        val testFilter = RateLimitFilter(
+            props = RateLimitProperties(enabled = true, maxBuckets = 100_000, bucketTtlMinutes = 15),
+            clientIpResolver = ClientIpResolver(IpSecurityProperties()),
+            meterRegistry = registry,
+        )
+
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+            req.remoteAddr = "203.0.113.30"
+            testFilter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+        }
+
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req.remoteAddr = "203.0.113.30"
+        val res = MockHttpServletResponse()
+        testFilter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status)
+
+        val blocked = registry.find("rate_limit_blocked_total").tag("category", "otp").counter()
+        assertNotNull(blocked)
+        assertEquals(1.0, blocked!!.count(), 0.001)
     }
 }

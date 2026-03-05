@@ -21,6 +21,7 @@ import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.security.TurnstileService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -49,6 +50,7 @@ class AuthControllerTest {
     @MockitoBean lateinit var telegramLoginService: TelegramLoginService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
     @MockitoBean lateinit var turnstileService: TurnstileService
 
     @BeforeEach

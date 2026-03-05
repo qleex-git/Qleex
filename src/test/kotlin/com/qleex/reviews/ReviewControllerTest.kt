@@ -7,6 +7,7 @@ import com.qleex.mockUser
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
@@ -32,6 +33,7 @@ class ReviewControllerTest {
     @MockitoBean lateinit var reviewService: ReviewService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")

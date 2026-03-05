@@ -4,6 +4,7 @@ import tools.jackson.databind.ObjectMapper
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.provider.YooKassaProperties
 import com.qleex.payments.repository.PaymentRepository
+import com.qleex.security.ClientIpResolver
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -14,7 +15,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import java.net.InetAddress
 
 @RestController
 @RequestMapping("/api/v1/webhooks")
@@ -23,6 +23,7 @@ class WebhookController(
     private val paymentRepository: PaymentRepository,
     private val yooKassaProperties: YooKassaProperties,
     private val objectMapper: ObjectMapper,
+    private val clientIpResolver: ClientIpResolver,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -47,7 +48,7 @@ class WebhookController(
         request: HttpServletRequest,
         @RequestBody body: String,
     ): ResponseEntity<ApiResponse<*>> {
-        val clientIp = resolveClientIp(request)
+        val clientIp = clientIpResolver.resolve(request)
 
         // Check 1: Content-Type must be application/json — rejects non-JSON probes
         val contentType = request.contentType
@@ -67,7 +68,7 @@ class WebhookController(
         }
 
         val isStub = providerName == "STUB"
-        if (!isStub && !isAllowedIp(clientIp, yooKassaProperties.webhookAllowedCidrs)) {
+        if (!isStub && !clientIpResolver.isInAnyCidr(clientIp, yooKassaProperties.webhookAllowedCidrs)) {
             log.warn("Webhook rejected from IP: {}", clientIp)
             return ResponseEntity.status(403).body(ApiResponse.error("Forbidden"))
         }
@@ -111,60 +112,5 @@ class WebhookController(
         }
 
         return ResponseEntity.ok(ApiResponse.success(Unit))
-    }
-
-    /**
-     * Resolves the real client IP.
-     *
-     * If the TCP connection comes from a private/loopback IP (i.e., we're behind a reverse proxy
-     * or in a k8s cluster), we trust X-Forwarded-For and extract the first non-private IP.
-     * Otherwise we use remoteAddr directly — XFF cannot be spoofed from a direct connection.
-     */
-    private fun resolveClientIp(request: HttpServletRequest): String {
-        val remoteAddr = request.remoteAddr
-        return if (isPrivateOrLoopback(remoteAddr)) {
-            // Behind proxy — find first public IP in XFF chain
-            val xff = request.getHeader("X-Forwarded-For")
-            xff?.split(",")?.map { it.trim() }?.firstOrNull { !isPrivateOrLoopback(it) }
-                ?: remoteAddr
-        } else {
-            // Direct TCP connection — use it; XFF cannot be trusted
-            remoteAddr
-        }
-    }
-
-    private fun isPrivateOrLoopback(ip: String): Boolean {
-        val addr = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return false
-        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
-    }
-
-    private fun isAllowedIp(ip: String, cidrs: List<String>): Boolean {
-        val addr = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return false
-        return cidrs.any { cidr ->
-            runCatching {
-                val parts = cidr.split("/")
-                val network = InetAddress.getByName(parts[0])
-                val prefix = parts.getOrNull(1)?.toInt() ?: 32
-                isInCidr(addr, network, prefix)
-            }.getOrDefault(false)
-        }
-    }
-
-    private fun isInCidr(addr: InetAddress, network: InetAddress, prefix: Int): Boolean {
-        val addrBytes = addr.address
-        val netBytes = network.address
-        if (addrBytes.size != netBytes.size) return false
-
-        val fullBytes = prefix / 8
-        val remainBits = prefix % 8
-
-        for (i in 0 until fullBytes) {
-            if (addrBytes[i] != netBytes[i]) return false
-        }
-        if (remainBits > 0 && fullBytes < addrBytes.size) {
-            val mask = (0xFF shl (8 - remainBits)) and 0xFF
-            if ((addrBytes[fullBytes].toInt() and mask) != (netBytes[fullBytes].toInt() and mask)) return false
-        }
-        return true
     }
 }

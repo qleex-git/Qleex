@@ -5,6 +5,7 @@ import com.qleex.mockUser
 import com.qleex.salons.dto.SalonDto
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
@@ -30,6 +31,7 @@ class SalonControllerTest {
     @MockitoBean lateinit var salonService: SalonService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000060")

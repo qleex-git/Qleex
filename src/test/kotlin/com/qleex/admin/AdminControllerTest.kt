@@ -11,6 +11,7 @@ import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.testUser
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
@@ -47,6 +48,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
 

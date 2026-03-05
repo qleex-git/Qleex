@@ -4,6 +4,7 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.testUser
 import org.springframework.context.annotation.Import
 import com.qleex.users.entity.User
@@ -40,6 +41,7 @@ class WhoamiControllerTest {
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     @Test
     fun `GET me returns current user with phone and email`() {

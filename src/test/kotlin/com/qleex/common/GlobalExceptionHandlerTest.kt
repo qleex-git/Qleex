@@ -7,6 +7,7 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import org.junit.jupiter.api.Test
@@ -62,6 +63,7 @@ class GlobalExceptionHandlerTest {
 
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     @Test
     fun `NotFoundException returns 404 with NOT_FOUND errorCode`() {

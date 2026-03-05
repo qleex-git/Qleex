@@ -120,6 +120,19 @@ app:
       enabled: ${TURNSTILE_ENABLED:false}
       secret-key: ${TURNSTILE_SECRET_KEY:}
       verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+    trusted-proxies:
+      - "127.0.0.1/32"
+      - "::1/128"
+      - "10.0.0.0/8"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "100.64.0.0/10"   # carrier-grade NAT (RFC 6598)
+      - "fc00::/7"        # IPv6 Unique Local
+      - "fe80::/10"       # IPv6 Link-local
+  rate-limit:
+    enabled: true
+    max-buckets: 100000
+    bucket-ttl-minutes: 15
   telegram:
     client-bot:
       token: ${TELEGRAM_CLIENT_BOT_TOKEN:${TELEGRAM_BOT_TOKEN:}}

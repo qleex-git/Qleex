@@ -4,6 +4,7 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.WithMockQleeUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -36,6 +37,9 @@ class AnalyticsEventControllerTest {
 
     @MockitoBean
     private lateinit var jwtAuthFilter: JwtAuthFilter
+
+    @MockitoBean
+    private lateinit var rateLimitFilter: RateLimitFilter
 
     @Test
     fun `POST public events returns 200 and calls service`() {

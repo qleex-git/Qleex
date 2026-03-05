@@ -1,42 +1,54 @@
 package com.qleex.security
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @Component
 class RateLimitFilter(
-    @Value("\${app.rate-limit.enabled:true}") private val enabled: Boolean,
+    private val props: RateLimitProperties,
+    private val clientIpResolver: ClientIpResolver,
+    private val meterRegistry: MeterRegistry,
 ) : OncePerRequestFilter() {
 
-    private val buckets = ConcurrentHashMap<String, Bucket>()
+    private val buckets: Cache<String, Bucket> by lazy {
+        Caffeine.newBuilder()
+            .maximumSize(props.maxBuckets)
+            .expireAfterAccess(props.bucketTtlMinutes, TimeUnit.MINUTES)
+            .build()
+    }
 
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,
         filterChain: FilterChain,
     ) {
-        if (!enabled) {
+        if (!props.enabled) {
             filterChain.doFilter(request, response)
             return
         }
 
-        val ip = request.remoteAddr ?: "unknown"
+        val ip = clientIpResolver.resolve(request)
         val path = request.requestURI
-        val key = "$ip:${resolveCategory(path)}"
-        val bucket = buckets.computeIfAbsent(key) { createBucket(path) }
+        val category = resolveCategory(path)
+        val key = "$ip:$category"
+        val bucket = buckets.get(key) { createBucket(category) }!!
 
         if (bucket.tryConsume(1)) {
+            meterRegistry.counter("rate_limit_allowed_total", "category", category).increment()
             filterChain.doFilter(request, response)
         } else {
+            meterRegistry.counter("rate_limit_blocked_total", "category", category).increment()
             response.status = 429
             response.contentType = MediaType.APPLICATION_JSON_VALUE
             response.writer.write("""{"success":false,"data":null,"message":null,"error":"Too many requests","errorCode":"RATE_LIMITED"}""")
@@ -53,8 +65,8 @@ class RateLimitFilter(
         else -> "default"
     }
 
-    private fun createBucket(path: String): Bucket {
-        val bandwidth = when (resolveCategory(path)) {
+    private fun createBucket(category: String): Bucket {
+        val bandwidth = when (category) {
             "otp" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
             "verify" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build()
             "auth" -> Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build()

@@ -5,6 +5,7 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
+import com.qleex.security.RateLimitFilter
 import org.springframework.context.annotation.Import
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
@@ -27,6 +28,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var analyticsService: AnalyticsService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+    @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private fun withDates(builder: org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder) =
         builder.param("from", "2025-06-01").param("to", "2025-06-30")
