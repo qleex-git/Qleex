@@ -8,4 +8,7 @@ data class TelegramAuthDto(
     val initData: String,
 
     val deviceId: String? = null,
-)
+) {
+    // Prevent initData from leaking into logs via Kotlin data class toString()
+    override fun toString() = "TelegramAuthDto(initData=[REDACTED], deviceId=$deviceId)"
+}

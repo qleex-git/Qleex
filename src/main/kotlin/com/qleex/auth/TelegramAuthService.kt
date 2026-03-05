@@ -34,6 +34,8 @@ class TelegramAuthService(
             throw BadCredentialsException("Mini App auth is disabled")
         }
 
+        // SECURITY: never log dto.initData, params, or receivedHash —
+        // they contain user PII (id, name, username) and the HMAC hash.
         val params = parseInitData(dto.initData)
         val receivedHash = params["hash"] ?: throw BadCredentialsException("Missing hash in initData")
 

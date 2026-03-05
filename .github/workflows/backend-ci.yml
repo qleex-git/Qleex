@@ -73,6 +73,18 @@ jobs:
           fi
           exit $FOUND
 
+      - name: Guard against sensitive data in logs
+        run: |
+          FOUND=0
+          # Never log raw initData, hash, or Authorization header
+          if grep -rn --include='*.kt' --exclude-dir=build --exclude-dir=.gradle \
+             'log\.' src/main/kotlin/ | \
+             grep -E 'initData|receivedHash'; then
+            echo "::error::Found initData or receivedHash in a log statement — SECURITY VIOLATION"
+            FOUND=1
+          fi
+          exit $FOUND
+
       - name: Setup JDK 23
         uses: actions/setup-java@v4
         with:
