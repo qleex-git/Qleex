@@ -14,6 +14,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun countBySalonId(salonId: UUID): Int
     fun findBySlug(slug: String): MasterProfile?
     fun existsBySlug(slug: String): Boolean
+    fun findAllByUserIdIn(userIds: Collection<UUID>): List<MasterProfile>
 
     @Query(
         value = """

@@ -1,12 +1,16 @@
 package com.qleex.admin
 
+import com.qleex.admin.dto.AdminUserDto
+import com.qleex.admin.dto.AdminUserDtoAssembler
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.security.JwtAuthFilter
@@ -46,6 +50,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var bookingRepository: BookingRepository
     @MockitoBean lateinit var auditRepository: AuditRepository
     @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
+    @MockitoBean lateinit var assembler: AdminUserDtoAssembler
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -106,16 +111,30 @@ class AdminControllerTest {
     // --- Users ---
 
     @Test
-    fun `GET users returns list`() {
+    fun `GET users returns list via assembler`() {
         val user = sampleUser()
         whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(listOf(user)))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
+        whenever(assembler.assemble(listOf(user))).thenReturn(listOf(
+            AdminUserDto.from(user, listOf(sampleIdentity(user))),
+        ))
 
         mockMvc.perform(get("/api/v1/admin/users"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].id").value(userId.toString()))
             .andExpect(jsonPath("$.data[0].role").value("CLIENT"))
             .andExpect(jsonPath("$.data[0].identifiers[0].value").value("+79991234567"))
+    }
+
+    @Test
+    fun `GET users with negative page returns 400`() {
+        mockMvc.perform(get("/api/v1/admin/users").param("page", "-1"))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `GET users with zero size returns 400`() {
+        mockMvc.perform(get("/api/v1/admin/users").param("size", "0"))
+            .andExpect(status().isBadRequest)
     }
 
     @Test
@@ -226,5 +245,85 @@ class AdminControllerTest {
         mockMvc.perform(get("/api/v1/admin/audit").param("page", "0").param("size", "50"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].action").value("LOGIN"))
+    }
+
+    // --- Portfolio ---
+
+    private fun samplePhoto(): MasterPortfolioPhoto {
+        val master = MasterProfile(user = testUser(role = Role.MASTER), displayName = "Мастер Анна", city = "Moscow")
+        setId(master, UUID.fromString("00000000-0000-0000-0000-000000000010"))
+        val photo = MasterPortfolioPhoto(
+            master = master,
+            url = "https://cdn.qleex.com/photo1.jpg",
+            thumbnailUrl = "https://cdn.qleex.com/photo1_thumb.jpg",
+        )
+        setId(photo, UUID.fromString("00000000-0000-0000-0000-000000000050"))
+        return photo
+    }
+
+    @Test
+    fun `GET portfolio returns paginated list with master info`() {
+        whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
+            .thenReturn(PageImpl(listOf(samplePhoto())))
+
+        mockMvc.perform(get("/api/v1/admin/portfolio"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].url").value("https://cdn.qleex.com/photo1.jpg"))
+            .andExpect(jsonPath("$.data[0].masterDisplayName").value("Мастер Анна"))
+            .andExpect(jsonPath("$.data[0].moderationStatus").value("APPROVED"))
+    }
+
+    @Test
+    fun `GET portfolio with status filter returns filtered list`() {
+        whenever(portfolioPhotoRepository.findAllWithMasterByModerationStatus(eq(ModerationStatus.APPROVED), any<Pageable>()))
+            .thenReturn(PageImpl(listOf(samplePhoto())))
+
+        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "APPROVED"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].moderationStatus").value("APPROVED"))
+    }
+
+    @Test
+    fun `GET portfolio empty page returns empty list`() {
+        whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
+            .thenReturn(PageImpl(emptyList()))
+
+        mockMvc.perform(get("/api/v1/admin/portfolio"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+            .andExpect(jsonPath("$.data").isEmpty)
+    }
+
+    @Test
+    fun `GET portfolio with invalid status returns 400`() {
+        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "BAD"))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `PATCH moderate photo changes status`() {
+        val photo = samplePhoto()
+        whenever(portfolioPhotoRepository.findById(photo.id!!)).thenReturn(Optional.of(photo))
+        whenever(portfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer { it.arguments[0] }
+
+        mockMvc.perform(patch("/api/v1/admin/portfolio/${photo.id}/moderate").param("status", "REJECTED"))
+            .andExpect(status().isOk)
+
+        verify(portfolioPhotoRepository).save(argThat<MasterPortfolioPhoto> { moderationStatus == ModerationStatus.REJECTED })
+    }
+
+    @Test
+    fun `PATCH moderate photo with invalid status returns 400`() {
+        mockMvc.perform(patch("/api/v1/admin/portfolio/${UUID.randomUUID()}/moderate").param("status", "BAD"))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `PATCH moderate photo not found returns 404`() {
+        val unknownId = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        whenever(portfolioPhotoRepository.findById(unknownId)).thenReturn(Optional.empty())
+
+        mockMvc.perform(patch("/api/v1/admin/portfolio/$unknownId/moderate").param("status", "REJECTED"))
+            .andExpect(status().isNotFound)
     }
 }

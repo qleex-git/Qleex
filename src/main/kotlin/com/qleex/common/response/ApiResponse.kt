@@ -1,6 +1,6 @@
 package com.qleex.common.response
 
-data class ApiResponse<T>(
+data class ApiResponse<out T>(
     val success: Boolean,
     val data: T? = null,
     val message: String? = null,

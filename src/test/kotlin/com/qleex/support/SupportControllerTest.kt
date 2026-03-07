@@ -1,5 +1,6 @@
 package com.qleex.support
 
+import com.qleex.admin.dto.AdminUserDtoAssembler
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.entity.MasterProfile
@@ -20,7 +21,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
-import org.springframework.data.domain.Sort
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -37,6 +37,7 @@ class SupportControllerTest {
     @MockitoBean lateinit var bookingRepository: BookingRepository
     @MockitoBean lateinit var userRepository: UserRepository
     @MockitoBean lateinit var identityRepository: UserAuthIdentityRepository
+    @MockitoBean lateinit var assembler: AdminUserDtoAssembler
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -75,12 +76,14 @@ class SupportControllerTest {
     }
 
     @Test
-    fun `GET users without query returns all users`() {
+    fun `GET users without query returns paginated users`() {
         val user = testUser(id = userId)
-        whenever(userRepository.findAll(any<Sort>())).thenReturn(listOf(user))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(listOf(user)))
+        whenever(assembler.assemble(listOf(user))).thenReturn(listOf(
+            com.qleex.admin.dto.AdminUserDto.from(user, emptyList()),
+        ))
 
-        mockMvc.perform(get("/api/v1/support/users"))
+        mockMvc.perform(get("/api/v1/support/users").param("page", "1").param("size", "10"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].id").value(userId.toString()))
     }
@@ -92,13 +95,39 @@ class SupportControllerTest {
             user = user, provider = AuthProvider.PHONE,
             providerUserId = "+79991234567", verified = true,
         )
-        whenever(identityRepository.findAllByProviderUserIdContainingIgnoreCase("7999"))
+        whenever(identityRepository.findTop200ByProviderUserIdContainingIgnoreCaseOrderByCreatedAtDesc("7999"))
             .thenReturn(listOf(identity))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(identity))
+        whenever(assembler.assemble(listOf(user))).thenReturn(listOf(
+            com.qleex.admin.dto.AdminUserDto.from(user, listOf(identity)),
+        ))
 
         mockMvc.perform(get("/api/v1/support/users").param("q", "7999"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].identifiers[0].value").value("+79991234567"))
+    }
+
+    @Test
+    fun `GET users with negative page returns 400`() {
+        mockMvc.perform(get("/api/v1/support/users").param("page", "-1"))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("page must be >= 0, size must be >= 1"))
+    }
+
+    @Test
+    fun `GET users with zero size returns 400`() {
+        mockMvc.perform(get("/api/v1/support/users").param("size", "0"))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `GET users with large size is capped to 100`() {
+        whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(emptyList()))
+        whenever(assembler.assemble(emptyList())).thenReturn(emptyList())
+
+        mockMvc.perform(get("/api/v1/support/users").param("size", "999"))
+            .andExpect(status().isOk)
+
+        verify(userRepository).findAll(argThat<Pageable> { pageSize == 100 })
     }
 
     @Test

@@ -14,4 +14,6 @@ interface UserAuthIdentityRepository : JpaRepository<UserAuthIdentity, UUID> {
     fun findAllByUserId(userId: UUID): List<UserAuthIdentity>
     fun deleteAllByUserId(userId: UUID)
     fun findAllByProviderUserIdContainingIgnoreCase(q: String): List<UserAuthIdentity>
+    fun findAllByUserIdIn(userIds: Collection<UUID>): List<UserAuthIdentity>
+    fun findTop200ByProviderUserIdContainingIgnoreCaseOrderByCreatedAtDesc(q: String): List<UserAuthIdentity>
 }

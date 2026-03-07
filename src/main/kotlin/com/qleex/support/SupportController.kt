@@ -1,6 +1,7 @@
 package com.qleex.support
 
 import com.qleex.admin.dto.AdminUserDto
+import com.qleex.admin.dto.AdminUserDtoAssembler
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.response.ApiResponse
@@ -17,6 +18,7 @@ class SupportController(
     private val bookingRepository: BookingRepository,
     private val userRepository: UserRepository,
     private val identityRepository: UserAuthIdentityRepository,
+    private val assembler: AdminUserDtoAssembler,
 ) {
 
     @GetMapping("/bookings")
@@ -34,20 +36,25 @@ class SupportController(
     @GetMapping("/users")
     fun searchUsers(
         @RequestParam(required = false) q: String?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
-        val users = if (q.isNullOrBlank()) {
-            userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
-                .map { user ->
-                    AdminUserDto.from(user, identityRepository.findAllByUserId(user.id!!))
-                }
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+
+        val dtos = if (q.isNullOrBlank()) {
+            val usersPage = userRepository.findAll(
+                PageRequest.of(page, cappedSize, Sort.by(Sort.Direction.DESC, "createdAt")),
+            )
+            assembler.assemble(usersPage.content)
         } else {
-            identityRepository.findAllByProviderUserIdContainingIgnoreCase(q)
-                .map { identity ->
-                    AdminUserDto.from(identity.user, identityRepository.findAllByUserId(identity.user.id!!))
-                }
-                .distinctBy { it.id }
+            val identities = identityRepository
+                .findTop200ByProviderUserIdContainingIgnoreCaseOrderByCreatedAtDesc(q)
+            val distinctUsers = identities.map { it.user }.distinctBy { it.id }
+            assembler.assemble(distinctUsers)
         }
-        return ResponseEntity.ok(ApiResponse.success(users))
+        return ResponseEntity.ok(ApiResponse.success(dtos))
     }
 
     @GetMapping("/tickets")

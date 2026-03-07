@@ -31,6 +31,7 @@ class AdminController(
     private val bookingRepository: BookingRepository,
     private val auditRepository: AuditRepository,
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
+    private val assembler: AdminUserDtoAssembler,
 ) {
 
     @GetMapping("/stats")
@@ -49,15 +50,13 @@ class AdminController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
-        val users = userRepository
-            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
-            .map { user ->
-                val identities = identityRepository.findAllByUserId(user.id!!)
-                val master = masterRepository.findByUserId(user.id!!)
-                AdminUserDto.from(user, identities, master)
-            }
-            .toList()
-        return ResponseEntity.ok(ApiResponse.success(users))
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        val usersPage = userRepository.findAll(
+            PageRequest.of(page, cappedSize, Sort.by(Sort.Direction.DESC, "createdAt")),
+        )
+        return ResponseEntity.ok(ApiResponse.success(assembler.assemble(usersPage.content)))
     }
 
     @GetMapping("/users/{id}")
@@ -137,6 +136,25 @@ class AdminController(
         master.updatedAt = java.time.Instant.now()
         masterRepository.save(master)
         return ResponseEntity.ok(ApiResponse.success(FeaturedMasterDto(masterId, master.isFeatured)))
+    }
+
+    @GetMapping("/portfolio")
+    fun listPortfolio(
+        @RequestParam(required = false) status: ModerationStatus?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<AdminPortfolioPhotoDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        val pageable = PageRequest.of(page, cappedSize)
+        val photosPage = if (status != null) {
+            portfolioPhotoRepository.findAllWithMasterByModerationStatus(status, pageable)
+        } else {
+            portfolioPhotoRepository.findAllWithMaster(pageable)
+        }
+        val dtos = photosPage.content.map { AdminPortfolioPhotoDto.from(it) }
+        return ResponseEntity.ok(ApiResponse.success(dtos))
     }
 
     @PatchMapping("/portfolio/{photoId}/moderate")
