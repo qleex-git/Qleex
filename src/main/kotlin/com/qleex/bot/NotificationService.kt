@@ -6,6 +6,8 @@ import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -15,14 +17,20 @@ class NotificationService(
     @Qualifier("masterBotClient") private val masterBot: TelegramBotClient,
 ) {
     private val log = LoggerFactory.getLogger(NotificationService::class.java)
-    private val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneOffset.UTC)
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+
+    private fun resolveZoneOrUtc(timezone: String): ZoneId =
+        try { ZoneId.of(timezone) } catch (_: Exception) { ZoneOffset.UTC }
+
+    private fun formatDateTime(instant: Instant, timezone: String): String =
+        dateTimeFormatter.withZone(resolveZoneOrUtc(timezone)).format(instant)
 
     fun notifyMasterNewBooking(data: BookingNotificationData) {
         val text = """
             <b>Новая запись!</b>
 
             Услуга: ${data.serviceName}
-            Время: ${dateFormatter.format(data.startsAt)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
 
             Подтвердите или отмените запись в приложении.
         """.trimIndent()
@@ -36,7 +44,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${dateFormatter.format(data.startsAt)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
 
             Ждём вас!
         """.trimIndent()
@@ -55,7 +63,7 @@ class NotificationService(
                     <b>Запись отменена клиентом.</b>
 
                     Услуга: ${data.serviceName}
-                    Время: ${dateFormatter.format(data.startsAt)}$reason$lateLabel
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}$reason$lateLabel
                 """.trimIndent()
                 sendToMaster(masterChatId, text)
             }
@@ -66,7 +74,7 @@ class NotificationService(
 
                     Мастер: ${data.masterDisplayName}
                     Услуга: ${data.serviceName}
-                    Время: ${dateFormatter.format(data.startsAt)}$reason
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}$reason
                 """.trimIndent()
                 sendToClient(clientChatId, text)
             }
@@ -74,7 +82,7 @@ class NotificationService(
                 data.clientChatId?.let { chatId ->
                     sendToClient(
                         chatId,
-                        "Ваша запись на ${dateFormatter.format(data.startsAt)} была отменена системой."
+                        "Ваша запись на ${formatDateTime(data.startsAt, data.masterTimezone)} была отменена системой."
                     )
                 }
             }
@@ -88,7 +96,7 @@ class NotificationService(
             <b>Неявка клиента</b>
 
             Услуга: ${data.serviceName}
-            Время: ${dateFormatter.format(data.startsAt)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
 
             Запись автоматически отмечена как неявка.
         """.trimIndent()
@@ -103,7 +111,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${dateFormatter.format(data.startsAt)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
         """.trimIndent()
 
         sendToClient(data.clientChatId, text)

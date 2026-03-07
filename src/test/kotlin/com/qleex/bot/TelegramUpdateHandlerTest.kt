@@ -1,6 +1,7 @@
 package com.qleex.bot
 
 import com.qleex.auth.AccountContext
+import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.bot.dto.TelegramChat
 import com.qleex.bot.dto.TelegramMessage
 import com.qleex.bot.dto.TelegramUpdate
@@ -304,6 +305,56 @@ class TelegramUpdateHandlerTest {
         handler.handle(update("/start"))
 
         verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), any(), eq("Открыть Qleex"), eq(miniAppUrl))
+    }
+
+    // --- Token validation (S5) ---
+
+    @Test
+    fun `start with invalid login_ token format is silently ignored`() {
+        handler.handle(update("/start login_ZZZZ"))
+
+        verifyNoInteractions(telegramBotClient, userRepository, userAuthIdentityRepository, telegramLinkTokenRepository)
+    }
+
+    @Test
+    fun `start with oversized login_ token is silently ignored`() {
+        val oversized = "a".repeat(64)
+        handler.handle(update("/start login_$oversized"))
+
+        verifyNoInteractions(telegramBotClient, userRepository, userAuthIdentityRepository, telegramLinkTokenRepository)
+    }
+
+    @Test
+    fun `start with empty link_ token is silently ignored`() {
+        handler.handle(update("/start link_"))
+
+        verifyNoInteractions(telegramBotClient, userRepository, userAuthIdentityRepository, telegramLinkTokenRepository)
+    }
+
+    @Test
+    fun `start with link_ token containing whitespace is silently ignored`() {
+        handler.handle(update("/start link_abc def"))
+
+        verifyNoInteractions(telegramBotClient, userRepository, userAuthIdentityRepository, telegramLinkTokenRepository)
+    }
+
+    @Test
+    fun `start with valid 32-char hex login_ token proceeds to login flow`() {
+        val loginService = mock<TelegramLoginService>()
+        val handlerWithLogin = TelegramUpdateHandler(
+            botContext = BotContext.CLIENT,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = miniAppUrl,
+            telegramLoginService = loginService,
+        )
+        val validToken = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+
+        handlerWithLogin.handle(update("/start login_$validToken"))
+
+        verify(loginService).handleBotCallback(validToken, 12345L, 99999L)
     }
 
     @Test

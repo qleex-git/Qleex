@@ -21,6 +21,14 @@ class TelegramUpdateHandler(
     private val miniAppUrl: String,
     private val telegramLoginService: TelegramLoginService?,
 ) {
+    companion object {
+        // login_ tokens: UUID.randomUUID().toString().replace("-", "") = 32 lowercase hex chars.
+        // Intentionally lowercase-only — generation always produces lowercase.
+        private val LOGIN_TOKEN_REGEX = Regex("^[0-9a-f]{32}$")
+        // link_ tokens: safe charset, reasonable length
+        private val LINK_TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,100}$")
+    }
+
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)
 
     @Transactional
@@ -30,6 +38,9 @@ class TelegramUpdateHandler(
         val chatId = message.chat.id
         val telegramUserId = message.from?.id ?: return
 
+        // Only /start is command-handled — Telegram standard deep-link entry point.
+        // All auth flows (login_, link_) use /start params.
+        // Other messages/commands are intentionally ignored unless explicitly added.
         when {
             text.startsWith("/start") -> handleStart(text, chatId, telegramUserId)
         }
@@ -40,6 +51,10 @@ class TelegramUpdateHandler(
 
         if (param.startsWith("login_")) {
             val token = param.removePrefix("login_")
+            if (!LOGIN_TOKEN_REGEX.matches(token)) {
+                log.debug("Invalid login_ token format from chatId={}", chatId)
+                return
+            }
             if (telegramLoginService != null) {
                 telegramLoginService.handleBotCallback(token, chatId, telegramUserId)
             } else {
@@ -49,11 +64,18 @@ class TelegramUpdateHandler(
         }
 
         if (param.startsWith("link_")) {
-            handleLinkToken(param.removePrefix("link_"), chatId)
+            val token = param.removePrefix("link_")
+            if (!LINK_TOKEN_REGEX.matches(token)) {
+                log.debug("Invalid link_ token format from chatId={}", chatId)
+                return
+            }
+            handleLinkToken(token, chatId)
             return
         }
 
-        // Auto-link if user already has a Telegram auth identity for this bot context
+        // Auto-link: if user previously authenticated via Telegram for this bot context,
+        // bind their current chat to receive notifications without requiring a link token.
+        // BotContext-scoped: no cross-context linking between CLIENT and MASTER.
         val identity = userAuthIdentityRepository
             .findByProviderAndProviderUserIdAndAccountContext(
                 AuthProvider.TELEGRAM, telegramUserId.toString(), botContext.toAccountContext()

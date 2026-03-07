@@ -20,6 +20,7 @@ data class BookingNotificationData(
     val cancelReason: String? = null,
     @JsonProperty("lateCancellation")
     val isLateCancellation: Boolean = false,
+    val masterTimezone: String = "UTC",
 )
 
 /**
@@ -35,4 +36,5 @@ fun Booking.toNotificationData() = BookingNotificationData(
     cancelledBy        = cancelledBy,
     cancelReason       = cancelReason,
     isLateCancellation = isLateCancellation,
+    masterTimezone     = master.timezone,
 )

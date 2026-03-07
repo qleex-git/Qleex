@@ -57,4 +57,9 @@ class TelegramBotClientTest {
             client.setChatMenuButton(123L, "https://qleex.com", "  ")
         }
     }
+
+    @Test
+    fun `MAX_MESSAGE_LENGTH is 4096`() {
+        assertEquals(4096, TelegramBotClient.MAX_MESSAGE_LENGTH)
+    }
 }

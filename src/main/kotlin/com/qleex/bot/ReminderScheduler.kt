@@ -19,6 +19,10 @@ class ReminderScheduler(
     private val log = LoggerFactory.getLogger(ReminderScheduler::class.java)
     private val activeStatuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
 
+    // Idempotent: source of truth is persisted reminder*SentAt timestamp.
+    // Query selects only bookings with NULL reminder*SentAt.
+    // Window ±5min around target ensures delivery despite scheduler jitter.
+
     // Runs every 5 minutes; window ±5 min around the 24h mark
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-24h-delay:300000}")
     @Transactional

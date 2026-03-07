@@ -7,6 +7,10 @@ import org.springframework.web.client.RestClient
 class TelegramBotClient(
     private val botToken: String,
 ) {
+    companion object {
+        const val MAX_MESSAGE_LENGTH = 4096
+    }
+
     private val log = LoggerFactory.getLogger(TelegramBotClient::class.java)
 
     val isConfigured: Boolean get() = botToken.isNotBlank()
@@ -17,12 +21,18 @@ class TelegramBotClient(
             .build()
     }
 
+    private fun truncateMessage(text: String): String {
+        if (text.length <= MAX_MESSAGE_LENGTH) return text
+        log.debug("Truncating message from {} to {} chars", text.length, MAX_MESSAGE_LENGTH)
+        return text.take(MAX_MESSAGE_LENGTH)
+    }
+
     fun sendMessage(chatId: Long, text: String) {
         if (!isConfigured) return
         try {
             client.post()
                 .uri("/sendMessage")
-                .body(mapOf("chat_id" to chatId, "text" to text, "parse_mode" to "HTML"))
+                .body(mapOf("chat_id" to chatId, "text" to truncateMessage(text), "parse_mode" to "HTML"))
                 .retrieve()
                 .toBodilessEntity()
         } catch (ex: Exception) {
@@ -35,7 +45,7 @@ class TelegramBotClient(
         try {
             val body = mapOf(
                 "chat_id" to chatId,
-                "text" to text,
+                "text" to truncateMessage(text),
                 "parse_mode" to "HTML",
                 "reply_markup" to mapOf(
                     "inline_keyboard" to listOf(

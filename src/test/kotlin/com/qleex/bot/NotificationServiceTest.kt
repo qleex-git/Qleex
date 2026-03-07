@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -27,6 +28,7 @@ class NotificationServiceTest {
         cancelledBy: CancelledBy? = null,
         cancelReason: String? = null,
         isLateCancellation: Boolean = false,
+        masterTimezone: String = "UTC",
     ) = BookingNotificationData(
         masterChatId = masterChatId,
         clientChatId = clientChatId,
@@ -36,6 +38,7 @@ class NotificationServiceTest {
         cancelledBy = cancelledBy,
         cancelReason = cancelReason,
         isLateCancellation = isLateCancellation,
+        masterTimezone = masterTimezone,
     )
 
     @BeforeEach
@@ -223,5 +226,41 @@ class NotificationServiceTest {
 
         verify(masterBot).sendMessage(eq(100L), any())
         verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    // --- Timezone-aware formatting (S6) ---
+
+    @Test
+    fun `notifyMasterNewBooking formats time in master timezone`() {
+        // startsAt = 2025-06-02T10:00:00Z, Moscow = UTC+3 → 13:00
+        notificationService.notifyMasterNewBooking(data(masterTimezone = "Europe/Moscow"))
+
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("13:00") })
+    }
+
+    @Test
+    fun `notifyReminder formats time in master timezone`() {
+        notificationService.notifyReminder(data(masterTimezone = "Europe/Moscow"), 1)
+
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("13:00") })
+    }
+
+    @Test
+    fun `notification with invalid timezone falls back to UTC`() {
+        notificationService.notifyMasterNewBooking(data(masterTimezone = "Invalid/Zone"))
+
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("10:00") })
+    }
+
+    @Test
+    fun `BookingNotificationData defaults masterTimezone to UTC`() {
+        val defaultData = BookingNotificationData(
+            masterChatId = 100L,
+            clientChatId = 200L,
+            masterDisplayName = "Test",
+            serviceName = "Test",
+            startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+        )
+        assertEquals("UTC", defaultData.masterTimezone)
     }
 }
