@@ -57,6 +57,11 @@ class OutboxProcessor(
                 outboxRepository.save(event)
                 meterRegistry.counter("outbox.processed").increment()
             } catch (e: Exception) {
+                // Retry semantics: on handler exception, processedAt stays NULL →
+                // event re-fetched on next cycle (every ${app.scheduling.outbox-delay:5000}ms).
+                // No max-retry or backoff — acceptable for current volume.
+                // Permanently failing events act as poison messages and retry indefinitely;
+                // monitor outbox.failed metric to detect accumulation.
                 log.error("Failed to process outbox event {}: {}", event.id, e.message)
                 meterRegistry.counter("outbox.failed").increment()
             }

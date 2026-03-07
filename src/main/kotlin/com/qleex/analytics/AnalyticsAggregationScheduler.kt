@@ -9,6 +9,7 @@ import jakarta.persistence.EntityManager
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -19,6 +20,7 @@ class AnalyticsAggregationScheduler(
     private val hourlyBookingStatRepository: HourlyBookingStatRepository,
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val em: EntityManager,
+    private val objectMapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -38,14 +40,14 @@ class AnalyticsAggregationScheduler(
         stat.newUsers = queryInt("SELECT COUNT(*) FROM users WHERE created_at >= ?1 AND created_at < ?2", dayStart, dayEnd)
         stat.activeUsers = analyticsEventRepository.countDistinctActiveUsers(dayStart, dayEnd).toInt()
 
-        @Suppress("UNCHECKED_CAST")
-        val providerRaw = em.createNativeQuery("""
+        val providerRaw = em.nativeQueryRows("""
             SELECT provider, COUNT(DISTINCT user_id) FROM user_auth_identities
             WHERE created_at >= ?1 AND created_at < ?2 GROUP BY provider
-        """).setParameter(1, dayStart).setParameter(2, dayEnd)
-            .resultList as List<Array<Any>>
+        """, dayStart, dayEnd)
         stat.usersByProvider = if (providerRaw.isNotEmpty()) {
-            providerRaw.joinToString(",", "{", "}") { "\"${it[0]}\":${(it[1] as Number).toLong()}" }
+            objectMapper.writeValueAsString(
+                providerRaw.associate { (it[0] as String) to (it[1] as Number).toLong() }
+            )
         } else null
 
         stat.bookingsCreated = queryInt("SELECT COUNT(*) FROM bookings WHERE created_at >= ?1 AND created_at < ?2", dayStart, dayEnd)
@@ -81,13 +83,11 @@ class AnalyticsAggregationScheduler(
         dailyStatRepository.save(stat)
 
         // Hourly booking stats
-        @Suppress("UNCHECKED_CAST")
-        val hourlyRaw = em.createNativeQuery("""
+        val hourlyRaw = em.nativeQueryRows("""
             SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC')::int AS h, COUNT(*)
             FROM bookings WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY h
-        """).setParameter(1, dayStart).setParameter(2, dayEnd)
-            .resultList as List<Array<Any>>
+        """, dayStart, dayEnd)
 
         hourlyRaw.forEach { row ->
             val hour = (row[0] as Number).toInt()

@@ -115,4 +115,71 @@ class AnalyticsEventServiceTest {
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> { isEmpty() })
     }
+
+    @Test
+    fun `trackEvents strips PII keys from properties`() {
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                properties = mapOf("email" to "a@b.com", "page" to "home"),
+            ),
+        )
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties!!
+            !props.contains("a@b.com") && props.contains("home")
+        })
+    }
+
+    @Test
+    fun `trackEvents strips PII keys case-insensitively`() {
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                properties = mapOf("Email" to "x@y", "PASSWORD" to "123", "action" to "click"),
+            ),
+        )
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties!!
+            !props.contains("x@y") && !props.contains("123") && props.contains("click")
+        })
+    }
+
+    @Test
+    fun `trackEvents passes non-PII properties unchanged`() {
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                properties = mapOf("page" to "home", "action" to "click"),
+            ),
+        )
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties!!
+            props.contains("home") && props.contains("click")
+        })
+    }
+
+    @Test
+    fun `trackEvents saves null properties when all keys are PII`() {
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                properties = mapOf("email" to "a@b", "phone" to "123"),
+            ),
+        )
+
+        service.trackEvents(events, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            first().properties == null
+        })
+    }
 }

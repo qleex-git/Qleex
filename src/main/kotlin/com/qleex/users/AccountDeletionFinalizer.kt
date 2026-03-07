@@ -8,7 +8,10 @@ import org.springframework.stereotype.Component
 class AccountDeletionFinalizer(private val svc: AccountDeletionService) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // TODO: ShedLock при горизонтальном масштабировании
+    // TODO: ShedLock при горизонтальном масштабировании.
+    // Risk: concurrent runs on multiple instances may duplicate deletion processing.
+    // Mitigation: finalizeExpiredDeletions() is idempotent (status check before acting),
+    // but wastes resources and logs noise. Add ShedLock before scaling to 2+ instances.
     @Scheduled(cron = "\${app.scheduling.deletion-finalize-cron:0 0 3 * * *}")
     fun run() {
         log.info("Account deletion finalization started")

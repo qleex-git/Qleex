@@ -19,6 +19,10 @@ class AnalyticsService(
     fun getOverview(from: LocalDate, to: LocalDate): OverviewDto {
         val fromInstant = from.atStartOfDay().toInstant(ZoneOffset.UTC)
         val toInstant = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+        // Period comparison: current window [from..to) vs previous window [from-N..from)
+        // where N = number of days in current period (exclusive end: to+1 day at midnight).
+        // Same-length windows ensure delta percentages are comparable (e.g. 7d vs prior 7d).
+        // coerceAtLeast(1) prevents zero-length period when from == to (same-day query).
         val periodDays = java.time.temporal.ChronoUnit.DAYS.between(from, to).coerceAtLeast(1)
         val prevFrom = from.minusDays(periodDays)
         val prevFromInstant = prevFrom.atStartOfDay().toInstant(ZoneOffset.UTC)
@@ -80,44 +84,38 @@ class AnalyticsService(
         val wau = analyticsEventRepository.countDistinctActiveUsers(now.minusSeconds(604800), now)
         val mau = analyticsEventRepository.countDistinctActiveUsers(now.minusSeconds(2592000), now)
 
-        @Suppress("UNCHECKED_CAST")
-        val newUsersRaw = em.createNativeQuery("""
+        val newUsersRaw = em.nativeQueryRows("""
             SELECT DATE(created_at) AS d, COUNT(*) AS c
             FROM users
             WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY DATE(created_at) ORDER BY d
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val newUsersTimeline = newUsersRaw.map {
             TimelinePoint(date = (it[0] as LocalDate), value = (it[1] as Number).toLong())
         }
 
-        @Suppress("UNCHECKED_CAST")
-        val activeRaw = em.createNativeQuery("""
+        val activeRaw = em.nativeQueryRows("""
             SELECT DATE(created_at) AS d, COUNT(DISTINCT user_id) AS c
             FROM analytics_events
             WHERE user_id IS NOT NULL AND created_at >= ?1 AND created_at < ?2
             GROUP BY DATE(created_at) ORDER BY d
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val activeUsersTimeline = activeRaw.map {
             TimelinePoint(date = (it[0] as LocalDate), value = (it[1] as Number).toLong())
         }
 
-        @Suppress("UNCHECKED_CAST")
-        val providerRaw = em.createNativeQuery("""
+        val providerRaw = em.nativeQueryRows("""
             SELECT provider, COUNT(DISTINCT user_id)
             FROM user_auth_identities GROUP BY provider
-        """).resultList as List<Array<Any>>
+        """)
 
         val usersByProvider = providerRaw.associate { it[0] as String to (it[1] as Number).toLong() }
 
-        @Suppress("UNCHECKED_CAST")
-        val roleRaw = em.createNativeQuery("""
+        val roleRaw = em.nativeQueryRows("""
             SELECT role, COUNT(*) FROM users GROUP BY role
-        """).resultList as List<Array<Any>>
+        """)
 
         val usersByRole = roleRaw.associate { it[0] as String to (it[1] as Number).toLong() }
 
@@ -137,13 +135,11 @@ class AnalyticsService(
         val fromInstant = from.atStartOfDay().toInstant(ZoneOffset.UTC)
         val toInstant = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
 
-        @Suppress("UNCHECKED_CAST")
-        val statusRaw = em.createNativeQuery("""
+        val statusRaw = em.nativeQueryRows("""
             SELECT status, COUNT(*) FROM bookings
             WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY status
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val statusBreakdown = statusRaw.associate { it[0] as String to (it[1] as Number).toLong() }
         val total = statusBreakdown.values.sum().coerceAtLeast(1)
@@ -151,8 +147,7 @@ class AnalyticsService(
         val cancelled = statusBreakdown.getOrDefault("CANCELLED", 0L)
         val noShow = statusBreakdown.getOrDefault("NO_SHOW", 0L)
 
-        @Suppress("UNCHECKED_CAST")
-        val timelineRaw = em.createNativeQuery("""
+        val timelineRaw = em.nativeQueryRows("""
             SELECT DATE(created_at) AS d,
                    COUNT(*) AS created,
                    COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed,
@@ -160,8 +155,7 @@ class AnalyticsService(
             FROM bookings
             WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY DATE(created_at) ORDER BY d
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val timeline = timelineRaw.map {
             BookingTimelinePoint(
@@ -184,23 +178,19 @@ class AnalyticsService(
               AND created_at >= ?1 AND created_at < ?2
         """.trimIndent(), fromInstant, toInstant)
 
-        @Suppress("UNCHECKED_CAST")
-        val hoursRaw = em.createNativeQuery("""
+        val hoursRaw = em.nativeQueryRows("""
             SELECT EXTRACT(HOUR FROM starts_at AT TIME ZONE 'UTC')::int AS h, COUNT(*) AS c
             FROM bookings WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY h ORDER BY h
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val peakHours = hoursRaw.map { HourCount(hour = (it[0] as Number).toInt(), count = (it[1] as Number).toLong()) }
 
-        @Suppress("UNCHECKED_CAST")
-        val daysRaw = em.createNativeQuery("""
+        val daysRaw = em.nativeQueryRows("""
             SELECT TRIM(TO_CHAR(starts_at, 'DAY')) AS d, COUNT(*) AS c
             FROM bookings WHERE created_at >= ?1 AND created_at < ?2
             GROUP BY d ORDER BY c DESC
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any>>
+        """, fromInstant, toInstant)
 
         val peakDays = daysRaw.map { DayCount(day = it[0] as String, count = (it[1] as Number).toLong()) }
 
@@ -235,8 +225,7 @@ class AnalyticsService(
             ) sub
         """.trimIndent(), fromInstant, toInstant) ?: 0.0
 
-        @Suppress("UNCHECKED_CAST")
-        val topRaw = em.createNativeQuery("""
+        val topRaw = em.nativeQueryNullableRows("""
             SELECT mp.display_name, mp.city,
                    COUNT(b.id) AS total,
                    COUNT(b.id) FILTER (WHERE b.status = 'COMPLETED') AS completed,
@@ -249,8 +238,7 @@ class AnalyticsService(
             GROUP BY mp.id, mp.display_name, mp.city
             ORDER BY total DESC
             LIMIT 20
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any?>>
+        """, fromInstant, toInstant)
 
         val topMasters = topRaw.map { row ->
             val totalB = (row[2] as Number).toLong()
@@ -285,14 +273,12 @@ class AnalyticsService(
             "booking_success",
         )
 
-        @Suppress("UNCHECKED_CAST")
-        val raw = em.createNativeQuery("""
+        val raw = em.nativeQueryRowsWithParams("""
             SELECT event_name, COUNT(DISTINCT session_id)
             FROM analytics_events
             WHERE event_name IN (?1) AND created_at >= ?2 AND created_at < ?3
             GROUP BY event_name
-        """).setParameter(1, funnelEvents).setParameter(2, fromInstant).setParameter(3, toInstant)
-            .resultList as List<Array<Any>>
+        """, mapOf(1 to funnelEvents, 2 to fromInstant, 3 to toInstant))
 
         val counts = raw.associate { it[0] as String to (it[1] as Number).toLong() }
         val ordered = funnelEvents.map { it to (counts[it] ?: 0L) }
@@ -315,8 +301,7 @@ class AnalyticsService(
         val fromInstant = from.atStartOfDay().toInstant(ZoneOffset.UTC)
         val toInstant = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
 
-        @Suppress("UNCHECKED_CAST")
-        val raw = em.createNativeQuery("""
+        val raw = em.nativeQueryNullableRows("""
             SELECT ms.name,
                    COUNT(b.id) AS total,
                    COUNT(b.id) FILTER (WHERE b.status = 'COMPLETED') AS completed,
@@ -328,8 +313,7 @@ class AnalyticsService(
             GROUP BY ms.id, ms.name
             ORDER BY total DESC
             LIMIT 20
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any?>>
+        """, fromInstant, toInstant)
 
         val topServices = raw.map { row ->
             ServiceRankingDto(
@@ -385,14 +369,12 @@ class AnalyticsService(
             "SELECT COUNT(*) FROM analytics_events WHERE created_at >= ?1", fiveMinAgo,
         )
 
-        @Suppress("UNCHECKED_CAST")
-        val topEventsRaw = em.createNativeQuery("""
+        val topEventsRaw = em.nativeQueryRows("""
             SELECT event_name, COUNT(*) AS c
             FROM analytics_events
             WHERE created_at >= ?1
             GROUP BY event_name ORDER BY c DESC LIMIT 10
-        """).setParameter(1, fiveMinAgo)
-            .resultList as List<Array<Any>>
+        """, fiveMinAgo)
 
         val topEvents = topEventsRaw.map {
             EventCount(eventName = it[0] as String, count = (it[1] as Number).toLong())
@@ -413,8 +395,7 @@ class AnalyticsService(
         val fromInstant = from.atStartOfDay().toInstant(ZoneOffset.UTC)
         val toInstant = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
 
-        @Suppress("UNCHECKED_CAST")
-        val raw = em.createNativeQuery("""
+        val raw = em.nativeQueryNullableRows("""
             WITH cohorts AS (
                 SELECT id AS user_id, DATE_TRUNC('week', created_at)::date AS cohort_week
                 FROM users
@@ -432,8 +413,7 @@ class AnalyticsService(
             LEFT JOIN activity a ON c.user_id = a.user_id
             GROUP BY c.cohort_week, a.activity_week
             ORDER BY c.cohort_week, a.activity_week
-        """).setParameter(1, fromInstant).setParameter(2, toInstant)
-            .resultList as List<Array<Any?>>
+        """, fromInstant, toInstant)
 
         val grouped = raw.groupBy { (it[0] as LocalDate) }
 

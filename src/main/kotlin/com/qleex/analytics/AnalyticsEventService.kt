@@ -3,6 +3,7 @@ package com.qleex.analytics
 import com.qleex.analytics.dto.TrackEventDto
 import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
+import org.slf4j.LoggerFactory
 import tools.jackson.databind.ObjectMapper
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
@@ -14,6 +15,12 @@ class AnalyticsEventService(
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val objectMapper: ObjectMapper,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    // Fire-and-forget: analytics events are best-effort, not transactional.
+    // Failure is silent (no caller notification). Acceptable for analytics.
+    // Audit (AuditService) currently follows the same best-effort async pattern;
+    // if durable audit delivery becomes a requirement, switch to outbox transport.
     @Async
     fun trackEvents(
         events: List<TrackEventDto>,
@@ -26,7 +33,7 @@ class AnalyticsEventService(
                 eventName = dto.eventName,
                 userId = userId,
                 sessionId = dto.sessionId,
-                properties = dto.properties?.let { objectMapper.writeValueAsString(it) },
+                properties = sanitizeProperties(dto.properties)?.let { objectMapper.writeValueAsString(it) },
                 pageUrl = dto.pageUrl,
                 referrer = dto.referrer,
                 deviceType = dto.deviceType,
@@ -37,5 +44,27 @@ class AnalyticsEventService(
             )
         }
         analyticsEventRepository.saveAll(entities)
+    }
+
+    private fun sanitizeProperties(props: Map<String, Any?>?): Map<String, Any?>? {
+        if (props.isNullOrEmpty()) return props
+        val stripped = props.keys.filter { it.lowercase() in PII_KEYS }
+        if (stripped.isEmpty()) return props
+        log.warn("Stripped PII keys from analytics event: {}", stripped)
+        val result = props.filterKeys { it.lowercase() !in PII_KEYS }
+        return result.ifEmpty { null }
+    }
+
+    companion object {
+        private val PII_KEYS = setOf(
+            "email", "mail", "email_address",
+            "phone", "telephone", "tel", "phone_number",
+            "password", "passwd", "secret", "token",
+            "ssn", "passport", "inn",
+            "card_number", "card", "cvv", "cvc",
+            "first_name", "last_name", "surname", "full_name",
+            "firstname", "lastname",
+            "address", "zip", "postal_code",
+        )
     }
 }
