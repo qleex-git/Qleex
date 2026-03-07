@@ -26,10 +26,17 @@ app:
       token: ""
 
 spring:
+  mail:
+    host: ""
   datasource:
     url: jdbc:postgresql://localhost:5433/qleex
     username: qleex
     password: qleex
+
+management:
+  health:
+    mail:
+      enabled: false
 
 sentry:
   dsn: ""
