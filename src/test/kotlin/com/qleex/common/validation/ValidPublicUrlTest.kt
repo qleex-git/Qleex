@@ -145,4 +145,47 @@ class ValidPublicUrlTest {
     fun `IPv6 loopback with port is invalid`() {
         assertFalse(valid("https://[::1]:443/a.png"))
     }
+
+    // --- New strict policy tests ---
+
+    @Test
+    fun `userInfo credential injection is invalid`() {
+        assertFalse(valid("https://user:pass@cdn.qleex.com/a.png"))
+    }
+
+    @Test
+    fun `at-sign domain confusion is invalid`() {
+        // URI.host resolves to evil.com, not cdn.qleex.com
+        assertFalse(valid("https://cdn.qleex.com@evil.com/a.png"))
+    }
+
+    @Test
+    fun `domain ending with allowlisted host is invalid`() {
+        assertFalse(valid("https://cdn.qleex.com.evil.com/a.png"))
+    }
+
+    @Test
+    fun `trailing dot in host is valid after normalisation`() {
+        assertTrue(valid("https://cdn.qleex.com./a.png"))
+    }
+
+    @Test
+    fun `uppercase HTTPS scheme is valid`() {
+        assertTrue(valid("HTTPS://cdn.qleex.com/a.png"))
+    }
+
+    @Test
+    fun `non-standard port 4443 is invalid`() {
+        assertFalse(valid("https://cdn.qleex.com:4443/a.png"))
+    }
+
+    @Test
+    fun `fragment in URL is invalid`() {
+        assertFalse(valid("https://cdn.qleex.com/a.jpg#section"))
+    }
+
+    @Test
+    fun `public IPv4 8 8 8 8 is invalid`() {
+        assertFalse(valid("https://8.8.8.8/a.png"))
+    }
 }

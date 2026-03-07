@@ -21,7 +21,17 @@ object LogSanitizer {
     fun maskOtp(text: String): String =
         OTP_PATTERN.replace(text) { mr -> "${mr.groupValues[1]} ******" }
 
-    // Whitelist for X-Request-Id / correlation ID values.
+    // MDC policy:
+    // - "requestId" — application-level correlation ID, always sanitized.
+    // - Fallback: short UUID if header is blank or strips to empty.
+    // - "requestId" is stable; do not rename it in log pipelines.
+    //
+    // Tracing policy (future):
+    // - When W3C traceparent propagation is added, expose traceId as separate MDC key "traceId".
+    // - "requestId" and "traceId" are independent; do not conflate them.
+    // - Mapping: traceparent.traceId → MDC "traceId", X-Request-Id → MDC "requestId".
+    //
+    // Allowlist for X-Request-Id / correlation ID values.
     // Allows UUID, W3C trace-id (hex + hyphens), and common vendor formats (Datadog, Jaeger).
     // Strips everything else: \r \n \t ANSI ESC unicode — prevents log injection.
     private val SAFE_REQUEST_ID = Regex("""[^A-Za-z0-9._:-]""")

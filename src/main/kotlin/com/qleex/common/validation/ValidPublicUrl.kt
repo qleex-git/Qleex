@@ -6,7 +6,6 @@ import jakarta.validation.ConstraintValidatorContext
 import jakarta.validation.Payload
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
-import java.net.InetAddress
 import java.net.URI
 import kotlin.reflect.KClass
 
@@ -33,53 +32,48 @@ class PublicUrlValidator(
         }
     }
 
-    override fun isValid(value: String?, context: ConstraintValidatorContext): Boolean {
+    // avatarUrl policy:
+    // 1. Absolute, non-opaque URI with scheme "https" (case-insensitive)
+    // 2. No userInfo (blocks credential injection: user:pass@host)
+    // 3. No fragment (#) — meaningless for avatar URLs, potential injection vector
+    // 4. Port: -1 (default) or 443 only
+    // 5. Host must not be an IP literal (all IPv4 and IPv6 literals rejected)
+    // 6. IDN normalised via toASCII (blocks unicode homoglyph attacks)
+    // 7. Host must match allowlist exactly or be a subdomain thereof
+    // 8. storage.yandexcloud.net (if added): only /qleex-media/ bucket (defence-in-depth)
+    override fun isValid(value: String?, ctx: ConstraintValidatorContext): Boolean {
         if (value == null) return true
         val trimmed = value.trim()
-        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        if (trimmed.isEmpty()) return false
         return try {
-            val host = URI(trimmed).host?.lowercase() ?: return false
-            if (isIpLiteral(host)) !isPrivateOrReserved(host)
-            else allowedHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }
-        } catch (_: Exception) {
-            false
-        }
+            val uri = URI(trimmed)
+            if (!uri.isAbsolute || uri.isOpaque) return false
+            if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            if (uri.rawUserInfo != null) return false                       // блокируем user:pass@host
+            if (uri.rawFragment != null) return false                       // fragment не нужен
+            val host = normalizeHost(uri.host ?: return false) ?: return false
+            val port = uri.port
+            if (port != -1 && port != 443) return false                    // только default HTTPS
+            if (isIpLiteral(host)) return false                            // все IP literals запрещены
+            // Yandex bucket guard (defence-in-depth если домен попадёт в allowlist)
+            if (host == "storage.yandexcloud.net" && !uri.path.startsWith("/qleex-media/")) return false
+            allowedHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }
+        } catch (_: Exception) { false }
+    }
+
+    // IDN.toASCII: защита от Unicode-омоглифов (сdn.qleex.com с кириллицей → punycode → allowlist не матчит).
+    // Trailing dot нормализуется (cdn.qleex.com. → cdn.qleex.com).
+    private fun normalizeHost(raw: String): String? {
+        val ascii = try { java.net.IDN.toASCII(raw) } catch (_: IllegalArgumentException) { return null }
+        val normalized = ascii.lowercase().trimEnd('.')
+        return normalized.ifBlank { null }
     }
 
     // IPv6: URI.host strips brackets → "::1", not "[::1]". Check for ':'
-    // IPv4: standard dotted notation
+    // IPv4: standard dotted notation.
+    // Intentionally pragmatic — syntactic check, not semantic. Any "IP-like" string is blocked;
+    // this is safer than trying to enumerate all reserved ranges.
     private fun isIpLiteral(host: String): Boolean =
         host.contains(":") ||
         host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))
-
-    private fun isPrivateOrReserved(host: String): Boolean {
-        // No DNS lookup: InetAddress.getByName() is DNS-free for IP literals
-        return try {
-            val addr = InetAddress.getByName(host)
-            addr.isLoopbackAddress ||   // 127.x, ::1
-            addr.isSiteLocalAddress ||  // 10.x, 172.16-31.x, 192.168.x, fec0::/10
-            addr.isLinkLocalAddress ||  // 169.254.x, fe80::/10
-            addr.isMulticastAddress ||
-            addr.isAnyLocalAddress ||
-            isCgNat(addr) ||            // 100.64.0.0/10 — not covered by isSiteLocalAddress
-            isUlaIpv6(addr)             // fc00::/7 (ULA) — not covered by isSiteLocalAddress in JVM
-        } catch (_: Exception) {
-            true // parse failed → reject
-        }
-    }
-
-    // 100.64.0.0/10 — CGNAT (RFC 6598)
-    private fun isCgNat(addr: InetAddress): Boolean {
-        val b = addr.address
-        return b.size == 4 &&
-            (b[0].toInt() and 0xFF) == 100 &&
-            (b[1].toInt() and 0xFF) in 64..127
-    }
-
-    // fc00::/7 — IPv6 Unique Local Address (RFC 4193)
-    // JVM isSiteLocalAddress() only covers fec0::/10 (old RFC 3879), not fc00::/7
-    private fun isUlaIpv6(addr: InetAddress): Boolean {
-        val b = addr.address
-        return b.size == 16 && (b[0].toInt() and 0xFE) == 0xFC  // fc:: and fd::
-    }
 }
