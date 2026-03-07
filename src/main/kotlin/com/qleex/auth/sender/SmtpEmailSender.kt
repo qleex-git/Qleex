@@ -10,7 +10,7 @@ import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.stereotype.Component
 
 @Component
-@Profile("!test", "!e2e")
+@Profile("!test & !e2e")
 @ConditionalOnProperty("spring.mail.username")
 class SmtpEmailSender(
     private val mailSender: JavaMailSender,
