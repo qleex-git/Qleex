@@ -146,6 +146,25 @@ class AdminControllerTest {
         mockMvc.perform(get("/api/v1/admin/users/$userId"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.id").value(userId.toString()))
+            .andExpect(jsonPath("$.data.masterProfileId").doesNotExist())
+            .andExpect(jsonPath("$.data.featured").doesNotExist())
+    }
+
+    @Test
+    fun `GET user by id returns masterProfileId and featured for MASTER`() {
+        val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+        val user = testUser(id = userId, role = Role.MASTER)
+        val master = MasterProfile(user = user, displayName = "Master", city = "Moscow")
+        setId(master, masterId)
+        master.isFeatured = true
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        whenever(masterRepository.findByUserId(userId)).thenReturn(master)
+
+        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.masterProfileId").value(masterId.toString()))
+            .andExpect(jsonPath("$.data.featured").value(true))
     }
 
     @Test

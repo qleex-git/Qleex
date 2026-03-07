@@ -19,6 +19,8 @@ data class AdminUserDto(
     val createdAt: Instant,
     val identifiers: List<IdentifierDto>,
     val platformFeePercent: BigDecimal?,
+    val masterProfileId: UUID? = null,
+    val featured: Boolean? = null,
 ) {
     data class IdentifierDto(
         val provider: String,
@@ -39,6 +41,8 @@ data class AdminUserDto(
                 IdentifierDto(it.provider.name, it.providerUserId, it.verified)
             },
             platformFeePercent = masterProfile?.platformFeePercent,
+            masterProfileId = masterProfile?.id,
+            featured = masterProfile?.isFeatured,
         )
     }
 }
