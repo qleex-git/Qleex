@@ -267,6 +267,45 @@ class TelegramUpdateHandlerTest {
         verify(userAuthIdentityRepository, never()).findByProviderAndProviderUserId(any(), any())
     }
 
+    // --- setChatMenuButton ---
+
+    @Test
+    fun `start calls setChatMenuButton with miniAppUrl for CLIENT bot`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+
+        handler.handle(update("/start"))
+
+        verify(telegramBotClient).setChatMenuButton(eq(12345L), eq(miniAppUrl), eq("Открыть Qleex"))
+    }
+
+    @Test
+    fun `start does NOT call setChatMenuButton when miniAppUrl is blank`() {
+        val handlerNoApp = TelegramUpdateHandler(
+            botContext = BotContext.CLIENT,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = "",
+            telegramLoginService = null,
+        )
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+
+        handlerNoApp.handle(update("/start"))
+
+        verify(telegramBotClient, never()).setChatMenuButton(any(), any(), any())
+    }
+
+    @Test
+    fun `start still sends welcome when setChatMenuButton throws`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+        whenever(telegramBotClient.setChatMenuButton(any(), any(), any())).thenThrow(RuntimeException("API error"))
+
+        handler.handle(update("/start"))
+
+        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), any(), eq("Открыть Qleex"), eq(miniAppUrl))
+    }
+
     @Test
     fun `MASTER bot link_token links telegramMasterChatId`() {
         val masterHandler = TelegramUpdateHandler(

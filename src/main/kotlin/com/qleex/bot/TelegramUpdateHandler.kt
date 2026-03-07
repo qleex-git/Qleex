@@ -100,6 +100,11 @@ class TelegramUpdateHandler(
         }
         if (miniAppUrl.isNotBlank()) {
             telegramBotClient.sendMessageWithWebAppButton(chatId, text, buttonText, miniAppUrl)
+            try {
+                telegramBotClient.setChatMenuButton(chatId, miniAppUrl, buttonText)
+            } catch (ex: Exception) {
+                log.warn("setChatMenuButton failed for chatId={}: {}", chatId, ex.message)
+            }
         } else {
             telegramBotClient.sendMessage(chatId, text)
         }

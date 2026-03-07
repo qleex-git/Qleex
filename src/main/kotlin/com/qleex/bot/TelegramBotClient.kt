@@ -53,6 +53,29 @@ class TelegramBotClient(
         }
     }
 
+    fun setChatMenuButton(chatId: Long, webAppUrl: String, text: String) {
+        if (!isConfigured) return
+        val normalizedUrl = webAppUrl.trim()
+        val normalizedText = text.trim()
+        if (normalizedUrl.isBlank() || normalizedText.isBlank()) return
+        try {
+            client.post()
+                .uri("/setChatMenuButton")
+                .body(mapOf(
+                    "chat_id" to chatId,
+                    "menu_button" to mapOf(
+                        "type" to "web_app",
+                        "text" to normalizedText,
+                        "web_app" to mapOf("url" to normalizedUrl)
+                    )
+                ))
+                .retrieve()
+                .toBodilessEntity()
+        } catch (ex: Exception) {
+            log.warn("Failed to setChatMenuButton for chatId={}, url={}: {}", chatId, normalizedUrl, ex.message)
+        }
+    }
+
     fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse {
         return client.get()
             .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")

@@ -33,4 +33,28 @@ class TelegramBotClientTest {
             client.sendMessageWithWebAppButton(123L, "text", "button", "https://example.com")
         }
     }
+
+    @Test
+    fun `setChatMenuButton does nothing when not configured`() {
+        val client = TelegramBotClient("")
+        assertDoesNotThrow {
+            client.setChatMenuButton(123L, "https://qleex.com", "Открыть Qleex")
+        }
+    }
+
+    @Test
+    fun `setChatMenuButton does nothing when webAppUrl is blank`() {
+        val client = TelegramBotClient("test-bot-token")
+        assertDoesNotThrow {
+            client.setChatMenuButton(123L, "  ", "Открыть Qleex")
+        }
+    }
+
+    @Test
+    fun `setChatMenuButton does nothing when text is blank`() {
+        val client = TelegramBotClient("test-bot-token")
+        assertDoesNotThrow {
+            client.setChatMenuButton(123L, "https://qleex.com", "  ")
+        }
+    }
 }
