@@ -46,49 +46,12 @@ class ReconcileScheduler(
 
                     when (details.status) {
                         ProviderPaymentStatus.SUCCEEDED -> {
-                            // Verify amount — STUB sentinel: amountKopecks=0 means skip
-                            val amountOk = details.amountKopecks == 0 || details.amountKopecks == payment.amountKopecks
-
-                            // Verify currency
-                            val currencyOk = details.currency == "RUB"
-
-                            // Verify metadata.booking_id — empty metadata (STUB) means skip
-                            val metaBookingId = details.metadata["booking_id"]
-                            val bookingIdOk = metaBookingId == null || metaBookingId == payment.booking.id.toString()
-
-                            // Verify recipient.account_id — skip if not returned or not configured
-                            val recipientOk = details.recipientAccountId == null
-                                || expectedAccountId.isBlank()
-                                || details.recipientAccountId == expectedAccountId
-
-                            if (!amountOk) {
-                                log.error(
-                                    "Reconcile SECURITY: amount mismatch for payment {} — expected {}, got {}",
-                                    payment.id, payment.amountKopecks, details.amountKopecks
-                                )
+                            val result = PaymentVerification.verify(details, payment, expectedAccountId)
+                            if (!result.ok) {
+                                log.error("Reconcile SECURITY: {} for payment {}", result.error, payment.id)
                                 meterRegistry.counter("booking.payment.mismatch").increment()
-                                meterRegistry.counter("reconcile.permanent_failure").increment()
-                            } else if (!currencyOk) {
-                                log.error(
-                                    "Reconcile SECURITY: unexpected currency {} for payment {}",
-                                    details.currency, payment.id
-                                )
-                                meterRegistry.counter("booking.payment.mismatch").increment()
-                                meterRegistry.counter("reconcile.permanent_failure").increment()
-                            } else if (!bookingIdOk) {
-                                log.error(
-                                    "Reconcile SECURITY: booking_id mismatch for payment {} — expected {}, got {}",
-                                    payment.id, payment.booking.id, metaBookingId
-                                )
-                                meterRegistry.counter("booking.payment.mismatch").increment()
-                                meterRegistry.counter("reconcile.permanent_failure").increment()
-                            } else if (!recipientOk) {
-                                log.error(
-                                    "Reconcile SECURITY: recipient account mismatch for payment {} — expected {}, got {}",
-                                    payment.id, expectedAccountId, details.recipientAccountId
-                                )
-                                meterRegistry.counter("booking.payment.mismatch").increment()
-                                meterRegistry.counter("reconcile.permanent_failure", "reason", "recipient_mismatch").increment()
+                                meterRegistry.counter("reconcile.permanent_failure",
+                                    "reason", result.reason!!.name.lowercase()).increment()
                             } else {
                                 paymentService.markDepositCaptured(payment.externalId!!)
                                 updated++

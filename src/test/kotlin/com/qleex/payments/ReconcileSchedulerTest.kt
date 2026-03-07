@@ -166,7 +166,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
-        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "amount_mismatch").count(), 0.01)
     }
 
     @Test
@@ -181,7 +181,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
-        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "unexpected_currency").count(), 0.01)
     }
 
     @Test
@@ -196,7 +196,7 @@ class ReconcileSchedulerTest {
 
         verify(paymentService, never()).markDepositCaptured(any())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
-        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure").count(), 0.01)
+        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "booking_id_mismatch").count(), 0.01)
     }
 
     @Test

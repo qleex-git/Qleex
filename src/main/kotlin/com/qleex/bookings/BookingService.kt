@@ -20,6 +20,7 @@ import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -42,7 +43,12 @@ class BookingService(
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
     companion object {
+        // Domain policy: minimum lead time protects operational readiness of the master.
+        // Enforced in service (not DTO annotation) because it depends on Clock for testability
+        // and is a candidate for per-master configuration via app.bookings.min-lead-time-minutes.
+        const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L
     }
@@ -53,6 +59,11 @@ class BookingService(
         val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
             throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
+        }
+
+        val minStartsAt = Instant.now(clock).plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
+        if (dto.startsAt.isBefore(minStartsAt)) {
+            throw BusinessRuleException("Booking must be at least $MIN_LEAD_TIME_MINUTES minutes in advance")
         }
 
         val master = masterProfileRepository.findById(dto.masterId)
@@ -203,7 +214,7 @@ class BookingService(
 
         if (schedules.isEmpty()) return emptyList()
 
-        val zone = ZoneId.of(master.timezone)
+        val zone = resolveZone(master.timezone)
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
@@ -213,6 +224,9 @@ class BookingService(
         val durationSeconds = service.durationMinutes * 60L
         val slots = mutableListOf<SlotDto>()
 
+        // Slot generation: iterate schedule blocks in step increments of service duration.
+        // Each candidate is free if it doesn't overlap any non-cancelled booking for this day
+        // (cancelled bookings do not block availability).
         for (schedule in schedules) {
             var candidateStart = date.atTime(schedule.startTime).atZone(zone).toInstant()
             val blockEnd = date.atTime(schedule.endTime).atZone(zone).toInstant()
@@ -233,7 +247,7 @@ class BookingService(
     }
 
     private fun validateWithinSchedule(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
-        val zone = ZoneId.of(timezone)
+        val zone = resolveZone(timezone)
         val date = startsAt.atZone(zone).toLocalDate()
         val slotTime = startsAt.atZone(zone).toLocalTime()
         val slotEndTime = endsAt.atZone(zone).toLocalTime()
@@ -249,7 +263,7 @@ class BookingService(
     }
 
     private fun checkNoOverlap(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
-        val zone = ZoneId.of(timezone)
+        val zone = resolveZone(timezone)
         val date = startsAt.atZone(zone).toLocalDate()
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
@@ -259,6 +273,14 @@ class BookingService(
         val overlaps = existing.any { b -> b.startsAt < endsAt && b.endsAt > startsAt }
         if (overlaps) throw BusinessRuleException("The selected time slot is already taken")
     }
+
+    private fun resolveZone(timezone: String): ZoneId =
+        try {
+            ZoneId.of(timezone)
+        } catch (e: java.time.DateTimeException) {
+            log.error("Invalid timezone in master profile: {}", timezone)
+            throw BusinessRuleException("Master has invalid timezone configuration")
+        }
 
     private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {
         val booking = bookingRepository.findById(bookingId)

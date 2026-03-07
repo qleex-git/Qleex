@@ -77,10 +77,15 @@ class PaymentService(
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
+        // Deposit is a fixed percentage of service price, configurable via app.payments.deposit-percent.
+        // Full service price is settled offline between client and master after the appointment.
         val depositKopecks = (booking.service.priceKopecks * depositPercent / 100.0).roundToInt()
         val idempotencyKey = UUID.randomUUID()
         val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
 
+        // 3-phase deposit: (1) persist CREATING → commit, (2) call provider outside TX,
+        // (3) update with result → commit. If phase 2 fails, CreatePaymentRetryScheduler
+        // retries using the stored idempotencyKey (YooKassa guarantees 24h idempotency).
         // Phase 1: Persist CREATING state and commit — if provider call fails, retry scheduler will pick this up
         val payment = try {
             tx.execute {

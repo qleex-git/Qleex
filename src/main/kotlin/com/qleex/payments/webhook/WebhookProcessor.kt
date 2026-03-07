@@ -2,6 +2,7 @@ package com.qleex.payments.webhook
 
 import com.qleex.common.lock.SchedulerLockService
 import com.qleex.payments.PaymentService
+import com.qleex.payments.PaymentVerification
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
@@ -99,50 +100,11 @@ class WebhookProcessor(
                     return
                 }
 
-                // Verify amount — STUB sentinel: amountKopecks=0 means skip check
-                if (details.amountKopecks != 0 && details.amountKopecks != payment.amountKopecks) {
-                    log.error(
-                        "SECURITY: amount mismatch for payment {} — expected {} kopecks, got {} from provider",
-                        externalId, payment.amountKopecks, details.amountKopecks
-                    )
+                val result = PaymentVerification.verify(details, payment, expectedAccountId)
+                if (!result.ok) {
+                    log.error("SECURITY: {} for payment {}", result.error, externalId)
                     meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw PermanentWebhookException(
-                        "Amount mismatch: expected ${payment.amountKopecks}, got ${details.amountKopecks}"
-                    )
-                }
-
-                // Verify currency
-                if (details.currency != "RUB") {
-                    log.error(
-                        "SECURITY: unexpected currency {} for payment {}",
-                        details.currency, externalId
-                    )
-                    meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw PermanentWebhookException("Unexpected currency: ${details.currency}")
-                }
-
-                // Verify recipient.account_id — skip if not available (STUB) or not configured
-                if (details.recipientAccountId != null && expectedAccountId.isNotBlank()
-                    && details.recipientAccountId != expectedAccountId) {
-                    log.error(
-                        "SECURITY: recipient account mismatch for payment {} — expected {}, got {}",
-                        externalId, expectedAccountId, details.recipientAccountId
-                    )
-                    meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw PermanentWebhookException(
-                        "Recipient account mismatch: expected $expectedAccountId, got ${details.recipientAccountId}"
-                    )
-                }
-
-                // Verify metadata.booking_id — STUB returns empty metadata (null → skip)
-                val metaBookingId = details.metadata["booking_id"]
-                if (metaBookingId != null && metaBookingId != payment.booking.id.toString()) {
-                    log.error(
-                        "SECURITY: booking_id mismatch for payment {} — expected {}, got {} from provider metadata",
-                        externalId, payment.booking.id, metaBookingId
-                    )
-                    meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw PermanentWebhookException("booking_id mismatch in payment metadata")
+                    throw PermanentWebhookException(result.error!!)
                 }
 
                 paymentService.markDepositCaptured(externalId)

@@ -41,6 +41,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
@@ -56,6 +57,9 @@ class BookingServiceTest {
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
+
+    private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
+    private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -113,7 +117,7 @@ class BookingServiceTest {
             paymentService,
             subscriptionService,
             meterRegistry,
-            Clock.systemUTC(),
+            fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
@@ -158,7 +162,7 @@ class BookingServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.empty())
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
     }
 
@@ -169,7 +173,7 @@ class BookingServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
     }
 
@@ -181,7 +185,7 @@ class BookingServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(null)
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
     }
 
@@ -194,7 +198,7 @@ class BookingServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
     }
 
@@ -522,8 +526,8 @@ class BookingServiceTest {
         // Booking starts in 2 hours — within 24h window
         val booking = Booking(
             client = clientUser, master = master, service = service,
-            startsAt = Instant.now().plusSeconds(2 * 3600L),
-            endsAt = Instant.now().plusSeconds(3 * 3600L),
+            startsAt = fixedInstant.plusSeconds(2 * 3600L),
+            endsAt = fixedInstant.plusSeconds(3 * 3600L),
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
@@ -542,8 +546,8 @@ class BookingServiceTest {
         // Booking starts in 48 hours — outside 24h window
         val booking = Booking(
             client = clientUser, master = master, service = service,
-            startsAt = Instant.now().plusSeconds(48 * 3600L),
-            endsAt = Instant.now().plusSeconds(49 * 3600L),
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
@@ -562,8 +566,8 @@ class BookingServiceTest {
         // Booking starts in 1 hour — within window, but master cancels
         val booking = Booking(
             client = clientUser, master = master, service = service,
-            startsAt = Instant.now().plusSeconds(3600L),
-            endsAt = Instant.now().plusSeconds(2 * 3600L),
+            startsAt = fixedInstant.plusSeconds(3600L),
+            endsAt = fixedInstant.plusSeconds(2 * 3600L),
             status = BookingStatus.CONFIRMED,
         ).also { setId(it, bookingId) }
 
@@ -582,8 +586,8 @@ class BookingServiceTest {
         // Booking starts in 2 hours, window = 0
         val booking = Booking(
             client = clientUser, master = master, service = service,
-            startsAt = Instant.now().plusSeconds(2 * 3600L),
-            endsAt = Instant.now().plusSeconds(3 * 3600L),
+            startsAt = fixedInstant.plusSeconds(2 * 3600L),
+            endsAt = fixedInstant.plusSeconds(3 * 3600L),
             status = BookingStatus.PENDING,
         ).also { setId(it, bookingId) }
 
@@ -602,7 +606,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(3L)
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, Instant.now().plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
     }
 
@@ -727,6 +731,85 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
+    }
+
+    // --- Min lead time (S9) ---
+
+    @Test
+    fun `createBooking throws when startsAt is less than 30 minutes from now`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId,
+                fixedInstant.plus(15, ChronoUnit.MINUTES)))
+        }
+    }
+
+    @Test
+    fun `createBooking succeeds when startsAt is exactly 30 minutes from now`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = fixedInstant.plus(30, ChronoUnit.MINUTES) // 08:30 UTC on Sunday June 1
+
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.SUNDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.SUNDAY, startTime = LocalTime.of(8, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+
+        assertEquals(bookingId, result.id)
+    }
+
+    @Test
+    fun `createBooking rejects future-but-too-soon booking`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId,
+                fixedInstant.plus(29, ChronoUnit.MINUTES)))
+        }
+    }
+
+    // --- Invalid timezone (S10) ---
+
+    @Test
+    fun `getAvailableSlots throws BusinessRuleException for invalid timezone`() {
+        val master = testMasterProfile(timezone = "Invalid/Zone")
+        val ms = testMasterService(master)
+        val date = LocalDate.of(2025, 6, 2)
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.getAvailableSlots(masterId, date, serviceId)
+        }
+    }
+
+    @Test
+    fun `createBooking throws BusinessRuleException for invalid master timezone`() {
+        val master = testMasterProfile(timezone = "Invalid/Zone")
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
+
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+        }
     }
 
     @Test
