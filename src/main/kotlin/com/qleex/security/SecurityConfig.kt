@@ -67,6 +67,10 @@ class SecurityConfig(
                     hsts.maxAgeInSeconds(31536000)
                     hsts.preload(true)
                 }
+                // CSP: defense-in-depth for accidental browser rendering of API responses.
+                // "default-src 'none'" — pure JSON API, no HTML served; all resource loading blocked.
+                // "frame-ancestors 'none'" — prevents iframe embedding (clickjacking mitigation).
+                // Frontend (qleex-web) owns user-facing CSP via Next.js middleware.
                 headers.contentSecurityPolicy { csp ->
                     csp.policyDirectives("default-src 'none'; frame-ancestors 'none'")
                 }

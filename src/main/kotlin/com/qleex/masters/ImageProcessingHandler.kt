@@ -3,7 +3,9 @@ package com.qleex.masters
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.ImageProcessingData
+import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
+import com.qleex.storage.ImageMagicBytes
 import com.qleex.storage.StorageService
 import net.coobird.thumbnailator.Thumbnails
 import org.slf4j.LoggerFactory
@@ -32,6 +34,12 @@ class ImageProcessingHandler(
         log.info("Processing image for photo={}, key={}", data.photoId, data.storageKey)
 
         val originalBytes = storageService.downloadObject(data.storageKey)
+
+        if (!ImageMagicBytes.isValidImage(originalBytes)) {
+            log.warn("Invalid image magic bytes for photo={}, key={}", data.photoId, data.storageKey)
+            rejectPhoto(data)
+            return
+        }
 
         val thumbOut = ByteArrayOutputStream()
         Thumbnails.of(ByteArrayInputStream(originalBytes))
@@ -66,6 +74,22 @@ class ImageProcessingHandler(
         evictMasterCache(data.masterId)
 
         log.info("Image processing complete for photo={}: thumb={} medium={}", data.photoId, thumbKey, mediumKey)
+    }
+
+    private fun rejectPhoto(data: ImageProcessingData) {
+        val photo = masterPortfolioPhotoRepository.findById(data.photoId).orElse(null)
+        if (photo == null) {
+            log.warn("Photo {} not found during rejection, skipping", data.photoId)
+            return
+        }
+
+        runCatching { storageService.deleteObject(data.storageKey) }
+            .onFailure { log.warn("Failed to delete S3 object {} during rejection: {}", data.storageKey, it.message) }
+
+        photo.moderationStatus = ModerationStatus.REJECTED
+        masterPortfolioPhotoRepository.save(photo)
+
+        evictMasterCache(data.masterId)
     }
 
     private fun evictMasterCache(masterId: UUID) {

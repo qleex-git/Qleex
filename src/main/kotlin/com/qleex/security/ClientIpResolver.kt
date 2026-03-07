@@ -91,6 +91,12 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
             isInCidrRange(addr, network, prefix)
         }.getOrDefault(false)
 
+    // CIDR prefix matching: compares the first [prefix] bits of [addr] and [network].
+    // fullBytes = prefix / 8 — complete bytes that must match exactly.
+    // remainBits = prefix % 8 — leftover bits in the next byte.
+    // For the partial byte: mask = (0xFF shl (8 - remainBits)) and 0xFF
+    // e.g. /20 → fullBytes=2, remainBits=4, mask=0xF0 → top 4 bits of byte 2 compared.
+    // IPv4 (4 bytes) vs IPv6 (16 bytes) size mismatch returns false immediately.
     private fun isInCidrRange(addr: InetAddress, network: InetAddress, prefix: Int): Boolean {
         val addrBytes = addr.address
         val netBytes = network.address

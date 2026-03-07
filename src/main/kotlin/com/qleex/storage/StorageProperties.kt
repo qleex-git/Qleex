@@ -14,4 +14,6 @@ data class StorageProperties(
     // Comma-separated origins allowed to PUT directly to S3 (browser presigned upload)
     // Local: "*"  |  Prod: "https://qleex.com,https://master.qleex.com,https://admin.qleex.com"
     val corsOrigins: String = "*",
+    val uploadRateLimit: Int = 50,
+    val uploadRateLimitWindowMinutes: Long = 60,
 )
