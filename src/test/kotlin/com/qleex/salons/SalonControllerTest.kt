@@ -118,6 +118,28 @@ class SalonControllerTest {
     }
 
     @Test
+    fun `POST create salon with invalid logoUrl returns 400`() {
+        mockMvc.perform(
+            post("/api/v1/app/salons")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"Studio","logoUrl":"http://evil.com/logo.png"}""")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `PUT update salon with invalid logoUrl returns 400`() {
+        mockMvc.perform(
+            put("/api/v1/app/salons/me")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"logoUrl":"http://evil.com/logo.png"}""")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
     fun `DELETE remove master returns 200`() {
         mockMvc.perform(
             delete("/api/v1/app/salons/me/masters/$masterId")

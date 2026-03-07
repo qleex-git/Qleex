@@ -73,6 +73,7 @@ class MasterController(
         @RequestParam from: LocalDate,
         @RequestParam to: LocalDate,
     ): ResponseEntity<ApiResponse<EarningsDto>> {
+        require(!from.isAfter(to)) { "'from' must not be after 'to'" }
         val master = masterProfileService.getMasterProfileByUser(user)
         val fromInstant = from.atStartOfDay(ZoneOffset.UTC).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()

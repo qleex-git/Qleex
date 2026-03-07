@@ -360,6 +360,17 @@ class MasterControllerTest {
             .andExpect(jsonPath("$.data.suggestion").doesNotExist())
     }
 
+    @Test
+    fun `GET earnings with from after to returns 400`() {
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/earnings")
+                .with(mockUser(Role.MASTER))
+                .param("from", "2025-06-10")
+                .param("to", "2025-06-01")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
     // --- I25-C: Guard tests ---
 
     @Test

@@ -32,6 +32,9 @@ class ReviewService(
             throw BusinessRuleException("Can only review completed bookings")
         }
 
+        // One review per booking: app-level check provides friendly validation error message.
+        // DB unique constraint on reviews.booking_id (V9) is the final enforcement against
+        // concurrent duplicate submissions.
         if (reviewRepository.existsByBookingId(bookingId)) {
             throw BusinessRuleException("Review already exists")
         }

@@ -46,6 +46,8 @@ class SubscriptionService(
             subscriptionRepository.save(it)
         }
 
+        // Fixed 30-day billing cycle from server UTC time. Hardcoded for MVP single-tier pricing.
+        // Will be configurable per plan when pricing tiers are introduced.
         val subscription = subscriptionRepository.save(
             Subscription(
                 master = master,

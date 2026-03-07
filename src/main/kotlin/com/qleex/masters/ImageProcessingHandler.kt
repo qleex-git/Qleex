@@ -47,13 +47,9 @@ class ImageProcessingHandler(
             .outputFormat("jpg")
             .toOutputStream(mediumOut)
 
-        // Derive variant keys from original key: "portfolio/original/{masterId}/{uuid}.ext"
-        val keyParts = data.storageKey.split("/")
-        val masterIdStr = keyParts[2]
-        val filename = keyParts[3].substringBeforeLast(".")
-
-        val thumbKey = "portfolio/thumb/$masterIdStr/$filename.jpg"
-        val mediumKey = "portfolio/medium/$masterIdStr/$filename.jpg"
+        val keyParts = PortfolioKeyParts.parse(data.storageKey)
+        val thumbKey = keyParts.thumbKey
+        val mediumKey = keyParts.mediumKey
 
         storageService.uploadObject(thumbKey, thumbOut.toByteArray(), "image/jpeg")
         storageService.uploadObject(mediumKey, mediumOut.toByteArray(), "image/jpeg")

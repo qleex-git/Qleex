@@ -21,9 +21,6 @@ class Salon(
     @Column(name = "primary_color")
     var primaryColor: String = "#000000",
 
-    @Column(columnDefinition = "JSONB")
-    var settings: String = "{}",
-
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

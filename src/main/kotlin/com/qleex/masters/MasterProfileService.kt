@@ -239,11 +239,9 @@ class MasterProfileService(
         if (photo.storageKey != null) {
             runCatching {
                 storageService.deleteObject(photo.storageKey!!)
-                val parts = photo.storageKey!!.split("/")
-                val masterId = parts[2]
-                val filename = parts[3].substringBeforeLast(".")
-                storageService.deleteObject("portfolio/thumb/$masterId/$filename.jpg")
-                storageService.deleteObject("portfolio/medium/$masterId/$filename.jpg")
+                val keyParts = PortfolioKeyParts.parse(photo.storageKey!!)
+                storageService.deleteObject(keyParts.thumbKey)
+                storageService.deleteObject(keyParts.mediumKey)
             }
         }
         masterPortfolioPhotoRepository.delete(photo)
@@ -295,6 +293,9 @@ class MasterProfileService(
             if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Master not found")
             return SlugLookupResult.Found(buildProfileDto(profile, filterRejected = true))
         }
+        // Slug resolution with historical redirects: if slug is not found among current profiles,
+        // check slug history for active redirect entries. This enables clients with bookmarked old URLs
+        // to be redirected to the master's current slug (controller returns 301).
         val history = slugHistoryRepository.findBySlugAndActiveTrue(slug)
         if (history != null && history.replacedBy != null) {
             val master = history.master
@@ -318,6 +319,9 @@ class MasterProfileService(
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }
         val allPhotos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+        // Moderation policy: public surfaces (getMasterProfile, getBySlug) never expose REJECTED
+        // portfolio photos. Master's own view (getMyProfile) intentionally includes them so the
+        // master can see moderation results and re-upload if needed.
         val portfolio = (if (filterRejected) allPhotos.filter { it.moderationStatus != ModerationStatus.REJECTED } else allPhotos)
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
