@@ -26,12 +26,16 @@ restrictions on proprietary use.
 | springdoc-openapi | 3.0.1 | Apache-2.0 |
 | Micrometer / Prometheus | 1.x | Apache-2.0 |
 | AWS SDK v2 (S3) | 2.29.52 | Apache-2.0 |
+| Caffeine | 3.x | Apache-2.0 |
+| HikariCP | 6.x | Apache-2.0 |
+| Apache Tomcat Embed | 11.x | Apache-2.0 |
 | logstash-logback-encoder | 8.0 | Apache-2.0 |
 | Sentry Spring Boot | 8.13.0 | MIT |
 | thumbnailator | 0.4.20 | MIT |
 | PostgreSQL JDBC | 42.x | BSD-2-Clause |
 | SLF4J API | 2.0.x | MIT |
 | Testcontainers (test only) | 2.0.3 | MIT |
+| Mockito (test only) | 5.x | MIT |
 | Mockito-Kotlin (test only) | 5.4.0 | MIT |
 
 ---
@@ -50,6 +54,8 @@ proprietary code without copyleft propagation.
 | jakarta.persistence-api | 3.2.0 | EPL-2.0 + Classpath Exception | Classpath Exception permits proprietary use |
 | jakarta.transaction-api | 2.0.1 | EPL-2.0 + Classpath Exception | Same as above |
 | jakarta.annotation-api | 3.0.0 | EPL-2.0 + Classpath Exception | Same as above |
+| Hibernate ORM | 7.x | LGPL-2.1 | Transitive via Spring Data JPA; unmodified; standard ORM |
+| JUnit 5 (test only) | 5.x | EPL-2.0 | Test-only; not distributed with production artifact |
 
 **Assessment:** Acceptable. Libraries are used without modification as external
 JARs. LGPL dynamic-linking exception applies. EPL Classpath Exception explicitly
@@ -65,4 +71,4 @@ Review:       LGPL-2.1, LGPL-3.0, MPL-2.0, EPL-2.0, FSL-1.1-*
 Banned:       GPL-2.0, GPL-3.0, AGPL-3.0, SSPL
 ```
 
-Last updated: 2026-03-05
+Last updated: 2026-03-07

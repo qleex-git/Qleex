@@ -1,6 +1,6 @@
 # Qleex Backend
 
-[![Backend CI](https://github.com/risandkiss/Qleex/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/risandkiss/Qleex/actions/workflows/backend-ci.yml)
+[![Backend CI](https://github.com/qleex-com/Qleex/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/qleex-com/Qleex/actions/workflows/backend-ci.yml)
 
 Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
 API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
@@ -51,15 +51,15 @@ PostgreSQL на `localhost:5433`, Redis на `localhost:6379`.
 ```
 
 Приложение стартует на `http://localhost:8080`.
-Flyway автоматически применяет миграции V1–V17 при старте.
+Flyway автоматически применяет миграции V1–V29 при старте.
 
 ### 4. Сборка и тесты
 
 ```bash
 ./gradlew build              # сборка + тесты
 ./gradlew build -x test      # без тестов
-./gradlew test               # unit тесты (306 тестов)
-./gradlew integrationTest    # integration тесты (22 теста, требует Docker)
+./gradlew test               # unit тесты (590 тестов)
+./gradlew integrationTest    # integration тесты (29 тестов, требует Docker)
 ```
 
 ### 5. Docker (полный стек)
@@ -112,11 +112,12 @@ POST /api/v1/auth/refresh                # Ротация refresh token { refres
 ### Публичные
 
 ```
-GET  /api/v1/public/masters              # Мастера (?city=&q=&sort=&featured=)
-GET  /api/v1/public/masters/{id}         # Профиль мастера
-GET  /api/v1/public/masters/{id}/slots   # Слоты (?date=&serviceId=)
-GET  /api/v1/public/masters/{id}/reviews # Отзывы
-GET  /api/v1/public/salons/{id}          # Салон
+GET  /api/v1/public/masters                   # Мастера (?city=&q=&sort=&featured=)
+GET  /api/v1/public/masters/{id}              # Профиль мастера
+GET  /api/v1/public/masters/by-slug/{slug}   # Профиль по vanity URL
+GET  /api/v1/public/masters/{id}/slots        # Слоты (?date=&serviceId=)
+GET  /api/v1/public/masters/{id}/reviews      # Отзывы
+GET  /api/v1/public/salons/{id}               # Салон
 ```
 
 ### Авторизованные (Bearer token)
@@ -124,6 +125,8 @@ GET  /api/v1/public/salons/{id}          # Салон
 ```
 GET    /api/v1/app/me                              # Текущий пользователь
 PUT    /api/v1/app/me                              # Обновить профиль
+DELETE /api/v1/app/me                              # Запросить удаление аккаунта
+POST   /api/v1/app/me/restore                      # Отменить удаление
 
 POST   /api/v1/app/masters/me                      # Создать профиль мастера
 PUT    /api/v1/app/masters/me                      # Обновить профиль
@@ -134,6 +137,8 @@ DELETE /api/v1/app/masters/me/services/{id}        # Скрыть услугу (
 PUT    /api/v1/app/masters/me/schedule             # Заменить расписание
 POST   /api/v1/app/masters/me/portfolio            # Добавить фото (max 20)
 DELETE /api/v1/app/masters/me/portfolio/{id}       # Удалить фото
+PUT    /api/v1/app/masters/me/slug                 # Установить vanity URL
+GET    /api/v1/app/masters/me/slug/check           # Проверить доступность slug
 GET    /api/v1/app/masters/me/earnings             # Доходы (?from=&to=)
 
 POST   /api/v1/app/bookings                        # Создать запись
@@ -256,6 +261,18 @@ com/qleex/
 | `V15__subscriptions.sql` | subscription_plans, subscriptions |
 | `V16__salons.sql` | salons, master_profiles.salon_id |
 | `V17__search_discovery.sql` | pg_trgm + GIN индексы, is_featured |
+| `V18__master_slug.sql` | Vanity URL slug для мастеров |
+| `V19__daily_stats.sql` | daily_stats агрегация |
+| `V20__hourly_booking_stats.sql` | hourly_booking_stats |
+| `V21__auto_noshow.sql` | auto_noshow_at, auto no-show |
+| `V22__dual_bot.sql` | account_context, dual Telegram bots |
+| `V23__otp_account_context.sql` | OTP + AccountContext |
+| `V24__telegram_login_account_context.sql` | Telegram login + AccountContext |
+| `V25__subscription_auto_confirm.sql` | auto_confirm для подписок |
+| `V26__master_pro_bot.sql` | PRO bot token поля |
+| `V27__tma_replay.sql` | TMA replay protection |
+| `V28__turnstile.sql` | Cloudflare Turnstile |
+| `V29__user_deletion.sql` | Account deletion (GDPR), PENDING_DELETION status |
 
 ---
 
@@ -270,6 +287,16 @@ com/qleex/
 - **Device binding** — deviceId привязка refresh token
 - **OWASP dependency check** — в CI
 - **Observability** — Prometheus metrics, structured JSON logging, correlation ID, Sentry
+- **Parallel accounts** — один телефон/email -> CLIENT + MASTER (AccountContext)
+- **Dual Telegram bots** — @QleexBot (client) + @QleexProBot (master)
+- **Telegram Mini App** — auth via `initData`, replay protection, feature flag
+- **Account deletion** — 2-phase GDPR (30-day grace period, PII cleanup, S3 cleanup)
+- **Vanity URLs** — `/by-slug/{slug}` для мастеров
+- **Subscriptions** — FREE / PREMIUM с auto-confirm
+- **Payments** — YooKassa (prod) / stub (dev)
+- **Salons** — создание, управление мастерами
+- **Reviews** — отзывы с рейтингом
+- **Cloudflare Turnstile** — CAPTCHA для auth endpoints
 
 ---
 
@@ -295,6 +322,7 @@ com/qleex/
 
 ## Тесты
 
-- **306 unit тестов** (Mockito + MockMvc)
-- **22 integration теста** (Testcontainers: PostgreSQL 18 + Redis 7)
+- **590 unit тестов** (Mockito + MockMvc)
+- **29 integration тестов** (Testcontainers: PostgreSQL 18 + Redis 7)
 - CI: GitHub Actions (JDK 23, PostgreSQL 18, Redis 7)
+- OWASP dependency check + Dependabot
