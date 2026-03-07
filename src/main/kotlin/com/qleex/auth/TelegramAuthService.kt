@@ -1,5 +1,7 @@
 package com.qleex.auth
 
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.bot.TelegramBotProperties
@@ -20,6 +22,7 @@ import javax.crypto.spec.SecretKeySpec
 @Service
 class TelegramAuthService(
     private val authService: AuthService,
+    private val objectMapper: ObjectMapper,
     private val props: TelegramBotProperties,
     private val miniAppProps: TelegramMiniAppProperties,
     private val redisTemplate: StringRedisTemplate,
@@ -39,7 +42,10 @@ class TelegramAuthService(
         val params = parseInitData(dto.initData)
         val receivedHash = params["hash"] ?: throw BadCredentialsException("Missing hash in initData")
 
-        // 2. HMAC signature validation
+        // Try client bot token first, then master bot token. Resolved context is derived
+        // from successful HMAC signature validation — NOT from request params, host header,
+        // or claimed bot identity. This is the only cryptographically reliable way to determine
+        // which bot issued the initData, since both bots use the same Telegram Mini App format.
         val resolvedContext = when {
             props.clientBot.isConfigured && validateHash(params, receivedHash, props.clientBot.token) ->
                 AccountContext.CLIENT
@@ -108,9 +114,16 @@ class TelegramAuthService(
 
     internal fun extractTelegramUserId(params: Map<String, String>): String {
         val userJson = params["user"] ?: throw BadCredentialsException("Missing user in initData")
-        return Regex(""""id"\s*:\s*(\d+)""").find(userJson)?.groupValues?.get(1)
-            ?: throw BadCredentialsException("Missing user.id in initData")
+        return try {
+            // Telegram user.id is parsed as Long for type validation, then converted to String
+            // because downstream identity/provider mapping uses string identifiers uniformly.
+            objectMapper.readValue(userJson, TelegramUserPayload::class.java).id.toString()
+        } catch (e: JacksonException) {
+            throw BadCredentialsException("Invalid user data in initData")
+        }
     }
+
+    private data class TelegramUserPayload(val id: Long)
 
     private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")

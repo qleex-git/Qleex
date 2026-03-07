@@ -70,28 +70,8 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
-        val normalized = PhoneNormalizer.normalize(dto.phone)
-        if (!otpCodeService.verify(normalized, OtpType.PHONE, dto.code)) {
-            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE", "identifier" to maskIdentifier(normalized))))
-            throw BadCredentialsException("Invalid OTP code")
-        }
-
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.PHONE, normalized, context)
-        meterRegistry.counter("auth.logins", "provider", "PHONE").increment()
-        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "PHONE")))
-
-        val rawRefreshToken = generateRawToken()
-        saveRefreshToken(user, rawRefreshToken, dto.deviceId)
-
-        return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user),
-            refreshToken = rawRefreshToken,
-            isNewUser = isNewUser,
-        )
-    }
+    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto =
+        verifyOtpAndIssueTokens(PhoneNormalizer.normalize(dto.phone), dto.code, dto.deviceId, OtpType.PHONE, AuthProvider.PHONE, context)
 
     fun requestEmailOtp(email: String) {
         val normalized = EmailNormalizer.normalize(email)
@@ -103,21 +83,30 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
-        val normalized = EmailNormalizer.normalize(dto.email)
-        if (!otpCodeService.verify(normalized, OtpType.EMAIL, dto.code)) {
+    fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto =
+        verifyOtpAndIssueTokens(EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId, OtpType.EMAIL, AuthProvider.EMAIL, context)
+
+    private fun verifyOtpAndIssueTokens(
+        identifier: String,
+        code: String,
+        deviceId: String?,
+        otpType: OtpType,
+        provider: AuthProvider,
+        context: AccountContext,
+    ): TokenResponseDto {
+        if (!otpCodeService.verify(identifier, otpType, code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
+                metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name, "identifier" to maskIdentifier(identifier))))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(AuthProvider.EMAIL, normalized, context)
-        meterRegistry.counter("auth.logins", "provider", "EMAIL").increment()
+        val (user, isNewUser) = findOrCreateUser(provider, identifier, context)
+        meterRegistry.counter("auth.logins", "provider", provider.name).increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL")))
+            metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name)))
 
         val rawRefreshToken = generateRawToken()
-        saveRefreshToken(user, rawRefreshToken, dto.deviceId)
+        saveRefreshToken(user, rawRefreshToken, deviceId)
 
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
@@ -131,6 +120,10 @@ class AuthService(
         val tokenHash = hashToken(dto.refreshToken)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
 
+        // Refresh token reuse detection (RFC 6749 §10.4): if a token hash was previously
+        // marked as "used" in Redis, this is a replay of a rotated token — likely stolen.
+        // Revoke all refresh tokens for this user to force re-authentication on all devices.
+        // Note: access tokens may continue until natural expiry unless separately invalidated.
         if (refreshToken == null) {
             val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
             if (compromisedUserId != null) {
@@ -151,6 +144,11 @@ class AuthService(
 
         val user = refreshToken.user
 
+        // Device binding: mismatch blocks only when BOTH stored and presented deviceId are non-null.
+        // This means: (a) legacy tokens without deviceId remain refreshable (backwards compat),
+        // (b) requests without deviceId skip this check (client didn't opt into binding).
+        // Strict binding applies only when the token was originally bound AND the request also
+        // presents a deviceId — prevents token theft when attacker doesn't know the deviceId.
         if (refreshToken.deviceId != null && dto.deviceId != null
             && refreshToken.deviceId != dto.deviceId
         ) {

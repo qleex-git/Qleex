@@ -39,6 +39,9 @@ class JwtService(
     fun extractRole(token: String): String =
         extractClaims(token).get("role", String::class.java)
 
+    // Backwards compatibility: tokens issued before I25 (parallel accounts) don't have
+    // "ctx" claim — default to CLIENT, the original single-account context.
+    // All newly issued tokens MUST contain "ctx"; this fallback is for pre-existing tokens only.
     fun extractContext(token: String): AccountContext {
         val raw = extractClaims(token).get("ctx", String::class.java) ?: "CLIENT"
         return AccountContext.fromHeader(raw) ?: AccountContext.CLIENT

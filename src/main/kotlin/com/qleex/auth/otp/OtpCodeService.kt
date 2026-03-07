@@ -108,6 +108,12 @@ class OtpCodeService(
         }
 
         val inputHash = hashCode(rawCode)
+        // Timing note: standard String.equals is used on fixed-length SHA-256 hashes
+        // (not variable-length user input). Timing attacks are mitigated by:
+        // (1) rate limiting — max 3 requests per 10 min per identifier+type,
+        // (2) max 5 attempts per OTP code,
+        // (3) comparison on fixed-length base64-encoded hashes, not raw codes.
+        // Within 5 attempts the attacker cannot extract meaningful timing signal.
         if (inputHash == otpCode.codeHash) {
             otpCode.verifiedAt = now
             otpCodeRepository.save(otpCode)

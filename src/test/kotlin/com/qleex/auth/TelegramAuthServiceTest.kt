@@ -1,5 +1,6 @@
 package com.qleex.auth
 
+import tools.jackson.databind.json.JsonMapper
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.bot.TelegramBotProperties
@@ -36,6 +37,7 @@ class TelegramAuthServiceTest {
     @Mock lateinit var counter: Counter
 
     private lateinit var telegramAuthService: TelegramAuthService
+    private val objectMapper = JsonMapper.builder().build()
 
     private val clientBotToken = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
     private val masterBotToken = "654321:XYZ-MasterBotToken-abcdef123456"
@@ -54,7 +56,7 @@ class TelegramAuthServiceTest {
         whenever(valueOps.setIfAbsent(any<String>(), any<String>(), any<Duration>())).thenReturn(true)
         whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>())).thenReturn(counter)
         whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>(), any<String>(), any<String>())).thenReturn(counter)
-        telegramAuthService = TelegramAuthService(authService, props, miniAppProps, redisTemplate, meterRegistry)
+        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry)
     }
 
     private fun buildValidInitData(
@@ -276,7 +278,7 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate rejects when feature flag disabled`() {
         miniAppProps = TelegramMiniAppProperties(enabled = false)
-        telegramAuthService = TelegramAuthService(authService, props, miniAppProps, redisTemplate, meterRegistry)
+        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry)
 
         val initData = buildValidInitData(12345, clientBotToken)
 
@@ -299,5 +301,37 @@ class TelegramAuthServiceTest {
 
         verify(meterRegistry).counter("tma.auth", "result", "success", "context", "client")
         verify(counter).increment()
+    }
+
+    // --- extractTelegramUserId edge cases ---
+
+    @Test
+    fun `extractTelegramUserId throws on malformed JSON`() {
+        val params = mapOf("user" to "{not valid json")
+        assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.extractTelegramUserId(params)
+        }
+    }
+
+    @Test
+    fun `extractTelegramUserId throws on missing id field`() {
+        val params = mapOf("user" to """{"first_name":"Test"}""")
+        assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.extractTelegramUserId(params)
+        }
+    }
+
+    @Test
+    fun `extractTelegramUserId throws on non-numeric id`() {
+        val params = mapOf("user" to """{"id":"abc"}""")
+        assertThrows(BadCredentialsException::class.java) {
+            telegramAuthService.extractTelegramUserId(params)
+        }
+    }
+
+    @Test
+    fun `extractTelegramUserId returns id with extra fields`() {
+        val params = mapOf("user" to """{"id":123,"first_name":"A","username":"test"}""")
+        assertEquals("123", telegramAuthService.extractTelegramUserId(params))
     }
 }
