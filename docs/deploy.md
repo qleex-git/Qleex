@@ -8,7 +8,7 @@
 - [ ] SSH hardening: `PasswordAuthentication no`, `PermitRootLogin no`
 - [ ] UFW: allow 22, 80, 443; deny все остальное
 - [ ] Создать `/opt/qleex`, скопировать файлы проекта
-- [ ] `chmod 700 /opt/qleex/scripts/*.sh`
+- [ ] `chmod 700 /opt/qleex/deploy/scripts/*.sh`
 - [ ] `mkdir -p /var/www/certbot && chown -R www-data:www-data /var/www/certbot`
 
 ```bash
@@ -35,7 +35,7 @@ docker compose version
 ## Checklist I16-B: Nginx + SSL
 
 - [ ] `apt install nginx certbot python3-certbot-nginx`
-- [ ] Скопировать `nginx/qleex.conf` → `/etc/nginx/sites-available/qleex`
+- [ ] Скопировать `deploy/nginx/qleex.conf` → `/etc/nginx/sites-available/qleex`
 - [ ] `ln -s /etc/nginx/sites-available/qleex /etc/nginx/sites-enabled/qleex`
 - [ ] `nginx -t && systemctl restart nginx`
 - [ ] Получить сертификат:
@@ -92,7 +92,7 @@ Frontend-specific secrets (environment **production**, frontend repo):
   ```
 - [ ] Seed admin:
   ```bash
-  bash /opt/qleex/scripts/seed-admin.sh +79000000000 "Admin"
+  bash /opt/qleex/deploy/scripts/seed-admin.sh +79000000000 "Admin"
   ```
 - [ ] Smoke test (см. ниже)
 - [ ] Запустить мониторинг:
@@ -123,7 +123,7 @@ tail -30 /opt/qleex/deployments.log
 
 # Откатиться на предыдущий образ (backend)
 cat /opt/qleex/.prev_backend_image
-bash /opt/qleex/scripts/rollback.sh cr.yandex/<registry>/qleex-backend:<sha>
+bash /opt/qleex/deploy/scripts/rollback.sh cr.yandex/<registry>/qleex-backend:<sha>
 
 # Откатиться на предыдущий образ (frontend)
 cat /opt/qleex/.prev_frontend_image
@@ -180,7 +180,7 @@ docker system df
 df -h /
 
 # Полный диагностический дамп
-bash /opt/qleex/scripts/diag.sh
+bash /opt/qleex/deploy/scripts/diag.sh
 ```
 
 ## DB Connectivity Test
@@ -232,14 +232,14 @@ echo | openssl s_client -servername qleex.com -connect qleex.com:443 2>/dev/null
 
 ```bash
 # Запустить вручную
-bash /opt/qleex/scripts/prune.sh
+bash /opt/qleex/deploy/scripts/prune.sh
 ```
 
 Добавить в cron (`crontab -e`):
 
 ```cron
 # Раз в неделю чистим старые образы Docker
-0 3 * * 0 /opt/qleex/scripts/prune.sh
+0 3 * * 0 /opt/qleex/deploy/scripts/prune.sh
 ```
 
 ## Systemd Autostart (рекомендуется)

@@ -23,11 +23,11 @@ cp .env.prod ".env.prod.bak.$(date +%s)"
 [[ -f yc-sa.json ]] && cat yc-sa.json \
   | docker login --username json_key --password-stdin cr.yandex 2>/dev/null
 
-./scripts/update-env.sh .env.prod BACKEND_IMAGE "$TARGET_IMAGE"
+./deploy/scripts/update-env.sh .env.prod BACKEND_IMAGE "$TARGET_IMAGE"
 docker compose -f docker-compose.prod.yml pull backend
 docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend
 
-if ./scripts/wait-health.sh "http://127.0.0.1:8080/actuator/health" 90; then
+if ./deploy/scripts/wait-health.sh "http://127.0.0.1:8080/actuator/health" 90; then
   echo "$(date -Is) [ROLLBACK] OK: $TARGET_IMAGE" | tee -a deployments.log
 else
   echo "$(date -Is) [ROLLBACK] FAILED! Check logs: docker compose logs backend" | tee -a deployments.log

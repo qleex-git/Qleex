@@ -12,6 +12,10 @@ out/
 ### Kotlin ###
 .kotlin
 
+### JVM crash logs ###
+hs_err_pid*.log
+replay_pid*.log
+
 ### Spring Boot ###
 application-local.yml
 application-local.properties
@@ -22,3 +26,9 @@ application-local.properties
 
 ### OS ###
 .DS_Store
+Thumbs.db
+Desktop.ini
+
+### Logs ###
+*.log
+!load-tests/**/*.log

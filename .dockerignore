@@ -12,5 +12,16 @@ build
 out
 .DS_Store
 docker-compose.yml
+docker-compose.prod.yml
 Dockerfile
 README.md
+CLAUDE.md
+CHANGELOG.md
+SECURITY.md
+THIRD_PARTY_NOTICES.md
+LICENSE
+docs
+deploy
+load-tests
+config
+*.log

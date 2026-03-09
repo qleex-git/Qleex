@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Quick diagnostic snapshot of the Qleex production environment.
-# Usage: bash /opt/qleex/scripts/diag.sh
+# Usage: bash /opt/qleex/deploy/scripts/diag.sh
 
 echo "====== Docker disk usage ======"
 docker system df
