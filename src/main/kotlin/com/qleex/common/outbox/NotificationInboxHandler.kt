@@ -1,0 +1,214 @@
+package com.qleex.common.outbox
+
+import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.enums.NotificationEntityType
+import com.qleex.notifications.enums.NotificationType
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+@Component
+class NotificationInboxHandler(
+    private val inboxService: InboxNotificationService,
+    private val objectMapper: ObjectMapper,
+) : DomainEventHandler {
+
+    private val log = LoggerFactory.getLogger(NotificationInboxHandler::class.java)
+
+    override fun supportedTypes() = setOf(
+        DomainEventType.BOOKING_CREATED,
+        DomainEventType.BOOKING_CONFIRMED,
+        DomainEventType.BOOKING_CANCELLED,
+        DomainEventType.BOOKING_COMPLETED,
+        DomainEventType.BOOKING_NO_SHOW,
+        DomainEventType.AUTO_NO_SHOW,
+        DomainEventType.REMINDER_24H,
+        DomainEventType.REMINDER_1H,
+        DomainEventType.REVIEW_CREATED,
+        DomainEventType.TICKET_REPLY_ADDED,
+        DomainEventType.TICKET_RESOLVED,
+        DomainEventType.TICKET_REOPENED,
+    )
+
+    override fun handle(type: DomainEventType, payload: String) {
+        // 3-arg variant preferred; this fallback should not be called
+    }
+
+    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+        try {
+            when (type) {
+                DomainEventType.BOOKING_CREATED,
+                DomainEventType.BOOKING_CONFIRMED,
+                DomainEventType.BOOKING_CANCELLED,
+                DomainEventType.BOOKING_COMPLETED,
+                DomainEventType.BOOKING_NO_SHOW,
+                DomainEventType.AUTO_NO_SHOW,
+                DomainEventType.REMINDER_24H,
+                DomainEventType.REMINDER_1H,
+                DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
+
+                DomainEventType.TICKET_REPLY_ADDED,
+                DomainEventType.TICKET_RESOLVED,
+                DomainEventType.TICKET_REOPENED -> handleTicketEvent(type, payload, aggregateId)
+
+                else -> {}
+            }
+        } catch (e: Exception) {
+            log.error("Failed to create inbox notification for {} {}: {}", type, aggregateId, e.message)
+        }
+    }
+
+    private fun handleBookingEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
+        val timeFormatted = formatTime(data)
+        val notifType = NotificationType.valueOf(type.name)
+
+        when (type) {
+            DomainEventType.BOOKING_CREATED -> inboxService.create(
+                recipientId = data.masterId,
+                type = notifType,
+                title = "Новая запись",
+                body = "${data.serviceName} — $timeFormatted",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            DomainEventType.BOOKING_CONFIRMED -> inboxService.create(
+                recipientId = data.clientId,
+                type = notifType,
+                title = "Запись подтверждена",
+                body = "${data.masterDisplayName} подтвердил запись на ${data.serviceName}",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            DomainEventType.BOOKING_CANCELLED -> {
+                val recipientId = if (data.cancelledBy == CancelledBy.CLIENT) data.masterId else data.clientId
+                inboxService.create(
+                    recipientId = recipientId,
+                    type = notifType,
+                    title = "Запись отменена",
+                    body = "${data.serviceName} — $timeFormatted",
+                    entityId = aggregateId,
+                    entityType = NotificationEntityType.BOOKING,
+                )
+            }
+
+            DomainEventType.BOOKING_COMPLETED -> inboxService.create(
+                recipientId = data.clientId,
+                type = notifType,
+                title = "Визит завершён",
+                body = "${data.serviceName} у ${data.masterDisplayName}",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            DomainEventType.BOOKING_NO_SHOW -> inboxService.create(
+                recipientId = data.masterId,
+                type = notifType,
+                title = "Клиент не пришёл",
+                body = "${data.serviceName} — $timeFormatted",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            DomainEventType.AUTO_NO_SHOW -> inboxService.create(
+                recipientId = data.masterId,
+                type = notifType,
+                title = "Автоматическая неявка",
+                body = "${data.serviceName} — $timeFormatted",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            DomainEventType.REMINDER_24H -> {
+                inboxService.create(
+                    recipientId = data.clientId,
+                    type = notifType,
+                    title = "Напоминание о записи",
+                    body = "Завтра у ${data.masterDisplayName}",
+                    entityId = aggregateId,
+                    entityType = NotificationEntityType.BOOKING,
+                )
+                inboxService.create(
+                    recipientId = data.masterId,
+                    type = notifType,
+                    title = "Напоминание о записи",
+                    body = "${data.serviceName} — $timeFormatted",
+                    entityId = aggregateId,
+                    entityType = NotificationEntityType.BOOKING,
+                )
+            }
+
+            DomainEventType.REMINDER_1H -> {
+                inboxService.create(
+                    recipientId = data.clientId,
+                    type = notifType,
+                    title = "Запись через 1 час",
+                    body = "${data.serviceName} у ${data.masterDisplayName}",
+                    entityId = aggregateId,
+                    entityType = NotificationEntityType.BOOKING,
+                )
+                inboxService.create(
+                    recipientId = data.masterId,
+                    type = notifType,
+                    title = "Запись через 1 час",
+                    body = "${data.serviceName} — $timeFormatted",
+                    entityId = aggregateId,
+                    entityType = NotificationEntityType.BOOKING,
+                )
+            }
+
+            DomainEventType.REVIEW_CREATED -> inboxService.create(
+                recipientId = data.masterId,
+                type = notifType,
+                title = "Новый отзыв",
+                body = "Клиент оставил отзыв за ${data.serviceName}",
+                entityId = aggregateId,
+                entityType = NotificationEntityType.BOOKING,
+            )
+
+            else -> {}
+        }
+    }
+
+    private fun handleTicketEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, TicketEventData::class.java)
+        val notifType = NotificationType.valueOf(type.name)
+        val subjectSnippet = data.subject?.take(50) ?: "Обращение #${aggregateId.toString().take(8)}"
+
+        val (title, body) = when (type) {
+            DomainEventType.TICKET_REPLY_ADDED -> "Ответ на обращение" to subjectSnippet
+            DomainEventType.TICKET_RESOLVED -> "Обращение решено" to subjectSnippet
+            DomainEventType.TICKET_REOPENED -> "Обращение переоткрыто" to subjectSnippet
+            else -> return
+        }
+
+        inboxService.create(
+            recipientId = data.authorId,
+            type = notifType,
+            title = title,
+            body = body,
+            entityId = aggregateId,
+            entityType = NotificationEntityType.TICKET,
+        )
+    }
+
+    private fun formatTime(data: BookingNotificationData): String {
+        val zone = try {
+            ZoneId.of(data.masterTimezone)
+        } catch (_: Exception) {
+            ZoneId.of("UTC")
+        }
+        return data.startsAt.atZone(zone).format(TIME_FORMATTER)
+    }
+
+    companion object {
+        private val TIME_FORMATTER = DateTimeFormatter.ofPattern("dd.MM HH:mm")
+    }
+}

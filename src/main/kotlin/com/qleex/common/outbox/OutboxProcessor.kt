@@ -49,7 +49,7 @@ class OutboxProcessor(
                     log.warn("No handlers registered for event type: {}", eventType)
                 } else {
                     for (handler in eventHandlers) {
-                        handler.handle(eventType, dataPayload)
+                        handler.handle(eventType, dataPayload, event.aggregateId)
                     }
                 }
 

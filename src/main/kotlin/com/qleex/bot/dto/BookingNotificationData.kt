@@ -13,6 +13,8 @@ import java.time.Instant
 data class BookingNotificationData(
     val masterChatId: Long?,
     val clientChatId: Long?,
+    val masterId: java.util.UUID,
+    val clientId: java.util.UUID,
     val masterDisplayName: String,
     val serviceName: String,
     val startsAt: Instant,
@@ -30,6 +32,8 @@ data class BookingNotificationData(
 fun Booking.toNotificationData() = BookingNotificationData(
     masterChatId       = master.user.telegramMasterChatId,
     clientChatId       = client.telegramClientChatId,
+    masterId           = master.user.id!!,
+    clientId           = client.id!!,
     masterDisplayName  = master.displayName,
     serviceName        = service.name,
     startsAt           = startsAt,

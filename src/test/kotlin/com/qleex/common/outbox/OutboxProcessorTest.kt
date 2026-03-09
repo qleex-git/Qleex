@@ -57,7 +57,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler, never()).handle(any(), any())
+        verify(handler, never()).handle(any(), any(), any())
     }
 
     @Test
@@ -75,7 +75,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.BOOKING_CREATED, """{"extracted":"data"}""")
+        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq("""{"extracted":"data"}"""), eq(event.aggregateId))
         assertNotNull(event.processedAt)
         verify(outboxRepository).save(event)
         assertEquals(1.0, meterRegistry.counter("outbox.processed").count())
@@ -96,7 +96,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.BOOKING_CONFIRMED, "{}")
+        verify(handler).handle(eq(DomainEventType.BOOKING_CONFIRMED), eq("{}"), eq(event.aggregateId))
         assertNotNull(event.processedAt)
     }
 
@@ -115,7 +115,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.BOOKING_CANCELLED, "{}")
+        verify(handler).handle(eq(DomainEventType.BOOKING_CANCELLED), eq("{}"), eq(event.aggregateId))
     }
 
     @Test
@@ -133,7 +133,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.AUTO_NO_SHOW, "{}")
+        verify(handler).handle(eq(DomainEventType.AUTO_NO_SHOW), eq("{}"), eq(event.aggregateId))
     }
 
     @Test
@@ -151,7 +151,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.REMINDER_24H, "{}")
+        verify(handler).handle(eq(DomainEventType.REMINDER_24H), eq("{}"), eq(event.aggregateId))
     }
 
     @Test
@@ -169,7 +169,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler).handle(DomainEventType.REMINDER_1H, "{}")
+        verify(handler).handle(eq(DomainEventType.REMINDER_1H), eq("{}"), eq(event.aggregateId))
     }
 
     @Test
@@ -187,7 +187,7 @@ class OutboxProcessorTest {
         // First event throws, second succeeds
         doThrow(RuntimeException("Telegram error"))
             .doNothing()
-            .whenever(handler).handle(any(), any())
+            .whenever(handler).handle(any(), any(), any())
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
         outboxProcessor.processEvents()
@@ -206,7 +206,7 @@ class OutboxProcessorTest {
 
         outboxProcessor.processEvents()
 
-        verify(handler, never()).handle(any(), any())
+        verify(handler, never()).handle(any(), any(), any())
         assertNotNull(event.processedAt)
         assertEquals(1.0, meterRegistry.counter("outbox.skipped").count())
     }
@@ -232,7 +232,7 @@ class OutboxProcessorTest {
         outboxProcessor.processEvents()
 
         // Legacy payload passed as-is to handler
-        verify(handler).handle(DomainEventType.BOOKING_CREATED, legacyPayload)
+        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq(legacyPayload), eq(event.aggregateId))
         assertNotNull(event.processedAt)
     }
 }

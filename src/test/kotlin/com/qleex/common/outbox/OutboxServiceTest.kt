@@ -22,6 +22,8 @@ class OutboxServiceTest {
     private val sampleData = BookingNotificationData(
         masterChatId = 123L,
         clientChatId = 456L,
+        masterId = UUID.randomUUID(),
+        clientId = UUID.randomUUID(),
         masterDisplayName = "Master",
         serviceName = "Haircut",
         startsAt = Instant.parse("2025-06-01T10:00:00Z"),

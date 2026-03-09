@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
+import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class BookingNotificationHandlerTest {
@@ -23,6 +24,8 @@ class BookingNotificationHandlerTest {
     private val sampleData = BookingNotificationData(
         masterChatId = 123L,
         clientChatId = 456L,
+        masterId = UUID.randomUUID(),
+        clientId = UUID.randomUUID(),
         masterDisplayName = "Master",
         serviceName = "Haircut",
         startsAt = Instant.parse("2025-06-01T10:00:00Z"),

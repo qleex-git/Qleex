@@ -32,6 +32,8 @@ class NotificationServiceTest {
     ) = BookingNotificationData(
         masterChatId = masterChatId,
         clientChatId = clientChatId,
+        masterId = java.util.UUID.randomUUID(),
+        clientId = java.util.UUID.randomUUID(),
         masterDisplayName = "Master Name",
         serviceName = "Haircut",
         startsAt = Instant.parse("2025-06-02T10:00:00Z"),
@@ -291,6 +293,8 @@ class NotificationServiceTest {
         val defaultData = BookingNotificationData(
             masterChatId = 100L,
             clientChatId = 200L,
+            masterId = java.util.UUID.randomUUID(),
+            clientId = java.util.UUID.randomUUID(),
             masterDisplayName = "Test",
             serviceName = "Test",
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
