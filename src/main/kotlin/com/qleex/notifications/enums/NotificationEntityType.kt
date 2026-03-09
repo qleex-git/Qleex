@@ -1,5 +1,5 @@
 package com.qleex.notifications.enums
 
 enum class NotificationEntityType {
-    BOOKING, TICKET,
+    BOOKING, TICKET, REVIEW,
 }

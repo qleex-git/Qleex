@@ -46,6 +46,9 @@ class ReviewControllerTest {
         clientName = "Test Client",
         rating = 5,
         text = "Great service!",
+        serviceName = "Haircut",
+        masterReply = null,
+        masterReplyAt = null,
         createdAt = Instant.parse("2025-06-01T12:00:00Z"),
     )
 
@@ -108,5 +111,57 @@ class ReviewControllerTest {
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data[0].rating").value(5))
             .andExpect(jsonPath("$.data[0].clientName").value("Test Client"))
+    }
+
+    // --- POST /api/v1/app/masters/me/reviews/{reviewId}/reply ---
+
+    @Test
+    fun `POST reply returns 200`() {
+        val replied = sampleReviewDto().copy(
+            masterReply = "Thank you!",
+            masterReplyAt = Instant.parse("2025-06-01T13:00:00Z"),
+        )
+        whenever(reviewService.replyToReview(any(), eq(reviewId), any())).thenReturn(replied)
+
+        mockMvc.perform(
+            post("/api/v1/app/masters/me/reviews/$reviewId/reply")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"text":"Thank you!"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.masterReply").value("Thank you!"))
+    }
+
+    @Test
+    fun `POST reply returns 409 when reply exists`() {
+        whenever(reviewService.replyToReview(any(), eq(reviewId), any()))
+            .thenThrow(BusinessRuleException("Reply already exists"))
+
+        mockMvc.perform(
+            post("/api/v1/app/masters/me/reviews/$reviewId/reply")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"text":"Hi"}""")
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.error").value("Reply already exists"))
+    }
+
+    // --- GET /api/v1/app/masters/me/reviews ---
+
+    @Test
+    fun `GET my reviews returns paginated list`() {
+        whenever(reviewService.getReviewsForCurrentMaster(any(), eq(0), eq(20)))
+            .thenReturn(listOf(sampleReviewDto()))
+
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/reviews")
+                .with(mockUser(Role.MASTER))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data[0].id").value(reviewId.toString()))
     }
 }

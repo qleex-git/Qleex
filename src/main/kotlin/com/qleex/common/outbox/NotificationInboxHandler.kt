@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.reviews.dto.ReviewReplyEventData
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -30,6 +31,7 @@ class NotificationInboxHandler(
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
+        DomainEventType.REVIEW_REPLY,
         DomainEventType.TICKET_REPLY_ADDED,
         DomainEventType.TICKET_RESOLVED,
         DomainEventType.TICKET_REOPENED,
@@ -51,6 +53,8 @@ class NotificationInboxHandler(
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
+
+                DomainEventType.REVIEW_REPLY -> handleReviewEvent(payload, aggregateId)
 
                 DomainEventType.TICKET_REPLY_ADDED,
                 DomainEventType.TICKET_RESOLVED,
@@ -175,6 +179,18 @@ class NotificationInboxHandler(
 
             else -> {}
         }
+    }
+
+    private fun handleReviewEvent(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
+        inboxService.create(
+            recipientId = data.clientId,
+            type = NotificationType.REVIEW_REPLY,
+            title = "Мастер ответил на отзыв",
+            body = "${data.masterDisplayName} ответил на ваш отзыв",
+            entityId = aggregateId,
+            entityType = NotificationEntityType.REVIEW,
+        )
     }
 
     private fun handleTicketEvent(type: DomainEventType, payload: String, aggregateId: UUID) {

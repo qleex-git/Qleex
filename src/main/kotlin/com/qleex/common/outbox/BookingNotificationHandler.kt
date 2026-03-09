@@ -2,8 +2,10 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.reviews.dto.ReviewReplyEventData
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
+import java.util.UUID
 
 @Component
 class BookingNotificationHandler(
@@ -21,7 +23,17 @@ class BookingNotificationHandler(
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
+        DomainEventType.REVIEW_REPLY,
     )
+
+    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+        if (type == DomainEventType.REVIEW_REPLY) {
+            val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
+            notificationService.notifyClientReviewReply(data)
+            return
+        }
+        handle(type, payload)
+    }
 
     override fun handle(type: DomainEventType, payload: String) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)

@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
@@ -142,6 +143,18 @@ class NotificationService(
         sendToClient(data.clientChatId, text)
         sendToMaster(data.masterChatId, text)
         log.debug("Sent {}h reminder", hoursAhead)
+    }
+
+    fun notifyClientReviewReply(data: ReviewReplyEventData) {
+        val text = """
+            <b>Ответ на ваш отзыв</b>
+
+            Мастер ${data.masterDisplayName} ответил на ваш отзыв за услугу "${data.serviceName}".
+
+            Откройте приложение, чтобы посмотреть ответ.
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Notified client (chatId={}) about review reply", data.clientChatId)
     }
 
     fun sendAccountDeletionWarning(user: User) {

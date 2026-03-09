@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
 import com.qleex.support.enums.TicketType
@@ -58,9 +59,17 @@ class NotificationInboxHandlerTest {
         handler = NotificationInboxHandler(inboxService, objectMapper)
     }
 
+    private val reviewReplyData = ReviewReplyEventData(
+        reviewId = aggregateId,
+        clientId = clientId,
+        clientChatId = 456L,
+        masterDisplayName = "Master",
+        serviceName = "Haircut",
+    )
+
     @Test
-    fun `supportedTypes returns all 12 types`() {
-        assertEquals(12, handler.supportedTypes().size)
+    fun `supportedTypes returns all 13 types`() {
+        assertEquals(13, handler.supportedTypes().size)
     }
 
     @Test
@@ -238,6 +247,22 @@ class NotificationInboxHandlerTest {
             body = any(),
             entityId = eq(aggregateId),
             entityType = eq(NotificationEntityType.BOOKING),
+        )
+    }
+
+    @Test
+    fun `REVIEW_REPLY creates inbox notification for client`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(ReviewReplyEventData::class.java))).thenReturn(reviewReplyData)
+
+        handler.handle(DomainEventType.REVIEW_REPLY, "{}", aggregateId)
+
+        verify(inboxService).create(
+            recipientId = eq(clientId),
+            type = eq(NotificationType.REVIEW_REPLY),
+            title = eq("Мастер ответил на отзыв"),
+            body = any(),
+            entityId = eq(aggregateId),
+            entityType = eq(NotificationEntityType.REVIEW),
         )
     }
 

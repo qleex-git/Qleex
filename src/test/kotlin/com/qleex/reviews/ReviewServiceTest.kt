@@ -1,5 +1,6 @@
 package com.qleex.reviews
 
+import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
@@ -9,7 +10,9 @@ import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.dto.CreateReviewDto
+import com.qleex.reviews.dto.CreateReviewReplyDto
 import com.qleex.reviews.entity.Review
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.testUser
@@ -21,7 +24,11 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
@@ -29,7 +36,11 @@ class ReviewServiceTest {
 
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var outboxService: OutboxService
+    @Mock lateinit var auditService: AuditService
+
+    private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)
 
     private lateinit var reviewService: ReviewService
 
@@ -46,7 +57,7 @@ class ReviewServiceTest {
         field.set(entity, id)
     }
 
-    private val clientUser = testUser(id = clientId, role = Role.CLIENT, name = "Test Client")
+    private val clientUser = testUser(id = clientId, role = Role.CLIENT, name = "Test Client", telegramClientChatId = 456L)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
     private fun testMasterProfile(): MasterProfile {
@@ -78,9 +89,27 @@ class ReviewServiceTest {
         return booking
     }
 
+    private fun testReview(
+        master: MasterProfile = testMasterProfile(),
+        booking: Booking = testBooking(master = master),
+    ): Review {
+        val review = Review(
+            booking = booking,
+            client = clientUser,
+            master = master,
+            rating = 4,
+            text = "Nice",
+        )
+        setId(review, reviewId)
+        return review
+    }
+
     @BeforeEach
     fun setUp() {
-        reviewService = ReviewService(reviewRepository, bookingRepository, outboxService)
+        reviewService = ReviewService(
+            reviewRepository, bookingRepository, masterProfileRepository,
+            outboxService, auditService, fixedClock,
+        )
     }
 
     // --- createReview ---
@@ -171,19 +200,156 @@ class ReviewServiceTest {
         }
     }
 
+    // --- replyToReview ---
+
+    @Test
+    fun `replyToReview succeeds for review's master`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val dto = CreateReviewReplyDto(text = "Thank you!")
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        val result = reviewService.replyToReview(masterUser, reviewId, dto)
+
+        assertEquals("Thank you!", result.masterReply)
+        assertNotNull(result.masterReplyAt)
+    }
+
+    @Test
+    fun `replyToReview sets masterReplyAt via clock`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val dto = CreateReviewReplyDto(text = "Thanks!")
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.replyToReview(masterUser, reviewId, dto)
+
+        assertEquals(Instant.parse("2025-06-01T12:00:00Z"), review.masterReplyAt)
+    }
+
+    @Test
+    fun `replyToReview publishes REVIEW_REPLY event`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val dto = CreateReviewReplyDto(text = "Thanks!")
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.replyToReview(masterUser, reviewId, dto)
+
+        verify(outboxService).publish(argThat<DomainEvent> {
+            this is DomainEvent.ReviewReply && this.aggregateId == reviewId
+        })
+    }
+
+    @Test
+    fun `replyToReview logs audit event`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val dto = CreateReviewReplyDto(text = "Thanks!")
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.replyToReview(masterUser, reviewId, dto)
+
+        verify(auditService).log(
+            eq("REVIEW_REPLY_CREATED"), eq(masterUserId), eq("REVIEW"), eq(reviewId.toString()),
+            any(), isNull(), isNull(),
+        )
+    }
+
+    @Test
+    fun `replyToReview trims and normalizes reply text`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val dto = CreateReviewReplyDto(text = "  Thank   you  ")
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        val result = reviewService.replyToReview(masterUser, reviewId, dto)
+
+        assertEquals("Thank you", result.masterReply)
+    }
+
+    @Test
+    fun `replyToReview throws when review not found`() {
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.empty())
+
+        assertThrows(NotFoundException::class.java) {
+            reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "Hi"))
+        }
+    }
+
+    @Test
+    fun `replyToReview throws when master profile not found`() {
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(testReview()))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(null)
+
+        assertThrows(NotFoundException::class.java) {
+            reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "Hi"))
+        }
+    }
+
+    @Test
+    fun `replyToReview throws when review belongs to different master`() {
+        val otherMaster = MasterProfile(user = masterUser, displayName = "Other", city = "SPB")
+        setId(otherMaster, UUID.fromString("00000000-0000-0000-0000-000000000099"))
+
+        val review = testReview() // uses default master with masterId
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(otherMaster)
+
+        assertThrows(NotFoundException::class.java) {
+            reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "Hi"))
+        }
+    }
+
+    @Test
+    fun `replyToReview throws when reply already exists`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        review.masterReply = "Already replied"
+        review.masterReplyAt = Instant.now()
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+
+        assertThrows(BusinessRuleException::class.java) {
+            reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "Hi"))
+        }
+    }
+
+    @Test
+    fun `replyToReview throws when text is blank`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+
+        assertThrows(BusinessRuleException::class.java) {
+            reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "   "))
+        }
+    }
+
     // --- getReviewsForMaster ---
 
     @Test
     fun `getReviewsForMaster returns list of reviews`() {
         val master = testMasterProfile()
-        val booking = testBooking(BookingStatus.COMPLETED, master)
-        val review = Review(
-            booking = booking,
-            client = clientUser,
-            master = master,
-            rating = 4,
-            text = "Nice",
-        ).also { setId(it, reviewId) }
+        val review = testReview(master)
 
         whenever(reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)).thenReturn(listOf(review))
 
@@ -192,6 +358,32 @@ class ReviewServiceTest {
         assertEquals(1, result.size)
         assertEquals(4, result[0].rating)
         assertEquals("Nice", result[0].text)
+    }
+
+    // --- getReviewsForCurrentMaster ---
+
+    @Test
+    fun `getReviewsForCurrentMaster returns paginated reviews unreplied first`() {
+        val master = testMasterProfile()
+        val review = testReview(master)
+        val page = PageImpl(listOf(review), PageRequest.of(0, 20), 1)
+
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(reviewRepository.findAllByMasterIdUnrepliedFirst(eq(masterId), any())).thenReturn(page)
+
+        val result = reviewService.getReviewsForCurrentMaster(masterUser, 0, 20)
+
+        assertEquals(1, result.size)
+        assertEquals(reviewId, result[0].id)
+    }
+
+    @Test
+    fun `getReviewsForCurrentMaster throws when no profile`() {
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(null)
+
+        assertThrows(NotFoundException::class.java) {
+            reviewService.getReviewsForCurrentMaster(masterUser, 0, 20)
+        }
     }
 
     // --- getReviewForBooking ---

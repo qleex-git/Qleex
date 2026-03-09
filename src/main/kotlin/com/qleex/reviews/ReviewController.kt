@@ -2,6 +2,7 @@ package com.qleex.reviews
 
 import com.qleex.common.response.ApiResponse
 import com.qleex.reviews.dto.CreateReviewDto
+import com.qleex.reviews.dto.CreateReviewReplyDto
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
@@ -32,4 +33,22 @@ class ReviewController(
         @PathVariable masterId: UUID,
     ): ResponseEntity<ApiResponse<List<ReviewDto>>> =
         ResponseEntity.ok(ApiResponse.success(reviewService.getReviewsForMaster(masterId)))
+
+    @PostMapping("/api/v1/app/masters/me/reviews/{reviewId}/reply")
+    @PreAuthorize("hasRole('MASTER')")
+    fun replyToReview(
+        @AuthenticationPrincipal user: User,
+        @PathVariable reviewId: UUID,
+        @Valid @RequestBody dto: CreateReviewReplyDto,
+    ): ResponseEntity<ApiResponse<ReviewDto>> =
+        ResponseEntity.ok(ApiResponse.success(reviewService.replyToReview(user, reviewId, dto)))
+
+    @GetMapping("/api/v1/app/masters/me/reviews")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getMyReviews(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<List<ReviewDto>>> =
+        ResponseEntity.ok(ApiResponse.success(reviewService.getReviewsForCurrentMaster(user, page, size)))
 }

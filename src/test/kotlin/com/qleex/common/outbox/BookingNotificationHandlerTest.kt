@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.reviews.dto.ReviewReplyEventData
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -36,11 +37,19 @@ class BookingNotificationHandlerTest {
         handler = BookingNotificationHandler(notificationService, objectMapper)
     }
 
+    private val reviewReplyData = ReviewReplyEventData(
+        reviewId = UUID.randomUUID(),
+        clientId = UUID.randomUUID(),
+        clientChatId = 456L,
+        masterDisplayName = "Master",
+        serviceName = "Haircut",
+    )
+
     @Test
-    fun `supportedTypes returns all 9 booking event types`() {
+    fun `supportedTypes returns all 10 event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(9, types.size)
+        assertEquals(10, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -52,6 +61,7 @@ class BookingNotificationHandlerTest {
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED,
+                DomainEventType.REVIEW_REPLY,
             ),
             types,
         )
@@ -136,5 +146,14 @@ class BookingNotificationHandlerTest {
         handler.handle(DomainEventType.REVIEW_CREATED, "{}")
 
         verifyNoMoreInteractions(notificationService)
+    }
+
+    @Test
+    fun `handle REVIEW_REPLY calls notifyClientReviewReply`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(ReviewReplyEventData::class.java))).thenReturn(reviewReplyData)
+
+        handler.handle(DomainEventType.REVIEW_REPLY, "{}", UUID.randomUUID())
+
+        verify(notificationService).notifyClientReviewReply(reviewReplyData)
     }
 }

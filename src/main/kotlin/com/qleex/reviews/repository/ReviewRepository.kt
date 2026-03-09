@@ -1,6 +1,8 @@
 package com.qleex.reviews.repository
 
 import com.qleex.reviews.entity.Review
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -21,4 +23,14 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
 
     @Query("SELECT r.booking.id FROM Review r WHERE r.booking.id IN :bookingIds")
     fun findBookingIdsWithReview(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.master.id = :masterId
+        ORDER BY CASE WHEN r.masterReply IS NULL THEN 0 ELSE 1 END, r.createdAt DESC
+    """)
+    fun findAllByMasterIdUnrepliedFirst(
+        @Param("masterId") masterId: UUID,
+        pageable: Pageable,
+    ): Page<Review>
 }

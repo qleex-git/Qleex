@@ -13,6 +13,7 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Review
     REVIEW_CREATED("REVIEW"),
+    REVIEW_REPLY("REVIEW"),
 
     // Payment
     PAYMENT_CAPTURED("PAYMENT"),

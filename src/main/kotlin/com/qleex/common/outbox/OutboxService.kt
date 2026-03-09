@@ -24,6 +24,7 @@ class OutboxService(
                 is DomainEvent.BookingCompleted -> event.data
                 is DomainEvent.BookingNoShow -> event.data
                 is DomainEvent.ReviewCreated -> event.data
+                is DomainEvent.ReviewReply -> event.data
                 is DomainEvent.ImageProcessingRequested -> event.data
                 is DomainEvent.TicketCreated -> event.data
                 is DomainEvent.TicketReplyAdded -> event.data

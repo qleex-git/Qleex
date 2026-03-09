@@ -10,6 +10,9 @@ data class ReviewDto(
     val clientName: String?,
     val rating: Int,
     val text: String?,
+    val serviceName: String,
+    val masterReply: String?,
+    val masterReplyAt: Instant?,
     val createdAt: Instant,
 ) {
     companion object {
@@ -19,6 +22,9 @@ data class ReviewDto(
             clientName = review.client.name,
             rating = review.rating,
             text = review.text,
+            serviceName = review.booking.service.name,
+            masterReply = review.masterReply,
+            masterReplyAt = review.masterReplyAt,
             createdAt = review.createdAt,
         )
     }

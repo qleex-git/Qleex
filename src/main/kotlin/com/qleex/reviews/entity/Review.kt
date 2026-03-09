@@ -2,6 +2,7 @@ package com.qleex.reviews.entity
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.masters.entity.MasterProfile
+import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
 import jakarta.persistence.*
 import java.time.Instant
@@ -28,10 +29,24 @@ class Review(
     @Column
     val text: String? = null,
 
+    @Column(name = "master_reply")
+    var masterReply: String? = null,
+
+    @Column(name = "master_reply_at")
+    var masterReplyAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
+)
+
+fun Review.toReplyEventData() = ReviewReplyEventData(
+    reviewId = id!!,
+    clientId = client.id!!,
+    clientChatId = client.telegramClientChatId,
+    masterDisplayName = master.displayName,
+    serviceName = booking.service.name,
 )

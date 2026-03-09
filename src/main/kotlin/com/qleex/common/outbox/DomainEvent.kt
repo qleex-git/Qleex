@@ -1,6 +1,7 @@
 package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
 import com.qleex.support.enums.TicketType
@@ -83,6 +84,14 @@ sealed class DomainEvent {
         override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REVIEW_CREATED
+    }
+
+    data class ReviewReply(
+        override val aggregateId: UUID,
+        val data: ReviewReplyEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.REVIEW_REPLY
     }
 
     data class ImageProcessingRequested(
