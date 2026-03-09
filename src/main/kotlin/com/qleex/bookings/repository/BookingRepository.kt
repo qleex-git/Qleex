@@ -81,4 +81,29 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = 'CANCELLED' AND b.cancelledBy = :cancelledBy")
     fun countByMasterIdAndCancelledBy(@Param("masterId") masterId: UUID, @Param("cancelledBy") cancelledBy: CancelledBy): Long
+
+    // --- Client reputation (batch) ---
+
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' AND b.updatedAt > :since GROUP BY b.client.id")
+    fun countRecentNoShowsByClientIds(@Param("clientIds") clientIds: List<UUID>, @Param("since") since: Instant): List<ClientCountProjection>
+
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' GROUP BY b.client.id")
+    fun countNoShowsByClientIds(@Param("clientIds") clientIds: List<UUID>): List<ClientCountProjection>
+
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.updatedAt > :since GROUP BY b.client.id")
+    fun countLateCancellationsByClientIdsSince(@Param("clientIds") clientIds: List<UUID>, @Param("since") since: Instant): List<ClientCountProjection>
+
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.master.id = :masterId AND b.status = 'COMPLETED' GROUP BY b.client.id")
+    fun countCompletedByClientIdsAndMaster(@Param("clientIds") clientIds: List<UUID>, @Param("masterId") masterId: UUID): List<ClientCountProjection>
+
+    // --- Client reputation (single) ---
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = 'NO_SHOW' AND b.updatedAt > :since")
+    fun countNoShowsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = :status")
+    fun countByClientIdAndStatus(@Param("clientId") clientId: UUID, @Param("status") status: BookingStatus): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.master.id = :masterId AND b.status = :status")
+    fun countByClientIdAndMasterIdAndStatus(@Param("clientId") clientId: UUID, @Param("masterId") masterId: UUID, @Param("status") status: BookingStatus): Long
 }

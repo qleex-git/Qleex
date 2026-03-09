@@ -1,5 +1,6 @@
 package com.qleex.bookings
 
+import com.qleex.bookings.dto.BookingClientDto
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.BookingMasterDto
 import com.qleex.bookings.dto.BookingServiceDto
@@ -206,5 +207,42 @@ class BookingControllerTest {
         )
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.error").value("Tips allowed only for completed bookings"))
+    }
+
+    @Test
+    fun `GET booking returns client data in response`() {
+        val dto = sampleBookingDto(BookingStatus.CONFIRMED).copy(
+            client = BookingClientDto(
+                name = "Anna", completedBookings = 3, noShowCount = 1,
+                recentNoShowCount = 1, lateCancellationCount = 0,
+                riskLevel = "NONE", signals = listOf("trusted_regular"), actionHint = null,
+            )
+        )
+        whenever(bookingService.getBooking(any(), eq(bookingId))).thenReturn(dto)
+
+        mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.client.name").value("Anna"))
+            .andExpect(jsonPath("$.data.client.completedBookings").value(3))
+            .andExpect(jsonPath("$.data.client.riskLevel").value("NONE"))
+            .andExpect(jsonPath("$.data.client.signals[0]").value("trusted_regular"))
+    }
+
+    @Test
+    fun `GET my bookings returns client data for master`() {
+        val dto = sampleBookingDto().copy(
+            client = BookingClientDto(
+                name = null, completedBookings = 0, noShowCount = 2,
+                recentNoShowCount = 2, lateCancellationCount = 3,
+                riskLevel = "HIGH", signals = listOf("frequent_no_show", "frequent_late_cancel"),
+                actionHint = "Рекомендуем предоплату",
+            )
+        )
+        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(dto))
+
+        mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].client.riskLevel").value("HIGH"))
+            .andExpect(jsonPath("$.data[0].client.actionHint").value("Рекомендуем предоплату"))
     }
 }

@@ -5,6 +5,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
@@ -62,6 +63,12 @@ class BookingService(
         const val TIP_MIN_RUBLES = 50
         const val TIP_MAX_RUBLES = 10_000
         const val TIP_WINDOW_DAYS = 30L
+        const val NO_SHOW_FLAG_THRESHOLD = 2
+        const val LATE_CANCEL_FLAG_THRESHOLD = 3
+        const val LATE_CANCEL_WINDOW_DAYS = 90L
+        const val NO_SHOW_WINDOW_DAYS = 365L
+        const val RETURNING_CLIENT_THRESHOLD = 1
+        const val TRUSTED_REGULAR_THRESHOLD = 3
     }
 
     @Transactional
@@ -196,9 +203,11 @@ class BookingService(
     }
 
     fun getMyBookings(user: User): List<BookingDto> {
+        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
+        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
         val bookings = when {
-            user.role == Role.MASTER || user.role == Role.ADMIN -> {
-                val master = masterProfileRepository.findByUserId(user.id!!) ?: return emptyList()
+            isMaster -> {
+                master ?: return emptyList()
                 bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
             }
             else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
@@ -209,6 +218,7 @@ class BookingService(
         val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
         val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
         val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
+        val clientDtos = if (isMaster && master != null) batchClientDtos(bookings, master.id!!) else emptyMap()
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -218,6 +228,7 @@ class BookingService(
                 depositConfirmationUrl = payment?.confirmationUrl,
                 hasReview = booking.id in reviewedIds,
                 hasTip = booking.id in tippedIds,
+                clientDto = clientDtos[booking.client.id!!],
             )
         }
     }
@@ -233,12 +244,27 @@ class BookingService(
         val hasReview = reviewRepository.existsByBookingId(booking.id!!)
         val hasTip = paymentService.findTipByBookingId(booking.id!!)
             ?.let { it.status == PaymentStatus.CAPTURED } ?: false
+
+        val clientDto = if (isMaster) {
+            val noShowSince = Instant.now(clock).minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
+            val lateCancelSince = Instant.now(clock).minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
+            val clientId = booking.client.id!!
+            buildClientDto(
+                booking.client.name,
+                bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
+                bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW),
+                bookingRepository.countNoShowsByClientSince(clientId, noShowSince),
+                bookingRepository.countLateCancellationsByClientSince(clientId, lateCancelSince),
+            )
+        } else null
+
         return buildDto(
             booking,
             paymentStatus = payment?.status,
             depositConfirmationUrl = payment?.confirmationUrl,
             hasReview = hasReview,
             hasTip = hasTip,
+            clientDto = clientDto,
         )
     }
 
@@ -326,6 +352,7 @@ class BookingService(
         depositConfirmationUrl: String? = null,
         hasReview: Boolean = false,
         hasTip: Boolean = false,
+        clientDto: BookingClientDto? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -360,6 +387,7 @@ class BookingService(
             badges = badges,
             hasTip = hasTip,
             now = now,
+            client = clientDto,
         )
     }
 
@@ -403,6 +431,76 @@ class BookingService(
             log.error("Invalid timezone in master profile: {}", timezone)
             throw BusinessRuleException("Master has invalid timezone configuration")
         }
+
+    private fun toCountMap(rows: List<ClientCountProjection>): Map<UUID, Long> =
+        rows.associate { it.getClientId() to it.getCount() }
+
+    private fun computeRiskLevel(hasNoShowFlag: Boolean, hasLateCancelFlag: Boolean): String = when {
+        hasNoShowFlag && hasLateCancelFlag -> "HIGH"
+        hasNoShowFlag || hasLateCancelFlag -> "MEDIUM"
+        else -> "NONE"
+    }
+
+    private fun buildClientDto(
+        clientName: String?,
+        completedWithMaster: Long,
+        noShowsAllTime: Long,
+        recentNoShows: Long,
+        lateCancellations: Long,
+    ): BookingClientDto {
+        val hasNoShowFlag = recentNoShows >= NO_SHOW_FLAG_THRESHOLD
+        val hasLateCancelFlag = lateCancellations >= LATE_CANCEL_FLAG_THRESHOLD
+        val riskLevel = computeRiskLevel(hasNoShowFlag, hasLateCancelFlag)
+
+        val signals = buildList {
+            if (!hasNoShowFlag && !hasLateCancelFlag) {
+                if (completedWithMaster >= TRUSTED_REGULAR_THRESHOLD) add("trusted_regular")
+                else if (completedWithMaster >= RETURNING_CLIENT_THRESHOLD) add("returning_client")
+            }
+            if (hasNoShowFlag) add("frequent_no_show")
+            if (hasLateCancelFlag) add("frequent_late_cancel")
+        }
+
+        val actionHint = when (riskLevel) {
+            "HIGH", "MEDIUM" -> "Рекомендуем предоплату"
+            else -> null
+        }
+
+        return BookingClientDto(
+            name = clientName,
+            completedBookings = completedWithMaster.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            noShowCount = noShowsAllTime.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            recentNoShowCount = recentNoShows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            lateCancellationCount = lateCancellations.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            riskLevel = riskLevel,
+            signals = signals,
+            actionHint = actionHint,
+        )
+    }
+
+    private fun batchClientDtos(bookings: List<Booking>, masterId: UUID): Map<UUID, BookingClientDto> {
+        val clientIds = bookings.map { it.client.id!! }.distinct()
+        if (clientIds.isEmpty()) return emptyMap()
+
+        val noShowSince = Instant.now(clock).minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
+        val lateCancelSince = Instant.now(clock).minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
+
+        val noShowAllTimeMap = toCountMap(bookingRepository.countNoShowsByClientIds(clientIds))
+        val recentNoShowMap = toCountMap(bookingRepository.countRecentNoShowsByClientIds(clientIds, noShowSince))
+        val lateCancelMap = toCountMap(bookingRepository.countLateCancellationsByClientIdsSince(clientIds, lateCancelSince))
+        val completedMap = toCountMap(bookingRepository.countCompletedByClientIdsAndMaster(clientIds, masterId))
+        val clientNameMap = bookings.associate { it.client.id!! to it.client.name }
+
+        return clientIds.associateWith { cid ->
+            buildClientDto(
+                clientNameMap[cid],
+                completedMap[cid] ?: 0L,
+                noShowAllTimeMap[cid] ?: 0L,
+                recentNoShowMap[cid] ?: 0L,
+                lateCancelMap[cid] ?: 0L,
+            )
+        }
+    }
 
     private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {
         val booking = bookingRepository.findById(bookingId)

@@ -6,6 +6,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
@@ -135,6 +136,14 @@ class BookingServiceTest {
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
         lenient().whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
         lenient().whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
+        // Client reputation stubs
+        lenient().whenever(bookingRepository.countNoShowsByClientIds(any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.countLateCancellationsByClientIdsSince(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.countCompletedByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
+        lenient().whenever(bookingRepository.countByClientIdAndStatus(any(), any())).thenReturn(0L)
+        lenient().whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(any(), any(), any())).thenReturn(0L)
     }
 
     // --- createBooking ---
@@ -1144,4 +1153,174 @@ class BookingServiceTest {
             isNull(), isNull(),
         )
     }
+
+    // --- Client reputation ---
+
+    @Test
+    fun `getMyBookings for MASTER includes client DTO with reputation`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.COMPLETED, master = master)
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.countCompletedByClientIdsAndMaster(eq(listOf(clientId)), eq(masterId)))
+            .thenReturn(listOf(projectionOf(clientId, 5)))
+        whenever(bookingRepository.countNoShowsByClientIds(eq(listOf(clientId))))
+            .thenReturn(listOf(projectionOf(clientId, 3)))
+        whenever(bookingRepository.countRecentNoShowsByClientIds(eq(listOf(clientId)), any()))
+            .thenReturn(listOf(projectionOf(clientId, 2)))
+        whenever(bookingRepository.countLateCancellationsByClientIdsSince(eq(listOf(clientId)), any()))
+            .thenReturn(listOf(projectionOf(clientId, 4)))
+
+        val result = bookingService.getMyBookings(masterUser)
+
+        assertNotNull(result[0].client)
+        val client = result[0].client!!
+        assertEquals(5, client.completedBookings)
+        assertEquals(3, client.noShowCount)
+        assertEquals(2, client.recentNoShowCount)
+        assertEquals(4, client.lateCancellationCount)
+        assertEquals("HIGH", client.riskLevel)
+        assertTrue(client.signals.contains("frequent_no_show"))
+        assertTrue(client.signals.contains("frequent_late_cancel"))
+        assertEquals("Рекомендуем предоплату", client.actionHint)
+    }
+
+    @Test
+    fun `getMyBookings for CLIENT has null client DTO`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+
+        val result = bookingService.getMyBookings(clientUser)
+
+        assertNull(result[0].client)
+    }
+
+    @Test
+    fun `getBooking as master includes client DTO`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(2L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(1L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(1L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertNotNull(result.client)
+        assertEquals(2, result.client!!.completedBookings)
+        assertEquals(1, result.client!!.noShowCount)
+    }
+
+    @Test
+    fun `getBooking as client has null client DTO`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertNull(result.client)
+    }
+
+    @Test
+    fun `riskLevel HIGH when both no-show and late-cancel flags`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(5L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(3L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(4L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals("HIGH", result.client!!.riskLevel)
+    }
+
+    @Test
+    fun `riskLevel MEDIUM when only no-show flag`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(2L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(2L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals("MEDIUM", result.client!!.riskLevel)
+    }
+
+    @Test
+    fun `signals include trusted_regular when 3+ completed and no flags`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(5L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(0L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals("NONE", result.client!!.riskLevel)
+        assertTrue(result.client!!.signals.contains("trusted_regular"))
+        assertNull(result.client!!.actionHint)
+    }
+
+    @Test
+    fun `signals include returning_client when 1+ completed and no flags`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(1L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(0L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertTrue(result.client!!.signals.contains("returning_client"))
+        assertFalse(result.client!!.signals.contains("trusted_regular"))
+    }
+
+    @Test
+    fun `actionHint set for MEDIUM and HIGH risk`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(2L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(2L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals("MEDIUM", result.client!!.riskLevel)
+        assertEquals("Рекомендуем предоплату", result.client!!.actionHint)
+    }
+
+    @Test
+    fun `recentNoShowCount uses 365-day window while noShowCount is all-time`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.CONFIRMED, master = master)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW)).thenReturn(10L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(1L)
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+
+        val result = bookingService.getBooking(masterUser, bookingId)
+
+        assertEquals(10, result.client!!.noShowCount)
+        assertEquals(1, result.client!!.recentNoShowCount)
+        // Only 1 recent no-show < threshold of 2, so no flag
+        assertEquals("NONE", result.client!!.riskLevel)
+    }
+
+    private fun projectionOf(clientId: UUID, count: Long): ClientCountProjection =
+        object : ClientCountProjection {
+            override fun getClientId(): UUID = clientId
+            override fun getCount(): Long = count
+        }
 }

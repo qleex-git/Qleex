@@ -9,6 +9,17 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+data class BookingClientDto(
+    val name: String?,
+    val completedBookings: Int,
+    val noShowCount: Int,
+    val recentNoShowCount: Int,
+    val lateCancellationCount: Int,
+    val riskLevel: String,
+    val signals: List<String>,
+    val actionHint: String?,
+)
+
 data class BookingDto(
     val id: UUID,
     val clientId: UUID,
@@ -35,6 +46,7 @@ data class BookingDto(
     val hasTip: Boolean,
     val canTip: Boolean,
     val tipWindowEndsAt: Instant?,
+    val client: BookingClientDto? = null,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -51,6 +63,7 @@ data class BookingDto(
             badges: List<String> = emptyList(),
             hasTip: Boolean = false,
             now: Instant = Instant.now(),
+            client: BookingClientDto? = null,
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -90,6 +103,7 @@ data class BookingDto(
                 && !hasTip
                 && now.isBefore(b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)),
             tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
+            client = client,
         )
     }
 }
