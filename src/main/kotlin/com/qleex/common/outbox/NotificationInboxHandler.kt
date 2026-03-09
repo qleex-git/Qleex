@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -35,6 +36,7 @@ class NotificationInboxHandler(
         DomainEventType.TICKET_REPLY_ADDED,
         DomainEventType.TICKET_RESOLVED,
         DomainEventType.TICKET_REOPENED,
+        DomainEventType.TIP_RECEIVED,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -59,6 +61,8 @@ class NotificationInboxHandler(
                 DomainEventType.TICKET_REPLY_ADDED,
                 DomainEventType.TICKET_RESOLVED,
                 DomainEventType.TICKET_REOPENED -> handleTicketEvent(type, payload, aggregateId)
+
+                DomainEventType.TIP_RECEIVED -> handleTipEvent(payload, aggregateId)
 
                 else -> {}
             }
@@ -212,6 +216,18 @@ class NotificationInboxHandler(
             body = body,
             entityId = aggregateId,
             entityType = NotificationEntityType.TICKET,
+        )
+    }
+
+    private fun handleTipEvent(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, TipEventData::class.java)
+        inboxService.create(
+            recipientId = data.masterId,
+            type = NotificationType.TIP_RECEIVED,
+            title = "Получены чаевые",
+            body = "Вам оставили ${data.amountRubles}₽ за ${data.serviceName}",
+            entityId = aggregateId,
+            entityType = NotificationEntityType.PAYMENT,
         )
     }
 

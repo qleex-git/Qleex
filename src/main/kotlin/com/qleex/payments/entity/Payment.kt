@@ -12,7 +12,7 @@ import java.util.UUID
 @Entity
 @Table(name = "payments")
 class Payment(
-    @OneToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "booking_id", nullable = false)
     val booking: Booking,
 

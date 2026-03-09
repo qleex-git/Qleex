@@ -33,4 +33,10 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     @Query("SELECT p FROM Payment p WHERE p.booking.id IN :bookingIds")
     fun findByBookingIdIn(@Param("bookingIds") bookingIds: List<UUID>): List<Payment>
+
+    @Query("SELECT p FROM Payment p WHERE p.booking.id IN :bookingIds AND p.role = :role")
+    fun findByBookingIdInAndRole(@Param("bookingIds") bookingIds: List<UUID>, @Param("role") role: PaymentRole): List<Payment>
+
+    @Query("SELECT p.booking.id FROM Payment p WHERE p.booking.id IN :bookingIds AND p.role = com.qleex.payments.enums.PaymentRole.TIP AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED")
+    fun findBookingIdsWithCapturedTip(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
 }

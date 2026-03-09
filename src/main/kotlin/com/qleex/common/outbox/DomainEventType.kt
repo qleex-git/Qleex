@@ -18,6 +18,7 @@ enum class DomainEventType(val aggregateType: String) {
     // Payment
     PAYMENT_CAPTURED("PAYMENT"),
     PAYMENT_REFUNDED("PAYMENT"),
+    TIP_RECEIVED("PAYMENT"),
 
     // Master
     MASTER_PROFILE_UPDATED("MASTER"),

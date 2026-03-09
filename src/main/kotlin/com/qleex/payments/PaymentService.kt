@@ -2,8 +2,12 @@ package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.PaymentDto
+import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.Refund
 import com.qleex.payments.enums.PaymentProvider
@@ -45,6 +49,7 @@ class PaymentService(
     private val providerPort: PaymentProviderPort,
     private val yookassaProperties: YooKassaProperties,
     private val appUrlProperties: AppUrlProperties,
+    private val outboxService: OutboxService,
     @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
     transactionManager: PlatformTransactionManager,
@@ -204,6 +209,23 @@ class PaymentService(
         calculateAndSaveFee(payment)
         paymentRepository.save(payment)
         log.info("Payment {} (external: {}) marked CAPTURED", payment.id, externalId)
+
+        if (payment.role == PaymentRole.TIP) {
+            outboxService.publish(
+                DomainEvent.TipReceived(
+                    aggregateId = payment.id!!,
+                    data = TipEventData(
+                        tipPaymentId = payment.id!!,
+                        bookingId = payment.booking.id!!,
+                        masterId = payment.booking.master.id!!,
+                        masterChatId = payment.booking.master.user.telegramMasterChatId,
+                        clientName = payment.booking.client.name,
+                        amountRubles = payment.amountKopecks / 100,
+                        serviceName = payment.booking.service.name,
+                    ),
+                )
+            )
+        }
     }
 
     /**
@@ -293,11 +315,109 @@ class PaymentService(
 
     // keepDeposit: deposit stays with master on late cancel / no-show — no action needed in YooKassa
 
+    fun initiateTip(booking: Booking, amountKopecks: Int): InitiateDepositResult {
+        // Check existing tip for this booking
+        val existingTip = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.TIP)
+        if (existingTip != null) {
+            when (existingTip.status) {
+                PaymentStatus.CAPTURED -> throw BusinessRuleException("Чаевые уже отправлены")
+                PaymentStatus.PENDING, PaymentStatus.CREATING -> {
+                    log.info("Tip already exists for booking {} (paymentId={}), returning idempotent result", booking.id, existingTip.id)
+                    return InitiateDepositResult(existingTip.id!!, existingTip.confirmationUrl)
+                }
+                else -> {
+                    // FAILED/CANCELED — delete old record, proceed with new creation
+                    paymentRepository.delete(existingTip)
+                    paymentRepository.flush()
+                }
+            }
+        }
+
+        val idempotencyKey = UUID.randomUUID()
+        val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
+
+        // 3-phase tip: same pattern as initiateDeposit
+        val payment = try {
+            tx.execute {
+                paymentRepository.save(
+                    Payment(
+                        booking = booking,
+                        amountKopecks = amountKopecks,
+                        role = PaymentRole.TIP,
+                        status = PaymentStatus.CREATING,
+                        provider = provider,
+                        idempotencyKey = idempotencyKey,
+                        platformFeePercentSnapshot = booking.master.platformFeePercent,
+                    )
+                )
+            }!!
+        } catch (e: DataIntegrityViolationException) {
+            log.info("Concurrent tip initiation for booking {}, returning existing payment", booking.id)
+            val existing = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.TIP) ?: throw e
+            return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
+        }
+
+        val resp = try {
+            providerPort.createPayment(
+                CreatePaymentRequest(
+                    idempotencyKey = idempotencyKey,
+                    amountKopecks = amountKopecks,
+                    description = "Чаевые: ${booking.service.name} — ${booking.master.displayName}",
+                    returnUrl = resolveReturnUrl(),
+                    metadata = mapOf(
+                        "booking_id" to booking.id.toString(),
+                        "payment_role" to "TIP",
+                    ),
+                )
+            )
+        } catch (e: Exception) {
+            log.error("Provider call failed for tip payment {}, booking {}: {}", payment.id, booking.id, e.message)
+            throw e
+        }
+
+        val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
+        val safeConfirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
+        tx.execute {
+            payment.externalId = resp.externalId
+            payment.confirmationUrl = safeConfirmationUrl
+            payment.status = status
+            payment.updatedAt = Instant.now()
+            if (status == PaymentStatus.CAPTURED) {
+                calculateAndSaveFee(payment)
+                outboxService.publish(
+                    DomainEvent.TipReceived(
+                        aggregateId = payment.id!!,
+                        data = TipEventData(
+                            tipPaymentId = payment.id!!,
+                            bookingId = booking.id!!,
+                            masterId = booking.master.id!!,
+                            masterChatId = booking.master.user.telegramMasterChatId,
+                            clientName = booking.client.name,
+                            amountRubles = amountKopecks / 100,
+                            serviceName = booking.service.name,
+                        ),
+                    )
+                )
+            }
+            paymentRepository.save(payment)
+        }
+
+        return InitiateDepositResult(payment.id!!, safeConfirmationUrl)
+    }
+
     fun findByBookingId(bookingId: UUID): Payment? =
         paymentRepository.findByBookingId(bookingId)
 
-    fun findByBookingIds(bookingIds: List<UUID>): Map<UUID, Payment> =
-        paymentRepository.findByBookingIdIn(bookingIds).associateBy { it.booking.id!! }
+    fun findDepositsByBookingIds(bookingIds: List<UUID>): Map<UUID, Payment> =
+        paymentRepository.findByBookingIdInAndRole(bookingIds, PaymentRole.DEPOSIT)
+            .associateBy { it.booking.id!! }
+
+    fun findTipByBookingId(bookingId: UUID): Payment? =
+        paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)
+
+    fun findBookingIdsWithCapturedTip(bookingIds: List<UUID>): Set<UUID> =
+        if (bookingIds.isEmpty()) emptySet()
+        else paymentRepository.findBookingIdsWithCapturedTip(bookingIds)
 
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
         val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(

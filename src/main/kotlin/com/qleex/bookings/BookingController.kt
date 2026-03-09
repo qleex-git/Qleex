@@ -4,6 +4,8 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.common.response.ApiResponse
+import com.qleex.payments.dto.CreateTipDto
+import com.qleex.payments.dto.TipResultDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -79,4 +81,12 @@ class BookingController(
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.markNoShow(user, bookingId)))
+
+    @PostMapping("/{bookingId}/tip")
+    fun tipMaster(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @RequestBody dto: CreateTipDto,
+    ): ResponseEntity<ApiResponse<TipResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.tipBooking(user, bookingId, dto)))
 }

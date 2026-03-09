@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -46,10 +47,10 @@ class BookingNotificationHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 10 event types`() {
+    fun `supportedTypes returns all 11 event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(10, types.size)
+        assertEquals(11, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -62,6 +63,7 @@ class BookingNotificationHandlerTest {
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED,
                 DomainEventType.REVIEW_REPLY,
+                DomainEventType.TIP_RECEIVED,
             ),
             types,
         )
@@ -155,5 +157,23 @@ class BookingNotificationHandlerTest {
         handler.handle(DomainEventType.REVIEW_REPLY, "{}", UUID.randomUUID())
 
         verify(notificationService).notifyClientReviewReply(reviewReplyData)
+    }
+
+    @Test
+    fun `handle TIP_RECEIVED calls notifyMasterTipReceived`() {
+        val tipData = TipEventData(
+            tipPaymentId = UUID.randomUUID(),
+            bookingId = UUID.randomUUID(),
+            masterId = UUID.randomUUID(),
+            masterChatId = 123L,
+            clientName = "Client",
+            amountRubles = 500,
+            serviceName = "Haircut",
+        )
+        whenever(objectMapper.readValue(eq("{}"), eq(TipEventData::class.java))).thenReturn(tipData)
+
+        handler.handle(DomainEventType.TIP_RECEIVED, "{}", UUID.randomUUID())
+
+        verify(notificationService).notifyMasterTipReceived(tipData)
     }
 }

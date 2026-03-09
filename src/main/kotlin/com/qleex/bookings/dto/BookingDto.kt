@@ -6,6 +6,7 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.payments.enums.PaymentStatus
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 data class BookingDto(
@@ -31,8 +32,13 @@ data class BookingDto(
     val canReview: Boolean,
     val canCancel: Boolean,
     val canBookAgain: Boolean,
+    val hasTip: Boolean,
+    val canTip: Boolean,
+    val tipWindowEndsAt: Instant?,
 ) {
     companion object {
+        private const val TIP_WINDOW_DAYS = 30L
+
         fun from(
             b: Booking,
             paymentStatus: PaymentStatus? = null,
@@ -43,6 +49,8 @@ data class BookingDto(
             canBookAgain: Boolean = false,
             cancellation: CancellationInfoDto = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
             badges: List<String> = emptyList(),
+            hasTip: Boolean = false,
+            now: Instant = Instant.now(),
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -77,6 +85,11 @@ data class BookingDto(
             canReview = canReview,
             canCancel = canCancel,
             canBookAgain = canBookAgain,
+            hasTip = hasTip,
+            canTip = b.status == BookingStatus.COMPLETED
+                && !hasTip
+                && now.isBefore(b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)),
+            tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
         )
     }
 }

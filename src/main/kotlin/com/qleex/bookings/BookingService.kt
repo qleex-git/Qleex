@@ -15,7 +15,11 @@ import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.audit.AuditService
 import com.qleex.payments.PaymentService
+import com.qleex.payments.dto.CreateTipDto
+import com.qleex.payments.dto.TipResultDto
+import com.qleex.payments.enums.PaymentStatus
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
@@ -44,6 +48,7 @@ class BookingService(
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
     private val reviewRepository: ReviewRepository,
+    private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -54,6 +59,9 @@ class BookingService(
         const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L
+        const val TIP_MIN_RUBLES = 50
+        const val TIP_MAX_RUBLES = 10_000
+        const val TIP_WINDOW_DAYS = 30L
     }
 
     @Transactional
@@ -199,7 +207,8 @@ class BookingService(
 
         val bookingIds = bookings.map { it.id!! }
         val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
-        val paymentsByBookingId = paymentService.findByBookingIds(bookingIds)
+        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
+        val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -208,6 +217,7 @@ class BookingService(
                 paymentStatus = payment?.status,
                 depositConfirmationUrl = payment?.confirmationUrl,
                 hasReview = booking.id in reviewedIds,
+                hasTip = booking.id in tippedIds,
             )
         }
     }
@@ -221,11 +231,50 @@ class BookingService(
 
         val payment = paymentService.findByBookingId(booking.id!!)
         val hasReview = reviewRepository.existsByBookingId(booking.id!!)
+        val hasTip = paymentService.findTipByBookingId(booking.id!!)
+            ?.let { it.status == PaymentStatus.CAPTURED } ?: false
         return buildDto(
             booking,
             paymentStatus = payment?.status,
             depositConfirmationUrl = payment?.confirmationUrl,
             hasReview = hasReview,
+            hasTip = hasTip,
+        )
+    }
+
+    @Transactional
+    fun tipBooking(user: User, bookingId: UUID, dto: CreateTipDto): TipResultDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+        if (booking.status != BookingStatus.COMPLETED)
+            throw BusinessRuleException("Tips allowed only for completed bookings")
+
+        val tipDeadline = booking.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)
+        if (Instant.now(clock).isAfter(tipDeadline))
+            throw BusinessRuleException("Tip window expired")
+
+        val amount = dto.amountRubles ?: throw BusinessRuleException("Tip amount is required")
+        val bookingPriceRubles = booking.service.priceKopecks / 100
+        val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
+        if (amount < TIP_MIN_RUBLES)
+            throw BusinessRuleException("Minimum tip is $TIP_MIN_RUBLES₽")
+        if (amount > maxTip)
+            throw BusinessRuleException("Maximum tip is $maxTip₽")
+
+        val amountKopecks = amount * 100
+        val result = paymentService.initiateTip(booking, amountKopecks)
+
+        auditService.log(
+            "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),
+            """{"amountKopecks":$amountKopecks,"bookingPriceKopecks":${booking.service.priceKopecks}}""",
+        )
+
+        return TipResultDto(
+            paymentId = result.paymentId,
+            confirmationUrl = result.confirmationUrl,
+            status = PaymentStatus.PENDING,
+            amountRubles = amount,
         )
     }
 
@@ -273,9 +322,10 @@ class BookingService(
 
     private fun buildDto(
         booking: Booking,
-        paymentStatus: com.qleex.payments.enums.PaymentStatus? = null,
+        paymentStatus: PaymentStatus? = null,
         depositConfirmationUrl: String? = null,
         hasReview: Boolean = false,
+        hasTip: Boolean = false,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -308,6 +358,8 @@ class BookingService(
                 message = cancelMessage,
             ),
             badges = badges,
+            hasTip = hasTip,
+            now = now,
         )
     }
 

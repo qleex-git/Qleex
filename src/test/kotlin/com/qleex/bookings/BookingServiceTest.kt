@@ -18,8 +18,10 @@ import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.audit.AuditService
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentService
+import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.reviews.repository.ReviewRepository
@@ -55,6 +57,7 @@ class BookingServiceTest {
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var reviewRepository: ReviewRepository
+    @Mock lateinit var auditService: AuditService
     @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -119,6 +122,7 @@ class BookingServiceTest {
             paymentService,
             subscriptionService,
             reviewRepository,
+            auditService,
             meterRegistry,
             fixedClock,
         )
@@ -129,6 +133,8 @@ class BookingServiceTest {
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
+        lenient().whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
+        lenient().whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
     }
 
     // --- createBooking ---
@@ -873,11 +879,11 @@ class BookingServiceTest {
     fun `getMyBookings batch fetches payments`() {
         val booking = testBooking()
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
-        whenever(paymentService.findByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+        whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
 
         bookingService.getMyBookings(clientUser)
 
-        verify(paymentService).findByBookingIds(listOf(bookingId))
+        verify(paymentService).findDepositsByBookingIds(listOf(bookingId))
         verify(paymentService, never()).findByBookingId(any())
     }
 
@@ -885,7 +891,7 @@ class BookingServiceTest {
     fun `getMyBookings returns correct hasReview and canReview flags`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
-        whenever(paymentService.findByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+        whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
         whenever(reviewRepository.findBookingIdsWithReview(listOf(bookingId))).thenReturn(setOf(bookingId))
 
         val result = bookingService.getMyBookings(clientUser)
@@ -1015,5 +1021,127 @@ class BookingServiceTest {
         val badges = buildBadges(avgRating = null, reviewCount = 0, hasVerifiedPhone = false)
 
         assertFalse(badges.contains("phone_verified"))
+    }
+
+    // --- tipBooking ---
+
+    @Test
+    fun `tipBooking creates tip for COMPLETED booking`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(paymentService.initiateTip(eq(booking), eq(100 * 100))).thenReturn(
+            InitiateDepositResult(UUID.randomUUID(), "https://yookassa.ru/pay/tip")
+        )
+
+        val result = bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+
+        assertNotNull(result.confirmationUrl)
+        assertEquals(100, result.amountRubles)
+        assertEquals(PaymentStatus.PENDING, result.status)
+    }
+
+    @Test
+    fun `tipBooking throws when booking not COMPLETED`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+        }
+    }
+
+    @Test
+    fun `tipBooking throws when user is not client`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.tipBooking(otherUser, bookingId, CreateTipDto(amountRubles = 100))
+        }
+    }
+
+    @Test
+    fun `tipBooking throws when booking not found`() {
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.empty())
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+        }
+    }
+
+    @Test
+    fun `tipBooking throws when amount below minimum`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 10))
+        }
+        assertTrue(ex.message!!.contains("50"))
+    }
+
+    @Test
+    fun `tipBooking throws when amount exceeds booking price`() {
+        val master = testMasterProfile()
+        val service = MasterService(master = master, name = "Quick Cut", priceKopecks = 70000, durationMinutes = 30)
+        setId(service, serviceId)
+        val booking = testBooking(BookingStatus.COMPLETED, master, service)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        // booking price = 700₽, max tip = min(10000, 700) = 700
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 800))
+        }
+        assertTrue(ex.message!!.contains("700"))
+    }
+
+    @Test
+    fun `tipBooking throws when amount exceeds max cap`() {
+        val master = testMasterProfile()
+        val service = MasterService(master = master, name = "Premium", priceKopecks = 5000000, durationMinutes = 120)
+        setId(service, serviceId)
+        val booking = testBooking(BookingStatus.COMPLETED, master, service)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        // booking price = 50000₽, max tip = min(10000, 50000) = 10000
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 15000))
+        }
+        assertTrue(ex.message!!.contains("10000"))
+    }
+
+    @Test
+    fun `tipBooking throws when tip window expired`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.minus(60, ChronoUnit.DAYS),
+            endsAt = fixedInstant.minus(60, ChronoUnit.DAYS).plusSeconds(3600),
+            status = BookingStatus.COMPLETED,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+        }
+    }
+
+    @Test
+    fun `tipBooking logs audit event`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(paymentService.initiateTip(eq(booking), any())).thenReturn(
+            InitiateDepositResult(UUID.randomUUID(), null)
+        )
+
+        bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 200))
+
+        verify(auditService).log(
+            eq("TIP_CREATED"), eq(clientId), eq("BOOKING"), eq(bookingId.toString()),
+            argThat { contains("20000") && contains("200000") },
+            isNull(), isNull(),
+        )
     }
 }

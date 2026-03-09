@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
@@ -68,8 +69,8 @@ class NotificationInboxHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 13 types`() {
-        assertEquals(13, handler.supportedTypes().size)
+    fun `supportedTypes returns all 14 types`() {
+        assertEquals(14, handler.supportedTypes().size)
     }
 
     @Test
@@ -295,6 +296,31 @@ class NotificationInboxHandlerTest {
             body = eq("Test subject"),
             entityId = eq(aggregateId),
             entityType = eq(NotificationEntityType.TICKET),
+        )
+    }
+
+    @Test
+    fun `TIP_RECEIVED creates inbox notification for master`() {
+        val tipData = TipEventData(
+            tipPaymentId = aggregateId,
+            bookingId = UUID.randomUUID(),
+            masterId = masterId,
+            masterChatId = 123L,
+            clientName = "Client",
+            amountRubles = 300,
+            serviceName = "Haircut",
+        )
+        whenever(objectMapper.readValue(eq("{}"), eq(TipEventData::class.java))).thenReturn(tipData)
+
+        handler.handle(DomainEventType.TIP_RECEIVED, "{}", aggregateId)
+
+        verify(inboxService).create(
+            recipientId = eq(masterId),
+            type = eq(NotificationType.TIP_RECEIVED),
+            title = eq("Получены чаевые"),
+            body = eq("Вам оставили 300₽ за Haircut"),
+            entityId = eq(aggregateId),
+            entityType = eq(NotificationEntityType.PAYMENT),
         )
     }
 }

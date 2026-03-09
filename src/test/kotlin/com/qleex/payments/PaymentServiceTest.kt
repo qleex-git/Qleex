@@ -2,6 +2,9 @@ package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
@@ -40,6 +43,7 @@ class PaymentServiceTest {
     @Mock lateinit var paymentRepository: PaymentRepository
     @Mock lateinit var refundRepository: com.qleex.payments.repository.RefundRepository
     @Mock lateinit var providerPort: PaymentProviderPort
+    @Mock lateinit var outboxService: OutboxService
 
     private val appUrlProperties = AppUrlProperties(
         clientBaseUrl = "https://qleex.com",
@@ -130,6 +134,7 @@ class PaymentServiceTest {
             providerPort = providerPort,
             yookassaProperties = yookassaProperties,
             appUrlProperties = appUrlProperties,
+            outboxService = outboxService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -206,6 +211,7 @@ class PaymentServiceTest {
             providerPort = providerPort,
             yookassaProperties = customYookassa,
             appUrlProperties = appUrlProperties,
+            outboxService = outboxService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -234,6 +240,7 @@ class PaymentServiceTest {
             providerPort = providerPort,
             yookassaProperties = yookassaProperties,
             appUrlProperties = trailingSlashProps,
+            outboxService = outboxService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -575,6 +582,7 @@ class PaymentServiceTest {
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
+                outboxService = outboxService,
                 depositPercent = 0,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -591,6 +599,7 @@ class PaymentServiceTest {
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
+                outboxService = outboxService,
                 depositPercent = 101,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -607,6 +616,7 @@ class PaymentServiceTest {
                 providerPort = providerPort,
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
+                outboxService = outboxService,
                 depositPercent = 1,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -737,5 +747,142 @@ class PaymentServiceTest {
 
         assertEquals(paymentId, result.paymentId)
         verify(providerPort, never()).createPayment(any())
+    }
+
+    // --- initiateTip ---
+
+    private fun testTipPayment(
+        booking: Booking = testBooking(),
+        status: PaymentStatus = PaymentStatus.PENDING,
+    ): Payment {
+        val payment = Payment(
+            booking = booking,
+            amountKopecks = 10000,
+            status = status,
+            role = PaymentRole.TIP,
+        )
+        setId(payment, UUID.fromString("00000000-0000-0000-0000-000000000070"))
+        return payment
+    }
+
+    @Test
+    fun `initiateTip creates TIP payment with correct amount`() {
+        val booking = testBooking()
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(null)
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-tip-1", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        val result = paymentService.initiateTip(booking, 10000)
+
+        assertEquals(paymentId, result.paymentId)
+        verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
+            amountKopecks == 10000 && metadata["payment_role"] == "TIP"
+        })
+    }
+
+    @Test
+    fun `initiateTip is idempotent - returns existing PENDING tip`() {
+        val booking = testBooking()
+        val existingTip = testTipPayment(booking, PaymentStatus.PENDING)
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(existingTip)
+
+        val result = paymentService.initiateTip(booking, 10000)
+
+        assertEquals(existingTip.id, result.paymentId)
+        verify(providerPort, never()).createPayment(any())
+    }
+
+    @Test
+    fun `initiateTip throws when CAPTURED tip exists`() {
+        val booking = testBooking()
+        val capturedTip = testTipPayment(booking, PaymentStatus.CAPTURED)
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(capturedTip)
+
+        assertThrows(BusinessRuleException::class.java) {
+            paymentService.initiateTip(booking, 10000)
+        }
+    }
+
+    @Test
+    fun `initiateTip allows retry when FAILED tip exists`() {
+        val booking = testBooking()
+        val failedTip = testTipPayment(booking, PaymentStatus.FAILED)
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(failedTip)
+        whenever(providerPort.createPayment(any())).thenReturn(
+            CreatePaymentResponse("ext-tip-retry", ProviderPaymentStatus.SUCCEEDED, null)
+        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer {
+            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+        }
+
+        val result = paymentService.initiateTip(booking, 10000)
+
+        verify(paymentRepository).delete(failedTip)
+        assertEquals(paymentId, result.paymentId)
+    }
+
+    @Test
+    fun `markDepositCaptured fires TIP_RECEIVED event for TIP role`() {
+        val booking = testBooking()
+        val tipPayment = Payment(
+            booking = booking, amountKopecks = 10000,
+            status = PaymentStatus.PENDING, externalId = "ext-tip-cap",
+            role = PaymentRole.TIP,
+        )
+        setId(tipPayment, paymentId)
+        whenever(paymentRepository.findByExternalId("ext-tip-cap")).thenReturn(tipPayment)
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        paymentService.markDepositCaptured("ext-tip-cap")
+
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.TipReceived })
+    }
+
+    @Test
+    fun `markDepositCaptured does not fire TIP_RECEIVED event for DEPOSIT role`() {
+        val payment = testPayment(status = PaymentStatus.PENDING, externalId = "ext-dep")
+        whenever(paymentRepository.findByExternalId("ext-dep")).thenReturn(payment)
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
+
+        paymentService.markDepositCaptured("ext-dep")
+
+        verify(outboxService, never()).publish(any())
+    }
+
+    @Test
+    fun `findDepositsByBookingIds does not return TIP payments`() {
+        val booking = testBooking()
+        val deposit = testPayment(booking, PaymentStatus.CAPTURED)
+        whenever(paymentRepository.findByBookingIdInAndRole(listOf(bookingId), PaymentRole.DEPOSIT))
+            .thenReturn(listOf(deposit))
+
+        val result = paymentService.findDepositsByBookingIds(listOf(bookingId))
+
+        assertEquals(1, result.size)
+        assertEquals(deposit, result[bookingId])
+        verify(paymentRepository).findByBookingIdInAndRole(listOf(bookingId), PaymentRole.DEPOSIT)
+    }
+
+    @Test
+    fun `deposit and tip coexist correctly for one booking`() {
+        val booking = testBooking()
+        val deposit = testPayment(booking, PaymentStatus.CAPTURED)
+        val tip = testTipPayment(booking, PaymentStatus.CAPTURED)
+
+        whenever(paymentRepository.findByBookingIdInAndRole(listOf(bookingId), PaymentRole.DEPOSIT))
+            .thenReturn(listOf(deposit))
+        whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP))
+            .thenReturn(tip)
+
+        val deposits = paymentService.findDepositsByBookingIds(listOf(bookingId))
+        val tipResult = paymentService.findTipByBookingId(bookingId)
+
+        assertEquals(1, deposits.size)
+        assertNotNull(tipResult)
+        assertEquals(PaymentRole.TIP, tipResult!!.role)
     }
 }

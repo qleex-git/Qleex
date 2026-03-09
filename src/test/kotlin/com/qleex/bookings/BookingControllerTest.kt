@@ -4,6 +4,8 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.BookingMasterDto
 import com.qleex.bookings.dto.BookingServiceDto
 import com.qleex.bookings.dto.CancellationInfoDto
+import com.qleex.payments.dto.TipResultDto
+import com.qleex.payments.enums.PaymentStatus
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -54,6 +56,7 @@ class BookingControllerTest {
         service = BookingServiceDto(id = serviceId, title = "Haircut", durationMinutes = 60, price = 2000),
         cancellation = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
         hasReview = false, canReview = false, canCancel = false, canBookAgain = false,
+        hasTip = false, canTip = false, tipWindowEndsAt = null,
     )
 
     @Test
@@ -167,5 +170,41 @@ class BookingControllerTest {
         mockMvc.perform(post("/api/v1/app/bookings/$bookingId/cancel").with(mockUser(Role.MASTER)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+    }
+
+    @Test
+    fun `POST tip returns 200 with TipResultDto`() {
+        val tipResult = TipResultDto(
+            paymentId = UUID.randomUUID(),
+            confirmationUrl = "https://yookassa.ru/pay/tip",
+            status = PaymentStatus.PENDING,
+            amountRubles = 300,
+        )
+        whenever(bookingService.tipBooking(any(), eq(bookingId), any())).thenReturn(tipResult)
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings/$bookingId/tip")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"amountRubles":300}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.amountRubles").value(300))
+            .andExpect(jsonPath("$.data.confirmationUrl").value("https://yookassa.ru/pay/tip"))
+    }
+
+    @Test
+    fun `POST tip returns 409 for non-COMPLETED booking`() {
+        whenever(bookingService.tipBooking(any(), eq(bookingId), any()))
+            .thenThrow(BusinessRuleException("Tips allowed only for completed bookings"))
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings/$bookingId/tip")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"amountRubles":100}""")
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.error").value("Tips allowed only for completed bookings"))
     }
 }

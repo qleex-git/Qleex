@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
@@ -155,6 +156,18 @@ class NotificationService(
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Notified client (chatId={}) about review reply", data.clientChatId)
+    }
+
+    fun notifyMasterTipReceived(data: TipEventData) {
+        val text = """
+            <b>Получены чаевые!</b>
+
+            Вам оставили ${data.amountRubles}₽ за "${data.serviceName}".
+
+            Спасибо за отличную работу!
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Notified master (chatId={}) about tip received", data.masterChatId)
     }
 
     fun sendAccountDeletionWarning(user: User) {

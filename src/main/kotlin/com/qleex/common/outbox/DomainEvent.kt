@@ -1,6 +1,7 @@
 package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
@@ -132,6 +133,14 @@ sealed class DomainEvent {
         override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TICKET_REOPENED
+    }
+
+    data class TipReceived(
+        override val aggregateId: UUID,
+        val data: TipEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.TIP_RECEIVED
     }
 }
 
