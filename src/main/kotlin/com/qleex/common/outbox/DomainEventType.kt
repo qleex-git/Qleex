@@ -25,4 +25,10 @@ enum class DomainEventType(val aggregateType: String) {
     // Subscription
     SUBSCRIPTION_ACTIVATED("SUBSCRIPTION"),
     SUBSCRIPTION_CANCELLED("SUBSCRIPTION"),
+
+    // Ticket
+    TICKET_CREATED("TICKET"),
+    TICKET_REPLY_ADDED("TICKET"),
+    TICKET_RESOLVED("TICKET"),
+    TICKET_REOPENED("TICKET"),
 }

@@ -25,6 +25,10 @@ class OutboxService(
                 is DomainEvent.BookingNoShow -> event.data
                 is DomainEvent.ReviewCreated -> event.data
                 is DomainEvent.ImageProcessingRequested -> event.data
+                is DomainEvent.TicketCreated -> event.data
+                is DomainEvent.TicketReplyAdded -> event.data
+                is DomainEvent.TicketResolved -> event.data
+                is DomainEvent.TicketReopened -> event.data
             },
         )
         val json = objectMapper.writeValueAsString(envelope)

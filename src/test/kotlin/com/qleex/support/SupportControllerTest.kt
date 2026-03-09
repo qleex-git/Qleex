@@ -1,13 +1,17 @@
 package com.qleex.support
 
+import com.qleex.TestSecurityArgumentResolver
 import com.qleex.admin.dto.AdminUserDtoAssembler
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
+import com.qleex.support.dto.*
+import com.qleex.support.enums.*
 import com.qleex.testUser
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
@@ -19,17 +23,20 @@ import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
+import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 import java.time.Instant
 import java.util.*
 
 @WebMvcTest(SupportController::class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(TestSecurityArgumentResolver::class)
 class SupportControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -38,6 +45,7 @@ class SupportControllerTest {
     @MockitoBean lateinit var userRepository: UserRepository
     @MockitoBean lateinit var identityRepository: UserAuthIdentityRepository
     @MockitoBean lateinit var assembler: AdminUserDtoAssembler
+    @MockitoBean lateinit var supportTicketService: SupportTicketService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -130,11 +138,88 @@ class SupportControllerTest {
         verify(userRepository).findAll(argThat<Pageable> { pageSize == 100 })
     }
 
+    private val ticketId = UUID.fromString("00000000-0000-0000-0000-000000000100")
+    private val replyId = UUID.fromString("00000000-0000-0000-0000-000000000200")
+    private val supportUserId = UUID.fromString("00000000-0000-0000-0000-000000000003")
+
+    private fun sampleTicketDto() = SupportTicketDto(
+        id = ticketId, authorId = userId, authorName = "Client", authorRole = Role.CLIENT,
+        bookingId = null, type = TicketType.GENERAL, status = TicketStatus.OPEN,
+        category = TicketCategory.OTHER, severity = TicketSeverity.STANDARD,
+        source = TicketSource.DIRECT, subject = null, replyCount = 1,
+        lastReplyAt = Instant.parse("2025-06-01T10:00:00Z"), lastReplyPreview = "Hello",
+        lastReplyByRole = Role.CLIENT, waitingFor = WaitingFor.SUPPORT,
+        hasUnreadStaffReply = false,
+        createdAt = Instant.parse("2025-06-01T10:00:00Z"),
+        updatedAt = Instant.parse("2025-06-01T10:00:00Z"),
+    )
+
     @Test
-    fun `GET tickets returns empty list`() {
+    fun `GET tickets returns filtered list`() {
+        whenever(supportTicketService.listAllTickets(isNull(), isNull(), isNull(), isNull(), eq(0), eq(50)))
+            .thenReturn(listOf(sampleTicketDto()))
+
         mockMvc.perform(get("/api/v1/support/tickets"))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data").isArray)
-            .andExpect(jsonPath("$.data").isEmpty)
+            .andExpect(jsonPath("$.data[0].id").value(ticketId.toString()))
+            .andExpect(jsonPath("$.data[0].waitingFor").value("SUPPORT"))
+    }
+
+    @Test
+    fun `GET support tickets detail returns detail with internal notes`() {
+        val detail = TicketDetailDto(
+            ticket = sampleTicketDto(),
+            replies = listOf(
+                TicketReplyDto(
+                    id = replyId, authorId = supportUserId, authorName = "Support",
+                    authorRole = Role.SUPPORT, message = "Internal", isInternal = true,
+                    createdAt = Instant.parse("2025-06-01T10:00:00Z"),
+                ),
+            ),
+            booking = null,
+        )
+        whenever(supportTicketService.getTicketDetail(any(), eq(ticketId))).thenReturn(detail)
+
+        mockMvc.perform(
+            get("/api/v1/support/tickets/$ticketId")
+                .with(mockUser(role = Role.SUPPORT, userId = supportUserId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.replies[0].internal").value(true))
+    }
+
+    @Test
+    fun `POST support ticket reply returns 201`() {
+        val replyDto = TicketReplyDto(
+            id = replyId, authorId = supportUserId, authorName = "Support",
+            authorRole = Role.SUPPORT, message = "We are looking into it", isInternal = false,
+            createdAt = Instant.parse("2025-06-01T11:00:00Z"),
+        )
+        whenever(supportTicketService.addReply(any(), eq(ticketId), any())).thenReturn(replyDto)
+
+        mockMvc.perform(
+            post("/api/v1/support/tickets/$ticketId/replies")
+                .with(mockUser(role = Role.SUPPORT, userId = supportUserId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"message":"We are looking into it"}""")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.message").value("We are looking into it"))
+    }
+
+    @Test
+    fun `PATCH support ticket status changes status`() {
+        val updated = sampleTicketDto().copy(status = TicketStatus.RESOLVED)
+        whenever(supportTicketService.changeStatus(any(), eq(ticketId), eq(TicketStatus.RESOLVED)))
+            .thenReturn(updated)
+
+        mockMvc.perform(
+            patch("/api/v1/support/tickets/$ticketId/status")
+                .with(mockUser(role = Role.SUPPORT, userId = supportUserId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"status":"RESOLVED"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("RESOLVED"))
     }
 }

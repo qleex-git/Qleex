@@ -1,6 +1,10 @@
 package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.support.enums.TicketCategory
+import com.qleex.support.enums.TicketSeverity
+import com.qleex.support.enums.TicketType
+import com.qleex.users.enums.Role
 import java.time.Instant
 import java.util.UUID
 
@@ -88,10 +92,52 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.IMAGE_PROCESSING_REQUESTED
     }
+
+    data class TicketCreated(
+        override val aggregateId: UUID,
+        val data: TicketEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.TICKET_CREATED
+    }
+
+    data class TicketReplyAdded(
+        override val aggregateId: UUID,
+        val data: TicketEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.TICKET_REPLY_ADDED
+    }
+
+    data class TicketResolved(
+        override val aggregateId: UUID,
+        val data: TicketEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.TICKET_RESOLVED
+    }
+
+    data class TicketReopened(
+        override val aggregateId: UUID,
+        val data: TicketEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.TICKET_REOPENED
+    }
 }
 
 data class ImageProcessingData(
     val photoId: UUID,
     val storageKey: String,
     val masterId: UUID,
+)
+
+data class TicketEventData(
+    val ticketId: UUID,
+    val authorId: UUID,
+    val authorRole: Role,
+    val type: TicketType,
+    val category: TicketCategory,
+    val severity: TicketSeverity,
+    val subject: String?,
 )

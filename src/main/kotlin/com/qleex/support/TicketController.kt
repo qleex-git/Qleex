@@ -1,0 +1,52 @@
+package com.qleex.support
+
+import com.qleex.common.response.ApiResponse
+import com.qleex.support.dto.*
+import com.qleex.support.enums.TicketStatus
+import com.qleex.users.entity.User
+import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.*
+import java.util.UUID
+
+@RestController
+@RequestMapping("/api/v1/app/tickets")
+class TicketController(
+    private val supportTicketService: SupportTicketService,
+) {
+
+    @PostMapping
+    fun createTicket(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateTicketDto,
+    ): ResponseEntity<ApiResponse<TicketDetailDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(supportTicketService.createTicket(user, dto)))
+
+    @GetMapping
+    fun listMyTickets(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) status: TicketStatus?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<List<SupportTicketDto>>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.listMyTickets(user, status, page, size)))
+
+    @GetMapping("/{id}")
+    fun getTicketDetail(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<TicketDetailDto>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.getTicketDetail(user, id)))
+
+    @PostMapping("/{id}/replies")
+    fun addReply(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: CreateReplyDto,
+    ): ResponseEntity<ApiResponse<TicketReplyDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(supportTicketService.addReply(user, id, dto)))
+}

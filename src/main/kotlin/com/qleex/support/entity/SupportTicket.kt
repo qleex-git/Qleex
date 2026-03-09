@@ -1,0 +1,69 @@
+package com.qleex.support.entity
+
+import com.qleex.bookings.entity.Booking
+import com.qleex.support.enums.*
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "support_tickets")
+class SupportTicket(
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "author_id", nullable = false)
+    val author: User,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id")
+    val booking: Booking? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val type: TicketType,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var status: TicketStatus = TicketStatus.OPEN,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val category: TicketCategory = TicketCategory.OTHER,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val severity: TicketSeverity = TicketSeverity.STANDARD,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val source: TicketSource = TicketSource.DIRECT,
+
+    val subject: String? = null,
+
+    @Column(name = "reply_count", nullable = false)
+    var replyCount: Int = 0,
+
+    @Column(name = "last_reply_at")
+    var lastReplyAt: Instant? = null,
+
+    @Column(name = "last_reply_preview")
+    var lastReplyPreview: String? = null,
+
+    @Column(name = "last_reply_by_role")
+    @Enumerated(EnumType.STRING)
+    var lastReplyByRole: Role? = null,
+
+    @Column(name = "has_unread_staff_reply", nullable = false)
+    var hasUnreadStaffReply: Boolean = false,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

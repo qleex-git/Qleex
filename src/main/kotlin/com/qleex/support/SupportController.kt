@@ -5,12 +5,20 @@ import com.qleex.admin.dto.AdminUserDtoAssembler
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.response.ApiResponse
+import com.qleex.support.dto.*
+import com.qleex.support.enums.TicketStatus
+import com.qleex.support.enums.TicketType
+import com.qleex.users.entity.User
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import jakarta.validation.Valid
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
+import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/support")
@@ -19,6 +27,7 @@ class SupportController(
     private val userRepository: UserRepository,
     private val identityRepository: UserAuthIdentityRepository,
     private val assembler: AdminUserDtoAssembler,
+    private val supportTicketService: SupportTicketService,
 ) {
 
     @GetMapping("/bookings")
@@ -58,8 +67,37 @@ class SupportController(
     }
 
     @GetMapping("/tickets")
-    fun listTickets(): ResponseEntity<ApiResponse<List<Any>>> {
-        // TODO: реализовать тикеты
-        return ResponseEntity.ok(ApiResponse.success(emptyList<Any>()))
-    }
+    fun listTickets(
+        @RequestParam(required = false) status: TicketStatus?,
+        @RequestParam(required = false) type: TicketType?,
+        @RequestParam(required = false) authorId: UUID?,
+        @RequestParam(required = false) bookingId: UUID?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<SupportTicketDto>>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.listAllTickets(status, type, authorId, bookingId, page, size)))
+
+    @GetMapping("/tickets/{id}")
+    fun getTicketDetail(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<TicketDetailDto>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.getTicketDetail(user, id)))
+
+    @PostMapping("/tickets/{id}/replies")
+    fun addTicketReply(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: CreateReplyDto,
+    ): ResponseEntity<ApiResponse<TicketReplyDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(supportTicketService.addReply(user, id, dto)))
+
+    @PatchMapping("/tickets/{id}/status")
+    fun changeTicketStatus(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: UpdateTicketStatusDto,
+    ): ResponseEntity<ApiResponse<SupportTicketDto>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.changeStatus(user, id, dto.status)))
 }
