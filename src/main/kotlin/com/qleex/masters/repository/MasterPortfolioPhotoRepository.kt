@@ -13,6 +13,7 @@ interface MasterPortfolioPhotoRepository : JpaRepository<MasterPortfolioPhoto, U
     fun findAllByMasterIdOrderBySortOrderAsc(masterId: UUID): List<MasterPortfolioPhoto>
     fun findByIdAndMasterId(id: UUID, masterId: UUID): MasterPortfolioPhoto?
     fun countByMasterId(masterId: UUID): Long
+    fun existsByMasterId(masterId: UUID): Boolean
 
     @Query(
         value = "SELECT p FROM MasterPortfolioPhoto p JOIN FETCH p.master ORDER BY p.createdAt DESC, p.id DESC",

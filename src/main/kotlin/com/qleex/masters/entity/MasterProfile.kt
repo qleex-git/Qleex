@@ -45,6 +45,9 @@ class MasterProfile(
     @Column(name = "slug_changed_at")
     var slugChangedAt: Instant? = null,
 
+    @Column(name = "profile_completeness_percent", nullable = false)
+    var profileCompletenessPercent: Int = 0,
+
     @Column(name = "is_featured", nullable = false)
     var isFeatured: Boolean = false,
 

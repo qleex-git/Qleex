@@ -9,4 +9,5 @@ interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
     fun findByIdAndMasterId(id: UUID, masterId: UUID): MasterService?
     fun countByMasterIdAndIsActiveTrue(masterId: UUID): Long
     fun findAllByMasterIdInAndIsActiveTrue(masterIds: List<UUID>): List<MasterService>
+    fun existsByMasterIdAndIsActiveTrue(masterId: UUID): Boolean
 }

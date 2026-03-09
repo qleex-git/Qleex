@@ -2,6 +2,7 @@ package com.qleex.bookings.repository
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -72,4 +73,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     fun existsByClientIdAndStatusIn(clientId: UUID, statuses: Collection<BookingStatus>): Boolean
     fun existsByMasterIdAndStatusIn(masterId: UUID, statuses: Collection<BookingStatus>): Boolean
+
+    fun countByMasterId(masterId: UUID): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = :status")
+    fun countByMasterIdAndStatus(@Param("masterId") masterId: UUID, @Param("status") status: BookingStatus): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = 'CANCELLED' AND b.cancelledBy = :cancelledBy")
+    fun countByMasterIdAndCancelledBy(@Param("masterId") masterId: UUID, @Param("cancelledBy") cancelledBy: CancelledBy): Long
 }

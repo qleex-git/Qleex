@@ -29,6 +29,7 @@ data class MasterProfileSummaryDto(
             averageRating: Double? = null,
             reviewCount: Long = 0,
             isPremium: Boolean = false,
+            hasVerifiedPhone: Boolean = false,
         ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
@@ -43,7 +44,7 @@ data class MasterProfileSummaryDto(
             slug = profile.slug,
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
-            badges = buildBadges(averageRating, reviewCount),
+            badges = buildBadges(averageRating, reviewCount, hasVerifiedPhone),
         )
 
         fun from(

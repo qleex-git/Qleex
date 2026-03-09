@@ -80,6 +80,13 @@ class MasterController(
         return ResponseEntity.ok(ApiResponse.success(paymentService.getEarnings(master.id!!, fromInstant, toInstant)))
     }
 
+    @GetMapping("/api/v1/app/masters/me/stats")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getMyStats(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<MasterStatsDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getMasterStats(user)))
+
     @GetMapping("/api/v1/app/masters/me")
     @PreAuthorize("hasRole('MASTER')")
     fun getMyProfile(

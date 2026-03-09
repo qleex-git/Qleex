@@ -1,6 +1,9 @@
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
@@ -18,13 +21,17 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.repository.*
 import com.qleex.common.response.ErrorCode
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.UserStatus
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -40,6 +47,9 @@ class MasterProfileService(
     private val subscriptionService: SubscriptionService,
     private val slugService: SlugService,
     private val slugHistoryRepository: MasterSlugHistoryRepository,
+    private val bookingRepository: BookingRepository,
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val clock: Clock,
 ) {
     companion object {
         val SLUG_CHANGE_COOLDOWN: java.time.Duration = java.time.Duration.ofDays(7)
@@ -116,6 +126,7 @@ class MasterProfileService(
                 slug = slug,
             )
         )
+        updateCompleteness(profile)
         return buildProfileDto(profile)
     }
 
@@ -132,6 +143,7 @@ class MasterProfileService(
         profile.timezone = dto.timezone ?: profile.timezone
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
+        updateCompleteness(profile)
         return buildProfileDto(profile)
     }
 
@@ -147,6 +159,7 @@ class MasterProfileService(
                 durationMinutes = dto.durationMinutes,
             )
         )
+        updateCompleteness(profile)
         return MasterServiceDto.from(service)
     }
 
@@ -160,6 +173,7 @@ class MasterProfileService(
         service.priceKopecks = dto.price * 100
         service.durationMinutes = dto.durationMinutes
         masterServiceRepository.save(service)
+        updateCompleteness(profile)
         return MasterServiceDto.from(service)
     }
 
@@ -171,6 +185,7 @@ class MasterProfileService(
             ?: throw NotFoundException("Service not found")
         service.isActive = false
         masterServiceRepository.save(service)
+        updateCompleteness(profile)
     }
 
     @Transactional
@@ -193,6 +208,7 @@ class MasterProfileService(
                 )
             )
         }
+        updateCompleteness(profile)
         return saved.map { MasterScheduleDto.from(it) }
     }
 
@@ -226,6 +242,7 @@ class MasterProfileService(
                 )
             )
         }
+        updateCompleteness(profile)
         return PortfolioPhotoDto.from(photo)
     }
 
@@ -245,6 +262,7 @@ class MasterProfileService(
             }
         }
         masterPortfolioPhotoRepository.delete(photo)
+        updateCompleteness(profile)
     }
 
     @Transactional
@@ -309,6 +327,69 @@ class MasterProfileService(
         return profile.isActive && profile.user.status == UserStatus.ACTIVE
     }
 
+    // Completeness scoring: product heuristic. Weights may evolve.
+    // Any mutation affecting master public profile must call updateCompleteness().
+    fun calculateCompleteness(profile: MasterProfile): Int {
+        var score = 0
+        if (profile.displayName.isNotBlank()) score += 10
+        if (!profile.bio.isNullOrBlank()) score += 15
+        if (!profile.avatarUrl.isNullOrBlank()) score += 15
+        if (profile.city.isNotBlank()) score += 10
+        if (masterServiceRepository.existsByMasterIdAndIsActiveTrue(profile.id!!)) score += 20
+        if (masterScheduleRepository.existsByMasterId(profile.id!!)) score += 15
+        if (masterPortfolioPhotoRepository.existsByMasterId(profile.id!!)) score += 15
+        return score
+    }
+
+    private fun updateCompleteness(profile: MasterProfile) {
+        profile.profileCompletenessPercent = calculateCompleteness(profile)
+        masterProfileRepository.save(profile)
+    }
+
+    fun getMasterStats(user: User): MasterStatsDto {
+        val profile = getMasterProfileByUser(user)
+        val masterId = profile.id!!
+        val total = bookingRepository.countByMasterId(masterId)
+        val completed = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)
+        val noShow = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)
+        val cancelledByClient = bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)
+        val cancelledByMaster = bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)
+        val avgRating = reviewRepository.averageRatingByMasterId(masterId)
+        val reviewCount = reviewRepository.countByMasterId(masterId)
+        val relevantTotal = total - cancelledByClient
+        val completionRate = if (total >= 10 && relevantTotal > 0)
+            ((completed.toDouble() / relevantTotal) * 100).toInt() else null
+        val now = Instant.now(clock)
+        val memberDays = Duration.between(profile.createdAt, now).toDays()
+
+        return MasterStatsDto(
+            totalBookings = total,
+            completedBookings = completed,
+            cancelledByClient = cancelledByClient,
+            cancelledByMaster = cancelledByMaster,
+            noShowCount = noShow,
+            averageRating = avgRating,
+            reviewCount = reviewCount,
+            completionRate = completionRate,
+            memberSinceDays = memberDays,
+            profileCompleteness = profile.profileCompletenessPercent,
+        )
+    }
+
+    fun getMasterTrust(profile: MasterProfile): MasterTrustDto {
+        val masterId = profile.id!!
+        val completed = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)
+        val hasVerifiedPhone = userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
+            profile.user.id!!, AuthProvider.PHONE, AccountContext.MASTER
+        )
+
+        return MasterTrustDto(
+            completedBookings = completed,
+            memberSince = profile.createdAt,
+            hasVerifiedPhone = hasVerifiedPhone,
+        )
+    }
+
     fun getMasterProfileByUser(user: User): MasterProfile =
         masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
@@ -327,6 +408,15 @@ class MasterProfileService(
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
         val reviewCount = reviewRepository.countByMasterId(profile.id!!)
         val isPremium = subscriptionService.isPremiumMaster(profile.id!!)
-        return MasterProfileDto.from(profile, services, schedule, portfolio, avgRating, reviewCount, isPremium)
+        val hasVerifiedPhone = userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
+            profile.user.id!!, AuthProvider.PHONE, AccountContext.MASTER
+        )
+        val trust = getMasterTrust(profile)
+        return MasterProfileDto.from(
+            profile, services, schedule, portfolio, avgRating, reviewCount, isPremium,
+            hasVerifiedPhone = hasVerifiedPhone,
+            trust = trust,
+            profileCompleteness = profile.profileCompletenessPercent,
+        )
     }
 }

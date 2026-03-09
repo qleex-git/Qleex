@@ -1,6 +1,9 @@
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.*
@@ -22,7 +25,9 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.UserStatus
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -34,8 +39,10 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
@@ -52,8 +59,11 @@ class MasterProfileServiceTest {
     @Mock lateinit var subscriptionService: SubscriptionService
     @Mock lateinit var slugService: SlugService
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+    @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
     private lateinit var service: MasterProfileService
+    private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -130,6 +140,9 @@ class MasterProfileServiceTest {
             subscriptionService,
             slugService,
             slugHistoryRepository,
+            bookingRepository,
+            userAuthIdentityRepository,
+            fixedClock,
         )
     }
 
@@ -325,12 +338,16 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
 
         val result = service.createProfile(user, dto)
 
         assertEquals("New Master", result.displayName)
         assertEquals("SPB", result.city)
-        verify(masterProfileRepository).save(any<MasterProfile>())
+        // save called for initial create + updateCompleteness
+        verify(masterProfileRepository, atLeast(1)).save(any<MasterProfile>())
     }
 
     @Test
@@ -776,5 +793,247 @@ class MasterProfileServiceTest {
         val result = service.createProfile(user, dto)
 
         assertEquals("Master", result.displayName)
+    }
+
+    // --- calculateCompleteness ---
+
+    @Test
+    fun `calculateCompleteness returns 20 for displayName+city only`() {
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test",
+            city = "Moscow",
+        )
+        setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        val result = service.calculateCompleteness(profile)
+
+        assertEquals(20, result)
+    }
+
+    @Test
+    fun `calculateCompleteness returns 100 for fully filled profile`() {
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test",
+            bio = "Bio text",
+            avatarUrl = "https://example.com/avatar.jpg",
+            city = "Moscow",
+        )
+        setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(true)
+
+        val result = service.calculateCompleteness(profile)
+
+        assertEquals(100, result)
+    }
+
+    @Test
+    fun `calculateCompleteness scores partial profiles correctly`() {
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test",
+            bio = "Bio",
+            city = "Moscow",
+        )
+        setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        // displayName(10) + bio(15) + city(10) + services(20) = 55
+        val result = service.calculateCompleteness(profile)
+
+        assertEquals(55, result)
+    }
+
+    @Test
+    fun `updateProfile recalculates completeness`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val dto = UpsertMasterProfileDto(displayName = "Updated", city = "SPB", bio = "New bio")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        service.updateProfile(user, dto)
+
+        // save called for updateProfile + updateCompleteness
+        verify(masterProfileRepository, atLeast(2)).save(any<MasterProfile>())
+    }
+
+    @Test
+    fun `addPortfolioPhoto recalculates completeness`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val dto = AddPortfolioPhotoDto(url = "https://example.com/photo.jpg", sortOrder = 1)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterPortfolioPhotoRepository.countByMasterId(masterId)).thenReturn(5)
+        whenever(masterPortfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer {
+            val p = it.arguments[0] as MasterPortfolioPhoto
+            setId(p, photoId)
+            p
+        }
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(true)
+
+        service.addPortfolioPhoto(user, dto)
+
+        verify(masterProfileRepository).save(argThat<MasterProfile> { profileCompletenessPercent > 0 })
+    }
+
+    @Test
+    fun `deletePortfolioPhoto recalculates completeness`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val photo = MasterPortfolioPhoto(master = profile, url = "url", sortOrder = 0)
+        setId(photo, photoId)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(photo)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        service.deletePortfolioPhoto(user, photoId)
+
+        verify(masterProfileRepository).save(any<MasterProfile>())
+    }
+
+    // --- getMasterStats ---
+
+    @Test
+    fun `getMasterStats returns correct booking counts`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(25L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(18L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(2L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(3L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(2L)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.5)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(10L)
+
+        val result = service.getMasterStats(user)
+
+        assertEquals(25L, result.totalBookings)
+        assertEquals(18L, result.completedBookings)
+        assertEquals(3L, result.cancelledByClient)
+        assertEquals(2L, result.cancelledByMaster)
+        assertEquals(2L, result.noShowCount)
+        assertEquals(4.5, result.averageRating)
+        assertEquals(10L, result.reviewCount)
+    }
+
+    @Test
+    fun `getMasterStats returns null completionRate when fewer than 10 bookings`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(5L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(3L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(0L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(1L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(0L)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        assertNull(result.completionRate)
+    }
+
+    @Test
+    fun `getMasterStats returns correct completionRate when 10+ bookings`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(20L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(15L)
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(1L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(3L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(1L)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        // relevantTotal = 20 - 3 = 17, completionRate = (15/17)*100 = 88
+        assertEquals(88, result.completionRate)
+    }
+
+    @Test
+    fun `getMasterStats uses injected clock for tenure`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = MasterProfile(
+            user = user,
+            displayName = "Test",
+            bio = "Bio",
+            city = "Moscow",
+        )
+        setId(profile, masterId)
+        // Profile created 100 days before the fixed clock
+        val createdField = MasterProfile::class.java.getDeclaredField("createdAt")
+        createdField.isAccessible = true
+        createdField.set(profile, Instant.parse("2025-11-29T12:00:00Z"))
+
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(bookingRepository.countByMasterIdAndStatus(eq(masterId), any())).thenReturn(0L)
+        whenever(bookingRepository.countByMasterIdAndCancelledBy(eq(masterId), any())).thenReturn(0L)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        assertEquals(100L, result.memberSinceDays)
+    }
+
+    // --- getMasterTrust ---
+
+    @Test
+    fun `getMasterTrust returns correct trust data`() {
+        val profile = testMasterProfile()
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(42L)
+        whenever(userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
+            userId, AuthProvider.PHONE, AccountContext.MASTER
+        )).thenReturn(true)
+
+        val result = service.getMasterTrust(profile)
+
+        assertEquals(42L, result.completedBookings)
+        assertTrue(result.hasVerifiedPhone)
+        assertEquals(profile.createdAt, result.memberSince)
+    }
+
+    @Test
+    fun `getMasterTrust checks phone identity with MASTER account context`() {
+        val profile = testMasterProfile()
+        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
+            userId, AuthProvider.PHONE, AccountContext.MASTER
+        )).thenReturn(false)
+
+        val result = service.getMasterTrust(profile)
+
+        assertFalse(result.hasVerifiedPhone)
+        verify(userAuthIdentityRepository).existsByUserIdAndProviderAndAccountContext(
+            userId, AuthProvider.PHONE, AccountContext.MASTER
+        )
     }
 }

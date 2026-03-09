@@ -25,6 +25,8 @@ data class MasterProfileDto(
     val slug: String?,
     val createdAt: Instant,
     val badges: List<String>,
+    val profileCompleteness: Int = 0,
+    val trust: MasterTrustDto? = null,
 ) {
     companion object {
         fun from(
@@ -35,6 +37,9 @@ data class MasterProfileDto(
             averageRating: Double? = null,
             reviewCount: Long = 0,
             isPremium: Boolean = false,
+            hasVerifiedPhone: Boolean = false,
+            trust: MasterTrustDto? = null,
+            profileCompleteness: Int = 0,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -53,7 +58,9 @@ data class MasterProfileDto(
             isPremium = isPremium,
             slug = profile.slug,
             createdAt = profile.createdAt,
-            badges = buildBadges(averageRating, reviewCount),
+            badges = buildBadges(averageRating, reviewCount, hasVerifiedPhone),
+            profileCompleteness = profileCompleteness,
+            trust = trust,
         )
     }
 }

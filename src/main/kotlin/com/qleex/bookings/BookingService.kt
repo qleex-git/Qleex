@@ -360,7 +360,8 @@ class BookingService(
     }
 }
 
-fun buildBadges(avgRating: Double?, reviewCount: Long): List<String> = buildList {
+fun buildBadges(avgRating: Double?, reviewCount: Long, hasVerifiedPhone: Boolean = false): List<String> = buildList {
     if (reviewCount >= 10) add("experienced")
     if (avgRating != null && avgRating >= 4.5) add("top_rated")
+    if (hasVerifiedPhone) add("phone_verified")
 }
