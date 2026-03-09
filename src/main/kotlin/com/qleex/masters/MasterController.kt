@@ -2,6 +2,8 @@ package com.qleex.masters
 
 import com.qleex.bookings.BookingService
 import com.qleex.common.response.ApiResponse
+import com.qleex.favorites.FavoriteService
+import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.*
 import com.qleex.masters.enums.MasterSort
 import com.qleex.payments.PaymentService
@@ -27,6 +29,7 @@ class MasterController(
     private val bookingService: BookingService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
+    private val favoriteService: FavoriteService,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
 
@@ -216,4 +219,11 @@ class MasterController(
         val master = masterProfileService.getMasterProfileByUser(user)
         return ResponseEntity.ok(ApiResponse.success(subscriptionService.cancel(master.id!!)))
     }
+
+    @GetMapping("/api/v1/app/masters/{masterId}/viewer-context")
+    fun getViewerContext(
+        @AuthenticationPrincipal user: User,
+        @PathVariable masterId: UUID,
+    ): ResponseEntity<ApiResponse<ViewerContextDto>> =
+        ResponseEntity.ok(ApiResponse.success(favoriteService.getViewerContext(user, masterId)))
 }

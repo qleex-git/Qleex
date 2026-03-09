@@ -106,4 +106,9 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.master.id = :masterId AND b.status = :status")
     fun countByClientIdAndMasterIdAndStatus(@Param("clientId") clientId: UUID, @Param("masterId") masterId: UUID, @Param("status") status: BookingStatus): Long
+
+    // --- Favorites enriched ---
+
+    @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.master.id IN :masterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")
+    fun findCompletedByClientAndMasters(@Param("clientId") clientId: UUID, @Param("masterIds") masterIds: List<UUID>): List<Booking>
 }

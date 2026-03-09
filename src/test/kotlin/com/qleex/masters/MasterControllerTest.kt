@@ -39,6 +39,7 @@ class MasterControllerTest {
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
     @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
+    @MockitoBean lateinit var favoriteService: com.qleex.favorites.FavoriteService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
