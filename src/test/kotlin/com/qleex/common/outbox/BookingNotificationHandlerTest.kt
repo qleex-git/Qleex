@@ -34,18 +34,21 @@ class BookingNotificationHandlerTest {
     }
 
     @Test
-    fun `supportedTypes returns all 6 booking event types`() {
+    fun `supportedTypes returns all 9 booking event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(6, types.size)
+        assertEquals(9, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
                 DomainEventType.BOOKING_CONFIRMED,
                 DomainEventType.BOOKING_CANCELLED,
+                DomainEventType.BOOKING_COMPLETED,
+                DomainEventType.BOOKING_NO_SHOW,
                 DomainEventType.AUTO_NO_SHOW,
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
+                DomainEventType.REVIEW_CREATED,
             ),
             types,
         )
@@ -103,5 +106,32 @@ class BookingNotificationHandlerTest {
         handler.handle(DomainEventType.REMINDER_1H, "{}")
 
         verify(notificationService).notifyReminder(sampleData, 1)
+    }
+
+    @Test
+    fun `handle BOOKING_COMPLETED calls notifyClientBookingCompleted`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.BOOKING_COMPLETED, "{}")
+
+        verify(notificationService).notifyClientBookingCompleted(sampleData)
+    }
+
+    @Test
+    fun `handle BOOKING_NO_SHOW calls notifyMasterBookingNoShow`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}")
+
+        verify(notificationService).notifyMasterBookingNoShow(sampleData)
+    }
+
+    @Test
+    fun `handle REVIEW_CREATED is a no-op`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.REVIEW_CREATED, "{}")
+
+        verifyNoMoreInteractions(notificationService)
     }
 }

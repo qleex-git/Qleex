@@ -2,8 +2,11 @@ package com.qleex.reviews
 
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.reviews.dto.CreateReviewDto
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.reviews.entity.Review
@@ -17,6 +20,7 @@ import java.util.UUID
 class ReviewService(
     private val reviewRepository: ReviewRepository,
     private val bookingRepository: BookingRepository,
+    private val outboxService: OutboxService,
 ) {
 
     @Transactional
@@ -48,6 +52,9 @@ class ReviewService(
                 text = dto.text,
             )
         )
+
+        outboxService.publish(DomainEvent.ReviewCreated(booking.id!!, booking.toNotificationData()))
+
         return ReviewDto.from(review)
     }
 

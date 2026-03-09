@@ -1,6 +1,9 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.BookingMasterDto
+import com.qleex.bookings.dto.BookingServiceDto
+import com.qleex.bookings.dto.CancellationInfoDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -47,6 +50,10 @@ class BookingControllerTest {
         startsAt = Instant.parse("2025-06-02T10:00:00Z"), endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         status = status, cancelledBy = null, cancelReason = null, isLateCancellation = false,
         paymentStatus = null, depositConfirmationUrl = null, createdAt = Instant.parse("2025-06-01T12:00:00Z"),
+        master = BookingMasterDto(id = masterId, displayName = "Master", avatarUrl = null, city = "Moscow", badges = emptyList()),
+        service = BookingServiceDto(id = serviceId, title = "Haircut", durationMinutes = 60, price = 2000),
+        cancellation = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
+        hasReview = false, canReview = false, canCancel = false, canBookAgain = false,
     )
 
     @Test

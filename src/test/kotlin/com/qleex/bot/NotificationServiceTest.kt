@@ -163,6 +163,40 @@ class NotificationServiceTest {
         verify(masterBot).sendMessage(eq(100L), argThat { contains("Поздняя отмена") })
     }
 
+    // --- notifyClientBookingCompleted ---
+
+    @Test
+    fun `notifyClientBookingCompleted sends to client via clientBot`() {
+        notificationService.notifyClientBookingCompleted(data())
+
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("Визит завершён") })
+        verify(masterBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `notifyClientBookingCompleted skips when clientChatId is null`() {
+        notificationService.notifyClientBookingCompleted(data(clientChatId = null))
+
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    // --- notifyMasterBookingNoShow ---
+
+    @Test
+    fun `notifyMasterBookingNoShow sends to master via masterBot`() {
+        notificationService.notifyMasterBookingNoShow(data())
+
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Неявка клиента") })
+        verify(clientBot, never()).sendMessage(any(), any())
+    }
+
+    @Test
+    fun `notifyMasterBookingNoShow skips when masterChatId is null`() {
+        notificationService.notifyMasterBookingNoShow(data(masterChatId = null))
+
+        verify(masterBot, never()).sendMessage(any(), any())
+    }
+
     // --- notifyAutoNoShow ---
 
     @Test

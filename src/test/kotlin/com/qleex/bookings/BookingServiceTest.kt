@@ -22,6 +22,7 @@ import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
@@ -53,6 +54,7 @@ class BookingServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var subscriptionService: SubscriptionService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -116,6 +118,7 @@ class BookingServiceTest {
             outboxService,
             paymentService,
             subscriptionService,
+            reviewRepository,
             meterRegistry,
             fixedClock,
         )
@@ -123,6 +126,9 @@ class BookingServiceTest {
         lenient().whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
+        lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
+        lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
+        lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
     }
 
     // --- createBooking ---
@@ -338,11 +344,23 @@ class BookingServiceTest {
     }
 
     @Test
+    fun `completeBooking publishes BOOKING_COMPLETED event`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        bookingService.completeBooking(masterUser, bookingId)
+
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingCompleted })
+    }
+
+    @Test
     fun `completeBooking throws when not CONFIRMED`() {
         val booking = testBooking(BookingStatus.PENDING)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) { bookingService.completeBooking(masterUser, bookingId) }
+        verify(outboxService, never()).publish(any())
     }
 
     // --- markNoShow ---
@@ -359,11 +377,23 @@ class BookingServiceTest {
     }
 
     @Test
+    fun `markNoShow publishes BOOKING_NO_SHOW event`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        bookingService.markNoShow(masterUser, bookingId)
+
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingNoShow })
+    }
+
+    @Test
     fun `markNoShow throws when not CONFIRMED`() {
         val booking = testBooking(BookingStatus.PENDING)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) { bookingService.markNoShow(masterUser, bookingId) }
+        verify(outboxService, never()).publish(any())
     }
 
     // --- getMyBookings ---
@@ -439,6 +469,7 @@ class BookingServiceTest {
         whenever(payment.confirmationUrl).thenReturn("https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
         val result = bookingService.getBooking(clientUser, bookingId)
 
@@ -834,5 +865,139 @@ class BookingServiceTest {
         assertEquals(Instant.parse("2025-06-03T00:00:00Z"), slots[0].startsAt)
         assertEquals(Instant.parse("2025-06-03T01:00:00Z"), slots[1].startsAt)
         assertEquals(Instant.parse("2025-06-03T02:00:00Z"), slots[2].startsAt)
+    }
+
+    // --- Enriched DTO / batch / action booleans ---
+
+    @Test
+    fun `getMyBookings batch fetches payments`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(paymentService.findByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+
+        bookingService.getMyBookings(clientUser)
+
+        verify(paymentService).findByBookingIds(listOf(bookingId))
+        verify(paymentService, never()).findByBookingId(any())
+    }
+
+    @Test
+    fun `getMyBookings returns correct hasReview and canReview flags`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(paymentService.findByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+        whenever(reviewRepository.findBookingIdsWithReview(listOf(bookingId))).thenReturn(setOf(bookingId))
+
+        val result = bookingService.getMyBookings(clientUser)
+
+        assertTrue(result[0].hasReview)
+        assertFalse(result[0].canReview)
+    }
+
+    @Test
+    fun `buildDto computes canCancel based on clock and status`() {
+        val booking = testBooking(BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.canCancel)
+    }
+
+    @Test
+    fun `buildDto computes canBookAgain for completed booking with active master and service`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = testBooking(BookingStatus.COMPLETED, master, service)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.canBookAgain)
+    }
+
+    @Test
+    fun `buildDto returns canBookAgain false when master is inactive`() {
+        val master = testMasterProfile().apply { isActive = false }
+        val service = testMasterService(master)
+        val booking = testBooking(BookingStatus.COMPLETED, master, service)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertFalse(result.canBookAgain)
+    }
+
+    @Test
+    fun `cancellation message shows free deadline when before window`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 24 }
+        val service = testMasterService(master)
+        // Booking starts in 48h — well before 24h window
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.CONFIRMED,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.cancellation.canCancelFree)
+        assertTrue(result.cancellation.message.contains("Бесплатная отмена до"))
+    }
+
+    @Test
+    fun `cancellation message shows penalty when after window`() {
+        val master = testMasterProfile().apply { cancellationWindowHours = 24 }
+        val service = testMasterService(master)
+        // Booking starts in 2h — within 24h window
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(2 * 3600L),
+            endsAt = fixedInstant.plusSeconds(3 * 3600L),
+            status = BookingStatus.CONFIRMED,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertFalse(result.cancellation.canCancelFree)
+        assertTrue(result.cancellation.message.contains("депозит удерживается"))
+    }
+
+    // --- Badges ---
+
+    @Test
+    fun `buildDto includes experienced badge when 10+ reviews`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.0)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(15L)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.master.badges.contains("experienced"))
+        assertFalse(result.master.badges.contains("top_rated"))
+    }
+
+    @Test
+    fun `buildDto includes top_rated badge when avg rating 4_5 or more`() {
+        val booking = testBooking(BookingStatus.COMPLETED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.8)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(5L)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.master.badges.contains("top_rated"))
+        assertFalse(result.master.badges.contains("experienced"))
     }
 }

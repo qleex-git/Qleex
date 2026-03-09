@@ -91,6 +91,31 @@ class NotificationService(
         log.debug("Notified about cancellation")
     }
 
+    fun notifyClientBookingCompleted(data: BookingNotificationData) {
+        val text = """
+            <b>Визит завершён!</b>
+
+            Мастер: ${data.masterDisplayName}
+            Услуга: ${data.serviceName}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+
+            Откройте приложение, чтобы оценить визит
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Notified client (chatId={}) about completed booking", data.clientChatId)
+    }
+
+    fun notifyMasterBookingNoShow(data: BookingNotificationData) {
+        val text = """
+            <b>Неявка клиента</b>
+
+            Услуга: ${data.serviceName}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Notified master (chatId={}) about no-show", data.masterChatId)
+    }
+
     fun notifyAutoNoShow(data: BookingNotificationData) {
         val text = """
             <b>Неявка клиента</b>

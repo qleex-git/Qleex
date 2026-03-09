@@ -296,6 +296,9 @@ class PaymentService(
     fun findByBookingId(bookingId: UUID): Payment? =
         paymentRepository.findByBookingId(bookingId)
 
+    fun findByBookingIds(bookingIds: List<UUID>): Map<UUID, Payment> =
+        paymentRepository.findByBookingIdIn(bookingIds).associateBy { it.booking.id!! }
+
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
         val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(
             masterId, PaymentStatus.CAPTURED, from, to,

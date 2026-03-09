@@ -57,6 +57,30 @@ sealed class DomainEvent {
         override val type = DomainEventType.REMINDER_1H
     }
 
+    data class BookingCompleted(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_COMPLETED
+    }
+
+    data class BookingNoShow(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_NO_SHOW
+    }
+
+    data class ReviewCreated(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.REVIEW_CREATED
+    }
+
     data class ImageProcessingRequested(
         override val aggregateId: UUID,
         val data: ImageProcessingData,

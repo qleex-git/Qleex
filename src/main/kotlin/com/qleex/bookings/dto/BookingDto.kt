@@ -24,12 +24,25 @@ data class BookingDto(
     val paymentStatus: PaymentStatus?,
     val depositConfirmationUrl: String?,
     val createdAt: Instant,
+    val master: BookingMasterDto,
+    val service: BookingServiceDto,
+    val cancellation: CancellationInfoDto,
+    val hasReview: Boolean,
+    val canReview: Boolean,
+    val canCancel: Boolean,
+    val canBookAgain: Boolean,
 ) {
     companion object {
         fun from(
             b: Booking,
             paymentStatus: PaymentStatus? = null,
             depositConfirmationUrl: String? = null,
+            hasReview: Boolean = false,
+            canReview: Boolean = false,
+            canCancel: Boolean = false,
+            canBookAgain: Boolean = false,
+            cancellation: CancellationInfoDto = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
+            badges: List<String> = emptyList(),
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -46,6 +59,45 @@ data class BookingDto(
             paymentStatus = paymentStatus,
             depositConfirmationUrl = depositConfirmationUrl,
             createdAt = b.createdAt,
+            master = BookingMasterDto(
+                id = b.master.id!!,
+                displayName = b.master.displayName,
+                avatarUrl = b.master.avatarUrl,
+                city = b.master.city,
+                badges = badges,
+            ),
+            service = BookingServiceDto(
+                id = b.service.id!!,
+                title = b.service.name,
+                durationMinutes = b.service.durationMinutes,
+                price = b.service.priceKopecks / 100,
+            ),
+            cancellation = cancellation,
+            hasReview = hasReview,
+            canReview = canReview,
+            canCancel = canCancel,
+            canBookAgain = canBookAgain,
         )
     }
 }
+
+data class BookingMasterDto(
+    val id: UUID,
+    val displayName: String,
+    val avatarUrl: String?,
+    val city: String?,
+    val badges: List<String>,
+)
+
+data class BookingServiceDto(
+    val id: UUID,
+    val title: String,
+    val durationMinutes: Int,
+    val price: Int,
+)
+
+data class CancellationInfoDto(
+    val canCancelFree: Boolean,
+    val freeUntil: Instant?,
+    val message: String,
+)

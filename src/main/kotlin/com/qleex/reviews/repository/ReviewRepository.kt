@@ -18,4 +18,7 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     fun averageRatingByMasterId(@Param("masterId") masterId: UUID): Double?
 
     fun countByMasterId(masterId: UUID): Long
+
+    @Query("SELECT r.booking.id FROM Review r WHERE r.booking.id IN :bookingIds")
+    fun findBookingIdsWithReview(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
 }

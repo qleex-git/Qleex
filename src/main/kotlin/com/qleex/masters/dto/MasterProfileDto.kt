@@ -1,6 +1,7 @@
 package com.qleex.masters.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.bookings.buildBadges
 import com.qleex.masters.entity.MasterProfile
 import java.time.Instant
 import java.util.UUID
@@ -23,6 +24,7 @@ data class MasterProfileDto(
     @get:JsonProperty("premium") val isPremium: Boolean,
     val slug: String?,
     val createdAt: Instant,
+    val badges: List<String>,
 ) {
     companion object {
         fun from(
@@ -51,6 +53,7 @@ data class MasterProfileDto(
             isPremium = isPremium,
             slug = profile.slug,
             createdAt = profile.createdAt,
+            badges = buildBadges(averageRating, reviewCount),
         )
     }
 }

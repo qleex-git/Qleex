@@ -30,4 +30,7 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.CREATING AND p.createdAt < :threshold")
     fun findCreatingOlderThan(@Param("threshold") threshold: Instant): List<Payment>
+
+    @Query("SELECT p FROM Payment p WHERE p.booking.id IN :bookingIds")
+    fun findByBookingIdIn(@Param("bookingIds") bookingIds: List<UUID>): List<Payment>
 }

@@ -15,9 +15,12 @@ class BookingNotificationHandler(
         DomainEventType.BOOKING_CREATED,
         DomainEventType.BOOKING_CONFIRMED,
         DomainEventType.BOOKING_CANCELLED,
+        DomainEventType.BOOKING_COMPLETED,
+        DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
+        DomainEventType.REVIEW_CREATED,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -28,7 +31,10 @@ class BookingNotificationHandler(
             DomainEventType.BOOKING_CANCELLED -> notificationService.notifyBookingCancelled(data)
             DomainEventType.AUTO_NO_SHOW -> notificationService.notifyAutoNoShow(data)
             DomainEventType.REMINDER_24H -> notificationService.notifyReminder(data, 24)
+            DomainEventType.BOOKING_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
+            DomainEventType.BOOKING_NO_SHOW -> notificationService.notifyMasterBookingNoShow(data)
             DomainEventType.REMINDER_1H -> notificationService.notifyReminder(data, 1)
+            DomainEventType.REVIEW_CREATED -> {} // Consumed by notification inbox (future batch)
             else -> {}
         }
     }

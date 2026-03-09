@@ -55,6 +55,7 @@ class MasterControllerTest {
         averageRating = null, reviewCount = 0, isPremium = false,
         slug = slug,
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
+        badges = emptyList(),
     )
 
     private fun sampleSummaryDto() = MasterProfileSummaryDto(
@@ -62,6 +63,7 @@ class MasterControllerTest {
         city = "Moscow", services = emptyList(),
         averageRating = null, reviewCount = 0, isPremium = false,
         isFeatured = false, slug = "master-slug", salonId = null, salonName = null,
+        badges = emptyList(),
     )
 
     // --- Public endpoints ---

@@ -16,6 +16,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.PaymentService
+import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
@@ -28,6 +29,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -40,14 +43,14 @@ class BookingService(
     private val outboxService: OutboxService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
+    private val reviewRepository: ReviewRepository,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val cancelDateFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
+
     companion object {
-        // Domain policy: minimum lead time protects operational readiness of the master.
-        // Enforced in service (not DTO annotation) because it depends on Clock for testability
-        // and is a candidate for per-master configuration via app.bookings.min-lead-time-minutes.
         const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L
@@ -100,7 +103,7 @@ class BookingService(
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
 
-        return toDto(booking, depositConfirmationUrl = depositResult.confirmationUrl)
+        return buildDto(booking, depositConfirmationUrl = depositResult.confirmationUrl)
     }
 
     @Transactional
@@ -115,7 +118,7 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
 
-        return toDto(booking)
+        return buildDto(booking)
     }
 
     @Transactional
@@ -144,16 +147,14 @@ class BookingService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
-        // Refund deposit on normal cancellation; keep deposit on late cancel / master cancel
         if (cancelledBy == CancelledBy.CLIENT && !isLate) {
             paymentService.refundDeposit(booking.id!!)
         }
-        // Late cancel and master-initiated cancel: deposit stays with master (no refund)
 
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
 
-        return toDto(booking)
+        return buildDto(booking)
     }
 
     @Transactional
@@ -165,7 +166,10 @@ class BookingService(
         booking.status = BookingStatus.COMPLETED
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
-        return toDto(booking)
+
+        outboxService.publish(DomainEvent.BookingCompleted(booking.id!!, booking.toNotificationData()))
+
+        return buildDto(booking)
     }
 
     @Transactional
@@ -177,18 +181,34 @@ class BookingService(
         booking.status = BookingStatus.NO_SHOW
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
-        return toDto(booking)
+
+        outboxService.publish(DomainEvent.BookingNoShow(booking.id!!, booking.toNotificationData()))
+
+        return buildDto(booking)
     }
 
     fun getMyBookings(user: User): List<BookingDto> {
-        return if (user.role == Role.MASTER) {
-            val master = masterProfileRepository.findByUserId(user.id!!)
-                ?: return emptyList()
-            bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
-                .map { toDto(it) }
-        } else {
-            bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
-                .map { toDto(it) }
+        val bookings = when {
+            user.role == Role.MASTER || user.role == Role.ADMIN -> {
+                val master = masterProfileRepository.findByUserId(user.id!!) ?: return emptyList()
+                bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
+            }
+            else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
+        }
+        if (bookings.isEmpty()) return emptyList()
+
+        val bookingIds = bookings.map { it.id!! }
+        val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
+        val paymentsByBookingId = paymentService.findByBookingIds(bookingIds)
+
+        return bookings.map { booking ->
+            val payment = paymentsByBookingId[booking.id!!]
+            buildDto(
+                booking,
+                paymentStatus = payment?.status,
+                depositConfirmationUrl = payment?.confirmationUrl,
+                hasReview = booking.id in reviewedIds,
+            )
         }
     }
 
@@ -198,7 +218,15 @@ class BookingService(
         val isClient = booking.client.id == user.id
         val isMaster = booking.master.user.id == user.id
         if (!isClient && !isMaster) throw NotFoundException("Booking not found")
-        return toDto(booking)
+
+        val payment = paymentService.findByBookingId(booking.id!!)
+        val hasReview = reviewRepository.existsByBookingId(booking.id!!)
+        return buildDto(
+            booking,
+            paymentStatus = payment?.status,
+            depositConfirmationUrl = payment?.confirmationUrl,
+            hasReview = hasReview,
+        )
     }
 
     fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceId: UUID): List<SlotDto> {
@@ -224,9 +252,6 @@ class BookingService(
         val durationSeconds = service.durationMinutes * 60L
         val slots = mutableListOf<SlotDto>()
 
-        // Slot generation: iterate schedule blocks in step increments of service duration.
-        // Each candidate is free if it doesn't overlap any non-cancelled booking for this day
-        // (cancelled bookings do not block availability).
         for (schedule in schedules) {
             var candidateStart = date.atTime(schedule.startTime).atZone(zone).toInstant()
             val blockEnd = date.atTime(schedule.endTime).atZone(zone).toInstant()
@@ -244,6 +269,51 @@ class BookingService(
         }
 
         return slots
+    }
+
+    private fun buildDto(
+        booking: Booking,
+        paymentStatus: com.qleex.payments.enums.PaymentStatus? = null,
+        depositConfirmationUrl: String? = null,
+        hasReview: Boolean = false,
+    ): BookingDto {
+        val now = Instant.now(clock)
+        val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
+        val isActive = booking.status in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
+        val canCancelFree = isActive && now.isBefore(cancelDeadline)
+        val isCompleted = booking.status == BookingStatus.COMPLETED
+        val isFinal = booking.status in listOf(BookingStatus.COMPLETED, BookingStatus.CANCELLED)
+
+        val cancelMessage = when {
+            !isActive -> ""
+            canCancelFree -> "Бесплатная отмена до ${formatCancelDeadline(cancelDeadline, booking.master.timezone)}"
+            else -> "Поздняя отмена: депозит удерживается"
+        }
+
+        val avgRating = reviewRepository.averageRatingByMasterId(booking.master.id!!)
+        val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
+        val badges = buildBadges(avgRating, reviewCount)
+
+        return BookingDto.from(
+            b = booking,
+            paymentStatus = paymentStatus,
+            depositConfirmationUrl = depositConfirmationUrl,
+            hasReview = hasReview,
+            canReview = isCompleted && !hasReview,
+            canCancel = isActive && now.isBefore(booking.startsAt),
+            canBookAgain = isFinal && booking.master.isActive && booking.service.isActive,
+            cancellation = CancellationInfoDto(
+                canCancelFree = canCancelFree,
+                freeUntil = if (isActive) cancelDeadline else null,
+                message = cancelMessage,
+            ),
+            badges = badges,
+        )
+    }
+
+    private fun formatCancelDeadline(deadline: Instant, timezone: String): String {
+        val zone = try { ZoneId.of(timezone) } catch (_: Exception) { ZoneOffset.UTC }
+        return cancelDateFormatter.withZone(zone).format(deadline)
     }
 
     private fun validateWithinSchedule(masterId: UUID, startsAt: Instant, endsAt: Instant, timezone: String) {
@@ -288,9 +358,9 @@ class BookingService(
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
         return booking
     }
+}
 
-    private fun toDto(booking: Booking, depositConfirmationUrl: String? = null): BookingDto {
-        val payment = paymentService.findByBookingId(booking.id!!)
-        return BookingDto.from(booking, payment?.status, depositConfirmationUrl ?: payment?.confirmationUrl)
-    }
+fun buildBadges(avgRating: Double?, reviewCount: Long): List<String> = buildList {
+    if (reviewCount >= 10) add("experienced")
+    if (avgRating != null && avgRating >= 4.5) add("top_rated")
 }

@@ -5,6 +5,8 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.reviews.dto.CreateReviewDto
@@ -27,6 +29,7 @@ class ReviewServiceTest {
 
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var outboxService: OutboxService
 
     private lateinit var reviewService: ReviewService
 
@@ -77,7 +80,7 @@ class ReviewServiceTest {
 
     @BeforeEach
     fun setUp() {
-        reviewService = ReviewService(reviewRepository, bookingRepository)
+        reviewService = ReviewService(reviewRepository, bookingRepository, outboxService)
     }
 
     // --- createReview ---
@@ -103,6 +106,25 @@ class ReviewServiceTest {
         assertEquals("Great service!", result.text)
         assertEquals(clientId, result.clientId)
         assertEquals("Test Client", result.clientName)
+    }
+
+    @Test
+    fun `createReview publishes REVIEW_CREATED event`() {
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.COMPLETED, master)
+        val dto = CreateReviewDto(rating = 5, text = "Great!")
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer {
+            val r = it.arguments[0] as Review
+            setId(r, reviewId)
+            r
+        }
+
+        reviewService.createReview(clientUser, bookingId, dto)
+
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.ReviewCreated })
     }
 
     @Test
