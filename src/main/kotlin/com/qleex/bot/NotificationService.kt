@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
@@ -156,6 +157,29 @@ class NotificationService(
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Notified client (chatId={}) about review reply", data.clientChatId)
+    }
+
+    fun notifyBookingRescheduled(data: RescheduleEventData) {
+        val oldTime = formatDateTime(data.oldStartsAt, data.masterTimezone)
+        val newTime = formatDateTime(data.newStartsAt, data.masterTimezone)
+
+        val masterText = """
+            <b>Запись перенесена</b>
+
+            Услуга: ${data.serviceName}
+            Было: $oldTime
+            Стало: $newTime
+        """.trimIndent()
+        sendToMaster(data.masterChatId, masterText)
+
+        val clientText = """
+            <b>Запись перенесена ✓</b>
+
+            ${data.serviceName} у ${data.masterDisplayName}
+            Новое время: $newTime
+        """.trimIndent()
+        sendToClient(data.clientChatId, clientText)
+        log.debug("Notified about reschedule (old={}, new={})", data.oldBookingId, data.newBookingId)
     }
 
     fun notifyMasterTipReceived(data: TipEventData) {

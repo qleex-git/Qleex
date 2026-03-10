@@ -2,6 +2,8 @@ package com.qleex.bookings
 
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bookings.dto.RescheduleBookingDto
+import com.qleex.bookings.dto.ReschedulePaymentAction
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
@@ -1316,6 +1318,201 @@ class BookingServiceTest {
         assertEquals(1, result.client!!.recentNoShowCount)
         // Only 1 recent no-show < threshold of 2, so no flag
         assertEquals("NONE", result.client!!.riskLevel)
+    }
+
+    // --- rescheduleBooking ---
+
+    private val newBookingId = UUID.fromString("00000000-0000-0000-0000-000000000050")
+
+    private fun setupReschedule(
+        bookingStatus: BookingStatus = BookingStatus.PENDING,
+        cancellationWindowHours: Int = 24,
+        startsIn: Long = 48 * 3600L,
+        masterActive: Boolean = true,
+        serviceActive: Boolean = true,
+    ): Pair<Booking, RescheduleBookingDto> {
+        val master = testMasterProfile().apply {
+            this.cancellationWindowHours = cancellationWindowHours
+            this.isActive = masterActive
+        }
+        val service = testMasterService(master).apply { this.isActive = serviceActive }
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(startsIn),
+            endsAt = fixedInstant.plusSeconds(startsIn + 3600L),
+            status = bookingStatus,
+        ).also { setId(it, bookingId) }
+
+        val newStartsAt = Instant.parse("2025-06-03T10:00:00Z") // Tuesday
+        val dto = RescheduleBookingDto(startsAt = newStartsAt)
+
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
+        lenient().whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            b
+        }
+        lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        lenient().whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+
+        return booking to dto
+    }
+
+    @Test
+    fun `reschedule success free refund`() {
+        val (_, dto) = setupReschedule(startsIn = 48 * 3600L, cancellationWindowHours = 24)
+        whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+
+        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        assertEquals(ReschedulePaymentAction.REFUNDED_AND_RECHARGED, result.paymentAction)
+        assertTrue(result.refundExpected)
+        assertTrue(result.requiresNewDeposit)
+        verify(paymentService).refundDeposit(bookingId)
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingRescheduled })
+        assertEquals(1.0, meterRegistry.counter("bookings.rescheduled").count())
+    }
+
+    @Test
+    fun `reschedule success late no refund`() {
+        val (_, dto) = setupReschedule(startsIn = 2 * 3600L, cancellationWindowHours = 24)
+        whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+
+        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        assertEquals(ReschedulePaymentAction.RETAINED_AND_RECHARGED, result.paymentAction)
+        assertFalse(result.refundExpected)
+        assertTrue(result.requiresNewDeposit)
+        verify(paymentService, never()).refundDeposit(any())
+    }
+
+    @Test
+    fun `reschedule publishes BookingRescheduled event with correct data`() {
+        val (booking, dto) = setupReschedule()
+
+        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        verify(outboxService).publish(argThat<DomainEvent> {
+            this is DomainEvent.BookingRescheduled &&
+                this.data.oldBookingId == bookingId &&
+                this.data.newBookingId == newBookingId &&
+                this.data.oldStartsAt == booking.startsAt &&
+                this.data.newStartsAt == dto.startsAt
+        })
+    }
+
+    @Test
+    fun `reschedule writes audit log`() {
+        val (_, dto) = setupReschedule()
+
+        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        verify(auditService).log(
+            eq("BOOKING_RESCHEDULED"), eq(clientId), eq("BOOKING"), eq(newBookingId.toString()),
+            argThat { contains(bookingId.toString()) && contains("refunded") },
+            isNull(), isNull(),
+        )
+    }
+
+    @Test
+    fun `reschedule throws when status is COMPLETED`() {
+        val (_, dto) = setupReschedule(bookingStatus = BookingStatus.COMPLETED)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+    }
+
+    @Test
+    fun `reschedule throws when user is not owner`() {
+        val (_, dto) = setupReschedule()
+        val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
+
+        assertThrows(NotFoundException::class.java) {
+            bookingService.rescheduleBooking(otherUser, bookingId, dto)
+        }
+    }
+
+    @Test
+    fun `reschedule throws when same time`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val startsAt = fixedInstant.plusSeconds(48 * 3600L)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = startsAt, endsAt = startsAt.plusSeconds(3600L),
+            status = BookingStatus.PENDING,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = startsAt))
+        }
+        assertTrue(ex.message!!.contains("другое время"))
+    }
+
+    @Test
+    fun `reschedule throws when too soon`() {
+        val (_, _) = setupReschedule()
+        val tooSoonDto = RescheduleBookingDto(startsAt = fixedInstant.plus(15, ChronoUnit.MINUTES))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, tooSoonDto)
+        }
+    }
+
+    @Test
+    fun `reschedule throws when service inactive`() {
+        val (_, dto) = setupReschedule(serviceActive = false)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+    }
+
+    @Test
+    fun `reschedule throws when master inactive`() {
+        val (_, dto) = setupReschedule(masterActive = false)
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+    }
+
+    @Test
+    fun `reschedule slot taken rollback old booking unchanged`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.PENDING,
+        ).also { setId(it, bookingId) }
+
+        val newStartsAt = Instant.parse("2025-06-03T10:00:00Z")
+        val dto = RescheduleBookingDto(startsAt = newStartsAt)
+
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        // Slot is taken
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(listOf(Booking(
+                client = testUser(id = UUID.randomUUID(), role = Role.CLIENT),
+                master = master, service = service,
+                startsAt = newStartsAt, endsAt = newStartsAt.plusSeconds(3600),
+            ).also { setId(it, UUID.randomUUID()) }))
+
+        // In a real @Transactional, this would rollback. We verify the exception is thrown.
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+        // In unit tests without real transactions, we can't verify rollback,
+        // but we verify the exception type ensures @Transactional will rollback.
     }
 
     private fun projectionOf(clientId: UUID, count: Long): ClientCountProjection =

@@ -135,6 +135,14 @@ sealed class DomainEvent {
         override val type = DomainEventType.TICKET_REOPENED
     }
 
+    data class BookingRescheduled(
+        override val aggregateId: UUID,
+        val data: RescheduleEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_RESCHEDULED
+    }
+
     data class TipReceived(
         override val aggregateId: UUID,
         val data: TipEventData,
@@ -148,6 +156,24 @@ data class ImageProcessingData(
     val photoId: UUID,
     val storageKey: String,
     val masterId: UUID,
+)
+
+data class RescheduleEventData(
+    val oldBookingId: UUID,
+    val newBookingId: UUID,
+    val oldStartsAt: Instant,
+    val newStartsAt: Instant,
+    val oldEndsAt: Instant,
+    val newEndsAt: Instant,
+    val serviceId: UUID,
+    val masterChatId: Long?,
+    val clientChatId: Long?,
+    val masterId: UUID,
+    val clientId: UUID,
+    val masterDisplayName: String,
+    val serviceName: String,
+    val masterTimezone: String,
+    val wasRefunded: Boolean,
 )
 
 data class TicketEventData(

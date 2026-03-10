@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
@@ -28,6 +29,7 @@ class NotificationInboxHandler(
         DomainEventType.BOOKING_CANCELLED,
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_NO_SHOW,
+        DomainEventType.BOOKING_RESCHEDULED,
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
@@ -55,6 +57,8 @@ class NotificationInboxHandler(
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
+
+                DomainEventType.BOOKING_RESCHEDULED -> handleRescheduleEvent(payload, aggregateId)
 
                 DomainEventType.REVIEW_REPLY -> handleReviewEvent(payload, aggregateId)
 
@@ -183,6 +187,28 @@ class NotificationInboxHandler(
 
             else -> {}
         }
+    }
+
+    private fun handleRescheduleEvent(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
+        val zone = try { ZoneId.of(data.masterTimezone) } catch (_: Exception) { ZoneId.of("UTC") }
+        val newTime = data.newStartsAt.atZone(zone).format(TIME_FORMATTER)
+        inboxService.create(
+            recipientId = data.masterId,
+            type = NotificationType.BOOKING_RESCHEDULED,
+            title = "Запись перенесена",
+            body = "${data.serviceName} — $newTime",
+            entityId = aggregateId,
+            entityType = NotificationEntityType.BOOKING,
+        )
+        inboxService.create(
+            recipientId = data.clientId,
+            type = NotificationType.BOOKING_RESCHEDULED,
+            title = "Запись перенесена",
+            body = "${data.serviceName} у ${data.masterDisplayName} — $newTime",
+            entityId = aggregateId,
+            entityType = NotificationEntityType.BOOKING,
+        )
     }
 
     private fun handleReviewEvent(payload: String, aggregateId: UUID) {

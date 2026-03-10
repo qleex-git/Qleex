@@ -69,8 +69,8 @@ class NotificationInboxHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 14 types`() {
-        assertEquals(14, handler.supportedTypes().size)
+    fun `supportedTypes returns all 15 types`() {
+        assertEquals(15, handler.supportedTypes().size)
     }
 
     @Test

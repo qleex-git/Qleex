@@ -4,6 +4,7 @@ import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
+import com.qleex.common.outbox.RescheduleEventData
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.util.UUID
@@ -20,6 +21,7 @@ class BookingNotificationHandler(
         DomainEventType.BOOKING_CANCELLED,
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_NO_SHOW,
+        DomainEventType.BOOKING_RESCHEDULED,
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
@@ -32,6 +34,11 @@ class BookingNotificationHandler(
         if (type == DomainEventType.REVIEW_REPLY) {
             val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
             notificationService.notifyClientReviewReply(data)
+            return
+        }
+        if (type == DomainEventType.BOOKING_RESCHEDULED) {
+            val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
+            notificationService.notifyBookingRescheduled(data)
             return
         }
         if (type == DomainEventType.TIP_RECEIVED) {

@@ -1,0 +1,10 @@
+-- Extend inbox notification type CHECK to include BOOKING_RESCHEDULED
+ALTER TABLE inbox_notifications DROP CONSTRAINT inbox_notifications_type_check;
+ALTER TABLE inbox_notifications ADD CONSTRAINT inbox_notifications_type_check CHECK (type IN (
+    'BOOKING_CREATED', 'BOOKING_CONFIRMED', 'BOOKING_CANCELLED',
+    'BOOKING_COMPLETED', 'BOOKING_NO_SHOW', 'BOOKING_RESCHEDULED', 'AUTO_NO_SHOW',
+    'REMINDER_24H', 'REMINDER_1H',
+    'REVIEW_CREATED', 'REVIEW_REPLY',
+    'TICKET_REPLY_ADDED', 'TICKET_RESOLVED', 'TICKET_REOPENED',
+    'TIP_RECEIVED'
+));

@@ -3,6 +3,8 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bookings.dto.RescheduleBookingDto
+import com.qleex.bookings.dto.RescheduleResultDto
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
@@ -81,6 +83,14 @@ class BookingController(
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.markNoShow(user, bookingId)))
+
+    @PostMapping("/{bookingId}/reschedule")
+    fun rescheduleBooking(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @Valid @RequestBody dto: RescheduleBookingDto,
+    ): ResponseEntity<ApiResponse<RescheduleResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.rescheduleBooking(user, bookingId, dto)))
 
     @PostMapping("/{bookingId}/tip")
     fun tipMaster(

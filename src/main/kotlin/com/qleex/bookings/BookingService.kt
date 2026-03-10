@@ -4,12 +4,14 @@ import com.qleex.bookings.dto.*
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.exception.NotFoundException
 import org.springframework.security.access.AccessDeniedException
 import com.qleex.masters.enums.DayOfWeek
@@ -304,6 +306,117 @@ class BookingService(
         )
     }
 
+    @Transactional
+    fun rescheduleBooking(user: User, bookingId: UUID, dto: RescheduleBookingDto): RescheduleResultDto {
+        val now = Instant.now(clock)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+
+        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+
+        if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
+            throw BusinessRuleException("Cannot reschedule a booking with status ${booking.status}")
+        }
+
+        if (dto.startsAt == booking.startsAt) {
+            throw BusinessRuleException("Выберите другое время для переноса")
+        }
+
+        val minStartsAt = now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
+        if (dto.startsAt.isBefore(minStartsAt)) {
+            throw BusinessRuleException("Booking must be at least $MIN_LEAD_TIME_MINUTES minutes in advance")
+        }
+
+        val master = booking.master
+        if (!master.isActive) throw BusinessRuleException("Master is not active")
+        if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
+            throw BusinessRuleException("Мастер недоступен для записи")
+        }
+
+        val service = booking.service
+        if (!service.isActive) throw BusinessRuleException("Service is not active")
+
+        // Cancel old booking
+        val isLate = Duration.between(now, booking.startsAt).toHours() < master.cancellationWindowHours
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelledBy = CancelledBy.CLIENT
+        booking.cancelReason = "Перенос записи"
+        booking.isLateCancellation = isLate
+        booking.updatedAt = now
+        bookingRepository.save(booking)
+
+        if (!isLate) {
+            paymentService.refundDeposit(booking.id!!)
+        }
+
+        // Validate new slot (old booking is now CANCELLED — won't conflict)
+        val endsAt = dto.startsAt.plusSeconds(service.durationMinutes * 60L)
+        validateWithinSchedule(master.id!!, dto.startsAt, endsAt, master.timezone)
+        checkNoOverlap(master.id!!, dto.startsAt, endsAt, master.timezone)
+
+        // Create new booking
+        val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
+        val newBooking = bookingRepository.save(
+            Booking(
+                client = user,
+                master = master,
+                service = service,
+                startsAt = dto.startsAt,
+                endsAt = endsAt,
+                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+            )
+        )
+
+        val depositResult = paymentService.initiateDeposit(newBooking)
+
+        // Publish event
+        val rescheduleData = RescheduleEventData(
+            oldBookingId = booking.id!!,
+            newBookingId = newBooking.id!!,
+            oldStartsAt = booking.startsAt,
+            newStartsAt = newBooking.startsAt,
+            oldEndsAt = booking.endsAt,
+            newEndsAt = newBooking.endsAt,
+            serviceId = service.id!!,
+            masterChatId = master.user.telegramMasterChatId,
+            clientChatId = user.telegramClientChatId,
+            masterId = master.user.id!!,
+            clientId = user.id!!,
+            masterDisplayName = master.displayName,
+            serviceName = service.name,
+            masterTimezone = master.timezone,
+            wasRefunded = !isLate,
+        )
+        outboxService.publish(DomainEvent.BookingRescheduled(newBooking.id!!, rescheduleData))
+        meterRegistry.counter("bookings.rescheduled").increment()
+
+        auditService.log(
+            "BOOKING_RESCHEDULED", user.id, "BOOKING", newBooking.id.toString(),
+            """{"oldBookingId":"${booking.id}","oldStartsAt":"${booking.startsAt}","newStartsAt":"${newBooking.startsAt}","refunded":${!isLate}}""",
+        )
+
+        // Compute payment outcome
+        val hasDeposit = depositResult.confirmationUrl != null
+        val paymentAction = when {
+            !hasDeposit && !isLate -> ReschedulePaymentAction.NONE
+            !isLate -> ReschedulePaymentAction.REFUNDED_AND_RECHARGED
+            else -> ReschedulePaymentAction.RETAINED_AND_RECHARGED
+        }
+        val depositMessage = when (paymentAction) {
+            ReschedulePaymentAction.NONE -> "Депозит не требуется"
+            ReschedulePaymentAction.REFUNDED_AND_RECHARGED -> "Депозит за прежнюю запись будет возвращён. Возврат обычно занимает 1–3 рабочих дня."
+            ReschedulePaymentAction.RETAINED_AND_RECHARGED -> "Депозит за прежнюю запись не возвращается (поздний перенос). Потребуется новый депозит."
+        }
+
+        return RescheduleResultDto(
+            newBooking = buildDto(newBooking, depositConfirmationUrl = depositResult.confirmationUrl),
+            paymentAction = paymentAction,
+            depositMessage = depositMessage,
+            refundExpected = paymentAction == ReschedulePaymentAction.REFUNDED_AND_RECHARGED,
+            requiresNewDeposit = paymentAction != ReschedulePaymentAction.NONE,
+        )
+    }
+
     fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceId: UUID): List<SlotDto> {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
@@ -371,6 +484,36 @@ class BookingService(
         val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
         val badges = buildBadges(avgRating, reviewCount)
 
+        val minRescheduleAt = now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
+        val rescheduleBlockedReason = when {
+            !isActive -> RescheduleBlockedReason.BOOKING_NOT_ACTIVE
+            !now.isBefore(booking.startsAt) -> RescheduleBlockedReason.PAST_START_TIME
+            booking.startsAt.isBefore(minRescheduleAt) -> RescheduleBlockedReason.TOO_SOON
+            !booking.master.isActive -> RescheduleBlockedReason.MASTER_INACTIVE
+            !booking.service.isActive -> RescheduleBlockedReason.SERVICE_INACTIVE
+            else -> null
+        }
+        val canReschedule = rescheduleBlockedReason == null
+        val rescheduleBlockedMessage = when (rescheduleBlockedReason) {
+            RescheduleBlockedReason.BOOKING_NOT_ACTIVE -> null
+            RescheduleBlockedReason.PAST_START_TIME -> null
+            RescheduleBlockedReason.TOO_SOON -> "Перенос недоступен менее чем за $MIN_LEAD_TIME_MINUTES минут до записи"
+            RescheduleBlockedReason.MASTER_INACTIVE -> "Мастер временно не принимает записи"
+            RescheduleBlockedReason.SERVICE_INACTIVE -> "Услуга больше недоступна"
+            null -> null
+        }
+        val rescheduleInfo = RescheduleInfoDto(
+            canRescheduleFree = canReschedule && canCancelFree,
+            freeUntil = if (canReschedule) cancelDeadline else null,
+            message = when {
+                !canReschedule -> ""
+                canCancelFree -> "Бесплатный перенос до ${formatCancelDeadline(cancelDeadline, booking.master.timezone)}"
+                else -> "Поздний перенос: депозит за текущую запись не возвращается"
+            },
+            reasonBlocked = rescheduleBlockedReason,
+            reasonBlockedMessage = rescheduleBlockedMessage,
+        )
+
         return BookingDto.from(
             b = booking,
             paymentStatus = paymentStatus,
@@ -387,6 +530,8 @@ class BookingService(
             badges = badges,
             hasTip = hasTip,
             now = now,
+            canReschedule = canReschedule,
+            reschedule = rescheduleInfo,
             client = clientDto,
         )
     }

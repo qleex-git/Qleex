@@ -5,6 +5,10 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.BookingMasterDto
 import com.qleex.bookings.dto.BookingServiceDto
 import com.qleex.bookings.dto.CancellationInfoDto
+import com.qleex.bookings.dto.RescheduleInfoDto
+import com.qleex.bookings.dto.RescheduleBookingDto
+import com.qleex.bookings.dto.ReschedulePaymentAction
+import com.qleex.bookings.dto.RescheduleResultDto
 import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.bookings.enums.BookingStatus
@@ -58,6 +62,7 @@ class BookingControllerTest {
         cancellation = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
         hasReview = false, canReview = false, canCancel = false, canBookAgain = false,
         hasTip = false, canTip = false, tipWindowEndsAt = null,
+        canReschedule = false, reschedule = RescheduleInfoDto(false, null, "", null, null),
     )
 
     @Test
@@ -226,6 +231,58 @@ class BookingControllerTest {
             .andExpect(jsonPath("$.data.client.completedBookings").value(3))
             .andExpect(jsonPath("$.data.client.riskLevel").value("NONE"))
             .andExpect(jsonPath("$.data.client.signals[0]").value("trusted_regular"))
+    }
+
+    // --- reschedule ---
+
+    @Test
+    fun `POST reschedule returns 200`() {
+        val resultDto = RescheduleResultDto(
+            newBooking = sampleBookingDto(),
+            paymentAction = ReschedulePaymentAction.REFUNDED_AND_RECHARGED,
+            depositMessage = "Dep refunded",
+            refundExpected = true,
+            requiresNewDeposit = true,
+        )
+        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any())).thenReturn(resultDto)
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings/$bookingId/reschedule")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"startsAt":"2099-06-02T10:00:00Z"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.paymentAction").value("REFUNDED_AND_RECHARGED"))
+            .andExpect(jsonPath("$.data.refundExpected").value(true))
+    }
+
+    @Test
+    fun `POST reschedule returns 409 for wrong status`() {
+        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any()))
+            .thenThrow(BusinessRuleException("Cannot reschedule a booking with status COMPLETED"))
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings/$bookingId/reschedule")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"startsAt":"2099-06-02T10:00:00Z"}""")
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `POST reschedule returns 404 when not found`() {
+        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any()))
+            .thenThrow(NotFoundException("Booking not found"))
+
+        mockMvc.perform(
+            post("/api/v1/app/bookings/$bookingId/reschedule")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"startsAt":"2099-06-02T10:00:00Z"}""")
+        )
+            .andExpect(status().isNotFound)
     }
 
     @Test

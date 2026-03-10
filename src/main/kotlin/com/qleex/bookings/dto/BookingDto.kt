@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.payments.enums.PaymentStatus
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -46,6 +47,8 @@ data class BookingDto(
     val hasTip: Boolean,
     val canTip: Boolean,
     val tipWindowEndsAt: Instant?,
+    val canReschedule: Boolean,
+    val reschedule: RescheduleInfoDto,
     val client: BookingClientDto? = null,
 ) {
     companion object {
@@ -63,6 +66,8 @@ data class BookingDto(
             badges: List<String> = emptyList(),
             hasTip: Boolean = false,
             now: Instant = Instant.now(),
+            canReschedule: Boolean = false,
+            reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null),
             client: BookingClientDto? = null,
         ) = BookingDto(
             id = b.id!!,
@@ -103,6 +108,8 @@ data class BookingDto(
                 && !hasTip
                 && now.isBefore(b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)),
             tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
+            canReschedule = canReschedule,
+            reschedule = reschedule,
             client = client,
         )
     }
@@ -127,4 +134,12 @@ data class CancellationInfoDto(
     val canCancelFree: Boolean,
     val freeUntil: Instant?,
     val message: String,
+)
+
+data class RescheduleInfoDto(
+    val canRescheduleFree: Boolean,
+    val freeUntil: Instant?,
+    val message: String,
+    val reasonBlocked: RescheduleBlockedReason?,
+    val reasonBlockedMessage: String?,
 )

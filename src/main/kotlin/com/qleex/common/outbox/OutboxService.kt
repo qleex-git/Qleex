@@ -23,6 +23,7 @@ class OutboxService(
                 is DomainEvent.Reminder1h -> event.data
                 is DomainEvent.BookingCompleted -> event.data
                 is DomainEvent.BookingNoShow -> event.data
+                is DomainEvent.BookingRescheduled -> event.data
                 is DomainEvent.ReviewCreated -> event.data
                 is DomainEvent.ReviewReply -> event.data
                 is DomainEvent.ImageProcessingRequested -> event.data
