@@ -9,4 +9,7 @@ data class CreateBookingDto(
     @field:NotNull val masterId: UUID,
     @field:NotNull val serviceId: UUID,
     @field:NotNull @field:Future val startsAt: Instant,
+    val savedPaymentMethodId: UUID? = null,
+    val savePaymentMethod: Boolean? = null,
+    val deviceId: String? = null,
 )

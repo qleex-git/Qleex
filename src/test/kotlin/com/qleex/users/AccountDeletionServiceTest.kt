@@ -9,6 +9,8 @@ import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.payments.DeviceTrustService
+import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.storage.StorageService
 import com.qleex.testUser
 import com.qleex.users.entity.User
@@ -43,6 +45,8 @@ class AccountDeletionServiceTest {
     @Mock lateinit var storageService: StorageService
     @Mock lateinit var notificationService: NotificationService
     @Mock lateinit var auditService: AuditService
+    @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+    @Mock lateinit var deviceTrustService: DeviceTrustService
 
     private lateinit var service: AccountDeletionService
 
@@ -61,6 +65,8 @@ class AccountDeletionServiceTest {
             storageService,
             notificationService,
             auditService,
+            savedPaymentMethodService,
+            deviceTrustService,
         )
     }
 

@@ -147,6 +147,15 @@ app:
     deposit-percent: ${PAYMENT_DEPOSIT_PERCENT:20}
     webhook-processor-interval: 5000   # ms
     reconcile-interval: 3600000        # ms (1 hour)
+    autopay:
+      enabled: ${AUTOPAY_ENABLED:true}
+    device-trust:
+      trust-duration-days: 90
+      inactivity-threshold-days: 90
+      max-consecutive-failures: 3
+      max-trusted-devices-per-user: 5
+      binding-expiration-minutes: 30
+      reconfirmation-expiration-minutes: 30
     yookassa:
       shop-id: ${YOOKASSA_SHOP_ID:}
       secret-key: ${YOOKASSA_SECRET_KEY:}

@@ -8,12 +8,17 @@ data class CreatePaymentRequest(
     val description: String,
     val returnUrl: String,
     val metadata: Map<String, String> = emptyMap(),
+    val savePaymentMethod: Boolean = false,
+    val paymentMethodId: String? = null,
+    val merchantCustomerId: String? = null,
 )
 
 data class CreatePaymentResponse(
     val externalId: String,
     val status: ProviderPaymentStatus,
     val confirmationUrl: String?,
+    val paymentMethodSaved: Boolean = false,
+    val paymentMethodId: String? = null,
 )
 
 data class RefundRequest(
@@ -46,4 +51,24 @@ enum class ProviderRefundStatus { PENDING, SUCCEEDED, FAILED }
 data class ProviderRefundDetails(
     val status: ProviderRefundStatus,
     val refundId: String,
+)
+
+data class BindCardRequest(
+    val idempotencyKey: UUID,
+    val returnUrl: String,
+    val merchantCustomerId: String,
+)
+
+data class BindCardResponse(
+    val externalPaymentId: String,
+    val confirmationUrl: String?,
+)
+
+data class ProviderPaymentMethodDetails(
+    val paymentMethodId: String,
+    val active: Boolean,
+    val cardType: String? = null,
+    val cardLast4: String? = null,
+    val cardExpiryMonth: Int? = null,
+    val cardExpiryYear: Int? = null,
 )

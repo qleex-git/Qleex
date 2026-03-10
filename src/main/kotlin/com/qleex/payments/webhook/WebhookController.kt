@@ -3,6 +3,7 @@ package com.qleex.payments.webhook
 import tools.jackson.databind.ObjectMapper
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.provider.YooKassaProperties
+import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.security.ClientIpResolver
 import jakarta.servlet.http.HttpServletRequest
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController
 class WebhookController(
     private val webhookEventRepository: WebhookEventRepository,
     private val paymentRepository: PaymentRepository,
+    private val cardBindingIntentRepository: CardBindingIntentRepository,
     private val yooKassaProperties: YooKassaProperties,
     private val objectMapper: ObjectMapper,
     private val clientIpResolver: ClientIpResolver,
@@ -40,6 +42,7 @@ class WebhookController(
             "payment.succeeded",
             "payment.canceled",
             "refund.succeeded",
+            "payment_method.active",
         )
     }
 
@@ -90,17 +93,19 @@ class WebhookController(
             return ResponseEntity.ok(ApiResponse.success(Unit))
         }
 
-        // Check 3: Phantom guard — externalId must match a known payment to prevent DB pollution
+        // Check 3: Phantom guard — externalId must match a known entity to prevent DB pollution
         // Skip for refund.succeeded: YooKassa sends refund_id in object.id, not payment_id
-        if (externalId != null
-            && eventType != "refund.succeeded"
-            && paymentRepository.findByExternalId(externalId) == null
-        ) {
-            log.warn(
-                "Webhook: externalId '{}' not in payments table, discarding phantom event '{}'",
-                externalId, eventType
-            )
-            return ResponseEntity.ok(ApiResponse.success(Unit))
+        if (externalId != null && eventType != "refund.succeeded") {
+            val knownPayment = paymentRepository.findByExternalId(externalId) != null
+            val knownBindingIntent = eventType == "payment_method.active"
+                && cardBindingIntentRepository.findPendingByExternalPaymentId(externalId) != null
+            if (!knownPayment && !knownBindingIntent) {
+                log.warn(
+                    "Webhook: externalId '{}' not found in payments or binding intents, discarding phantom event '{}'",
+                    externalId, eventType
+                )
+                return ResponseEntity.ok(ApiResponse.success(Unit))
+            }
         }
 
         try {

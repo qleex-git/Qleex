@@ -19,6 +19,8 @@ import com.qleex.payments.provider.RefundRequest
 import com.qleex.payments.provider.RefundResponse
 import com.qleex.payments.provider.YooKassaProperties
 import com.qleex.payments.repository.PaymentRepository
+import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
+import com.qleex.audit.AuditService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -44,6 +46,13 @@ class PaymentServiceTest {
     @Mock lateinit var refundRepository: com.qleex.payments.repository.RefundRepository
     @Mock lateinit var providerPort: PaymentProviderPort
     @Mock lateinit var outboxService: OutboxService
+    @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+    @Mock lateinit var deviceTrustService: DeviceTrustService
+    @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
+    @Mock lateinit var auditService: AuditService
+
+    private val autopayProperties = AutopayProperties()
+    private val deviceTrustProperties = DeviceTrustProperties()
 
     private val appUrlProperties = AppUrlProperties(
         clientBaseUrl = "https://qleex.com",
@@ -135,6 +144,12 @@ class PaymentServiceTest {
             yookassaProperties = yookassaProperties,
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
+            savedPaymentMethodService = savedPaymentMethodService,
+            deviceTrustService = deviceTrustService,
+            autopayProperties = autopayProperties,
+            deviceTrustProperties = deviceTrustProperties,
+            reconfirmationIntentRepository = reconfirmationIntentRepository,
+            auditService = auditService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -212,6 +227,12 @@ class PaymentServiceTest {
             yookassaProperties = customYookassa,
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
+            savedPaymentMethodService = savedPaymentMethodService,
+            deviceTrustService = deviceTrustService,
+            autopayProperties = autopayProperties,
+            deviceTrustProperties = deviceTrustProperties,
+            reconfirmationIntentRepository = reconfirmationIntentRepository,
+            auditService = auditService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -241,6 +262,12 @@ class PaymentServiceTest {
             yookassaProperties = yookassaProperties,
             appUrlProperties = trailingSlashProps,
             outboxService = outboxService,
+            savedPaymentMethodService = savedPaymentMethodService,
+            deviceTrustService = deviceTrustService,
+            autopayProperties = autopayProperties,
+            deviceTrustProperties = deviceTrustProperties,
+            reconfirmationIntentRepository = reconfirmationIntentRepository,
+            auditService = auditService,
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -583,6 +610,12 @@ class PaymentServiceTest {
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
                 outboxService = outboxService,
+                savedPaymentMethodService = savedPaymentMethodService,
+                deviceTrustService = deviceTrustService,
+                autopayProperties = autopayProperties,
+                deviceTrustProperties = deviceTrustProperties,
+                reconfirmationIntentRepository = reconfirmationIntentRepository,
+                auditService = auditService,
                 depositPercent = 0,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -600,6 +633,12 @@ class PaymentServiceTest {
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
                 outboxService = outboxService,
+                savedPaymentMethodService = savedPaymentMethodService,
+                deviceTrustService = deviceTrustService,
+                autopayProperties = autopayProperties,
+                deviceTrustProperties = deviceTrustProperties,
+                reconfirmationIntentRepository = reconfirmationIntentRepository,
+                auditService = auditService,
                 depositPercent = 101,
                 providerName = "STUB",
                 transactionManager = noOpTM,
@@ -617,6 +656,12 @@ class PaymentServiceTest {
                 yookassaProperties = yookassaProperties,
                 appUrlProperties = appUrlProperties,
                 outboxService = outboxService,
+                savedPaymentMethodService = savedPaymentMethodService,
+                deviceTrustService = deviceTrustService,
+                autopayProperties = autopayProperties,
+                deviceTrustProperties = deviceTrustProperties,
+                reconfirmationIntentRepository = reconfirmationIntentRepository,
+                auditService = auditService,
                 depositPercent = 1,
                 providerName = "STUB",
                 transactionManager = noOpTM,

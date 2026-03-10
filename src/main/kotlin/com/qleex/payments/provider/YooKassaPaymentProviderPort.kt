@@ -33,19 +33,34 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
 
     override fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse =
         withRetry(operation = "createPayment") {
-            val body = mapOf(
-                "amount" to mapOf(
+            val body = buildMap<String, Any?> {
+                put("amount", mapOf(
                     "value" to "%.2f".format(request.amountKopecks / 100.0),
                     "currency" to "RUB",
-                ),
-                "capture" to true,
-                "confirmation" to mapOf(
-                    "type" to "redirect",
-                    "return_url" to props.returnUrl,
-                ),
-                "description" to request.description,
-                "metadata" to request.metadata,
-            )
+                ))
+                put("capture", true)
+                put("description", request.description)
+                put("metadata", request.metadata)
+
+                if (request.paymentMethodId != null) {
+                    // Autopay: use saved payment_method_id, no confirmation redirect
+                    put("payment_method_id", request.paymentMethodId)
+                } else {
+                    // Standard redirect or save-during-pay
+                    put("confirmation", mapOf(
+                        "type" to "redirect",
+                        "return_url" to props.returnUrl,
+                    ))
+                }
+
+                if (request.savePaymentMethod) {
+                    put("save_payment_method", true)
+                }
+
+                if (request.merchantCustomerId != null) {
+                    put("merchant_customer_id", request.merchantCustomerId)
+                }
+            }
 
             @Suppress("UNCHECKED_CAST")
             val resp = restClient.post()
@@ -61,11 +76,16 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 .body(Map::class.java)!! as Map<String, Any?>
 
             val confirmationUrl = (resp["confirmation"] as? Map<*, *>)?.get("confirmation_url") as? String
+            val paymentMethod = resp["payment_method"] as? Map<*, *>
+            val pmSaved = paymentMethod?.get("saved") as? Boolean ?: false
+            val pmId = paymentMethod?.get("id") as? String
 
             CreatePaymentResponse(
                 externalId = resp["id"] as String,
                 status = mapStatus(resp["status"] as String),
                 confirmationUrl = confirmationUrl,
+                paymentMethodSaved = pmSaved,
+                paymentMethodId = pmId,
             )
         }
 
@@ -154,6 +174,63 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 else -> ProviderRefundStatus.PENDING
             }
             ProviderRefundDetails(status = status, refundId = refundId)
+        }
+
+    override fun bindCard(request: BindCardRequest): BindCardResponse =
+        withRetry(operation = "bindCard") {
+            val body = mapOf(
+                "type" to "bank_card",
+                "confirmation" to mapOf(
+                    "type" to "redirect",
+                    "return_url" to request.returnUrl,
+                ),
+                "merchant_customer_id" to request.merchantCustomerId,
+            )
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/payment_methods")
+                .header("Idempotence-Key", request.idempotencyKey.toString())
+                .body(body)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError) { _, response ->
+                    val code = response.statusCode
+                    log.error("YooKassa bindCard error: HTTP $code")
+                    throw BusinessRuleException("Card binding provider error: $code")
+                }
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val confirmationUrl = (resp["confirmation"] as? Map<*, *>)?.get("confirmation_url") as? String
+
+            BindCardResponse(
+                externalPaymentId = resp["id"] as String,
+                confirmationUrl = confirmationUrl,
+            )
+        }
+
+    override fun getPaymentMethodDetails(paymentMethodId: String): ProviderPaymentMethodDetails =
+        withRetry(operation = "getPaymentMethodDetails($paymentMethodId)") {
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.get()
+                .uri("/payment_methods/$paymentMethodId")
+                .retrieve()
+                .onStatus(HttpStatusCode::isError) { _, response ->
+                    val code = response.statusCode
+                    log.error("YooKassa getPaymentMethodDetails error: HTTP $code for $paymentMethodId")
+                    throw BusinessRuleException("Payment method provider error: $code")
+                }
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val card = resp["card"] as? Map<*, *>
+
+            ProviderPaymentMethodDetails(
+                paymentMethodId = resp["id"] as String,
+                active = resp["saved"] as? Boolean ?: false,
+                cardType = card?.get("card_type") as? String,
+                cardLast4 = card?.get("last4") as? String,
+                cardExpiryMonth = (card?.get("expiry_month") as? String)?.toIntOrNull(),
+                cardExpiryYear = (card?.get("expiry_year") as? String)?.toIntOrNull(),
+            )
         }
 
     private fun mapStatus(status: String): ProviderPaymentStatus = when (status) {

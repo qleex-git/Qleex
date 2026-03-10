@@ -2,12 +2,16 @@ package com.qleex.payments.webhook
 
 import com.qleex.common.lock.SchedulerLockService
 import com.qleex.bookings.entity.Booking
+import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.PaymentService
+import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentDetails
 import com.qleex.payments.provider.ProviderPaymentStatus
+import com.qleex.payments.repository.CardBindingIntentRepository
+import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
@@ -31,6 +35,10 @@ class WebhookProcessorTest {
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var providerPort: PaymentProviderPort
     @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+    @Mock lateinit var deviceTrustService: DeviceTrustService
+    @Mock lateinit var cardBindingIntentRepository: CardBindingIntentRepository
+    @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var processor: WebhookProcessor
@@ -51,12 +59,14 @@ class WebhookProcessorTest {
         }
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
+            savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             expectedAccountId = "",
         )
     }
 
     private fun processorWithShopId(shopId: String) = WebhookProcessor(
         webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
+        savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
         expectedAccountId = shopId,
     )
 

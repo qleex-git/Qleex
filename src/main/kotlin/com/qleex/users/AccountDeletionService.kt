@@ -7,6 +7,8 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.payments.DeviceTrustService
+import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.UserStatus
@@ -32,6 +34,8 @@ class AccountDeletionService(
     private val storageService: StorageService,
     private val notificationService: NotificationService,
     private val auditService: AuditService,
+    private val savedPaymentMethodService: SavedPaymentMethodService,
+    private val deviceTrustService: DeviceTrustService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -128,6 +132,9 @@ class AccountDeletionService(
 
     @Transactional
     fun finalizeOne(user: User) {
+        savedPaymentMethodService.deactivateAllForAccountDeletion(user.id!!)
+        deviceTrustService.revokeAllForAccountDeletion(user.id!!)
+
         userAuthIdentityRepository.deleteAllByUserId(user.id!!)
 
         user.name = null

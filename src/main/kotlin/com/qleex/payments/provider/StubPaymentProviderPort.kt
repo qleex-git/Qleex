@@ -9,6 +9,10 @@ class StubPaymentProviderPort : PaymentProviderPort {
             externalId = "stub-${UUID.randomUUID()}",
             status = ProviderPaymentStatus.SUCCEEDED,
             confirmationUrl = null,
+            paymentMethodSaved = request.savePaymentMethod,
+            paymentMethodId = if (request.paymentMethodId != null) request.paymentMethodId
+                else if (request.savePaymentMethod) "stub-pm-${UUID.randomUUID()}"
+                else null,
         )
 
     override fun refundPayment(request: RefundRequest): RefundResponse =
@@ -28,4 +32,20 @@ class StubPaymentProviderPort : PaymentProviderPort {
 
     override fun getRefundDetails(refundId: String): ProviderRefundDetails =
         ProviderRefundDetails(status = ProviderRefundStatus.SUCCEEDED, refundId = refundId)
+
+    override fun bindCard(request: BindCardRequest): BindCardResponse =
+        BindCardResponse(
+            externalPaymentId = "stub-bind-${UUID.randomUUID()}",
+            confirmationUrl = null,
+        )
+
+    override fun getPaymentMethodDetails(paymentMethodId: String): ProviderPaymentMethodDetails =
+        ProviderPaymentMethodDetails(
+            paymentMethodId = paymentMethodId,
+            active = true,
+            cardType = "Visa",
+            cardLast4 = "4242",
+            cardExpiryMonth = 12,
+            cardExpiryYear = 2030,
+        )
 }

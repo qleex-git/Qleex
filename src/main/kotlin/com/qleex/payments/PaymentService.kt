@@ -6,7 +6,6 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.payments.dto.EarningsDto
-import com.qleex.payments.dto.PaymentDto
 import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.Refund
@@ -40,7 +39,46 @@ private val ALLOWED_PAYMENT_HOSTS = setOf("yookassa.ru", "yoomoney.ru")
 data class InitiateDepositResult(
     val paymentId: UUID,
     val confirmationUrl: String?,
+    val autopayCompleted: Boolean = false,
+    val requiresReconfirmation: Boolean = false,
+    val reconfirmationIntentId: UUID? = null,
 )
+
+data class DepositOptions(
+    val savedPaymentMethodId: UUID? = null,
+    val savePaymentMethod: Boolean = false,
+    val deviceId: String? = null,
+    val userId: UUID? = null,
+    val clientIp: String? = null,
+    val userAgent: String? = null,
+) {
+    init {
+        require(!(savedPaymentMethodId != null && savePaymentMethod)) {
+            "Cannot save payment method when using already saved card"
+        }
+        require(!(savedPaymentMethodId != null && userId == null)) {
+            "userId required when using saved payment method"
+        }
+    }
+    companion object { val NONE = DepositOptions() }
+}
+
+data class TipOptions(
+    val savedPaymentMethodId: UUID? = null,
+    val deviceId: String? = null,
+    val userId: UUID? = null,
+    val clientIp: String? = null,
+    val userAgent: String? = null,
+) {
+    companion object { val NONE = TipOptions() }
+}
+
+sealed class DepositFlow {
+    data object RedirectPlain : DepositFlow()
+    data object RedirectSaveDuringPay : DepositFlow()
+    data class AutopaySavedMethod(val method: com.qleex.payments.entity.SavedPaymentMethod) : DepositFlow()
+    data class ReconfirmationRequired(val method: com.qleex.payments.entity.SavedPaymentMethod) : DepositFlow()
+}
 
 @Service
 class PaymentService(
@@ -50,6 +88,12 @@ class PaymentService(
     private val yookassaProperties: YooKassaProperties,
     private val appUrlProperties: AppUrlProperties,
     private val outboxService: OutboxService,
+    private val savedPaymentMethodService: SavedPaymentMethodService,
+    private val deviceTrustService: DeviceTrustService,
+    private val autopayProperties: AutopayProperties,
+    private val deviceTrustProperties: DeviceTrustProperties,
+    private val reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository,
+    private val auditService: com.qleex.audit.AuditService,
     @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
     transactionManager: PlatformTransactionManager,
@@ -75,23 +119,28 @@ class PaymentService(
         propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
     }
 
-    fun initiateDeposit(booking: Booking): InitiateDepositResult {
+    fun initiateDeposit(booking: Booking, options: DepositOptions = DepositOptions.NONE): InitiateDepositResult {
         // Idempotency: if a payment already exists for this booking+role, return it
         paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT)?.let { existing ->
             log.info("Payment already exists for booking {} (paymentId={}), returning idempotent result", booking.id, existing.id)
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
-        // Deposit is a fixed percentage of service price, configurable via app.payments.deposit-percent.
-        // Full service price is settled offline between client and master after the appointment.
         val depositKopecks = (booking.service.priceKopecks * depositPercent / 100.0).roundToInt()
         val idempotencyKey = UUID.randomUUID()
         val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
+        val merchantCustomerId = booking.client.id.toString()
 
-        // 3-phase deposit: (1) persist CREATING → commit, (2) call provider outside TX,
-        // (3) update with result → commit. If phase 2 fails, CreatePaymentRetryScheduler
-        // retries using the stored idempotencyKey (YooKassa guarantees 24h idempotency).
-        // Phase 1: Persist CREATING state and commit — if provider call fails, retry scheduler will pick this up
+        // Resolve deposit flow
+        val flow = resolveDepositFlow(options)
+
+        // Phase 1: Persist CREATING state and commit
+        val savedMethod = when (flow) {
+            is DepositFlow.AutopaySavedMethod -> flow.method
+            is DepositFlow.ReconfirmationRequired -> flow.method
+            else -> null
+        }
+
         val payment = try {
             tx.execute {
                 paymentRepository.save(
@@ -102,34 +151,75 @@ class PaymentService(
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
-                        // Snapshot fee % at creation time — immune to later admin changes
                         platformFeePercentSnapshot = booking.master.platformFeePercent,
+                        savedPaymentMethod = savedMethod,
+                        savePaymentMethodRequested = options.savePaymentMethod,
+                        deviceId = options.deviceId,
                     )
                 )
             }!!
         } catch (e: DataIntegrityViolationException) {
-            // Concurrent request already inserted a payment for this booking+role — return it idempotently
             log.info("Concurrent deposit initiation for booking {}, returning existing payment", booking.id)
             val existing = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT) ?: throw e
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
-        // Phase 2: Call external provider — outside transaction boundary
+        // Phase 2: Call external provider
         val resp = try {
-            providerPort.createPayment(
-                CreatePaymentRequest(
-                    idempotencyKey = idempotencyKey,
-                    amountKopecks = depositKopecks,
-                    description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
-                    returnUrl = resolveReturnUrl(),
-                    metadata = mapOf(
-                        "booking_id" to booking.id.toString(),
-                        "payment_role" to "DEPOSIT",
-                    ),
-                )
-            )
+            when (flow) {
+                is DepositFlow.AutopaySavedMethod -> {
+                    auditService.log("AUTOPAY_ATTEMPTED", options.userId, "PAYMENT", payment.id.toString())
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = depositKopecks,
+                            description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
+                            paymentMethodId = flow.method.providerPaymentMethodId,
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+                is DepositFlow.ReconfirmationRequired -> {
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = depositKopecks,
+                            description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+                is DepositFlow.RedirectSaveDuringPay -> {
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = depositKopecks,
+                            description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
+                            savePaymentMethod = true,
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+                DepositFlow.RedirectPlain -> {
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = depositKopecks,
+                            description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+            }
         } catch (e: Exception) {
-            // CREATING record stays in DB — retry scheduler will handle it
             log.error("Provider call failed for payment {}, booking {}: {}", payment.id, booking.id, e.message)
             throw e
         }
@@ -137,16 +227,75 @@ class PaymentService(
         // Phase 3: Update payment with provider result
         val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
         val safeConfirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
+        val isAutopay = flow is DepositFlow.AutopaySavedMethod && status == PaymentStatus.CAPTURED
+
+        // Create reconfirmation intent if needed
+        var reconfirmationIntentId: UUID? = null
+        if (flow is DepositFlow.ReconfirmationRequired) {
+            val intent = tx.execute {
+                reconfirmationIntentRepository.save(
+                    com.qleex.payments.entity.PaymentReconfirmationIntent(
+                        user = booking.client,
+                        booking = booking,
+                        savedPaymentMethod = flow.method,
+                        deviceId = options.deviceId,
+                        providerIdempotenceKey = idempotencyKey,
+                        payment = payment,
+                        expiresAt = Instant.now().plus(
+                            deviceTrustProperties.reconfirmationExpirationMinutes,
+                            java.time.temporal.ChronoUnit.MINUTES
+                        ),
+                    )
+                )
+            }!!
+            reconfirmationIntentId = intent.id
+            auditService.log("CARD_RECONFIRMATION_REQUIRED", options.userId, "PAYMENT", payment.id.toString())
+        }
+
         tx.execute {
             payment.externalId = resp.externalId
             payment.confirmationUrl = safeConfirmationUrl
             payment.status = status
             payment.updatedAt = Instant.now()
+            if (reconfirmationIntentId != null) {
+                payment.reconfirmationIntent = reconfirmationIntentRepository.findById(reconfirmationIntentId).orElse(null)
+            }
             if (status == PaymentStatus.CAPTURED) calculateAndSaveFee(payment)
             paymentRepository.save(payment)
         }
 
-        return InitiateDepositResult(payment.id!!, safeConfirmationUrl)
+        if (isAutopay) {
+            auditService.log("AUTOPAY_SUCCEEDED", options.userId, "PAYMENT", payment.id.toString())
+            savedPaymentMethodService.markUsed(savedMethod!!.id!!)
+            if (options.deviceId != null && options.userId != null) {
+                deviceTrustService.renewTrust(options.userId, options.deviceId)
+            }
+        }
+
+        return InitiateDepositResult(
+            paymentId = payment.id!!,
+            confirmationUrl = safeConfirmationUrl,
+            autopayCompleted = isAutopay,
+            requiresReconfirmation = flow is DepositFlow.ReconfirmationRequired,
+            reconfirmationIntentId = reconfirmationIntentId,
+        )
+    }
+
+    private fun resolveDepositFlow(options: DepositOptions): DepositFlow {
+        if (options.savedPaymentMethodId != null && options.userId != null) {
+            val method = savedPaymentMethodService.getActiveForUser(options.userId, options.savedPaymentMethodId)
+            if (autopayProperties.enabled
+                && options.deviceId != null
+                && deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
+            ) {
+                return DepositFlow.AutopaySavedMethod(method)
+            }
+            return DepositFlow.ReconfirmationRequired(method)
+        }
+        if (options.savePaymentMethod) {
+            return DepositFlow.RedirectSaveDuringPay
+        }
+        return DepositFlow.RedirectPlain
     }
 
     /**
@@ -315,7 +464,7 @@ class PaymentService(
 
     // keepDeposit: deposit stays with master on late cancel / no-show — no action needed in YooKassa
 
-    fun initiateTip(booking: Booking, amountKopecks: Int): InitiateDepositResult {
+    fun initiateTip(booking: Booking, amountKopecks: Int, tipOptions: TipOptions = TipOptions.NONE): InitiateDepositResult {
         // Check existing tip for this booking
         val existingTip = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.TIP)
         if (existingTip != null) {
@@ -335,8 +484,16 @@ class PaymentService(
 
         val idempotencyKey = UUID.randomUUID()
         val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
+        val merchantCustomerId = booking.client.id.toString()
 
-        // 3-phase tip: same pattern as initiateDeposit
+        // Resolve tip flow (same logic as deposit but simpler)
+        val tipFlow = resolveTipFlow(tipOptions)
+        val savedMethod = when (tipFlow) {
+            is DepositFlow.AutopaySavedMethod -> tipFlow.method
+            is DepositFlow.ReconfirmationRequired -> tipFlow.method
+            else -> null
+        }
+
         val payment = try {
             tx.execute {
                 paymentRepository.save(
@@ -348,6 +505,8 @@ class PaymentService(
                         provider = provider,
                         idempotencyKey = idempotencyKey,
                         platformFeePercentSnapshot = booking.master.platformFeePercent,
+                        savedPaymentMethod = savedMethod,
+                        deviceId = tipOptions.deviceId,
                     )
                 )
             }!!
@@ -358,18 +517,34 @@ class PaymentService(
         }
 
         val resp = try {
-            providerPort.createPayment(
-                CreatePaymentRequest(
-                    idempotencyKey = idempotencyKey,
-                    amountKopecks = amountKopecks,
-                    description = "Чаевые: ${booking.service.name} — ${booking.master.displayName}",
-                    returnUrl = resolveReturnUrl(),
-                    metadata = mapOf(
-                        "booking_id" to booking.id.toString(),
-                        "payment_role" to "TIP",
-                    ),
-                )
-            )
+            when (tipFlow) {
+                is DepositFlow.AutopaySavedMethod -> {
+                    auditService.log("AUTOPAY_ATTEMPTED", tipOptions.userId, "PAYMENT", payment.id.toString())
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = amountKopecks,
+                            description = "Чаевые: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "TIP"),
+                            paymentMethodId = tipFlow.method.providerPaymentMethodId,
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+                else -> {
+                    providerPort.createPayment(
+                        CreatePaymentRequest(
+                            idempotencyKey = idempotencyKey,
+                            amountKopecks = amountKopecks,
+                            description = "Чаевые: ${booking.service.name} — ${booking.master.displayName}",
+                            returnUrl = resolveReturnUrl(),
+                            metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "TIP"),
+                            merchantCustomerId = merchantCustomerId,
+                        )
+                    )
+                }
+            }
         } catch (e: Exception) {
             log.error("Provider call failed for tip payment {}, booking {}: {}", payment.id, booking.id, e.message)
             throw e
@@ -377,6 +552,8 @@ class PaymentService(
 
         val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
         val safeConfirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
+        val isAutopay = tipFlow is DepositFlow.AutopaySavedMethod && status == PaymentStatus.CAPTURED
+
         tx.execute {
             payment.externalId = resp.externalId
             payment.confirmationUrl = safeConfirmationUrl
@@ -402,7 +579,33 @@ class PaymentService(
             paymentRepository.save(payment)
         }
 
-        return InitiateDepositResult(payment.id!!, safeConfirmationUrl)
+        if (isAutopay) {
+            auditService.log("AUTOPAY_SUCCEEDED", tipOptions.userId, "PAYMENT", payment.id.toString())
+            savedPaymentMethodService.markUsed(savedMethod!!.id!!)
+            if (tipOptions.deviceId != null && tipOptions.userId != null) {
+                deviceTrustService.renewTrust(tipOptions.userId, tipOptions.deviceId)
+            }
+        }
+
+        return InitiateDepositResult(
+            paymentId = payment.id!!,
+            confirmationUrl = safeConfirmationUrl,
+            autopayCompleted = isAutopay,
+        )
+    }
+
+    private fun resolveTipFlow(options: TipOptions): DepositFlow {
+        if (options.savedPaymentMethodId != null && options.userId != null) {
+            val method = savedPaymentMethodService.getActiveForUser(options.userId, options.savedPaymentMethodId)
+            if (autopayProperties.enabled
+                && options.deviceId != null
+                && deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
+            ) {
+                return DepositFlow.AutopaySavedMethod(method)
+            }
+            return DepositFlow.ReconfirmationRequired(method)
+        }
+        return DepositFlow.RedirectPlain
     }
 
     fun findByBookingId(bookingId: UUID): Payment? =

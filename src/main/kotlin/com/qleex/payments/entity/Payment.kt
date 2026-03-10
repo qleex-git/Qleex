@@ -51,6 +51,20 @@ class Payment(
     @Column(name = "idempotency_key")
     var idempotencyKey: UUID? = null,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "saved_payment_method_id")
+    var savedPaymentMethod: SavedPaymentMethod? = null,
+
+    @Column(name = "save_payment_method_requested", nullable = false)
+    var savePaymentMethodRequested: Boolean = false,
+
+    @Column(name = "device_id")
+    var deviceId: String? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reconfirmation_intent_id")
+    var reconfirmationIntent: PaymentReconfirmationIntent? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

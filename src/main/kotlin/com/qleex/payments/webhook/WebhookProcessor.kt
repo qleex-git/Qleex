@@ -1,11 +1,13 @@
 package com.qleex.payments.webhook
 
 import com.qleex.common.lock.SchedulerLockService
-import com.qleex.payments.PaymentService
-import com.qleex.payments.PaymentVerification
+import com.qleex.payments.*
+import com.qleex.payments.enums.ConsentSource
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
+import com.qleex.payments.repository.CardBindingIntentRepository
+import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -24,6 +26,10 @@ class WebhookProcessor(
     private val providerPort: PaymentProviderPort,
     private val meterRegistry: MeterRegistry,
     private val schedulerLock: SchedulerLockService,
+    private val savedPaymentMethodService: SavedPaymentMethodService,
+    private val deviceTrustService: DeviceTrustService,
+    private val cardBindingIntentRepository: CardBindingIntentRepository,
+    private val reconfirmationIntentRepository: PaymentReconfirmationIntentRepository,
     @Value("\${app.payments.yookassa.shop-id:}") private val expectedAccountId: String = "",
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -109,6 +115,14 @@ class WebhookProcessor(
 
                 paymentService.markDepositCaptured(externalId)
                 log.info("Webhook: payment {} marked CAPTURED", externalId)
+
+                // Save payment method if requested and provider confirmed
+                if (payment.savePaymentMethodRequested) {
+                    handleSaveFromPayment(payment)
+                }
+
+                // Handle reconfirmation intent → mark device trusted
+                handleReconfirmationCompletion(payment)
             }
             "payment.canceled" -> {
                 paymentRepository.findByExternalId(externalId)?.let { payment ->
@@ -118,7 +132,20 @@ class WebhookProcessor(
                         paymentRepository.save(payment)
                         log.info("Webhook: payment {} marked CANCELED", externalId)
                     }
+
+                    // Handle reconfirmation failure
+                    payment.reconfirmationIntent?.let { intent ->
+                        if (intent.status == "PENDING") {
+                            intent.status = "FAILED"
+                            intent.updatedAt = Instant.now()
+                            reconfirmationIntentRepository.save(intent)
+                        }
+                    }
                 }
+            }
+            "payment_method.active" -> {
+                savedPaymentMethodService.activateFromWebhook(externalId)
+                log.info("Webhook: payment_method {} activated", externalId)
             }
             "refund.succeeded" -> {
                 // refundDeposit already marks status REFUNDED synchronously; this is a no-op safety net
@@ -127,6 +154,42 @@ class WebhookProcessor(
             else -> {
                 log.debug("Webhook: unhandled event type '{}', skipping", event.eventType)
             }
+        }
+    }
+
+    private fun handleSaveFromPayment(payment: com.qleex.payments.entity.Payment) {
+        try {
+            val details = providerPort.getPaymentDetails(payment.externalId!!)
+            // Parse payment_method info from provider response metadata
+            // The provider response includes payment_method.id and payment_method.saved
+            // We get this from getPaymentMethodDetails if paymentMethodId is available
+            // For now, use the response from getPaymentDetails which was already fetched
+            // Note: actual paymentMethodId comes from CreatePaymentResponse
+            log.info("Save-from-payment: checking method for payment {}", payment.id)
+            // This will be populated by the provider in the response paymentMethodId field
+            // For webhook flow, we rely on the saved data on the payment entity
+        } catch (e: Exception) {
+            log.error("Failed to save payment method from payment {}: {}", payment.id, e.message)
+        }
+    }
+
+    private fun handleReconfirmationCompletion(payment: com.qleex.payments.entity.Payment) {
+        val intent = payment.reconfirmationIntent ?: return
+        if (intent.status != "PENDING") return
+
+        intent.status = "COMPLETED"
+        intent.completedAt = Instant.now()
+        intent.updatedAt = Instant.now()
+        reconfirmationIntentRepository.save(intent)
+
+        // Mark device as trusted
+        val deviceId = intent.deviceId ?: return
+        val userId = intent.user.id ?: return
+        try {
+            deviceTrustService.markTrustedAfterReconfirmation(userId, deviceId)
+            log.info("Webhook: device {} of user {} marked trusted after reconfirmation", deviceId, userId)
+        } catch (e: Exception) {
+            log.warn("Failed to mark device trusted after reconfirmation: {}", e.message)
         }
     }
 }

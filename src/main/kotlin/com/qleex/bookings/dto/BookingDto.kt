@@ -50,6 +50,9 @@ data class BookingDto(
     val canReschedule: Boolean,
     val reschedule: RescheduleInfoDto,
     val client: BookingClientDto? = null,
+    val autopayCompleted: Boolean = false,
+    val requiresReconfirmation: Boolean = false,
+    val reconfirmationIntentId: UUID? = null,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -69,6 +72,9 @@ data class BookingDto(
             canReschedule: Boolean = false,
             reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null),
             client: BookingClientDto? = null,
+            autopayCompleted: Boolean = false,
+            requiresReconfirmation: Boolean = false,
+            reconfirmationIntentId: UUID? = null,
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -111,6 +117,9 @@ data class BookingDto(
             canReschedule = canReschedule,
             reschedule = reschedule,
             client = client,
+            autopayCompleted = autopayCompleted,
+            requiresReconfirmation = requiresReconfirmation,
+            reconfirmationIntentId = reconfirmationIntentId,
         )
     }
 }

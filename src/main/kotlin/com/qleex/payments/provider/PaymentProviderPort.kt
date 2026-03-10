@@ -6,4 +6,6 @@ interface PaymentProviderPort {
     fun getPaymentStatus(externalId: String): ProviderPaymentStatus
     fun getPaymentDetails(externalId: String): ProviderPaymentDetails
     fun getRefundDetails(refundId: String): ProviderRefundDetails
+    fun bindCard(request: BindCardRequest): BindCardResponse
+    fun getPaymentMethodDetails(paymentMethodId: String): ProviderPaymentMethodDetails
 }

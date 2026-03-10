@@ -130,7 +130,7 @@ class BookingServiceTest {
             fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
-        lenient().whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+        lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
@@ -1040,7 +1040,7 @@ class BookingServiceTest {
     fun `tipBooking creates tip for COMPLETED booking`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(paymentService.initiateTip(eq(booking), eq(100 * 100))).thenReturn(
+        whenever(paymentService.initiateTip(eq(booking), eq(100 * 100), any())).thenReturn(
             InitiateDepositResult(UUID.randomUUID(), "https://yookassa.ru/pay/tip")
         )
 
@@ -1143,7 +1143,7 @@ class BookingServiceTest {
     fun `tipBooking logs audit event`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(paymentService.initiateTip(eq(booking), any())).thenReturn(
+        whenever(paymentService.initiateTip(eq(booking), any(), any())).thenReturn(
             InitiateDepositResult(UUID.randomUUID(), null)
         )
 
@@ -1363,7 +1363,7 @@ class BookingServiceTest {
     @Test
     fun `reschedule success free refund`() {
         val (_, dto) = setupReschedule(startsIn = 48 * 3600L, cancellationWindowHours = 24)
-        whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
 
         val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
 
@@ -1378,7 +1378,7 @@ class BookingServiceTest {
     @Test
     fun `reschedule success late no refund`() {
         val (_, dto) = setupReschedule(startsIn = 2 * 3600L, cancellationWindowHours = 24)
-        whenever(paymentService.initiateDeposit(any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
 
         val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
 

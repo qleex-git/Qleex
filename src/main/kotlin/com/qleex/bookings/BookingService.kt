@@ -19,7 +19,9 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.audit.AuditService
+import com.qleex.payments.DepositOptions
 import com.qleex.payments.PaymentService
+import com.qleex.payments.TipOptions
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
@@ -115,12 +117,24 @@ class BookingService(
             )
         )
 
-        val depositResult = paymentService.initiateDeposit(booking)
+        val depositOptions = DepositOptions(
+            savedPaymentMethodId = dto.savedPaymentMethodId,
+            savePaymentMethod = dto.savePaymentMethod == true,
+            deviceId = dto.deviceId,
+            userId = client.id,
+        )
+        val depositResult = paymentService.initiateDeposit(booking, depositOptions)
 
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
 
-        return buildDto(booking, depositConfirmationUrl = depositResult.confirmationUrl)
+        return buildDto(
+            booking,
+            depositConfirmationUrl = depositResult.confirmationUrl,
+            autopayCompleted = depositResult.autopayCompleted,
+            requiresReconfirmation = depositResult.requiresReconfirmation,
+            reconfirmationIntentId = depositResult.reconfirmationIntentId,
+        )
     }
 
     @Transactional
@@ -291,7 +305,12 @@ class BookingService(
             throw BusinessRuleException("Maximum tip is $maxTip₽")
 
         val amountKopecks = amount * 100
-        val result = paymentService.initiateTip(booking, amountKopecks)
+        val tipOptions = TipOptions(
+            savedPaymentMethodId = dto.savedPaymentMethodId,
+            deviceId = dto.deviceId,
+            userId = user.id,
+        )
+        val result = paymentService.initiateTip(booking, amountKopecks, tipOptions)
 
         auditService.log(
             "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),
@@ -466,6 +485,9 @@ class BookingService(
         hasReview: Boolean = false,
         hasTip: Boolean = false,
         clientDto: BookingClientDto? = null,
+        autopayCompleted: Boolean = false,
+        requiresReconfirmation: Boolean = false,
+        reconfirmationIntentId: UUID? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -533,6 +555,9 @@ class BookingService(
             canReschedule = canReschedule,
             reschedule = rescheduleInfo,
             client = clientDto,
+            autopayCompleted = autopayCompleted,
+            requiresReconfirmation = requiresReconfirmation,
+            reconfirmationIntentId = reconfirmationIntentId,
         )
     }
 
