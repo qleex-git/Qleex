@@ -1,19 +1,31 @@
 package com.qleex.payments.provider
 
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 class StubPaymentProviderPort : PaymentProviderPort {
 
-    override fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse =
-        CreatePaymentResponse(
+    override fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse {
+        val isTwoStage = !request.capture
+        return CreatePaymentResponse(
             externalId = "stub-${UUID.randomUUID()}",
-            status = ProviderPaymentStatus.SUCCEEDED,
+            status = if (isTwoStage) ProviderPaymentStatus.WAITING_FOR_CAPTURE
+                else ProviderPaymentStatus.SUCCEEDED,
             confirmationUrl = null,
             paymentMethodSaved = request.savePaymentMethod,
             paymentMethodId = if (request.paymentMethodId != null) request.paymentMethodId
                 else if (request.savePaymentMethod) "stub-pm-${UUID.randomUUID()}"
                 else null,
+            expiresAt = if (isTwoStage) Instant.now().plus(7, ChronoUnit.DAYS) else null,
         )
+    }
+
+    override fun capturePayment(externalId: String, amountKopecks: Int?): CaptureResult =
+        CaptureResult(externalId = externalId, status = ProviderPaymentStatus.SUCCEEDED)
+
+    override fun cancelPayment(externalId: String): CancelResult =
+        CancelResult(externalId = externalId, status = ProviderPaymentStatus.CANCELED)
 
     override fun refundPayment(request: RefundRequest): RefundResponse =
         RefundResponse(refundId = "stub-refund-${UUID.randomUUID()}", status = "succeeded")

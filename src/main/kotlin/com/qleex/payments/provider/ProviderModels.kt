@@ -1,5 +1,6 @@
 package com.qleex.payments.provider
 
+import java.time.Instant
 import java.util.UUID
 
 data class CreatePaymentRequest(
@@ -11,6 +12,7 @@ data class CreatePaymentRequest(
     val savePaymentMethod: Boolean = false,
     val paymentMethodId: String? = null,
     val merchantCustomerId: String? = null,
+    val capture: Boolean = true,
 )
 
 data class CreatePaymentResponse(
@@ -19,6 +21,7 @@ data class CreatePaymentResponse(
     val confirmationUrl: String?,
     val paymentMethodSaved: Boolean = false,
     val paymentMethodId: String? = null,
+    val expiresAt: Instant? = null,
 )
 
 data class RefundRequest(
@@ -36,6 +39,7 @@ enum class ProviderPaymentStatus {
     PENDING,
     SUCCEEDED,
     CANCELED,
+    WAITING_FOR_CAPTURE,
 }
 
 data class ProviderPaymentDetails(
@@ -63,6 +67,9 @@ data class BindCardResponse(
     val externalPaymentId: String,
     val confirmationUrl: String?,
 )
+
+data class CaptureResult(val externalId: String, val status: ProviderPaymentStatus)
+data class CancelResult(val externalId: String, val status: ProviderPaymentStatus)
 
 data class ProviderPaymentMethodDetails(
     val paymentMethodId: String,

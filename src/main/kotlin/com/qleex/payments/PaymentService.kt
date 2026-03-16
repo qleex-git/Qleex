@@ -1,6 +1,7 @@
 package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
@@ -9,6 +10,8 @@ import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.Refund
+import com.qleex.payments.enums.CaptureMode
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentProvider
 import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
@@ -19,6 +22,7 @@ import com.qleex.payments.provider.RefundRequest
 import com.qleex.payments.provider.YooKassaProperties
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.RefundRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
@@ -30,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.URI
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -94,6 +99,7 @@ class PaymentService(
     private val deviceTrustProperties: DeviceTrustProperties,
     private val reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository,
     private val auditService: com.qleex.audit.AuditService,
+    private val meterRegistry: MeterRegistry,
     @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
     transactionManager: PlatformTransactionManager,
@@ -126,7 +132,17 @@ class PaymentService(
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
-        val depositKopecks = (booking.service.priceKopecks * depositPercent / 100.0).roundToInt()
+        // Calculate payment amount from booking snapshots
+        val paymentAmountKopecks = when (booking.paymentMode) {
+            PaymentMode.FULL_CARD -> booking.servicePriceSnapshotKopecks
+            PaymentMode.DEPOSIT_PLUS_CASH -> (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
+        }
+        val depositAmountKopecks = (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
+
+        // Determine capture mode based on time until booking
+        val daysUntilBooking = Duration.between(Instant.now(), booking.startsAt).toDays()
+        val captureMode = if (daysUntilBooking <= 7) CaptureMode.TWO_STAGE else CaptureMode.IMMEDIATE
+
         val idempotencyKey = UUID.randomUUID()
         val provider = runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
         val merchantCustomerId = booking.client.id.toString()
@@ -146,12 +162,14 @@ class PaymentService(
                 paymentRepository.save(
                     Payment(
                         booking = booking,
-                        amountKopecks = depositKopecks,
+                        amountKopecks = paymentAmountKopecks,
                         role = PaymentRole.DEPOSIT,
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
                         platformFeePercentSnapshot = booking.master.platformFeePercent,
+                        captureMode = captureMode,
+                        depositAmountKopecks = depositAmountKopecks,
                         savedPaymentMethod = savedMethod,
                         savePaymentMethodRequested = options.savePaymentMethod,
                         deviceId = options.deviceId,
@@ -172,12 +190,13 @@ class PaymentService(
                     providerPort.createPayment(
                         CreatePaymentRequest(
                             idempotencyKey = idempotencyKey,
-                            amountKopecks = depositKopecks,
+                            amountKopecks = paymentAmountKopecks,
                             description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
                             returnUrl = resolveReturnUrl(),
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             paymentMethodId = flow.method.providerPaymentMethodId,
                             merchantCustomerId = merchantCustomerId,
+                            capture = captureMode == CaptureMode.IMMEDIATE,
                         )
                     )
                 }
@@ -185,11 +204,12 @@ class PaymentService(
                     providerPort.createPayment(
                         CreatePaymentRequest(
                             idempotencyKey = idempotencyKey,
-                            amountKopecks = depositKopecks,
+                            amountKopecks = paymentAmountKopecks,
                             description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
                             returnUrl = resolveReturnUrl(),
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             merchantCustomerId = merchantCustomerId,
+                            capture = captureMode == CaptureMode.IMMEDIATE,
                         )
                     )
                 }
@@ -197,12 +217,13 @@ class PaymentService(
                     providerPort.createPayment(
                         CreatePaymentRequest(
                             idempotencyKey = idempotencyKey,
-                            amountKopecks = depositKopecks,
+                            amountKopecks = paymentAmountKopecks,
                             description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
                             returnUrl = resolveReturnUrl(),
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             savePaymentMethod = true,
                             merchantCustomerId = merchantCustomerId,
+                            capture = captureMode == CaptureMode.IMMEDIATE,
                         )
                     )
                 }
@@ -210,11 +231,12 @@ class PaymentService(
                     providerPort.createPayment(
                         CreatePaymentRequest(
                             idempotencyKey = idempotencyKey,
-                            amountKopecks = depositKopecks,
+                            amountKopecks = paymentAmountKopecks,
                             description = "Депозит: ${booking.service.name} — ${booking.master.displayName}",
                             returnUrl = resolveReturnUrl(),
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             merchantCustomerId = merchantCustomerId,
+                            capture = captureMode == CaptureMode.IMMEDIATE,
                         )
                     )
                 }
@@ -225,7 +247,11 @@ class PaymentService(
         }
 
         // Phase 3: Update payment with provider result
-        val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
+        val status = when (resp.status) {
+            ProviderPaymentStatus.SUCCEEDED -> PaymentStatus.CAPTURED
+            ProviderPaymentStatus.WAITING_FOR_CAPTURE -> PaymentStatus.AUTHORIZED
+            else -> PaymentStatus.PENDING
+        }
         val safeConfirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
         val isAutopay = flow is DepositFlow.AutopaySavedMethod && status == PaymentStatus.CAPTURED
 
@@ -256,12 +282,17 @@ class PaymentService(
             payment.externalId = resp.externalId
             payment.confirmationUrl = safeConfirmationUrl
             payment.status = status
+            payment.holdExpiresAt = resp.expiresAt
             payment.updatedAt = Instant.now()
             if (reconfirmationIntentId != null) {
                 payment.reconfirmationIntent = reconfirmationIntentRepository.findById(reconfirmationIntentId).orElse(null)
             }
             if (status == PaymentStatus.CAPTURED) calculateAndSaveFee(payment)
             paymentRepository.save(payment)
+        }
+
+        if (status == PaymentStatus.AUTHORIZED) {
+            meterRegistry.counter("payments.authorized").increment()
         }
 
         if (isAutopay) {
@@ -640,6 +671,262 @@ class PaymentService(
         )
     }
 
+    // --- Two-stage payment operations ---
+
+    fun capturePayment(bookingId: UUID, amountKopecks: Int? = null) {
+        val payment = txNew.execute {
+            val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
+            if (p.status == PaymentStatus.CAPTURED) return@execute null  // idempotent
+            if (p.status != PaymentStatus.AUTHORIZED)
+                throw BusinessRuleException("Cannot capture payment in status ${p.status}")
+            p
+        } ?: return
+
+        try {
+            val result = providerPort.capturePayment(payment.externalId!!, amountKopecks)
+            txNew.execute {
+                payment.status = PaymentStatus.CAPTURED
+                payment.holdExpiresAt = null
+                payment.updatedAt = Instant.now()
+                calculateAndSaveFee(payment)
+                paymentRepository.save(payment)
+            }
+            meterRegistry.counter("payments.captured").increment()
+            auditService.log("PAYMENT_CAPTURED", null, "PAYMENT", payment.id.toString())
+            log.info("Payment {} captured (amount={})", payment.id, amountKopecks ?: "full")
+        } catch (e: Exception) {
+            // Capture failure recovery: query provider for actual status
+            recoverFromCaptureFailure(payment, e)
+        }
+    }
+
+    fun voidPayment(bookingId: UUID) {
+        val payment = txNew.execute {
+            val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
+            if (p.status == PaymentStatus.CANCELED) return@execute null  // idempotent
+            if (p.status != PaymentStatus.AUTHORIZED)
+                throw BusinessRuleException("Cannot void payment in status ${p.status}")
+            p
+        } ?: return
+
+        try {
+            providerPort.cancelPayment(payment.externalId!!)
+            txNew.execute {
+                payment.status = PaymentStatus.CANCELED
+                payment.holdExpiresAt = null
+                payment.updatedAt = Instant.now()
+                paymentRepository.save(payment)
+            }
+            meterRegistry.counter("payments.voided").increment()
+            auditService.log("PAYMENT_VOIDED", null, "PAYMENT", payment.id.toString())
+            log.info("Payment {} voided", payment.id)
+        } catch (e: Exception) {
+            log.error("Void failed for payment {}: {}", payment.id, e.message)
+            throw e
+        }
+    }
+
+    fun partialCapture(bookingId: UUID, amountKopecks: Int) {
+        val payment = txNew.execute {
+            val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
+            if (p.status == PaymentStatus.CAPTURED) return@execute null
+            if (p.status != PaymentStatus.AUTHORIZED)
+                throw BusinessRuleException("Cannot partial capture payment in status ${p.status}")
+            p
+        } ?: return
+
+        try {
+            providerPort.capturePayment(payment.externalId!!, amountKopecks)
+            txNew.execute {
+                payment.status = PaymentStatus.CAPTURED
+                payment.holdExpiresAt = null
+                payment.updatedAt = Instant.now()
+                // Fee is calculated on the actually captured (partial) amount
+                calculateAndSaveFeeForAmount(payment, amountKopecks)
+                paymentRepository.save(payment)
+            }
+            meterRegistry.counter("payments.partial_captured").increment()
+            auditService.log("PAYMENT_PARTIAL_CAPTURED", null, "PAYMENT", payment.id.toString())
+            log.info("Payment {} partially captured (amount={})", payment.id, amountKopecks)
+        } catch (e: Exception) {
+            recoverFromCaptureFailure(payment, e)
+        }
+    }
+
+    fun refundPayment(bookingId: UUID, amountKopecks: Int) {
+        data class RefundCtx(val payment: Payment, val refund: Refund)
+
+        val ctx = txNew.execute {
+            val payment = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
+            if (payment.status != PaymentStatus.CAPTURED) return@execute null
+
+            val existingRefundTotal = refundRepository.sumSucceededAmountKopecksByPaymentId(payment.id!!)
+            if (existingRefundTotal >= amountKopecks) {
+                log.warn("Refund already covers requested amount for payment {} (existing={}, requested={})", payment.id, existingRefundTotal, amountKopecks)
+                return@execute null
+            }
+
+            val idempotencyKey = UUID.randomUUID()
+            val refund = refundRepository.save(
+                Refund(
+                    payment = payment,
+                    amountKopecks = amountKopecks,
+                    providerRefundId = null,
+                    idempotencyKey = idempotencyKey,
+                    status = "PENDING",
+                )
+            )
+            payment.status = PaymentStatus.REFUNDED
+            payment.updatedAt = Instant.now()
+            paymentRepository.save(payment)
+            RefundCtx(payment, refund)
+        } ?: return
+
+        if (ctx.payment.externalId != null) {
+            val refundResp = try {
+                providerPort.refundPayment(
+                    RefundRequest(
+                        idempotencyKey = ctx.refund.idempotencyKey,
+                        externalId = ctx.payment.externalId!!,
+                        amountKopecks = amountKopecks,
+                    )
+                )
+            } catch (e: Exception) {
+                txNew.execute {
+                    ctx.refund.status = "FAILED"
+                    ctx.refund.updatedAt = Instant.now()
+                    refundRepository.save(ctx.refund)
+                }
+                log.error("Provider refund call failed for booking {}: {}", bookingId, e.message)
+                return
+            }
+
+            txNew.execute {
+                ctx.refund.providerRefundId = refundResp.refundId
+                ctx.refund.status = "SUCCEEDED"
+                ctx.refund.updatedAt = Instant.now()
+                refundRepository.save(ctx.refund)
+            }
+        } else {
+            txNew.execute {
+                ctx.refund.status = "SUCCEEDED"
+                ctx.refund.updatedAt = Instant.now()
+                refundRepository.save(ctx.refund)
+            }
+        }
+
+        val refundType = if (amountKopecks < ctx.payment.amountKopecks) "partial" else "full"
+        meterRegistry.counter("payments.refunded", "type", refundType).increment()
+        auditService.log("PAYMENT_REFUND_$refundType".uppercase(), null, "PAYMENT", ctx.payment.id.toString())
+        log.info("Payment {} refunded {} kopecks ({})", ctx.payment.id, amountKopecks, refundType)
+    }
+
+    private fun recoverFromCaptureFailure(payment: Payment, cause: Exception) {
+        log.warn("Capture failed for payment {}, querying provider for actual status: {}", payment.id, cause.message)
+        try {
+            val providerStatus = providerPort.getPaymentStatus(payment.externalId!!)
+            when (providerStatus) {
+                ProviderPaymentStatus.SUCCEEDED -> {
+                    txNew.execute {
+                        payment.status = PaymentStatus.CAPTURED
+                        payment.holdExpiresAt = null
+                        payment.updatedAt = Instant.now()
+                        calculateAndSaveFee(payment)
+                        paymentRepository.save(payment)
+                    }
+                    log.info("Capture recovery: payment {} actually succeeded", payment.id)
+                }
+                ProviderPaymentStatus.WAITING_FOR_CAPTURE -> {
+                    log.warn("Capture recovery: payment {} still authorized, will retry later", payment.id)
+                }
+                ProviderPaymentStatus.CANCELED -> {
+                    txNew.execute {
+                        payment.status = PaymentStatus.CANCELED
+                        payment.holdExpiresAt = null
+                        payment.updatedAt = Instant.now()
+                        paymentRepository.save(payment)
+                    }
+                    log.warn("Capture recovery: payment {} was canceled at provider", payment.id)
+                }
+                else -> {
+                    log.error("Capture recovery: payment {} in unknown state {}", payment.id, providerStatus)
+                }
+            }
+        } catch (recoveryEx: Exception) {
+            log.error("Capture recovery query also failed for payment {}: {}", payment.id, recoveryEx.message)
+        }
+    }
+
+    // --- Payment action resolution ---
+
+    fun resolveArrivalAction(booking: Booking): PaymentAction {
+        val payment = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT) ?: return PaymentAction.NoAction
+        return when (payment.status) {
+            PaymentStatus.AUTHORIZED -> PaymentAction.CaptureFull
+            PaymentStatus.CAPTURED -> PaymentAction.NoAction  // already captured (IMMEDIATE mode)
+            else -> PaymentAction.NoAction
+        }
+    }
+
+    fun resolvePaymentAction(booking: Booking, cancelledBy: CancelledBy?, isLate: Boolean): PaymentAction {
+        val payment = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT) ?: return PaymentAction.NoAction
+        val effectiveCaptureMode = payment.captureMode ?: CaptureMode.IMMEDIATE
+
+        return when {
+            // Master cancel or client non-late cancel: full refund/void
+            cancelledBy == CancelledBy.MASTER || !isLate -> when (effectiveCaptureMode) {
+                CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) PaymentAction.VoidAuth else PaymentAction.NoAction
+                CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED) PaymentAction.RefundFull(payment.amountKopecks) else PaymentAction.NoAction
+            }
+            // Client late cancel
+            isLate -> when (booking.paymentMode) {
+                PaymentMode.FULL_CARD -> when (effectiveCaptureMode) {
+                    CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
+                        PaymentAction.CaptureDeposit(payment.depositAmountKopecks ?: payment.amountKopecks)
+                    } else PaymentAction.NoAction
+                    CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED && payment.depositAmountKopecks != null) {
+                        val refundAmount = payment.amountKopecks - payment.depositAmountKopecks!!
+                        if (refundAmount > 0) PaymentAction.RefundPartial(refundAmount) else PaymentAction.NoAction
+                    } else PaymentAction.NoAction
+                }
+                PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
+            }
+            else -> PaymentAction.NoAction
+        }
+    }
+
+    fun resolveNoShowAction(booking: Booking): PaymentAction {
+        val payment = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.DEPOSIT) ?: return PaymentAction.NoAction
+        val effectiveCaptureMode = payment.captureMode ?: CaptureMode.IMMEDIATE
+
+        return when (booking.paymentMode) {
+            PaymentMode.FULL_CARD -> when (effectiveCaptureMode) {
+                CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
+                    PaymentAction.CaptureDeposit(payment.depositAmountKopecks ?: payment.amountKopecks)
+                } else PaymentAction.NoAction
+                CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED && payment.depositAmountKopecks != null) {
+                    val refundAmount = payment.amountKopecks - payment.depositAmountKopecks!!
+                    if (refundAmount > 0) PaymentAction.RefundPartial(refundAmount) else PaymentAction.NoAction
+                } else PaymentAction.NoAction
+            }
+            PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
+        }
+    }
+
+    fun executePaymentAction(bookingId: UUID, action: PaymentAction) {
+        when (action) {
+            is PaymentAction.CaptureFull -> capturePayment(bookingId)
+            is PaymentAction.CaptureDeposit -> partialCapture(bookingId, action.amountKopecks)
+            is PaymentAction.VoidAuth -> voidPayment(bookingId)
+            is PaymentAction.RefundFull -> refundPayment(bookingId, action.amountKopecks)
+            is PaymentAction.RefundPartial -> refundPayment(bookingId, action.refundKopecks)
+            PaymentAction.NoAction -> {}
+        }
+    }
+
+    fun findDepositForUpdate(bookingId: UUID): Payment? =
+        paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)
+
     /**
      * Validates that a confirmationUrl from the payment provider is HTTPS and belongs to an
      * allowed YooKassa domain. Returns null for any URL that fails validation so that a
@@ -666,16 +953,20 @@ class PaymentService(
     }
 
     private fun calculateAndSaveFee(payment: Payment) {
+        calculateAndSaveFeeForAmount(payment, payment.amountKopecks)
+    }
+
+    private fun calculateAndSaveFeeForAmount(payment: Payment, amountKopecks: Int) {
         // Use snapshot captured at booking time — not current master profile value
         val feePercent = payment.platformFeePercentSnapshot
         require(feePercent >= BigDecimal.ZERO && feePercent <= BigDecimal(100)) {
             "platformFeePercentSnapshot out of range: $feePercent"
         }
-        val fee = BigDecimal(payment.amountKopecks)
+        val fee = BigDecimal(amountKopecks)
             .multiply(feePercent)
             .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
             .toInt()
         payment.platformFeeKopecks = fee
-        payment.masterPayoutKopecks = payment.amountKopecks - fee
+        payment.masterPayoutKopecks = amountKopecks - fee
     }
 }

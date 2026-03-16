@@ -38,7 +38,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                     "value" to "%.2f".format(request.amountKopecks / 100.0),
                     "currency" to "RUB",
                 ))
-                put("capture", true)
+                put("capture", request.capture)
                 put("description", request.description)
                 put("metadata", request.metadata)
 
@@ -79,6 +79,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
             val paymentMethod = resp["payment_method"] as? Map<*, *>
             val pmSaved = paymentMethod?.get("saved") as? Boolean ?: false
             val pmId = paymentMethod?.get("id") as? String
+            val expiresAt = (resp["expires_at"] as? String)?.let { java.time.Instant.parse(it) }
 
             CreatePaymentResponse(
                 externalId = resp["id"] as String,
@@ -86,6 +87,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 confirmationUrl = confirmationUrl,
                 paymentMethodSaved = pmSaved,
                 paymentMethodId = pmId,
+                expiresAt = expiresAt,
             )
         }
 
@@ -233,9 +235,61 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
             )
         }
 
+    override fun capturePayment(externalId: String, amountKopecks: Int?): CaptureResult =
+        withRetry(operation = "capturePayment($externalId)") {
+            val body: Any = if (amountKopecks != null) {
+                mapOf("amount" to mapOf(
+                    "value" to "%.2f".format(amountKopecks / 100.0),
+                    "currency" to "RUB",
+                ))
+            } else {
+                emptyMap<String, Any>()
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/payments/$externalId/capture")
+                .header("Idempotence-Key", java.util.UUID.randomUUID().toString())
+                .body(body)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError) { _, response ->
+                    val code = response.statusCode
+                    log.error("YooKassa capturePayment error: HTTP $code for payment $externalId")
+                    throw BusinessRuleException("Payment capture provider error: $code")
+                }
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            CaptureResult(
+                externalId = resp["id"] as String,
+                status = mapStatus(resp["status"] as String),
+            )
+        }
+
+    override fun cancelPayment(externalId: String): CancelResult =
+        withRetry(operation = "cancelPayment($externalId)") {
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/payments/$externalId/cancel")
+                .header("Idempotence-Key", java.util.UUID.randomUUID().toString())
+                .body(emptyMap<String, Any>())
+                .retrieve()
+                .onStatus(HttpStatusCode::isError) { _, response ->
+                    val code = response.statusCode
+                    log.error("YooKassa cancelPayment error: HTTP $code for payment $externalId")
+                    throw BusinessRuleException("Payment cancel provider error: $code")
+                }
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            CancelResult(
+                externalId = resp["id"] as String,
+                status = mapStatus(resp["status"] as String),
+            )
+        }
+
     private fun mapStatus(status: String): ProviderPaymentStatus = when (status) {
         "succeeded" -> ProviderPaymentStatus.SUCCEEDED
         "canceled" -> ProviderPaymentStatus.CANCELED
+        "waiting_for_capture" -> ProviderPaymentStatus.WAITING_FOR_CAPTURE
         else -> ProviderPaymentStatus.PENDING
     }
 

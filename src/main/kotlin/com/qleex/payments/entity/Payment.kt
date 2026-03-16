@@ -1,6 +1,7 @@
 package com.qleex.payments.entity
 
 import com.qleex.bookings.entity.Booking
+import com.qleex.payments.enums.CaptureMode
 import com.qleex.payments.enums.PaymentProvider
 import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
@@ -50,6 +51,16 @@ class Payment(
 
     @Column(name = "idempotency_key")
     var idempotencyKey: UUID? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "capture_mode")
+    var captureMode: CaptureMode? = null,
+
+    @Column(name = "deposit_amount_kopecks")
+    var depositAmountKopecks: Int? = null,
+
+    @Column(name = "hold_expires_at")
+    var holdExpiresAt: Instant? = null,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "saved_payment_method_id")

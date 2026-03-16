@@ -68,6 +68,15 @@ class ReconcileScheduler(
                         ProviderPaymentStatus.PENDING -> {
                             log.debug("Reconcile: payment {} still PENDING at provider", payment.id)
                         }
+                        ProviderPaymentStatus.WAITING_FOR_CAPTURE -> {
+                            if (payment.status != PaymentStatus.AUTHORIZED) {
+                                payment.status = PaymentStatus.AUTHORIZED
+                                payment.updatedAt = Instant.now()
+                                paymentRepository.save(payment)
+                                updated++
+                                log.info("Reconcile: payment {} -> AUTHORIZED (waiting_for_capture)", payment.id)
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     exceptions++

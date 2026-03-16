@@ -1,0 +1,153 @@
+package com.qleex.bot
+
+import com.qleex.audit.AuditService
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bot.dto.toNotificationData
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentService
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+
+@Component
+class AutoBookingLifecycleScheduler(
+    private val bookingRepository: BookingRepository,
+    private val outboxService: OutboxService,
+    private val schedulerLockService: SchedulerLockService,
+    private val paymentService: PaymentService,
+    private val notificationService: NotificationService,
+    private val auditService: AuditService,
+    private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(AutoBookingLifecycleScheduler::class.java)
+
+    companion object {
+        const val AUTO_NO_SHOW_DELAY_MINUTES = 30L
+        val ARRIVAL_REMINDER_DELAY: Duration = Duration.ofMinutes(30)
+        val COMPLETE_REMINDER_DELAY: Duration = Duration.ofMinutes(15)
+        val AUTO_COMPLETE_DELAY: Duration = Duration.ofHours(2)
+    }
+
+    @Scheduled(fixedDelayString = "\${app.scheduling.lifecycle-delay:300000}")
+    fun runLifecycle() {
+        schedulerLockService.withLock("booking-lifecycle", Duration.ofMinutes(4)) {
+            markAutoNoShows()
+            sendArrivalReminders()
+            sendCompleteReminders()
+            autoCompleteFromArrived()
+            autoCompleteFromConfirmed()
+        }
+    }
+
+    @Transactional
+    fun markAutoNoShows() {
+        val now = Instant.now(clock)
+        val cutoff = now.minusSeconds(AUTO_NO_SHOW_DELAY_MINUTES * 60)
+        val bookings = bookingRepository.findByStatusAndEndsAtBefore(BookingStatus.CONFIRMED, cutoff)
+        if (bookings.isEmpty()) return
+
+        log.debug("Auto-marking {} bookings as NO_SHOW", bookings.size)
+        bookings.forEach { booking ->
+            booking.status = BookingStatus.NO_SHOW
+            booking.updatedAt = now
+            bookingRepository.save(booking)
+            outboxService.publish(DomainEvent.AutoNoShow(booking.id!!, booking.toNotificationData()))
+            meterRegistry.counter("bookings.auto_no_show").increment()
+        }
+    }
+
+    @Transactional
+    fun sendArrivalReminders() {
+        val now = Instant.now(clock)
+        val cutoff = now.minus(ARRIVAL_REMINDER_DELAY)
+        val bookings = bookingRepository.findConfirmedNeedingArrivalReminder(cutoff)
+        if (bookings.isEmpty()) return
+
+        log.debug("Sending {} arrival reminders", bookings.size)
+        bookings.forEach { booking ->
+            notificationService.notifyMasterArrivalReminder(booking.toNotificationData())
+            booking.arrivedReminderSentAt = now
+            bookingRepository.save(booking)
+            meterRegistry.counter("bookings.arrival_reminder_sent").increment()
+        }
+    }
+
+    @Transactional
+    fun sendCompleteReminders() {
+        val now = Instant.now(clock)
+        val cutoff = now.minus(COMPLETE_REMINDER_DELAY)
+        val bookings = bookingRepository.findArrivedNeedingCompleteReminder(cutoff)
+        if (bookings.isEmpty()) return
+
+        log.debug("Sending {} complete reminders", bookings.size)
+        bookings.forEach { booking ->
+            notificationService.notifyMasterCompleteReminder(booking.toNotificationData())
+            booking.completeReminderSentAt = now
+            bookingRepository.save(booking)
+            meterRegistry.counter("bookings.complete_reminder_sent").increment()
+        }
+    }
+
+    @Transactional
+    fun autoCompleteFromArrived() {
+        val now = Instant.now(clock)
+        val cutoff = now.minus(AUTO_COMPLETE_DELAY)
+        val bookings = bookingRepository.findArrivedForAutoComplete(cutoff)
+        if (bookings.isEmpty()) return
+
+        log.debug("Auto-completing {} CLIENT_ARRIVED bookings", bookings.size)
+        bookings.forEach { booking ->
+            booking.status = BookingStatus.COMPLETED
+            booking.autoCompletedAt = now
+            booking.updatedAt = now
+            bookingRepository.save(booking)
+            outboxService.publish(DomainEvent.AutoCompleted(booking.id!!, booking.toNotificationData()))
+            auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
+            meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").increment()
+        }
+    }
+
+    @Transactional
+    fun autoCompleteFromConfirmed() {
+        val now = Instant.now(clock)
+        val cutoff = now.minus(AUTO_COMPLETE_DELAY)
+        val bookings = bookingRepository.findConfirmedForAutoComplete(cutoff)
+        if (bookings.isEmpty()) return
+
+        log.debug("Auto-completing {} CONFIRMED bookings (via CLIENT_ARRIVED)", bookings.size)
+        bookings.forEach { booking ->
+            // Step 1: Mark as CLIENT_ARRIVED and trigger capture
+            booking.status = BookingStatus.CLIENT_ARRIVED
+            booking.updatedAt = now
+            bookingRepository.save(booking)
+
+            try {
+                val action = paymentService.resolveArrivalAction(booking)
+                paymentService.executePaymentAction(booking.id!!, action)
+            } catch (e: Exception) {
+                log.warn("Capture failed for booking {}, will retry next run: {}", booking.id, e.message)
+                // Stay as CLIENT_ARRIVED — next run autoCompleteFromArrived will complete it
+                return@forEach
+            }
+
+            // Step 2: Complete
+            booking.status = BookingStatus.COMPLETED
+            booking.autoCompletedAt = now
+            booking.updatedAt = now
+            bookingRepository.save(booking)
+            outboxService.publish(DomainEvent.AutoCompleted(booking.id!!, booking.toNotificationData()))
+            auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
+            meterRegistry.counter("bookings.auto_completed", "from", "CONFIRMED").increment()
+        }
+    }
+}

@@ -23,6 +23,7 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.audit.AuditService
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.entity.Payment
@@ -108,6 +109,8 @@ class BookingServiceTest {
             startsAt = Instant.parse("2025-06-01T10:00:00Z"),
             endsAt = Instant.parse("2025-06-01T11:00:00Z"),
             status = status,
+            servicePriceSnapshotKopecks = service.priceKopecks,
+            depositPercentSnapshot = 20,
         )
         setId(booking, bookingId)
         return booking
@@ -126,6 +129,7 @@ class BookingServiceTest {
             subscriptionService,
             reviewRepository,
             auditService,
+            paymentFlowProperties = PaymentFlowProperties(),
             meterRegistry,
             fixedClock,
         )
@@ -352,7 +356,7 @@ class BookingServiceTest {
     @Test
     fun `completeBooking changes status to COMPLETED`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.completeBooking(masterUser, bookingId)
@@ -363,7 +367,7 @@ class BookingServiceTest {
     @Test
     fun `completeBooking publishes BOOKING_COMPLETED event`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         bookingService.completeBooking(masterUser, bookingId)
@@ -372,9 +376,9 @@ class BookingServiceTest {
     }
 
     @Test
-    fun `completeBooking throws when not CONFIRMED`() {
+    fun `completeBooking throws when not CONFIRMED or CLIENT_ARRIVED`() {
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) { bookingService.completeBooking(masterUser, bookingId) }
         verify(outboxService, never()).publish(any())
@@ -385,7 +389,7 @@ class BookingServiceTest {
     @Test
     fun `markNoShow changes status to NO_SHOW`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingService.markNoShow(masterUser, bookingId)
@@ -396,7 +400,7 @@ class BookingServiceTest {
     @Test
     fun `markNoShow publishes BOOKING_NO_SHOW event`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         bookingService.markNoShow(masterUser, bookingId)
@@ -407,7 +411,7 @@ class BookingServiceTest {
     @Test
     fun `markNoShow throws when not CONFIRMED`() {
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) { bookingService.markNoShow(masterUser, bookingId) }
         verify(outboxService, never()).publish(any())

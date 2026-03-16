@@ -20,8 +20,10 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.audit.AuditService
 import com.qleex.payments.DepositOptions
+import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.TipOptions
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
@@ -54,6 +56,7 @@ class BookingService(
     private val subscriptionService: SubscriptionService,
     private val reviewRepository: ReviewRepository,
     private val auditService: AuditService,
+    private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -106,6 +109,12 @@ class BookingService(
 
         val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
 
+        // Resolve payment mode
+        val paymentMode = dto.paymentMode ?: PaymentMode.DEPOSIT_PLUS_CASH
+        if (paymentMode == PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
+            throw BusinessRuleException("Full card payment is not yet available")
+        }
+
         val booking = bookingRepository.save(
             Booking(
                 client = client,
@@ -114,6 +123,9 @@ class BookingService(
                 startsAt = dto.startsAt,
                 endsAt = endsAt,
                 status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                paymentMode = paymentMode,
+                servicePriceSnapshotKopecks = service.priceKopecks,
+                depositPercentSnapshot = paymentFlowProperties.depositPercent,
             )
         )
 
@@ -178,9 +190,8 @@ class BookingService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
-        if (cancelledBy == CancelledBy.CLIENT && !isLate) {
-            paymentService.refundDeposit(booking.id!!)
-        }
+        val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
+        paymentService.executePaymentAction(booking.id!!, paymentAction)
 
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
@@ -190,9 +201,13 @@ class BookingService(
 
     @Transactional
     fun completeBooking(masterUser: User, bookingId: UUID): BookingDto {
-        val booking = getBookingOwnedByMaster(masterUser, bookingId)
-        if (booking.status != BookingStatus.CONFIRMED) {
-            throw BusinessRuleException("Only CONFIRMED bookings can be completed")
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+
+        if (booking.status == BookingStatus.COMPLETED) return buildDto(booking) // idempotent
+        if (booking.status !in listOf(BookingStatus.CONFIRMED, BookingStatus.CLIENT_ARRIVED)) {
+            throw BusinessRuleException("Only CONFIRMED or CLIENT_ARRIVED bookings can be completed")
         }
         booking.status = BookingStatus.COMPLETED
         booking.updatedAt = Instant.now(clock)
@@ -205,7 +220,11 @@ class BookingService(
 
     @Transactional
     fun markNoShow(masterUser: User, bookingId: UUID): BookingDto {
-        val booking = getBookingOwnedByMaster(masterUser, bookingId)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+
+        if (booking.status == BookingStatus.NO_SHOW) return buildDto(booking) // idempotent
         if (booking.status != BookingStatus.CONFIRMED) {
             throw BusinessRuleException("Only CONFIRMED bookings can be marked as no-show")
         }
@@ -213,7 +232,43 @@ class BookingService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
+        val paymentAction = paymentService.resolveNoShowAction(booking)
+        paymentService.executePaymentAction(booking.id!!, paymentAction)
+
         outboxService.publish(DomainEvent.BookingNoShow(booking.id!!, booking.toNotificationData()))
+
+        return buildDto(booking)
+    }
+
+    @Transactional
+    fun markClientArrived(masterUser: User, bookingId: UUID): BookingDto {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+
+        // Idempotent
+        if (booking.status == BookingStatus.CLIENT_ARRIVED) return buildDto(booking)
+        if (booking.status != BookingStatus.CONFIRMED) {
+            throw BusinessRuleException("Only CONFIRMED bookings can be marked as arrived")
+        }
+
+        // Time validation: no earlier than 60 min before startsAt
+        val earliestArrival = booking.startsAt.minus(60, ChronoUnit.MINUTES)
+        if (Instant.now(clock).isBefore(earliestArrival)) {
+            throw BusinessRuleException("Нельзя отметить приход раньше чем за 60 минут до записи")
+        }
+
+        booking.status = BookingStatus.CLIENT_ARRIVED
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        // Trigger capture for TWO_STAGE
+        val action = paymentService.resolveArrivalAction(booking)
+        paymentService.executePaymentAction(booking.id!!, action)
+
+        outboxService.publish(DomainEvent.BookingClientArrived(booking.id!!, booking.toNotificationData()))
+        meterRegistry.counter("bookings.client_arrived").increment()
+        auditService.log("CLIENT_ARRIVED", masterUser.id, "BOOKING", bookingId.toString())
 
         return buildDto(booking)
     }

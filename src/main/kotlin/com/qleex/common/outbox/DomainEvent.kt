@@ -79,6 +79,22 @@ sealed class DomainEvent {
         override val type = DomainEventType.BOOKING_NO_SHOW
     }
 
+    data class BookingClientArrived(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_CLIENT_ARRIVED
+    }
+
+    data class AutoCompleted(
+        override val aggregateId: UUID,
+        val data: BookingNotificationData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.AUTO_COMPLETED
+    }
+
     data class ReviewCreated(
         override val aggregateId: UUID,
         val data: BookingNotificationData,

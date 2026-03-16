@@ -111,4 +111,18 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.master.id IN :masterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")
     fun findCompletedByClientAndMasters(@Param("clientId") clientId: UUID, @Param("masterIds") masterIds: List<UUID>): List<Booking>
+
+    // --- Lifecycle scheduler ---
+
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.startsAt < :cutoff AND b.arrivedReminderSentAt IS NULL")
+    fun findConfirmedNeedingArrivalReminder(@Param("cutoff") cutoff: Instant): List<Booking>
+
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.completeReminderSentAt IS NULL")
+    fun findArrivedNeedingCompleteReminder(@Param("cutoff") cutoff: Instant): List<Booking>
+
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL")
+    fun findArrivedForAutoComplete(@Param("cutoff") cutoff: Instant): List<Booking>
+
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL")
+    fun findConfirmedForAutoComplete(@Param("cutoff") cutoff: Instant): List<Booking>
 }

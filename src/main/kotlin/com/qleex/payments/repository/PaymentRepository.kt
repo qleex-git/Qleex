@@ -20,6 +20,13 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     fun findByBookingIdAndRole(bookingId: UUID, role: PaymentRole): Payment?
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.booking.id = :bookingId AND p.role = :role")
+    fun findByBookingIdAndRoleForUpdate(@Param("bookingId") bookingId: UUID, @Param("role") role: PaymentRole): Payment?
+
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.AUTHORIZED AND p.holdExpiresAt IS NOT NULL AND p.holdExpiresAt < :before")
+    fun findAuthorizedExpiringBefore(@Param("before") before: Instant): List<Payment>
+
     fun findByExternalId(externalId: String): Payment?
 
     @Query("SELECT p FROM Payment p WHERE p.booking.master.id = :masterId AND p.status = :status AND p.updatedAt >= :from AND p.updatedAt < :to")

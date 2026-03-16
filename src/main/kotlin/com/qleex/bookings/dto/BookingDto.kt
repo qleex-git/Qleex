@@ -5,6 +5,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentStatus
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -36,6 +37,7 @@ data class BookingDto(
     @get:JsonProperty("lateCancellation") val isLateCancellation: Boolean,
     val paymentStatus: PaymentStatus?,
     val depositConfirmationUrl: String?,
+    val paymentMode: PaymentMode,
     val createdAt: Instant,
     val master: BookingMasterDto,
     val service: BookingServiceDto,
@@ -90,6 +92,7 @@ data class BookingDto(
             isLateCancellation = b.isLateCancellation,
             paymentStatus = paymentStatus,
             depositConfirmationUrl = depositConfirmationUrl,
+            paymentMode = b.paymentMode,
             createdAt = b.createdAt,
             master = BookingMasterDto(
                 id = b.master.id!!,

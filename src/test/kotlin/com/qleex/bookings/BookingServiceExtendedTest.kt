@@ -16,6 +16,7 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.audit.AuditService
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
@@ -97,6 +98,7 @@ class BookingServiceExtendedTest {
             subscriptionService,
             reviewRepository,
             auditService,
+            paymentFlowProperties = PaymentFlowProperties(),
             meterRegistry,
             fixedClock,
         )

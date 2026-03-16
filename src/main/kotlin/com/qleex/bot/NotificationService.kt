@@ -119,6 +119,32 @@ class NotificationService(
         log.debug("Notified master (chatId={}) about no-show", data.masterChatId)
     }
 
+    fun notifyMasterArrivalReminder(data: BookingNotificationData) {
+        val text = """
+            <b>Клиент ещё не отмечен!</b>
+
+            Услуга: ${data.serviceName}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+
+            Отметьте приход клиента в приложении.
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Sent arrival reminder to master (chatId={})", data.masterChatId)
+    }
+
+    fun notifyMasterCompleteReminder(data: BookingNotificationData) {
+        val text = """
+            <b>Завершите визит!</b>
+
+            Услуга: ${data.serviceName}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+
+            Не забудьте завершить визит в приложении.
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Sent complete reminder to master (chatId={})", data.masterChatId)
+    }
+
     fun notifyAutoNoShow(data: BookingNotificationData) {
         val text = """
             <b>Неявка клиента</b>

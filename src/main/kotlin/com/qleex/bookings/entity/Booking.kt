@@ -2,6 +2,7 @@ package com.qleex.bookings.entity
 
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.users.entity.User
@@ -44,11 +45,30 @@ class Booking(
     @Column(name = "is_late_cancellation", nullable = false)
     var isLateCancellation: Boolean = false,
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_mode", nullable = false)
+    var paymentMode: PaymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
+
+    @Column(name = "service_price_snapshot_kopecks", nullable = false)
+    val servicePriceSnapshotKopecks: Int = 0,
+
+    @Column(name = "deposit_percent_snapshot", nullable = false)
+    val depositPercentSnapshot: Int = 20,
+
     @Column(name = "reminder_24h_sent_at")
     var reminder24hSentAt: Instant? = null,
 
     @Column(name = "reminder_1h_sent_at")
     var reminder1hSentAt: Instant? = null,
+
+    @Column(name = "arrived_reminder_sent_at")
+    var arrivedReminderSentAt: Instant? = null,
+
+    @Column(name = "complete_reminder_sent_at")
+    var completeReminderSentAt: Instant? = null,
+
+    @Column(name = "auto_completed_at")
+    var autoCompletedAt: Instant? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

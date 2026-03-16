@@ -1,0 +1,254 @@
+package com.qleex.bot
+
+import com.qleex.audit.AuditService
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
+import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentService
+import com.qleex.testUser
+import com.qleex.users.enums.Role
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+class AutoBookingLifecycleSchedulerTest {
+
+    @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var outboxService: OutboxService
+    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var notificationService: NotificationService
+    @Mock lateinit var auditService: AuditService
+
+    private lateinit var scheduler: AutoBookingLifecycleScheduler
+    private val meterRegistry = SimpleMeterRegistry()
+
+    private val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT, telegramClientChatId = 200L)
+    private val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER, telegramMasterChatId = 100L)
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+    private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
+
+    // Clock fixed at 2025-06-01T14:00:00Z (3 hours after booking end)
+    private val clockTime = Instant.parse("2025-06-01T14:00:00Z")
+    private val clock = Clock.fixed(clockTime, ZoneOffset.UTC)
+
+    private fun setId(entity: Any, id: UUID) {
+        val field = entity.javaClass.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(entity, id)
+    }
+
+    private fun testBooking(
+        id: UUID = UUID.randomUUID(),
+        status: BookingStatus = BookingStatus.CONFIRMED,
+        startsAt: Instant = Instant.parse("2025-06-01T10:00:00Z"),
+        endsAt: Instant = Instant.parse("2025-06-01T11:00:00Z"),
+    ): Booking {
+        val master = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+        master.platformFeePercent = BigDecimal.ZERO
+        setId(master, masterId)
+        val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
+        setId(service, serviceId)
+        val booking = Booking(
+            client = clientUser,
+            master = master,
+            service = service,
+            startsAt = startsAt,
+            endsAt = endsAt,
+            status = status,
+            servicePriceSnapshotKopecks = service.priceKopecks,
+            depositPercentSnapshot = 20,
+        )
+        setId(booking, id)
+        return booking
+    }
+
+    @BeforeEach
+    fun setUp() {
+        scheduler = AutoBookingLifecycleScheduler(
+            bookingRepository,
+            outboxService,
+            schedulerLockService,
+            paymentService,
+            notificationService,
+            auditService,
+            meterRegistry,
+            clock,
+        )
+    }
+
+    // --- markAutoNoShows ---
+
+    @Test
+    fun `markAutoNoShows changes CONFIRMED to NO_SHOW`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.markAutoNoShows()
+
+        assertEquals(BookingStatus.NO_SHOW, booking.status)
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoNoShow })
+    }
+
+    @Test
+    fun `markAutoNoShows does nothing when no bookings found`() {
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+            .thenReturn(emptyList())
+
+        scheduler.markAutoNoShows()
+
+        verify(bookingRepository, never()).save(any<Booking>())
+    }
+
+    @Test
+    fun `markAutoNoShows processes multiple bookings`() {
+        val b1 = testBooking(UUID.fromString("00000000-0000-0000-0000-000000000041"))
+        val b2 = testBooking(UUID.fromString("00000000-0000-0000-0000-000000000042"))
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+            .thenReturn(listOf(b1, b2))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.markAutoNoShows()
+
+        assertEquals(BookingStatus.NO_SHOW, b1.status)
+        assertEquals(BookingStatus.NO_SHOW, b2.status)
+        verify(bookingRepository, times(2)).save(any<Booking>())
+        verify(outboxService, times(2)).publish(argThat<DomainEvent> { this is DomainEvent.AutoNoShow })
+    }
+
+    // --- sendArrivalReminders ---
+
+    @Test
+    fun `sendArrivalReminders sends notification and sets flag`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.sendArrivalReminders()
+
+        verify(notificationService).notifyMasterArrivalReminder(any())
+        assertEquals(clockTime, booking.arrivedReminderSentAt)
+        verify(bookingRepository).save(booking)
+        assertEquals(1.0, meterRegistry.counter("bookings.arrival_reminder_sent").count())
+    }
+
+    @Test
+    fun `sendArrivalReminders does nothing when empty`() {
+        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any()))
+            .thenReturn(emptyList())
+
+        scheduler.sendArrivalReminders()
+
+        verify(notificationService, never()).notifyMasterArrivalReminder(any())
+    }
+
+    // --- sendCompleteReminders ---
+
+    @Test
+    fun `sendCompleteReminders sends notification and sets flag`() {
+        val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
+        whenever(bookingRepository.findArrivedNeedingCompleteReminder(any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.sendCompleteReminders()
+
+        verify(notificationService).notifyMasterCompleteReminder(any())
+        assertEquals(clockTime, booking.completeReminderSentAt)
+        verify(bookingRepository).save(booking)
+        assertEquals(1.0, meterRegistry.counter("bookings.complete_reminder_sent").count())
+    }
+
+    // --- autoCompleteFromArrived ---
+
+    @Test
+    fun `autoCompleteFromArrived completes CLIENT_ARRIVED bookings`() {
+        val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
+        whenever(bookingRepository.findArrivedForAutoComplete(any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+
+        scheduler.autoCompleteFromArrived()
+
+        assertEquals(BookingStatus.COMPLETED, booking.status)
+        assertEquals(clockTime, booking.autoCompletedAt)
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoCompleted })
+        verify(auditService).log(eq("AUTO_COMPLETED"), isNull(), eq("BOOKING"), any(), isNull(), isNull(), isNull())
+        assertEquals(1.0, meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").count())
+    }
+
+    @Test
+    fun `autoCompleteFromArrived does nothing when empty`() {
+        whenever(bookingRepository.findArrivedForAutoComplete(any()))
+            .thenReturn(emptyList())
+
+        scheduler.autoCompleteFromArrived()
+
+        verify(bookingRepository, never()).save(any<Booking>())
+    }
+
+    // --- autoCompleteFromConfirmed ---
+
+    @Test
+    fun `autoCompleteFromConfirmed transitions CONFIRMED through CLIENT_ARRIVED to COMPLETED`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+        whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
+
+        scheduler.autoCompleteFromConfirmed()
+
+        assertEquals(BookingStatus.COMPLETED, booking.status)
+        assertEquals(clockTime, booking.autoCompletedAt)
+        verify(paymentService).resolveArrivalAction(any())
+        verify(paymentService).executePaymentAction(any(), eq(PaymentAction.NoAction))
+        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoCompleted })
+        assertEquals(1.0, meterRegistry.counter("bookings.auto_completed", "from", "CONFIRMED").count())
+    }
+
+    @Test
+    fun `autoCompleteFromConfirmed stays CLIENT_ARRIVED when capture fails`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+            .thenReturn(listOf(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+        whenever(paymentService.resolveArrivalAction(any())).thenThrow(RuntimeException("capture timeout"))
+
+        scheduler.autoCompleteFromConfirmed()
+
+        assertEquals(BookingStatus.CLIENT_ARRIVED, booking.status)
+        verify(outboxService, never()).publish(any())
+        assertEquals(0.0, meterRegistry.counter("bookings.auto_completed", "from", "CONFIRMED").count())
+    }
+
+    @Test
+    fun `autoCompleteFromConfirmed does nothing when empty`() {
+        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+            .thenReturn(emptyList())
+
+        scheduler.autoCompleteFromConfirmed()
+
+        verify(bookingRepository, never()).save(any<Booking>())
+    }
+}

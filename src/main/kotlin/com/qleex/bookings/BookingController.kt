@@ -76,6 +76,14 @@ class BookingController(
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.completeBooking(user, bookingId)))
 
+    @PostMapping("/{bookingId}/arrive")
+    @PreAuthorize("hasRole('MASTER')")
+    fun markClientArrived(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.markClientArrived(user, bookingId)))
+
     @PostMapping("/{bookingId}/no-show")
     @PreAuthorize("hasRole('MASTER')")
     fun markNoShow(

@@ -1,5 +1,6 @@
 package com.qleex.bookings.dto
 
+import com.qleex.payments.enums.PaymentMode
 import jakarta.validation.constraints.Future
 import jakarta.validation.constraints.NotNull
 import java.time.Instant
@@ -12,4 +13,5 @@ data class CreateBookingDto(
     val savedPaymentMethodId: UUID? = null,
     val savePaymentMethod: Boolean? = null,
     val deviceId: String? = null,
+    val paymentMode: PaymentMode? = null,
 )

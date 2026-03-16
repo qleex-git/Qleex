@@ -145,6 +145,7 @@ app:
   payments:
     provider: ${PAYMENT_PROVIDER:STUB}
     deposit-percent: ${PAYMENT_DEPOSIT_PERCENT:20}
+    full-card-enabled: ${PAYMENT_FULL_CARD_ENABLED:false}
     webhook-processor-interval: 5000   # ms
     reconcile-interval: 3600000        # ms (1 hour)
     autopay:

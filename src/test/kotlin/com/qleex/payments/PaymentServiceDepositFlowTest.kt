@@ -12,6 +12,7 @@ import com.qleex.payments.provider.*
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.audit.AuditService
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.testUser
 import com.qleex.users.enums.Role
@@ -104,6 +105,8 @@ class PaymentServiceDepositFlowTest {
             startsAt = Instant.parse("2025-06-01T10:00:00Z"),
             endsAt = Instant.parse("2025-06-01T11:00:00Z"),
             status = BookingStatus.PENDING,
+            servicePriceSnapshotKopecks = service.priceKopecks,
+            depositPercentSnapshot = 20,
         )
         setId(booking, bookingId)
         return booking
@@ -137,6 +140,7 @@ class PaymentServiceDepositFlowTest {
             deviceTrustProperties = deviceTrustProperties,
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
+            meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,
@@ -444,6 +448,7 @@ class PaymentServiceDepositFlowTest {
             deviceTrustProperties = deviceTrustProperties,
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
+            meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
             transactionManager = noOpTM,

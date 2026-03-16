@@ -124,6 +124,23 @@ class WebhookProcessor(
                 // Handle reconfirmation intent → mark device trusted
                 handleReconfirmationCompletion(payment)
             }
+            "payment.waiting_for_capture" -> {
+                val payment = paymentRepository.findByExternalId(externalId)
+                if (payment == null) {
+                    log.warn("Webhook: payment not found for externalId {}", externalId)
+                    return
+                }
+                if (payment.status == PaymentStatus.AUTHORIZED) return // already handled
+
+                val details = providerPort.getPaymentDetails(externalId)
+                if (details.status != ProviderPaymentStatus.WAITING_FOR_CAPTURE) return
+
+                payment.status = PaymentStatus.AUTHORIZED
+                payment.updatedAt = Instant.now()
+                paymentRepository.save(payment)
+                log.info("Webhook: payment {} marked AUTHORIZED (waiting_for_capture)", externalId)
+                meterRegistry.counter("payments.authorized").increment()
+            }
             "payment.canceled" -> {
                 paymentRepository.findByExternalId(externalId)?.let { payment ->
                     if (payment.status !in listOf(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED)) {
