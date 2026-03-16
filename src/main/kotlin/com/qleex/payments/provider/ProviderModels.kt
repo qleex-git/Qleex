@@ -48,6 +48,7 @@ data class ProviderPaymentDetails(
     val currency: String = "RUB",
     val metadata: Map<String, String> = emptyMap(),
     val recipientAccountId: String? = null, // null = skip check (STUB mode or field absent in response)
+    val expiresAt: java.time.Instant? = null, // hold expiry for WAITING_FOR_CAPTURE (source of truth from provider)
 )
 
 enum class ProviderRefundStatus { PENDING, SUCCEEDED, FAILED }

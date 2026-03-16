@@ -136,9 +136,10 @@ class WebhookProcessor(
                 if (details.status != ProviderPaymentStatus.WAITING_FOR_CAPTURE) return
 
                 payment.status = PaymentStatus.AUTHORIZED
+                payment.holdExpiresAt = details.expiresAt ?: payment.holdExpiresAt
                 payment.updatedAt = Instant.now()
                 paymentRepository.save(payment)
-                log.info("Webhook: payment {} marked AUTHORIZED (waiting_for_capture)", externalId)
+                log.info("Webhook: payment {} marked AUTHORIZED (waiting_for_capture, holdExpiresAt={})", externalId, payment.holdExpiresAt)
                 meterRegistry.counter("payments.authorized").increment()
             }
             "payment.canceled" -> {

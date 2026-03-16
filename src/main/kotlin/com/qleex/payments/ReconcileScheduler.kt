@@ -71,10 +71,11 @@ class ReconcileScheduler(
                         ProviderPaymentStatus.WAITING_FOR_CAPTURE -> {
                             if (payment.status != PaymentStatus.AUTHORIZED) {
                                 payment.status = PaymentStatus.AUTHORIZED
+                                payment.holdExpiresAt = details.expiresAt ?: payment.holdExpiresAt
                                 payment.updatedAt = Instant.now()
                                 paymentRepository.save(payment)
                                 updated++
-                                log.info("Reconcile: payment {} -> AUTHORIZED (waiting_for_capture)", payment.id)
+                                log.info("Reconcile: payment {} -> AUTHORIZED (waiting_for_capture, holdExpiresAt={})", payment.id, payment.holdExpiresAt)
                             }
                         }
                     }

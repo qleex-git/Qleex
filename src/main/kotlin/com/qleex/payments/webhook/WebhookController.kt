@@ -40,6 +40,7 @@ class WebhookController(
          */
         private val ALLOWED_EVENT_TYPES = setOf(
             "payment.succeeded",
+            "payment.waiting_for_capture",
             "payment.canceled",
             "refund.succeeded",
             "payment_method.active",

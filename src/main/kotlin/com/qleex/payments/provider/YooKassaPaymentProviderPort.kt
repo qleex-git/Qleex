@@ -6,8 +6,11 @@ import org.springframework.http.HttpStatusCode
 import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.http.HttpClient
 import java.time.Duration
+import java.util.Locale
 
 class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : PaymentProviderPort {
 
@@ -35,7 +38,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
         withRetry(operation = "createPayment") {
             val body = buildMap<String, Any?> {
                 put("amount", mapOf(
-                    "value" to "%.2f".format(request.amountKopecks / 100.0),
+                    "value" to kopecksToRubles(request.amountKopecks),
                     "currency" to "RUB",
                 ))
                 put("capture", request.capture)
@@ -95,7 +98,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
         withRetry(operation = "refundPayment") {
             val body = mapOf(
                 "amount" to mapOf(
-                    "value" to "%.2f".format(request.amountKopecks / 100.0),
+                    "value" to kopecksToRubles(request.amountKopecks),
                     "currency" to "RUB",
                 ),
                 "payment_id" to request.externalId,
@@ -138,7 +141,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
 
             val amountMap = resp["amount"] as? Map<*, *>
             val amountValue = amountMap?.get("value") as? String ?: "0.00"
-            val amountKopecks = (amountValue.toDouble() * 100).toInt()
+            val amountKopecks = rublesToKopecks(amountValue)
             val currency = amountMap?.get("currency") as? String ?: "RUB"
 
             @Suppress("UNCHECKED_CAST")
@@ -147,6 +150,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 ?: emptyMap()
 
             val recipientAccountId = (resp["recipient"] as? Map<*, *>)?.get("account_id") as? String
+            val expiresAt = (resp["expires_at"] as? String)?.let { java.time.Instant.parse(it) }
 
             ProviderPaymentDetails(
                 status = mapStatus(resp["status"] as String),
@@ -154,6 +158,7 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 currency = currency,
                 metadata = metadata,
                 recipientAccountId = recipientAccountId,
+                expiresAt = expiresAt,
             )
         }
 
@@ -235,21 +240,23 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
             )
         }
 
-    override fun capturePayment(externalId: String, amountKopecks: Int?): CaptureResult =
+    override fun capturePayment(externalId: String, amountKopecks: Int?, idempotencyKey: String?): CaptureResult =
         withRetry(operation = "capturePayment($externalId)") {
             val body: Any = if (amountKopecks != null) {
                 mapOf("amount" to mapOf(
-                    "value" to "%.2f".format(amountKopecks / 100.0),
+                    "value" to kopecksToRubles(amountKopecks),
                     "currency" to "RUB",
                 ))
             } else {
                 emptyMap<String, Any>()
             }
 
+            val key = idempotencyKey ?: java.util.UUID.randomUUID().toString()
+
             @Suppress("UNCHECKED_CAST")
             val resp = restClient.post()
                 .uri("/payments/$externalId/capture")
-                .header("Idempotence-Key", java.util.UUID.randomUUID().toString())
+                .header("Idempotence-Key", key)
                 .body(body)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError) { _, response ->
@@ -265,12 +272,14 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
             )
         }
 
-    override fun cancelPayment(externalId: String): CancelResult =
+    override fun cancelPayment(externalId: String, idempotencyKey: String?): CancelResult =
         withRetry(operation = "cancelPayment($externalId)") {
+            val key = idempotencyKey ?: java.util.UUID.randomUUID().toString()
+
             @Suppress("UNCHECKED_CAST")
             val resp = restClient.post()
                 .uri("/payments/$externalId/cancel")
-                .header("Idempotence-Key", java.util.UUID.randomUUID().toString())
+                .header("Idempotence-Key", key)
                 .body(emptyMap<String, Any>())
                 .retrieve()
                 .onStatus(HttpStatusCode::isError) { _, response ->
@@ -285,6 +294,14 @@ class YooKassaPaymentProviderPort(private val props: YooKassaProperties) : Payme
                 status = mapStatus(resp["status"] as String),
             )
         }
+
+    /** Locale-safe: always uses dot as decimal separator regardless of JVM locale */
+    private fun kopecksToRubles(kopecks: Int): String =
+        String.format(Locale.US, "%.2f", kopecks / 100.0)
+
+    /** BigDecimal-safe: avoids floating-point truncation (e.g. "10.01" * 100 = 1000 with Double) */
+    private fun rublesToKopecks(rubles: String): Int =
+        BigDecimal(rubles).multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).intValueExact()
 
     private fun mapStatus(status: String): ProviderPaymentStatus = when (status) {
         "succeeded" -> ProviderPaymentStatus.SUCCEEDED

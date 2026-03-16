@@ -4,6 +4,7 @@ import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
+import com.qleex.payments.PaymentAction
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
@@ -1368,13 +1369,15 @@ class BookingServiceTest {
     fun `reschedule success free refund`() {
         val (_, dto) = setupReschedule(startsIn = 48 * 3600L, cancellationWindowHours = 24)
         whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.VoidAuth)
 
         val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(ReschedulePaymentAction.REFUNDED_AND_RECHARGED, result.paymentAction)
         assertTrue(result.refundExpected)
         assertTrue(result.requiresNewDeposit)
-        verify(paymentService).refundDeposit(bookingId)
+        verify(paymentService).resolvePaymentAction(any(), eq(CancelledBy.CLIENT), eq(false))
+        verify(paymentService).executePaymentAction(eq(bookingId), eq(PaymentAction.VoidAuth))
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingRescheduled })
         assertEquals(1.0, meterRegistry.counter("bookings.rescheduled").count())
     }
@@ -1389,7 +1392,7 @@ class BookingServiceTest {
         assertEquals(ReschedulePaymentAction.RETAINED_AND_RECHARGED, result.paymentAction)
         assertFalse(result.refundExpected)
         assertTrue(result.requiresNewDeposit)
-        verify(paymentService, never()).refundDeposit(any())
+        verify(paymentService, never()).resolvePaymentAction(any(), any(), any())
     }
 
     @Test

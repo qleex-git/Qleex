@@ -69,6 +69,15 @@ class Payment(
     @Column(name = "save_payment_method_requested", nullable = false)
     var savePaymentMethodRequested: Boolean = false,
 
+    @Column(name = "capture_idempotency_key")
+    var captureIdempotencyKey: UUID? = null,
+
+    @Column(name = "cancel_idempotency_key")
+    var cancelIdempotencyKey: UUID? = null,
+
+    @Column(name = "captured_amount_kopecks")
+    var capturedAmountKopecks: Int? = null,
+
     @Column(name = "device_id")
     var deviceId: String? = null,
 

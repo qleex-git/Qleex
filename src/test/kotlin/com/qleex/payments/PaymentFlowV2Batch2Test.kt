@@ -187,7 +187,7 @@ class PaymentFlowV2Batch2Test {
     fun `capturePayment succeeds for AUTHORIZED payment`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment(eq("ext-123"), isNull())).thenReturn(
+        whenever(providerPort.capturePayment(eq("ext-123"), isNull(), any())).thenReturn(
             CaptureResult("ext-123", ProviderPaymentStatus.SUCCEEDED)
         )
 
@@ -195,7 +195,7 @@ class PaymentFlowV2Batch2Test {
 
         assertEquals(PaymentStatus.CAPTURED, payment.status)
         assertNull(payment.holdExpiresAt)
-        verify(providerPort).capturePayment("ext-123", null)
+        verify(providerPort).capturePayment(eq("ext-123"), isNull(), any())
     }
 
     @Test
@@ -205,7 +205,7 @@ class PaymentFlowV2Batch2Test {
 
         paymentService.capturePayment(bookingId)
 
-        verify(providerPort, never()).capturePayment(any(), any())
+        verify(providerPort, never()).capturePayment(any(), any(), any())
     }
 
     @Test
@@ -222,7 +222,7 @@ class PaymentFlowV2Batch2Test {
     fun `capturePayment with recovery on failure`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment(eq("ext-123"), isNull())).thenThrow(RuntimeException("timeout"))
+        whenever(providerPort.capturePayment(eq("ext-123"), isNull(), any())).thenThrow(RuntimeException("timeout"))
         whenever(providerPort.getPaymentStatus("ext-123")).thenReturn(ProviderPaymentStatus.SUCCEEDED)
 
         paymentService.capturePayment(bookingId)
@@ -234,7 +234,7 @@ class PaymentFlowV2Batch2Test {
     fun `capturePayment recovery - still authorized`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment(eq("ext-123"), isNull())).thenThrow(RuntimeException("timeout"))
+        whenever(providerPort.capturePayment(eq("ext-123"), isNull(), any())).thenThrow(RuntimeException("timeout"))
         whenever(providerPort.getPaymentStatus("ext-123")).thenReturn(ProviderPaymentStatus.WAITING_FOR_CAPTURE)
 
         paymentService.capturePayment(bookingId)
@@ -248,14 +248,14 @@ class PaymentFlowV2Batch2Test {
     fun `voidPayment succeeds for AUTHORIZED payment`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.cancelPayment("ext-123")).thenReturn(
+        whenever(providerPort.cancelPayment(eq("ext-123"), any())).thenReturn(
             CancelResult("ext-123", ProviderPaymentStatus.CANCELED)
         )
 
         paymentService.voidPayment(bookingId)
 
         assertEquals(PaymentStatus.CANCELED, payment.status)
-        verify(providerPort).cancelPayment("ext-123")
+        verify(providerPort).cancelPayment(eq("ext-123"), any())
     }
 
     @Test
@@ -265,7 +265,7 @@ class PaymentFlowV2Batch2Test {
 
         paymentService.voidPayment(bookingId)
 
-        verify(providerPort, never()).cancelPayment(any())
+        verify(providerPort, never()).cancelPayment(any(), any())
     }
 
     // --- partialCapture ---
@@ -274,14 +274,14 @@ class PaymentFlowV2Batch2Test {
     fun `partialCapture captures specified amount`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment("ext-123", 20000)).thenReturn(
+        whenever(providerPort.capturePayment(eq("ext-123"), eq(20000), any())).thenReturn(
             CaptureResult("ext-123", ProviderPaymentStatus.SUCCEEDED)
         )
 
         paymentService.partialCapture(bookingId, 20000)
 
         assertEquals(PaymentStatus.CAPTURED, payment.status)
-        verify(providerPort).capturePayment("ext-123", 20000)
+        verify(providerPort).capturePayment(eq("ext-123"), eq(20000), any())
     }
 
     // --- resolveArrivalAction ---
@@ -412,26 +412,26 @@ class PaymentFlowV2Batch2Test {
     fun `executePaymentAction dispatches CaptureFull`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment(eq("ext-123"), isNull())).thenReturn(
+        whenever(providerPort.capturePayment(eq("ext-123"), isNull(), any())).thenReturn(
             CaptureResult("ext-123", ProviderPaymentStatus.SUCCEEDED)
         )
 
         paymentService.executePaymentAction(bookingId, PaymentAction.CaptureFull)
 
-        verify(providerPort).capturePayment("ext-123", null)
+        verify(providerPort).capturePayment(eq("ext-123"), isNull(), any())
     }
 
     @Test
     fun `executePaymentAction dispatches VoidAuth`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.cancelPayment("ext-123")).thenReturn(
+        whenever(providerPort.cancelPayment(eq("ext-123"), any())).thenReturn(
             CancelResult("ext-123", ProviderPaymentStatus.CANCELED)
         )
 
         paymentService.executePaymentAction(bookingId, PaymentAction.VoidAuth)
 
-        verify(providerPort).cancelPayment("ext-123")
+        verify(providerPort).cancelPayment(eq("ext-123"), any())
     }
 
     @Test
@@ -447,7 +447,7 @@ class PaymentFlowV2Batch2Test {
     fun `capturePayment increments counter`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment(eq("ext-123"), isNull())).thenReturn(
+        whenever(providerPort.capturePayment(eq("ext-123"), isNull(), any())).thenReturn(
             CaptureResult("ext-123", ProviderPaymentStatus.SUCCEEDED)
         )
 
@@ -460,7 +460,7 @@ class PaymentFlowV2Batch2Test {
     fun `voidPayment increments counter`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.cancelPayment("ext-123")).thenReturn(
+        whenever(providerPort.cancelPayment(eq("ext-123"), any())).thenReturn(
             CancelResult("ext-123", ProviderPaymentStatus.CANCELED)
         )
 
@@ -473,7 +473,7 @@ class PaymentFlowV2Batch2Test {
     fun `partialCapture increments counter`() {
         val payment = testPayment()
         whenever(paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT)).thenReturn(payment)
-        whenever(providerPort.capturePayment("ext-123", 20000)).thenReturn(
+        whenever(providerPort.capturePayment(eq("ext-123"), eq(20000), any())).thenReturn(
             CaptureResult("ext-123", ProviderPaymentStatus.SUCCEEDED)
         )
 

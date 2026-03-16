@@ -369,10 +369,15 @@ class PaymentService(
             )
         )
 
-        val status = if (resp.status == ProviderPaymentStatus.SUCCEEDED) PaymentStatus.CAPTURED else PaymentStatus.PENDING
+        val status = when (resp.status) {
+            ProviderPaymentStatus.SUCCEEDED -> PaymentStatus.CAPTURED
+            ProviderPaymentStatus.WAITING_FOR_CAPTURE -> PaymentStatus.AUTHORIZED
+            else -> PaymentStatus.PENDING
+        }
         payment.externalId = resp.externalId
         payment.confirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
         payment.status = status
+        payment.holdExpiresAt = resp.expiresAt ?: payment.holdExpiresAt
         payment.updatedAt = Instant.now()
         if (status == PaymentStatus.CAPTURED) calculateAndSaveFee(payment)
         paymentRepository.save(payment)
@@ -385,6 +390,7 @@ class PaymentService(
         val payment = paymentRepository.findByExternalId(externalId) ?: return
         if (payment.status == PaymentStatus.CAPTURED) return  // idempotent
         payment.status = PaymentStatus.CAPTURED
+        payment.capturedAmountKopecks = payment.amountKopecks
         payment.updatedAt = Instant.now()
         calculateAndSaveFee(payment)
         paymentRepository.save(payment)
@@ -426,11 +432,12 @@ class PaymentService(
             if (payment.status != PaymentStatus.CAPTURED) return@execute null
 
             // Invariant: prevent over-refund — count only SUCCEEDED refunds (not PENDING/FAILED)
+            val effectiveCaptured = payment.capturedAmountKopecks ?: payment.amountKopecks
             val existingRefundTotal = refundRepository.sumSucceededAmountKopecksByPaymentId(payment.id!!)
-            if (existingRefundTotal >= payment.amountKopecks) {
+            if (existingRefundTotal >= effectiveCaptured) {
                 log.warn(
-                    "Refund already fully processed for payment {} (existing={} kopecks, payment={} kopecks), skipping",
-                    payment.id, existingRefundTotal, payment.amountKopecks
+                    "Refund already fully processed for payment {} (existing={} kopecks, captured={} kopecks), skipping",
+                    payment.id, existingRefundTotal, effectiveCaptured
                 )
                 return@execute null
             }
@@ -439,7 +446,7 @@ class PaymentService(
             val refund = refundRepository.save(
                 Refund(
                     payment = payment,
-                    amountKopecks = payment.amountKopecks,
+                    amountKopecks = effectiveCaptured,
                     providerRefundId = null,
                     idempotencyKey = idempotencyKey,
                     status = "PENDING",
@@ -453,12 +460,13 @@ class PaymentService(
 
         // Provider call outside any transaction
         if (ctx.payment.externalId != null) {
+            val refundAmount = ctx.payment.capturedAmountKopecks ?: ctx.payment.amountKopecks
             val refundResp = try {
                 providerPort.refundPayment(
                     RefundRequest(
                         idempotencyKey = ctx.refund.idempotencyKey,
                         externalId = ctx.payment.externalId!!,
-                        amountKopecks = ctx.payment.amountKopecks,
+                        amountKopecks = refundAmount,
                     )
                 )
             } catch (e: Exception) {
@@ -657,7 +665,7 @@ class PaymentService(
         val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(
             masterId, PaymentStatus.CAPTURED, from, to,
         )
-        val totalKopecks = payments.sumOf { it.amountKopecks.toLong() }
+        val totalKopecks = payments.sumOf { (it.capturedAmountKopecks ?: it.amountKopecks).toLong() }
         val feeKopecks = payments.sumOf { it.platformFeeKopecks.toLong() }
         val payoutKopecks = payments.sumOf { it.masterPayoutKopecks.toLong() }
         return EarningsDto(
@@ -679,13 +687,19 @@ class PaymentService(
             if (p.status == PaymentStatus.CAPTURED) return@execute null  // idempotent
             if (p.status != PaymentStatus.AUTHORIZED)
                 throw BusinessRuleException("Cannot capture payment in status ${p.status}")
+            // Generate persistent idempotency key if not already set
+            if (p.captureIdempotencyKey == null) {
+                p.captureIdempotencyKey = UUID.randomUUID()
+                paymentRepository.save(p)
+            }
             p
         } ?: return
 
         try {
-            val result = providerPort.capturePayment(payment.externalId!!, amountKopecks)
+            val result = providerPort.capturePayment(payment.externalId!!, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
+                payment.capturedAmountKopecks = amountKopecks ?: payment.amountKopecks
                 payment.holdExpiresAt = null
                 payment.updatedAt = Instant.now()
                 calculateAndSaveFee(payment)
@@ -706,11 +720,16 @@ class PaymentService(
             if (p.status == PaymentStatus.CANCELED) return@execute null  // idempotent
             if (p.status != PaymentStatus.AUTHORIZED)
                 throw BusinessRuleException("Cannot void payment in status ${p.status}")
+            // Generate persistent idempotency key if not already set
+            if (p.cancelIdempotencyKey == null) {
+                p.cancelIdempotencyKey = UUID.randomUUID()
+                paymentRepository.save(p)
+            }
             p
         } ?: return
 
         try {
-            providerPort.cancelPayment(payment.externalId!!)
+            providerPort.cancelPayment(payment.externalId!!, payment.cancelIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CANCELED
                 payment.holdExpiresAt = null
@@ -732,13 +751,19 @@ class PaymentService(
             if (p.status == PaymentStatus.CAPTURED) return@execute null
             if (p.status != PaymentStatus.AUTHORIZED)
                 throw BusinessRuleException("Cannot partial capture payment in status ${p.status}")
+            // Generate persistent idempotency key if not already set
+            if (p.captureIdempotencyKey == null) {
+                p.captureIdempotencyKey = UUID.randomUUID()
+                paymentRepository.save(p)
+            }
             p
         } ?: return
 
         try {
-            providerPort.capturePayment(payment.externalId!!, amountKopecks)
+            providerPort.capturePayment(payment.externalId!!, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
+                payment.capturedAmountKopecks = amountKopecks
                 payment.holdExpiresAt = null
                 payment.updatedAt = Instant.now()
                 // Fee is calculated on the actually captured (partial) amount
@@ -761,8 +786,9 @@ class PaymentService(
             if (payment.status != PaymentStatus.CAPTURED) return@execute null
 
             val existingRefundTotal = refundRepository.sumSucceededAmountKopecksByPaymentId(payment.id!!)
-            if (existingRefundTotal >= amountKopecks) {
-                log.warn("Refund already covers requested amount for payment {} (existing={}, requested={})", payment.id, existingRefundTotal, amountKopecks)
+            val effectiveCaptured = payment.capturedAmountKopecks ?: payment.amountKopecks
+            if (existingRefundTotal + amountKopecks > effectiveCaptured) {
+                log.warn("Over-refund prevented for payment {} (existing={}, requested={}, captured={})", payment.id, existingRefundTotal, amountKopecks, effectiveCaptured)
                 return@execute null
             }
 
@@ -829,6 +855,7 @@ class PaymentService(
                 ProviderPaymentStatus.SUCCEEDED -> {
                     txNew.execute {
                         payment.status = PaymentStatus.CAPTURED
+                        payment.capturedAmountKopecks = payment.capturedAmountKopecks ?: payment.amountKopecks
                         payment.holdExpiresAt = null
                         payment.updatedAt = Instant.now()
                         calculateAndSaveFee(payment)

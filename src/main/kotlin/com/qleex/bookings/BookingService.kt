@@ -420,7 +420,9 @@ class BookingService(
         bookingRepository.save(booking)
 
         if (!isLate) {
-            paymentService.refundDeposit(booking.id!!)
+            // Resolve the correct payment action (void for AUTHORIZED, refund for CAPTURED)
+            val cancelAction = paymentService.resolvePaymentAction(booking, CancelledBy.CLIENT, false)
+            paymentService.executePaymentAction(booking.id!!, cancelAction)
         }
 
         // Validate new slot (old booking is now CANCELLED — won't conflict)
@@ -438,6 +440,9 @@ class BookingService(
                 startsAt = dto.startsAt,
                 endsAt = endsAt,
                 status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                paymentMode = booking.paymentMode,
+                servicePriceSnapshotKopecks = service.priceKopecks,
+                depositPercentSnapshot = paymentFlowProperties.depositPercent,
             )
         )
 

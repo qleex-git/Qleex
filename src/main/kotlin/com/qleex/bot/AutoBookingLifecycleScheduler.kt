@@ -61,6 +61,15 @@ class AutoBookingLifecycleScheduler(
             booking.status = BookingStatus.NO_SHOW
             booking.updatedAt = now
             bookingRepository.save(booking)
+
+            // Resolve payment action (capture deposit for hold, retain for immediate)
+            try {
+                val action = paymentService.resolveNoShowAction(booking)
+                paymentService.executePaymentAction(booking.id!!, action)
+            } catch (e: Exception) {
+                log.warn("Payment action failed for auto-no-show booking {}: {}", booking.id, e.message)
+            }
+
             outboxService.publish(DomainEvent.AutoNoShow(booking.id!!, booking.toNotificationData()))
             meterRegistry.counter("bookings.auto_no_show").increment()
         }

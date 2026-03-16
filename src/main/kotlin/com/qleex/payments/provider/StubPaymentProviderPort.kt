@@ -21,10 +21,10 @@ class StubPaymentProviderPort : PaymentProviderPort {
         )
     }
 
-    override fun capturePayment(externalId: String, amountKopecks: Int?): CaptureResult =
+    override fun capturePayment(externalId: String, amountKopecks: Int?, idempotencyKey: String?): CaptureResult =
         CaptureResult(externalId = externalId, status = ProviderPaymentStatus.SUCCEEDED)
 
-    override fun cancelPayment(externalId: String): CancelResult =
+    override fun cancelPayment(externalId: String, idempotencyKey: String?): CancelResult =
         CancelResult(externalId = externalId, status = ProviderPaymentStatus.CANCELED)
 
     override fun refundPayment(request: RefundRequest): RefundResponse =
