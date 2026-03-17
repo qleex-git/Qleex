@@ -6,6 +6,7 @@ import com.qleex.payments.enums.ConsentSource
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
+import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
@@ -30,6 +31,8 @@ class WebhookProcessor(
     private val deviceTrustService: DeviceTrustService,
     private val cardBindingIntentRepository: CardBindingIntentRepository,
     private val reconfirmationIntentRepository: PaymentReconfirmationIntentRepository,
+    private val tBankNormalizer: TBankNotificationNormalizer,
+    private val tBankProperties: TBankProperties,
     @Value("\${app.payments.yookassa.shop-id:}") private val expectedAccountId: String = "",
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -46,10 +49,13 @@ class WebhookProcessor(
 
             events.forEach { event ->
                 try {
-                    processEvent(event)
+                    when (event.source) {
+                        "TBANK" -> processTBankEvent(event)
+                        else -> processYooKassaEvent(event)
+                    }
                     event.processedAt = Instant.now()
                     event.error = null
-                    meterRegistry.counter("webhook.processed").increment()
+                    meterRegistry.counter("webhook.processed", "source", event.source).increment()
                 } catch (e: PermanentWebhookException) {
                     // Security mismatch — will never fix itself; dead-letter immediately
                     event.processedAt = Instant.now()
@@ -88,7 +94,9 @@ class WebhookProcessor(
         }
     }
 
-    private fun processEvent(event: WebhookEvent) {
+    // ── YooKassa event processing (unchanged logic) ──
+
+    private fun processYooKassaEvent(event: WebhookEvent) {
         val externalId = event.externalId ?: run {
             log.debug("Webhook event {} has no externalId, skipping", event.id)
             return
@@ -175,17 +183,171 @@ class WebhookProcessor(
         }
     }
 
+    // ── T-Bank event processing (idempotent state machine) ──
+
+    private fun processTBankEvent(event: WebhookEvent) {
+        val externalId = event.externalId ?: run {
+            log.debug("T-Bank webhook event {} has no externalId, skipping", event.id)
+            return
+        }
+
+        val payment = paymentRepository.findByExternalId(externalId)
+        if (payment == null) {
+            log.warn("T-Bank webhook: payment not found for PaymentId {}", externalId)
+            return
+        }
+
+        // Parse raw status from the stored eventType
+        val rawStatus = event.eventType.removePrefix("tbank.").uppercase()
+
+        // Persist raw status for debugging
+        payment.providerRawStatus = rawStatus
+        // Parse errorCode from payload if available
+        runCatching {
+            val fields = com.qleex.payments.webhook.parsePayloadFields(event.payload)
+            payment.providerLastErrorCode = fields["ErrorCode"]?.toString()
+
+            // Extract RebillId / card info from notification for saved cards
+            val rebillId = fields["RebillId"]?.toString()
+            val cardId = (fields["CardId"] as? Number)?.toLong()
+            val pan = fields["Pan"]?.toString()
+            val expDate = fields["ExpDate"]?.toString()
+
+            handleTBankCardSaving(payment, rebillId, cardId, pan, expDate)
+        }
+
+        val currentStatus = payment.status
+
+        when (event.eventType) {
+            "tbank.authorized" -> {
+                when (currentStatus) {
+                    PaymentStatus.CREATING, PaymentStatus.PENDING -> {
+                        payment.status = PaymentStatus.AUTHORIZED
+                        payment.holdExpiresAt = payment.holdExpiresAt
+                            ?: Instant.now().plus(tBankProperties.holdDurationDays.toLong(), ChronoUnit.DAYS)
+                        payment.updatedAt = Instant.now()
+                        paymentRepository.save(payment)
+                        log.info("T-Bank: payment {} → AUTHORIZED (holdExpiresAt={})", externalId, payment.holdExpiresAt)
+                        meterRegistry.counter("payments.authorized").increment()
+                    }
+                    PaymentStatus.AUTHORIZED, PaymentStatus.CAPTURED, PaymentStatus.REFUNDED -> {
+                        // No-op: duplicate or out-of-order
+                        paymentRepository.save(payment) // persist raw status
+                        log.debug("T-Bank: AUTHORIZED no-op for payment {} (current={})", externalId, currentStatus)
+                    }
+                    else -> {
+                        paymentRepository.save(payment)
+                        log.debug("T-Bank: AUTHORIZED ignored for payment {} (current={})", externalId, currentStatus)
+                    }
+                }
+            }
+            "tbank.confirmed" -> {
+                when (currentStatus) {
+                    PaymentStatus.CREATING, PaymentStatus.PENDING -> {
+                        // One-stage payment: skip AUTHORIZED, go directly to CAPTURED
+                        paymentService.markDepositCaptured(externalId)
+                        payment.providerRawStatus = rawStatus
+                        paymentRepository.save(payment)
+                        log.info("T-Bank: payment {} → CAPTURED (one-stage, skip AUTHORIZED)", externalId)
+                        handleReconfirmationCompletion(payment)
+                    }
+                    PaymentStatus.AUTHORIZED -> {
+                        // Normal two-stage capture confirmation
+                        paymentService.markDepositCaptured(externalId)
+                        payment.providerRawStatus = rawStatus
+                        paymentRepository.save(payment)
+                        log.info("T-Bank: payment {} → CAPTURED (capture confirmation)", externalId)
+                        handleReconfirmationCompletion(payment)
+                    }
+                    PaymentStatus.CAPTURED, PaymentStatus.REFUNDED -> {
+                        // No-op: duplicate
+                        paymentRepository.save(payment)
+                        log.debug("T-Bank: CONFIRMED no-op for payment {} (already {})", externalId, currentStatus)
+                    }
+                    else -> {
+                        paymentRepository.save(payment)
+                        log.debug("T-Bank: CONFIRMED ignored for payment {} (current={})", externalId, currentStatus)
+                    }
+                }
+            }
+            "tbank.canceled" -> {
+                if (currentStatus !in listOf(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED)) {
+                    payment.status = PaymentStatus.CANCELED
+                    payment.updatedAt = Instant.now()
+                    paymentRepository.save(payment)
+                    log.info("T-Bank: payment {} → CANCELED (raw={})", externalId, rawStatus)
+
+                    // Handle reconfirmation failure
+                    payment.reconfirmationIntent?.let { intent ->
+                        if (intent.status == "PENDING") {
+                            intent.status = "FAILED"
+                            intent.updatedAt = Instant.now()
+                            reconfirmationIntentRepository.save(intent)
+                        }
+                    }
+                } else {
+                    paymentRepository.save(payment) // persist raw status
+                    log.debug("T-Bank: canceled no-op for payment {} (already {})", externalId, currentStatus)
+                }
+            }
+            "tbank.refunded" -> {
+                if (currentStatus !in listOf(PaymentStatus.REFUNDED)) {
+                    payment.status = PaymentStatus.REFUNDED
+                    payment.updatedAt = Instant.now()
+                    paymentRepository.save(payment)
+                    log.info("T-Bank: payment {} → REFUNDED", externalId)
+                } else {
+                    paymentRepository.save(payment)
+                }
+            }
+            "tbank.partial_refunded" -> {
+                // Payment still alive — keep as CAPTURED, persist raw status for reconciliation
+                paymentRepository.save(payment)
+                log.info("T-Bank: payment {} partial refund (raw={})", externalId, rawStatus)
+            }
+            else -> {
+                // Intermediate statuses (tbank.new, tbank.form_showed, etc.)
+                paymentRepository.save(payment) // persist raw status
+                log.debug("T-Bank: unhandled event type '{}' for payment {}", event.eventType, externalId)
+            }
+        }
+    }
+
+    /**
+     * Save RebillId from AUTHORIZED notification when Recurrent=Y was requested on parent payment.
+     */
+    private fun handleTBankCardSaving(
+        payment: com.qleex.payments.entity.Payment,
+        rebillId: String?,
+        cardId: Long?,
+        pan: String?,
+        expDate: String?,
+    ) {
+        if (rebillId == null || !payment.savePaymentMethodRequested) return
+        if (payment.status != PaymentStatus.CREATING && payment.status != PaymentStatus.PENDING) return
+
+        val userId = payment.booking.client.id ?: return
+
+        try {
+            savedPaymentMethodService.saveFromTBankNotification(
+                userId = userId,
+                user = payment.booking.client,
+                rebillId = rebillId,
+                cardId = cardId?.toString(),
+                pan = pan,
+                expDate = expDate,
+                deviceId = payment.deviceId,
+            )
+            log.info("T-Bank: saved payment method (RebillId) from AUTHORIZED notification for payment {}", payment.id)
+        } catch (e: Exception) {
+            log.warn("T-Bank: failed to save payment method from notification for payment {}: {}", payment.id, e.message)
+        }
+    }
+
     private fun handleSaveFromPayment(payment: com.qleex.payments.entity.Payment) {
         try {
             val details = providerPort.getPaymentDetails(payment.externalId!!)
-            // Parse payment_method info from provider response metadata
-            // The provider response includes payment_method.id and payment_method.saved
-            // We get this from getPaymentMethodDetails if paymentMethodId is available
-            // For now, use the response from getPaymentDetails which was already fetched
-            // Note: actual paymentMethodId comes from CreatePaymentResponse
             log.info("Save-from-payment: checking method for payment {}", payment.id)
-            // This will be populated by the provider in the response paymentMethodId field
-            // For webhook flow, we rely on the saved data on the payment entity
         } catch (e: Exception) {
             log.error("Failed to save payment method from payment {}: {}", payment.id, e.message)
         }
@@ -209,5 +371,19 @@ class WebhookProcessor(
         } catch (e: Exception) {
             log.warn("Failed to mark device trusted after reconfirmation: {}", e.message)
         }
+    }
+}
+
+/**
+ * Parse webhook payload JSON into a Map for field extraction.
+ * Package-level function used by WebhookProcessor.
+ */
+internal fun parsePayloadFields(payload: String): Map<String, Any?> {
+    return try {
+        @Suppress("UNCHECKED_CAST")
+        tools.jackson.databind.json.JsonMapper.builder().build()
+            .readValue(payload, Map::class.java) as Map<String, Any?>
+    } catch (e: Exception) {
+        emptyMap()
     }
 }

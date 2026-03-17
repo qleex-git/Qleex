@@ -169,6 +169,15 @@ app:
         - "77.75.156.35/32"
         - "77.75.154.128/25"
         - "2a02:5180::/32"
+    tbank:
+      terminal-key: ${TBANK_TERMINAL_KEY:}
+      password: ${TBANK_PASSWORD:}
+      return-url: ${TBANK_RETURN_URL:}
+      success-url: ${TBANK_SUCCESS_URL:}
+      fail-url: ${TBANK_FAIL_URL:}
+      notification-url: ${TBANK_NOTIFICATION_URL:}
+      hold-duration-days: ${TBANK_HOLD_DURATION_DAYS:7}
+      webhook-allowed-ips: ${TBANK_WEBHOOK_ALLOWED_IPS:}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   media:

@@ -64,6 +64,8 @@ class WebhookProcessorExtendedTest {
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
+            tBankNormalizer = TBankNotificationNormalizer(),
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
             expectedAccountId = "",
         )
     }

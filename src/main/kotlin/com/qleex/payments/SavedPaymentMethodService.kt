@@ -415,6 +415,58 @@ class SavedPaymentMethodService(
         return method
     }
 
+    /**
+     * Save payment method from T-Bank AUTHORIZED notification.
+     * Called when Recurrent=Y was set on parent payment and RebillId is returned.
+     *
+     * For T-Bank, the RebillId is the providerPaymentMethodId (used in Charge).
+     */
+    @Transactional
+    fun saveFromTBankNotification(
+        userId: UUID,
+        user: User,
+        rebillId: String,
+        cardId: String?,
+        pan: String?,
+        expDate: String?,
+        deviceId: String?,
+    ): SavedPaymentMethod {
+        // Check if already exists
+        savedPaymentMethodRepository.findByProviderPaymentMethodId(rebillId)?.let { existing ->
+            if (existing.status == SavedPaymentMethodStatus.ACTIVE) return existing
+        }
+
+        val method = savedPaymentMethodRepository.save(
+            SavedPaymentMethod(
+                user = user,
+                provider = resolveProvider(),
+                providerPaymentMethodId = rebillId,
+                paymentMethodType = PaymentMethodType.BANK_CARD,
+                status = SavedPaymentMethodStatus.ACTIVE,
+                usageType = UsageType.CIT_ONLY,
+                bindingSource = BindingSource.PAYMENT,
+                cardType = null,
+                cardLast4 = pan?.takeLast(4),
+                cardExpiryMonth = expDate?.take(2)?.toIntOrNull(),
+                cardExpiryYear = expDate?.drop(2)?.toIntOrNull()?.let { 2000 + it },
+                consentGivenAt = Instant.now(),
+                consentSource = ConsentSource.PROFILE_BIND,
+                activatedAt = Instant.now(),
+                deviceIdAtBinding = deviceId,
+            )
+        )
+
+        auditService.log(
+            action = "CARD_SAVED_FROM_TBANK_NOTIFICATION",
+            actorId = userId,
+            entityType = "SAVED_PAYMENT_METHOD",
+            entityId = method.id.toString(),
+            metadata = """{"rebillId":"$rebillId","last4":"${pan?.takeLast(4)}","source":"TBANK_NOTIFICATION"}""",
+        )
+
+        return method
+    }
+
     private fun resolveProvider(): PaymentProvider =
         runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
 }

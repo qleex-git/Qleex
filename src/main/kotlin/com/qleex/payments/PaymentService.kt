@@ -39,7 +39,7 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private val ALLOWED_PAYMENT_HOSTS = setOf("yookassa.ru", "yoomoney.ru")
+private val ALLOWED_PAYMENT_HOSTS = setOf("yookassa.ru", "yoomoney.ru", "securepay.tinkoff.ru", "rest-api-test.tinkoff.ru")
 
 data class InitiateDepositResult(
     val paymentId: UUID,

@@ -13,7 +13,27 @@ data class CreatePaymentRequest(
     val paymentMethodId: String? = null,
     val merchantCustomerId: String? = null,
     val capture: Boolean = true,
+    val operationContext: OperationContext? = null,
 )
+
+/**
+ * COF (Credential-on-File) operation context for T-Bank OperationInitiatorType.
+ * Other providers may ignore this field.
+ */
+enum class OperationContext {
+    /** Обычный платёж без сохранения карты → T-Bank "0" */
+    STANDARD,
+    /** Первый платёж + сохранение карты (CIT CC) → T-Bank "1" */
+    FIRST_CARD_SAVE,
+    /** Повторный платёж saved card, клиент инициировал (CIT COF) → T-Bank "2" */
+    RETURNING_CUSTOMER,
+    /** Автоплатёж подписки (MIT Recurring) → T-Bank "R" */
+    RECURRING,
+    /** Чаевые post-service (MIT Delayed) → T-Bank "D" */
+    DELAYED_CHARGE,
+    /** No-show штраф (MIT No-Show) → T-Bank "N" */
+    NO_SHOW,
+}
 
 data class CreatePaymentResponse(
     val externalId: String,

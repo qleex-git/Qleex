@@ -78,6 +78,15 @@ class Payment(
     @Column(name = "captured_amount_kopecks")
     var capturedAmountKopecks: Int? = null,
 
+    @Column(name = "provider_raw_status")
+    var providerRawStatus: String? = null,
+
+    @Column(name = "provider_last_error_code")
+    var providerLastErrorCode: String? = null,
+
+    @Column(name = "provider_payment_id")
+    var providerPaymentId: String? = null,
+
     @Column(name = "device_id")
     var deviceId: String? = null,
 

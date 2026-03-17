@@ -23,6 +23,21 @@ class Refund(
     @Column(nullable = false)
     var status: String = "PENDING",
 
+    @Column(name = "requested_amount_kopecks")
+    val requestedAmountKopecks: Int? = null,
+
+    @Column(name = "provider_operation_key")
+    val providerOperationKey: String? = null,
+
+    @Column(name = "provider_observed_status")
+    var providerObservedStatus: String? = null,
+
+    @Column(name = "attempt_no", nullable = false)
+    val attemptNo: Int = 1,
+
+    @Column(name = "resolved_at")
+    var resolvedAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

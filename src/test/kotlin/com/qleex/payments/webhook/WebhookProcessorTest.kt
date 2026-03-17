@@ -60,6 +60,8 @@ class WebhookProcessorTest {
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
+            tBankNormalizer = TBankNotificationNormalizer(),
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
             expectedAccountId = "",
         )
     }
@@ -67,6 +69,8 @@ class WebhookProcessorTest {
     private fun processorWithShopId(shopId: String) = WebhookProcessor(
         webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
         savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
+        tBankNormalizer = TBankNotificationNormalizer(),
+        tBankProperties = com.qleex.payments.provider.TBankProperties(),
         expectedAccountId = shopId,
     )
 

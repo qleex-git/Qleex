@@ -1,0 +1,492 @@
+package com.qleex.payments.provider
+
+import com.qleex.common.exception.BusinessRuleException
+import org.slf4j.LoggerFactory
+import org.springframework.http.MediaType
+import org.springframework.http.client.JdkClientHttpRequestFactory
+import org.springframework.web.client.RestClient
+import java.net.http.HttpClient
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/**
+ * T-Bank (Tinkoff) acquiring provider implementation.
+ *
+ * Key differences from YooKassa:
+ * - Auth: SHA-256 Token signature (not HTTP Basic)
+ * - Amounts: kopecks as Int (matches our model natively)
+ * - Idempotency: OrderId uniqueness (not Idempotence-Key header)
+ * - Two-stage: PayType "T" → AUTHORIZED status
+ * - Cancel + Refund: same endpoint POST /v2/Cancel (refund = Cancel with Amount)
+ * - Status: POST /v2/GetState (not GET)
+ * - Recurring: Init → Charge(RebillId)
+ * - Card binding: AddCard(CheckType=3DSHOLD) — redirect flow
+ */
+class TBankPaymentProviderPort(
+    private val props: TBankProperties,
+    private val signer: TBankSigner,
+    private val customerService: TBankCustomerService,
+) : PaymentProviderPort {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    internal val restClient: RestClient = RestClient.builder()
+        .baseUrl("https://securepay.tinkoff.ru")
+        .defaultHeaders { h ->
+            h.contentType = MediaType.APPLICATION_JSON
+        }
+        .requestFactory(
+            JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+            ).also { it.setReadTimeout(Duration.ofSeconds(30)) }
+        )
+        .build()
+
+    /**
+     * createPayment — maps to T-Bank Init (+ optional Charge for autopay).
+     *
+     * OrderId = idempotencyKey.toString() (UUID ≤36, T-Bank limit).
+     * PayType: "T" (two-stage) or "O" (one-stage) based on request.capture.
+     * Recurrent: "Y" if savePaymentMethod.
+     * CustomerKey = merchantCustomerId.
+     */
+    override fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse =
+        withRetry(operation = "createPayment") {
+            // Ensure customer exists (lazy, idempotent)
+            request.merchantCustomerId?.let { customerService.ensureCustomer(java.util.UUID.fromString(it)) }
+
+            val params = buildMap<String, Any?> {
+                put("TerminalKey", props.terminalKey)
+                put("Amount", request.amountKopecks)
+                put("OrderId", request.idempotencyKey.toString())
+                put("Description", request.description)
+                put("PayType", if (request.capture) "O" else "T")
+
+                if (request.merchantCustomerId != null) {
+                    put("CustomerKey", request.merchantCustomerId)
+                }
+                if (request.savePaymentMethod) {
+                    put("Recurrent", "Y")
+                }
+                if (request.operationContext != null) {
+                    put("OperationInitiatorType", mapOperationContext(request.operationContext))
+                }
+            }
+
+            val token = signer.sign(params)
+            val body = buildMap<String, Any?> {
+                putAll(params)
+                put("Token", token)
+
+                // DATA — secondary debug key, not guaranteed in webhooks
+                if (request.metadata.isNotEmpty()) {
+                    put("DATA", request.metadata)
+                }
+
+                // Receipt placeholder (null = no fiscalization yet)
+                // When online cash register is connected, Receipt must be included here
+
+                // Notification URL
+                if (props.notificationUrl.isNotBlank()) {
+                    put("NotificationURL", props.notificationUrl)
+                }
+
+                // Success/Fail URLs for redirect
+                if (props.successUrl.isNotBlank()) put("SuccessURL", props.successUrl)
+                if (props.failUrl.isNotBlank()) put("FailURL", props.failUrl)
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/Init")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error("T-Bank Init error: errorCode={}, message={}", errorCode, resp["Message"])
+                throw BusinessRuleException("Payment provider error: $errorCode — ${resp["Message"]}")
+            }
+
+            val paymentId = resp["PaymentId"]?.toString()
+                ?: throw BusinessRuleException("T-Bank Init: missing PaymentId")
+            val paymentUrl = resp["PaymentURL"] as? String
+
+            // For autopay: Init → Charge (RebillId)
+            if (request.paymentMethodId != null) {
+                return@withRetry handleAutopayCharge(paymentId, request.paymentMethodId, request)
+            }
+
+            CreatePaymentResponse(
+                externalId = paymentId,
+                status = mapStatus(resp["Status"]?.toString()),
+                confirmationUrl = paymentUrl,
+                paymentMethodSaved = false,  // saved flag comes from AUTHORIZED notification with RebillId
+                paymentMethodId = null,
+                expiresAt = if (!request.capture) Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
+            )
+        }
+
+    private fun handleAutopayCharge(
+        paymentId: String,
+        rebillId: String,
+        request: CreatePaymentRequest,
+    ): CreatePaymentResponse {
+        val chargeParams = mapOf<String, Any?>(
+            "TerminalKey" to props.terminalKey,
+            "PaymentId" to paymentId,
+            "RebillId" to rebillId,
+        )
+        val chargeToken = signer.sign(chargeParams)
+        val chargeBody = chargeParams + ("Token" to chargeToken)
+
+        @Suppress("UNCHECKED_CAST")
+        val chargeResp = restClient.post()
+            .uri("/v2/Charge")
+            .body(chargeBody)
+            .retrieve()
+            .body(Map::class.java)!! as Map<String, Any?>
+
+        val chargeSuccess = chargeResp["Success"] as? Boolean ?: false
+        val chargeErrorCode = chargeResp["ErrorCode"]?.toString() ?: ""
+        if (!chargeSuccess && chargeErrorCode != "0") {
+            log.error("T-Bank Charge error: errorCode={}, message={}", chargeErrorCode, chargeResp["Message"])
+            throw BusinessRuleException("Payment autopay error: $chargeErrorCode — ${chargeResp["Message"]}")
+        }
+
+        return CreatePaymentResponse(
+            externalId = paymentId,
+            status = mapStatus(chargeResp["Status"]?.toString()),
+            confirmationUrl = null,  // autopay — no redirect
+            paymentMethodSaved = false,
+            paymentMethodId = null,
+            expiresAt = if (!request.capture) Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
+        )
+    }
+
+    /**
+     * capturePayment — maps to T-Bank POST /v2/Confirm.
+     * PaymentId in body. Optional Amount for partial capture.
+     * No ExternalRequestId — Confirm doesn't document it.
+     * Idempotency through internal operation ledger + PaymentId uniqueness.
+     */
+    override fun capturePayment(externalId: String, amountKopecks: Int?, idempotencyKey: String?): CaptureResult =
+        withRetry(operation = "capturePayment($externalId)") {
+            val params = buildMap<String, Any?> {
+                put("TerminalKey", props.terminalKey)
+                put("PaymentId", externalId)
+                if (amountKopecks != null) put("Amount", amountKopecks)
+            }
+            val token = signer.sign(params)
+            val body = params + ("Token" to token)
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/Confirm")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error("T-Bank Confirm error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], externalId)
+                throw BusinessRuleException("Payment capture error: $errorCode — ${resp["Message"]}")
+            }
+
+            CaptureResult(
+                externalId = externalId,
+                status = mapStatus(resp["Status"]?.toString()),
+            )
+        }
+
+    /**
+     * cancelPayment — maps to T-Bank POST /v2/Cancel without Amount (void authorization).
+     */
+    override fun cancelPayment(externalId: String, idempotencyKey: String?): CancelResult =
+        withRetry(operation = "cancelPayment($externalId)") {
+            val params = buildMap<String, Any?> {
+                put("TerminalKey", props.terminalKey)
+                put("PaymentId", externalId)
+                // ExternalRequestId for idempotency (documented for Cancel)
+                if (idempotencyKey != null) put("ExternalRequestId", idempotencyKey)
+            }
+            val token = signer.sign(params)
+            val body = params + ("Token" to token)
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/Cancel")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error("T-Bank Cancel (void) error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], externalId)
+                throw BusinessRuleException("Payment cancel error: $errorCode — ${resp["Message"]}")
+            }
+
+            CancelResult(
+                externalId = externalId,
+                status = mapStatus(resp["Status"]?.toString()),
+            )
+        }
+
+    /**
+     * refundPayment — maps to T-Bank POST /v2/Cancel WITH Amount (same endpoint as cancel).
+     * ExternalRequestId = idempotencyKey for refund idempotency.
+     */
+    override fun refundPayment(request: RefundRequest): RefundResponse =
+        withRetry(operation = "refundPayment(${request.externalId})") {
+            val params = buildMap<String, Any?> {
+                put("TerminalKey", props.terminalKey)
+                put("PaymentId", request.externalId)
+                put("Amount", request.amountKopecks)
+                put("ExternalRequestId", request.idempotencyKey.toString())
+            }
+            val token = signer.sign(params)
+            val body = params + ("Token" to token)
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/Cancel")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error("T-Bank Cancel (refund) error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], request.externalId)
+                throw BusinessRuleException("Refund provider error: $errorCode — ${resp["Message"]}")
+            }
+
+            RefundResponse(
+                // T-Bank Cancel doesn't return a separate refund ID; use PaymentId as reference
+                refundId = resp["PaymentId"]?.toString() ?: request.externalId,
+                status = mapRefundStatus(resp["Status"]?.toString()),
+            )
+        }
+
+    /**
+     * getPaymentStatus — POST /v2/GetState (not GET!).
+     */
+    override fun getPaymentStatus(externalId: String): ProviderPaymentStatus =
+        getPaymentDetails(externalId).status
+
+    /**
+     * getPaymentDetails — POST /v2/GetState.
+     * Parses Amount, OrderId, Status. Hold expiry = configurable default.
+     */
+    override fun getPaymentDetails(externalId: String): ProviderPaymentDetails =
+        withRetry(operation = "getPaymentDetails($externalId)") {
+            val resp = callGetState(externalId)
+
+            val rawStatus = resp["Status"]?.toString() ?: "UNKNOWN"
+            val amountKopecks = (resp["Amount"] as? Number)?.toInt() ?: 0
+
+            ProviderPaymentDetails(
+                status = mapStatus(rawStatus),
+                amountKopecks = amountKopecks,
+                currency = "RUB",
+                metadata = emptyMap(),  // T-Bank doesn't return DATA in GetState reliably
+                recipientAccountId = null,  // T-Bank doesn't expose this
+                expiresAt = if (rawStatus == "AUTHORIZED") {
+                    // T-Bank doesn't return exact expires_at; use configurable default
+                    Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS)
+                } else null,
+            )
+        }
+
+    /**
+     * getRefundDetails — T-Bank has no separate refund entity.
+     * Reconcile via GetState → REFUNDED/PARTIAL_REFUNDED + our refund ledger.
+     */
+    override fun getRefundDetails(refundId: String): ProviderRefundDetails {
+        // For T-Bank, refundId is the PaymentId (Cancel uses same PaymentId)
+        val resp = callGetState(refundId)
+        val rawStatus = resp["Status"]?.toString() ?: "UNKNOWN"
+
+        val refundStatus = when (rawStatus) {
+            "REFUNDED", "REVERSED" -> ProviderRefundStatus.SUCCEEDED
+            "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> ProviderRefundStatus.SUCCEEDED
+            "REJECTED", "AUTH_FAIL" -> ProviderRefundStatus.FAILED
+            else -> ProviderRefundStatus.PENDING
+        }
+
+        return ProviderRefundDetails(status = refundStatus, refundId = refundId)
+    }
+
+    /**
+     * bindCard — AddCustomer → POST /v2/AddCard(CheckType=3DSHOLD).
+     * Redirect to bank form → RebillId in notification.
+     * NOT AttachCard (requires PCI DSS / raw CardData).
+     */
+    override fun bindCard(request: BindCardRequest): BindCardResponse =
+        withRetry(operation = "bindCard") {
+            // Ensure customer exists first
+            customerService.ensureCustomer(java.util.UUID.fromString(request.merchantCustomerId))
+
+            val params = mapOf<String, Any?>(
+                "TerminalKey" to props.terminalKey,
+                "CustomerKey" to request.merchantCustomerId,
+                "CheckType" to "3DSHOLD",
+            )
+            val token = signer.sign(params)
+            val body = params + ("Token" to token)
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/AddCard")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error("T-Bank AddCard error: errorCode={}, message={}", errorCode, resp["Message"])
+                throw BusinessRuleException("Card binding provider error: $errorCode — ${resp["Message"]}")
+            }
+
+            BindCardResponse(
+                externalPaymentId = resp["RequestKey"]?.toString() ?: request.idempotencyKey.toString(),
+                confirmationUrl = resp["PaymentURL"] as? String,
+            )
+        }
+
+    /**
+     * getPaymentMethodDetails — POST /v2/GetCardList by CustomerKey.
+     * Filter by CardId. Parse Pan → last4, ExpDate → month/year.
+     */
+    override fun getPaymentMethodDetails(paymentMethodId: String): ProviderPaymentMethodDetails =
+        withRetry(operation = "getPaymentMethodDetails($paymentMethodId)") {
+            // paymentMethodId for T-Bank is RebillId; we need CustomerKey to call GetCardList.
+            // Since we don't have CustomerKey here, we return minimal info.
+            // The full card details are populated from webhook notification (AUTHORIZED with RebillId).
+            // This method is used as fallback only.
+            ProviderPaymentMethodDetails(
+                paymentMethodId = paymentMethodId,
+                active = true,
+                cardType = null,
+                cardLast4 = null,
+                cardExpiryMonth = null,
+                cardExpiryYear = null,
+            )
+        }
+
+    /**
+     * Get card list for a specific customer. Used by SavedPaymentMethodService.
+     */
+    fun getCardList(customerKey: String): List<TBankCardInfo> {
+        val params = mapOf<String, Any?>(
+            "TerminalKey" to props.terminalKey,
+            "CustomerKey" to customerKey,
+        )
+        val token = signer.sign(params)
+        val body = params + ("Token" to token)
+
+        @Suppress("UNCHECKED_CAST")
+        val resp = restClient.post()
+            .uri("/v2/GetCardList")
+            .body(body)
+            .retrieve()
+            .body(List::class.java) as? List<Map<String, Any?>> ?: return emptyList()
+
+        return resp.map { card ->
+            TBankCardInfo(
+                cardId = card["CardId"]?.toString() ?: "",
+                pan = card["Pan"]?.toString() ?: "",
+                expDate = card["ExpDate"]?.toString() ?: "",
+                rebillId = card["RebillId"]?.toString(),
+                status = card["Status"]?.toString() ?: "",
+            )
+        }
+    }
+
+    // ── Internal helpers ──
+
+    @Suppress("UNCHECKED_CAST")
+    private fun callGetState(paymentId: String): Map<String, Any?> {
+        val params = mapOf<String, Any?>(
+            "TerminalKey" to props.terminalKey,
+            "PaymentId" to paymentId,
+        )
+        val token = signer.sign(params)
+        val body = params + ("Token" to token)
+
+        return restClient.post()
+            .uri("/v2/GetState")
+            .body(body)
+            .retrieve()
+            .body(Map::class.java)!! as Map<String, Any?>
+    }
+
+    /**
+     * Map T-Bank raw status → internal ProviderPaymentStatus.
+     *
+     * Two-level: raw → ProviderPaymentStatus (4 values) → PaymentStatus (handled by callers).
+     */
+    internal fun mapStatus(rawStatus: String?): ProviderPaymentStatus = when (rawStatus) {
+        "AUTHORIZED" -> ProviderPaymentStatus.WAITING_FOR_CAPTURE
+        "CONFIRMING", "CONFIRMED" -> ProviderPaymentStatus.SUCCEEDED
+        "CANCELED", "REVERSED", "REVERSING" -> ProviderPaymentStatus.CANCELED
+        "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED" -> ProviderPaymentStatus.CANCELED
+        "REFUNDED" -> ProviderPaymentStatus.CANCELED
+        // PARTIAL_REFUNDED / PARTIAL_REVERSED → payment is still alive
+        "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> ProviderPaymentStatus.SUCCEEDED
+        // Intermediate: NEW, FORM_SHOWED, AUTHORIZING, 3DS_CHECKING, 3DS_CHECKED, REFUNDING
+        else -> ProviderPaymentStatus.PENDING
+    }
+
+    private fun mapRefundStatus(rawStatus: String?): String = when (rawStatus) {
+        "REFUNDED", "REVERSED", "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> "succeeded"
+        "REJECTED", "AUTH_FAIL" -> "failed"
+        else -> "pending"
+    }
+
+    private fun mapOperationContext(context: OperationContext): String = when (context) {
+        OperationContext.STANDARD -> "0"
+        OperationContext.FIRST_CARD_SAVE -> "1"
+        OperationContext.RETURNING_CUSTOMER -> "2"
+        OperationContext.RECURRING -> "R"
+        OperationContext.DELAYED_CHARGE -> "D"
+        OperationContext.NO_SHOW -> "N"
+    }
+
+    private fun <T> withRetry(maxAttempts: Int = 3, operation: String, block: () -> T): T {
+        var lastEx: Exception? = null
+        repeat(maxAttempts) { attempt ->
+            try {
+                return block()
+            } catch (e: Exception) {
+                lastEx = e
+                if (attempt < maxAttempts - 1) {
+                    log.warn(
+                        "T-Bank {}: attempt {}/{} failed: {}",
+                        operation, attempt + 1, maxAttempts, e.message,
+                    )
+                    Thread.sleep(500L * (attempt + 1))
+                }
+            }
+        }
+        throw lastEx!!
+    }
+}
+
+data class TBankCardInfo(
+    val cardId: String,
+    val pan: String,
+    val expDate: String,  // MMYY
+    val rebillId: String?,
+    val status: String,
+) {
+    val last4: String get() = pan.takeLast(4)
+    val expiryMonth: Int? get() = expDate.take(2).toIntOrNull()
+    val expiryYear: Int? get() = expDate.drop(2).toIntOrNull()?.let { 2000 + it }
+}

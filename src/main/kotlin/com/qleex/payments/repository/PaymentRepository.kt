@@ -29,6 +29,8 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     fun findByExternalId(externalId: String): Payment?
 
+    fun findByIdempotencyKey(idempotencyKey: UUID?): Payment?
+
     @Query("SELECT p FROM Payment p WHERE p.booking.master.id = :masterId AND p.status = :status AND p.updatedAt >= :from AND p.updatedAt < :to")
     fun findByMasterIdAndStatusAndPeriod(masterId: UUID, status: PaymentStatus, from: Instant, to: Instant): List<Payment>
 

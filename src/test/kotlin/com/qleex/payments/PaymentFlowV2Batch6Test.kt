@@ -114,7 +114,9 @@ class PaymentFlowV2Batch6Test {
             deviceTrustService,
             cardBindingIntentRepository,
             reconfirmationIntentRepository,
-            "shop-123",
+            tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(),
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            expectedAccountId = "shop-123",
         )
     }
 
