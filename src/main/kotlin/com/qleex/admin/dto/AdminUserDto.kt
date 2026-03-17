@@ -5,6 +5,8 @@ import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -54,6 +56,30 @@ data class StatsDto(
     val pendingBookings: Long,
 )
 
-data class ChangeRoleDto(val role: Role)
-data class ChangeStatusDto(val status: UserStatus)
-data class ChangePlatformFeeDto(val platformFeePercent: BigDecimal)
+data class ChangeRoleDto(
+    val role: Role,
+    @field:NotBlank(message = "Reason is required")
+    @field:Size(max = 500)
+    val reason: String,
+)
+
+data class ChangeStatusDto(
+    val status: UserStatus,
+    @field:NotBlank(message = "Reason is required")
+    @field:Size(max = 500)
+    val reason: String,
+)
+
+data class ChangePlatformFeeDto(
+    val platformFeePercent: BigDecimal,
+    @field:NotBlank(message = "Reason is required")
+    @field:Size(max = 500)
+    val reason: String,
+)
+
+data class ModeratePortfolioDto(
+    val status: com.qleex.masters.enums.ModerationStatus,
+    @field:NotBlank(message = "Reason is required")
+    @field:Size(max = 500)
+    val reason: String,
+)

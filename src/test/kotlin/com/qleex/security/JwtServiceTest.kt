@@ -17,7 +17,7 @@ class JwtServiceTest {
 
     @BeforeEach
     fun setUp() {
-        jwtService = JwtService(secret, accessTokenExpiration)
+        jwtService = JwtService(secret, accessTokenExpiration, 300_000L)
     }
 
     @Test
@@ -55,7 +55,7 @@ class JwtServiceTest {
 
     @Test
     fun `isTokenValid returns false for expired token`() {
-        val shortLivedService = JwtService(secret, -1000L) // already expired
+        val shortLivedService = JwtService(secret, -1000L, -1000L) // already expired
         val user = testUser()
         val token = shortLivedService.generateAccessToken(user)
 

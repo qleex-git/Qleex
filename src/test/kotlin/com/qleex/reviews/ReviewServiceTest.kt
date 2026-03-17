@@ -264,7 +264,7 @@ class ReviewServiceTest {
 
         verify(auditService).log(
             eq("REVIEW_REPLY_CREATED"), eq(masterUserId), eq("REVIEW"), eq(reviewId.toString()),
-            any(), isNull(), isNull(),
+            any(), isNull(), isNull(), isNull(), isNull(),
         )
     }
 

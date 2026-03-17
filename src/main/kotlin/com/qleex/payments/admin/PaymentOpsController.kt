@@ -1,37 +1,49 @@
 package com.qleex.payments.admin
 
+import com.qleex.audit.AdminAuditService
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.PaymentService
+import com.qleex.payments.admin.dto.ForcePaymentActionDto
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.LegacyProviderResolver
 import com.qleex.payments.repository.PaymentRepository
+import com.qleex.users.entity.User
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
 import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-/**
- * Admin-only endpoints for payment operations.
- * Manual GetState, force Confirm/Cancel, stuck payment report.
- */
 @RestController
 @RequestMapping("/api/v1/admin/payments")
 class PaymentOpsController(
     private val paymentRepository: PaymentRepository,
     private val paymentService: PaymentService,
     private val legacyProviderResolver: LegacyProviderResolver,
+    private val adminAuditService: AdminAuditService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /**
-     * Get raw provider state for a payment.
-     */
     @GetMapping("/{id}/provider-state")
-    fun getProviderState(@PathVariable id: UUID): ResponseEntity<ApiResponse<Map<String, Any?>>> {
+    @PreAuthorize("hasAuthority('PERM_VIEW_PAYMENTS')")
+    fun getProviderState(
+        @PathVariable id: UUID,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Map<String, Any?>>> {
         val payment = paymentRepository.findById(id).orElseThrow { NotFoundException("Payment not found") }
+
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_PAYMENT_PROVIDER_STATE", actor = actor, request = request,
+            entityType = "PAYMENT", entityId = id.toString(),
+        )
+
         val externalId = payment.externalId ?: return ResponseEntity.ok(
             ApiResponse.success(mapOf("status" to "NO_EXTERNAL_ID", "localStatus" to payment.status.name))
         )
@@ -52,50 +64,64 @@ class PaymentOpsController(
         )))
     }
 
-    /**
-     * Force capture an AUTHORIZED payment (emergency).
-     */
     @PostMapping("/{id}/force-capture")
-    fun forceCapture(@PathVariable id: UUID): ResponseEntity<ApiResponse<String>> {
+    @PreAuthorize("hasAuthority('PERM_FORCE_CAPTURE')")
+    fun forceCapture(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: ForcePaymentActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<String>> {
         val payment = paymentRepository.findById(id).orElseThrow { NotFoundException("Payment not found") }
 
         if (payment.status != PaymentStatus.AUTHORIZED) {
             return ResponseEntity.badRequest().body(ApiResponse.error("Payment is not AUTHORIZED (current: ${payment.status})"))
         }
 
-        log.warn("ADMIN: force-capture payment {} (booking={})", id, payment.booking.id)
+        log.warn("ADMIN: force-capture payment {} (booking={}) by actor={}", id, payment.booking.id, actor.id)
+        adminAuditService.logDangerousAction(
+            action = "FORCE_CAPTURE_PAYMENT", actor = actor, request = request,
+            entityType = "PAYMENT", entityId = id.toString(), reason = dto.reason.trim(),
+            oldValue = payment.status.name, newValue = "CAPTURED",
+        )
         paymentService.capturePayment(payment.booking.id!!)
 
         return ResponseEntity.ok(ApiResponse.success("Capture initiated"))
     }
 
-    /**
-     * Force cancel/void an AUTHORIZED payment (emergency).
-     */
     @PostMapping("/{id}/force-cancel")
-    fun forceCancel(@PathVariable id: UUID): ResponseEntity<ApiResponse<String>> {
+    @PreAuthorize("hasAuthority('PERM_FORCE_CANCEL')")
+    fun forceCancel(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: ForcePaymentActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<String>> {
         val payment = paymentRepository.findById(id).orElseThrow { NotFoundException("Payment not found") }
 
         if (payment.status != PaymentStatus.AUTHORIZED) {
             return ResponseEntity.badRequest().body(ApiResponse.error("Payment is not AUTHORIZED (current: ${payment.status})"))
         }
 
-        log.warn("ADMIN: force-cancel payment {} (booking={})", id, payment.booking.id)
+        log.warn("ADMIN: force-cancel payment {} (booking={}) by actor={}", id, payment.booking.id, actor.id)
+        adminAuditService.logDangerousAction(
+            action = "FORCE_CANCEL_PAYMENT", actor = actor, request = request,
+            entityType = "PAYMENT", entityId = id.toString(), reason = dto.reason.trim(),
+            oldValue = payment.status.name, newValue = "CANCELLED",
+        )
         paymentService.voidPayment(payment.booking.id!!)
 
         return ResponseEntity.ok(ApiResponse.success("Cancel initiated"))
     }
 
-    /**
-     * List stuck AUTHORIZED payments older than N hours.
-     */
     @GetMapping("/stuck")
+    @PreAuthorize("hasAuthority('PERM_VIEW_STUCK_PAYMENTS')")
     fun getStuckPayments(
         @RequestParam(defaultValue = "6") hours: Long,
     ): ResponseEntity<ApiResponse<List<Map<String, Any?>>>> {
         val threshold = Instant.now().minus(hours, ChronoUnit.HOURS)
         val stuck = paymentRepository.findAuthorizedExpiringBefore(
-            Instant.now().plus(365, ChronoUnit.DAYS) // Far future = get all AUTHORIZED
+            Instant.now().plus(365, ChronoUnit.DAYS)
         ).filter { it.createdAt.isBefore(threshold) }
 
         val result = stuck.map { p ->

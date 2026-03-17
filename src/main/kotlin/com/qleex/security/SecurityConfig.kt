@@ -108,9 +108,8 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/webhooks/**").permitAll()
                     .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                    .requestMatchers("/actuator/**").hasRole("ADMIN")
-                    .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                    .requestMatchers("/api/v1/support/**").hasAnyRole("SUPPORT", "ADMIN")
+                    .requestMatchers("/actuator/**").hasAuthority("PERM_VIEW_ACTUATOR")
+                    .requestMatchers("/api/v1/admin/**", "/api/v1/support/**").hasAuthority("STAFF")
                     .requestMatchers("/api/v1/app/**").authenticated()
                     .anyRequest().authenticated()
             }

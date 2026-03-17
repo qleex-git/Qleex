@@ -12,6 +12,8 @@ data class AuditEventDto(
     val entityId: String?,
     val metadata: String?,
     val ipAddress: String?,
+    val reason: String?,
+    val requestId: String?,
     val createdAt: Instant,
 ) {
     companion object {
@@ -23,6 +25,8 @@ data class AuditEventDto(
             entityId = e.entityId,
             metadata = e.metadata,
             ipAddress = e.ipAddress,
+            reason = e.reason,
+            requestId = e.requestId,
             createdAt = e.createdAt,
         )
     }

@@ -8,11 +8,6 @@ import java.util.UUID
 class AuditService(
     private val auditRepository: AuditRepository,
 ) {
-    /**
-     * Асинхронная запись аудита: не блокирует основной request-поток.
-     * Выполняется на virtual thread (через Spring Boot auto-configured executor).
-     * Fire-and-forget: аудит сохраняется независимо от результата вызывающей операции.
-     */
     @Async
     fun log(
         action: String,
@@ -22,6 +17,8 @@ class AuditService(
         metadata: String? = null,
         ipAddress: String? = null,
         userAgent: String? = null,
+        reason: String? = null,
+        requestId: String? = null,
     ) {
         auditRepository.save(
             AuditEvent(
@@ -32,6 +29,8 @@ class AuditService(
                 metadata = metadata,
                 ipAddress = ipAddress,
                 userAgent = userAgent,
+                reason = reason,
+                requestId = requestId,
             ),
         )
     }

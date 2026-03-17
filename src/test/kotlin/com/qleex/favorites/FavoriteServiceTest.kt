@@ -77,6 +77,8 @@ class FavoriteServiceTest {
             metadata = isNull(),
             ipAddress = isNull(),
             userAgent = isNull(),
+            reason = isNull(),
+            requestId = isNull(),
         )
     }
 
@@ -123,6 +125,8 @@ class FavoriteServiceTest {
             metadata = isNull(),
             ipAddress = isNull(),
             userAgent = isNull(),
+            reason = isNull(),
+            requestId = isNull(),
         )
     }
 

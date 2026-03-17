@@ -16,6 +16,7 @@ import javax.crypto.SecretKey
 class JwtService(
     @Value("\${app.jwt.secret}") private val secret: String,
     @Value("\${app.jwt.access-token-expiration}") private val accessTokenExpiration: Long,
+    @Value("\${app.jwt.staff-access-token-expiration:300000}") private val staffAccessTokenExpiration: Long,
 ) {
     private val signingKey: SecretKey by lazy {
         Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret))
@@ -23,12 +24,13 @@ class JwtService(
 
     fun generateAccessToken(user: User): String {
         val now = System.currentTimeMillis()
+        val ttl = if (user.role.isStaff) staffAccessTokenExpiration else accessTokenExpiration
         return Jwts.builder()
             .subject(user.id!!.toString())
             .claim("role", user.role.name)
             .claim("ctx", user.accountContext.name)
             .issuedAt(Date(now))
-            .expiration(Date(now + accessTokenExpiration))
+            .expiration(Date(now + ttl))
             .signWith(signingKey)
             .compact()
     }

@@ -95,7 +95,7 @@ class AccountDeletionServiceTest {
         assertNotNull(user.deletionRequestedAt)
         assertEquals("ACTIVE", user.deletionPreviousStatus)
         verify(refreshTokenRepository).deleteAllByUserId(userId)
-        verify(auditService).log(eq("ACCOUNT_DELETION_REQUESTED"), eq(userId), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("ACCOUNT_DELETION_REQUESTED"), eq(userId), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
         verify(notificationService).sendAccountDeletionWarning(user)
     }
 
@@ -173,7 +173,7 @@ class AccountDeletionServiceTest {
         assertEquals(UserStatus.ACTIVE, user.status)
         assertNull(user.deletionRequestedAt)
         assertNotNull(user.deletionLastRestoredAt)
-        verify(auditService).log(eq("ACCOUNT_DELETION_CANCELLED"), eq(userId), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("ACCOUNT_DELETION_CANCELLED"), eq(userId), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -238,6 +238,6 @@ class AccountDeletionServiceTest {
         verify(masterPortfolioPhotoRepository).delete(photo)
         assertEquals(UserStatus.DELETED, user.status)
         assertNotNull(user.deletionFinalizedAt)
-        verify(auditService).log(eq("ACCOUNT_DELETION_FINALIZED"), isNull(), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("ACCOUNT_DELETION_FINALIZED"), isNull(), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 }

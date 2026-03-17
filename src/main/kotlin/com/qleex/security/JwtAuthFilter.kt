@@ -1,9 +1,11 @@
 package com.qleex.security
 
+import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -17,6 +19,8 @@ class JwtAuthFilter(
     private val jwtService: JwtService,
     private val userRepository: UserRepository,
 ) : OncePerRequestFilter() {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -42,11 +46,20 @@ class JwtAuthFilter(
             ?: run { filterChain.doFilter(request, response); return }
 
         val role = jwtService.extractRole(token)
-        val authentication = UsernamePasswordAuthenticationToken(
-            user,
-            null,
-            listOf(SimpleGrantedAuthority("ROLE_$role")),
-        )
+        val roleEnum = runCatching { Role.valueOf(role) }.getOrNull()
+        if (roleEnum == null) {
+            log.warn("SECURITY: unknown role '{}' in JWT for userId={}", role, userId)
+            filterChain.doFilter(request, response)
+            return
+        }
+
+        val authorities = buildList {
+            add(SimpleGrantedAuthority("ROLE_$role"))
+            if (roleEnum.isStaff) add(SimpleGrantedAuthority("STAFF"))
+            RolePermissions.forRole(roleEnum).forEach { add(SimpleGrantedAuthority("PERM_${it.name}")) }
+        }
+
+        val authentication = UsernamePasswordAuthenticationToken(user, null, authorities)
         authentication.details = WebAuthenticationDetailsSource().buildDetails(request)
         SecurityContextHolder.getContext().authentication = authentication
         MDC.put("userId", user.id.toString())

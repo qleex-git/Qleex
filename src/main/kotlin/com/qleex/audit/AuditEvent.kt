@@ -31,6 +31,12 @@ class AuditEvent(
     @Column(name = "user_agent")
     val userAgent: String? = null,
 
+    @Column
+    val reason: String? = null,
+
+    @Column(name = "request_id")
+    val requestId: String? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

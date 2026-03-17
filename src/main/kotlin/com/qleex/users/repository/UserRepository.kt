@@ -27,4 +27,6 @@ interface UserRepository : JpaRepository<User, UUID> {
 
     @Query("SELECT u FROM User u WHERE u.status = 'PENDING_DELETION' AND u.deletionRequestedAt < :cutoff")
     fun findExpiredPendingDeletion(@Param("cutoff") cutoff: Instant, pageable: Pageable): Page<User>
+
+    fun countByRole(role: Role): Long
 }

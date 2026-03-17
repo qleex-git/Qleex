@@ -244,6 +244,8 @@ class BookingServiceClientArrivedTest {
             isNull(),
             isNull(),
             isNull(),
+            isNull(),
+            isNull(),
         )
     }
 

@@ -1,0 +1,33 @@
+package com.qleex.security
+
+enum class Permission {
+    // Users
+    VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS,
+    // Masters
+    VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO,
+    // Bookings
+    VIEW_BOOKINGS_ADMIN,
+    // Payments
+    VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,
+    // Payouts
+    VIEW_PAYOUTS, RETRY_PAYOUT, VERIFY_PAYOUT_SETTINGS, REJECT_PAYOUT_SETTINGS, VIEW_PAYOUT_STATS,
+    // Analytics
+    VIEW_ANALYTICS,
+    // Support Tickets
+    VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
+    // Audit & Platform
+    VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
+    // System
+    VIEW_ACTUATOR,
+    // Export (future, not assigned yet)
+    EXPORT_USERS, EXPORT_AUDIT_LOG, EXPORT_PAYOUTS;
+
+    val isDangerousWrite: Boolean get() = this in DANGEROUS_PERMISSIONS
+
+    companion object {
+        val DANGEROUS_PERMISSIONS = setOf(
+            CHANGE_USER_ROLE, CHANGE_USER_STATUS, CHANGE_PLATFORM_FEE,
+            FORCE_CAPTURE, FORCE_CANCEL, RETRY_PAYOUT, REJECT_PAYOUT_SETTINGS,
+        )
+    }
+}

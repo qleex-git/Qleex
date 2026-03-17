@@ -76,6 +76,7 @@ app:
   jwt:
     secret: ${JWT_SECRET:qleexDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
     access-token-expiration: 900000       # 15 минут в мс
+    staff-access-token-expiration: 300000  # 5 минут в мс (staff roles)
     refresh-token-expiration: 2592000000  # 30 дней в мс
   auth:
     otp:

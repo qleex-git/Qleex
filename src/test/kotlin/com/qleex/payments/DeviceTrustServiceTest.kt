@@ -294,6 +294,8 @@ class DeviceTrustServiceTest {
             metadata = anyOrNull(),
             ipAddress = anyOrNull(),
             userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
         )
     }
 

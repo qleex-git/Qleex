@@ -16,6 +16,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.util.UUID
@@ -31,6 +32,7 @@ class SupportController(
 ) {
 
     @GetMapping("/bookings")
+    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
     fun listBookings(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
@@ -43,6 +45,7 @@ class SupportController(
     }
 
     @GetMapping("/users")
+    @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")
     fun searchUsers(
         @RequestParam(required = false) q: String?,
         @RequestParam(defaultValue = "0") page: Int,
@@ -67,6 +70,7 @@ class SupportController(
     }
 
     @GetMapping("/tickets")
+    @PreAuthorize("hasAuthority('PERM_VIEW_TICKETS')")
     fun listTickets(
         @RequestParam(required = false) status: TicketStatus?,
         @RequestParam(required = false) type: TicketType?,
@@ -78,6 +82,7 @@ class SupportController(
         ResponseEntity.ok(ApiResponse.success(supportTicketService.listAllTickets(status, type, authorId, bookingId, page, size)))
 
     @GetMapping("/tickets/{id}")
+    @PreAuthorize("hasAuthority('PERM_VIEW_TICKETS')")
     fun getTicketDetail(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,
@@ -85,6 +90,7 @@ class SupportController(
         ResponseEntity.ok(ApiResponse.success(supportTicketService.getTicketDetail(user, id)))
 
     @PostMapping("/tickets/{id}/replies")
+    @PreAuthorize("hasAuthority('PERM_REPLY_TICKET')")
     fun addTicketReply(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,
@@ -94,6 +100,7 @@ class SupportController(
             .body(ApiResponse.success(supportTicketService.addReply(user, id, dto)))
 
     @PatchMapping("/tickets/{id}/status")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_TICKET_STATUS')")
     fun changeTicketStatus(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,

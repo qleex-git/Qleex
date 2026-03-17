@@ -78,7 +78,7 @@ class SupportControllerTest {
         whenever(bookingRepository.findAll(any<Pageable>()))
             .thenReturn(PageImpl(listOf(sampleBooking())))
 
-        mockMvc.perform(get("/api/v1/support/bookings"))
+        mockMvc.perform(get("/api/v1/support/bookings").with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].masterName").value("Master"))
     }
@@ -91,7 +91,8 @@ class SupportControllerTest {
             com.qleex.admin.dto.AdminUserDto.from(user, emptyList()),
         ))
 
-        mockMvc.perform(get("/api/v1/support/users").param("page", "1").param("size", "10"))
+        mockMvc.perform(get("/api/v1/support/users").param("page", "1").param("size", "10")
+            .with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].id").value(userId.toString()))
     }
@@ -109,21 +110,24 @@ class SupportControllerTest {
             com.qleex.admin.dto.AdminUserDto.from(user, listOf(identity)),
         ))
 
-        mockMvc.perform(get("/api/v1/support/users").param("q", "7999"))
+        mockMvc.perform(get("/api/v1/support/users").param("q", "7999")
+            .with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].identifiers[0].value").value("+79991234567"))
     }
 
     @Test
     fun `GET users with negative page returns 400`() {
-        mockMvc.perform(get("/api/v1/support/users").param("page", "-1"))
+        mockMvc.perform(get("/api/v1/support/users").param("page", "-1")
+            .with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.error").value("page must be >= 0, size must be >= 1"))
     }
 
     @Test
     fun `GET users with zero size returns 400`() {
-        mockMvc.perform(get("/api/v1/support/users").param("size", "0"))
+        mockMvc.perform(get("/api/v1/support/users").param("size", "0")
+            .with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isBadRequest)
     }
 
@@ -132,7 +136,8 @@ class SupportControllerTest {
         whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(emptyList()))
         whenever(assembler.assemble(emptyList())).thenReturn(emptyList())
 
-        mockMvc.perform(get("/api/v1/support/users").param("size", "999"))
+        mockMvc.perform(get("/api/v1/support/users").param("size", "999")
+            .with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isOk)
 
         verify(userRepository).findAll(argThat<Pageable> { pageSize == 100 })
@@ -159,7 +164,7 @@ class SupportControllerTest {
         whenever(supportTicketService.listAllTickets(isNull(), isNull(), isNull(), isNull(), eq(0), eq(50)))
             .thenReturn(listOf(sampleTicketDto()))
 
-        mockMvc.perform(get("/api/v1/support/tickets"))
+        mockMvc.perform(get("/api/v1/support/tickets").with(mockUser(role = Role.SUPPORT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].id").value(ticketId.toString()))
             .andExpect(jsonPath("$.data[0].waitingFor").value("SUPPORT"))

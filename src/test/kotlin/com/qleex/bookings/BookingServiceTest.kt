@@ -1157,7 +1157,7 @@ class BookingServiceTest {
         verify(auditService).log(
             eq("TIP_CREATED"), eq(clientId), eq("BOOKING"), eq(bookingId.toString()),
             argThat { contains("20000") && contains("200000") },
-            isNull(), isNull(),
+            isNull(), isNull(), isNull(), isNull(),
         )
     }
 
@@ -1419,7 +1419,7 @@ class BookingServiceTest {
         verify(auditService).log(
             eq("BOOKING_RESCHEDULED"), eq(clientId), eq("BOOKING"), eq(newBookingId.toString()),
             argThat { contains(bookingId.toString()) && contains("refunded") },
-            isNull(), isNull(),
+            isNull(), isNull(), isNull(), isNull(),
         )
     }
 

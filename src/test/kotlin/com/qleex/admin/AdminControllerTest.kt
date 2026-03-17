@@ -2,6 +2,7 @@ package com.qleex.admin
 
 import com.qleex.admin.dto.AdminUserDto
 import com.qleex.admin.dto.AdminUserDtoAssembler
+import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
 import com.qleex.bookings.entity.Booking
@@ -13,6 +14,8 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.TestSecurityArgumentResolver
+import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -28,6 +31,7 @@ import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import org.springframework.http.MediaType
@@ -40,6 +44,7 @@ import java.util.*
 
 @WebMvcTest(AdminController::class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(TestSecurityArgumentResolver::class)
 class AdminControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -51,11 +56,13 @@ class AdminControllerTest {
     @MockitoBean lateinit var auditRepository: AuditRepository
     @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
     @MockitoBean lateinit var assembler: AdminUserDtoAssembler
+    @MockitoBean lateinit var adminAuditService: AdminAuditService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val actorId = UUID.fromString("00000000-0000-0000-0000-000000000099")
 
     private fun sampleUser(): User = testUser(id = userId, role = Role.CLIENT)
 
@@ -100,7 +107,7 @@ class AdminControllerTest {
         whenever(bookingRepository.count()).thenReturn(50)
         whenever(bookingRepository.countByStatus(BookingStatus.PENDING)).thenReturn(1)
 
-        mockMvc.perform(get("/api/v1/admin/stats"))
+        mockMvc.perform(get("/api/v1/admin/stats").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.totalUsers").value(100))
             .andExpect(jsonPath("$.data.totalMasters").value(15))
@@ -118,7 +125,7 @@ class AdminControllerTest {
             AdminUserDto.from(user, listOf(sampleIdentity(user))),
         ))
 
-        mockMvc.perform(get("/api/v1/admin/users"))
+        mockMvc.perform(get("/api/v1/admin/users").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].id").value(userId.toString()))
             .andExpect(jsonPath("$.data[0].role").value("CLIENT"))
@@ -127,13 +134,13 @@ class AdminControllerTest {
 
     @Test
     fun `GET users with negative page returns 400`() {
-        mockMvc.perform(get("/api/v1/admin/users").param("page", "-1"))
+        mockMvc.perform(get("/api/v1/admin/users").param("page", "-1").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isBadRequest)
     }
 
     @Test
     fun `GET users with zero size returns 400`() {
-        mockMvc.perform(get("/api/v1/admin/users").param("size", "0"))
+        mockMvc.perform(get("/api/v1/admin/users").param("size", "0").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isBadRequest)
     }
 
@@ -143,7 +150,7 @@ class AdminControllerTest {
         whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
         whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
 
-        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+        mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.id").value(userId.toString()))
             .andExpect(jsonPath("$.data.masterProfileId").doesNotExist())
@@ -161,7 +168,7 @@ class AdminControllerTest {
         whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
         whenever(masterRepository.findByUserId(userId)).thenReturn(master)
 
-        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+        mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.masterProfileId").value(masterId.toString()))
             .andExpect(jsonPath("$.data.featured").value(true))
@@ -171,7 +178,7 @@ class AdminControllerTest {
     fun `GET user by id returns 404 when not found`() {
         whenever(userRepository.findById(userId)).thenReturn(Optional.empty())
 
-        mockMvc.perform(get("/api/v1/admin/users/$userId"))
+        mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isNotFound)
     }
 
@@ -185,12 +192,53 @@ class AdminControllerTest {
         mockMvc.perform(
             patch("/api/v1/admin/users/$userId/role")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"role":"MASTER"}""")
+                .content("""{"role":"MASTER","reason":"Promoting to master role for testing"}""")
+                .with(mockUser(role = Role.SUPER_ADMIN, userId = actorId))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.role").value("MASTER"))
 
         verify(userRepository).updateRole(userId, Role.MASTER)
+    }
+
+    @Test
+    fun `PATCH change role without reason returns 400`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"MASTER","reason":""}""")
+                .with(mockUser(role = Role.SUPER_ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `PATCH change role - cannot change own role`() {
+        val actor = testUser(id = actorId, role = Role.SUPER_ADMIN)
+        whenever(userRepository.findById(actorId)).thenReturn(Optional.of(actor))
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$actorId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"ADMIN","reason":"Self-change attempt"}""")
+                .with(mockUser(role = Role.SUPER_ADMIN, userId = actorId))
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `PATCH change role - cannot demote last SUPER_ADMIN`() {
+        val target = testUser(id = userId, role = Role.SUPER_ADMIN)
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(target))
+        whenever(userRepository.countByRole(Role.SUPER_ADMIN)).thenReturn(1)
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"ADMIN","reason":"Demote the last super admin"}""")
+                .with(mockUser(role = Role.SUPER_ADMIN, userId = actorId))
+        )
+            .andExpect(status().isConflict)
     }
 
     @Test
@@ -202,11 +250,36 @@ class AdminControllerTest {
         mockMvc.perform(
             patch("/api/v1/admin/users/$userId/status")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"status":"SUSPENDED"}""")
+                .content("""{"status":"SUSPENDED","reason":"Violating terms of service"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isOk)
 
         verify(userRepository).updateStatus(eq(userId), any())
+    }
+
+    @Test
+    fun `PATCH change status without reason returns 400`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"status":"SUSPENDED","reason":""}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    // --- Platform Fee ---
+
+    @Test
+    fun `PATCH change platform fee requires reason`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/platform-fee")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"platformFeePercent":15,"reason":""}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
     }
 
     // --- Bookings ---
@@ -216,7 +289,8 @@ class AdminControllerTest {
         whenever(bookingRepository.findAll(any<Pageable>()))
             .thenReturn(PageImpl(listOf(sampleBooking())))
 
-        mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10"))
+        mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].masterName").value("Master"))
     }
@@ -235,6 +309,7 @@ class AdminControllerTest {
             patch("/api/v1/admin/masters/$masterId/featured")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"featured":true}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.masterId").value(masterId.toString()))
@@ -250,6 +325,7 @@ class AdminControllerTest {
             patch("/api/v1/admin/masters/$masterId/featured")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"featured":true}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isNotFound)
     }
@@ -261,7 +337,8 @@ class AdminControllerTest {
         whenever(auditRepository.findAll(any<Pageable>()))
             .thenReturn(PageImpl(listOf(sampleAuditEvent())))
 
-        mockMvc.perform(get("/api/v1/admin/audit").param("page", "0").param("size", "50"))
+        mockMvc.perform(get("/api/v1/admin/audit").param("page", "0").param("size", "50")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].action").value("LOGIN"))
     }
@@ -285,7 +362,7 @@ class AdminControllerTest {
         whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
             .thenReturn(PageImpl(listOf(samplePhoto())))
 
-        mockMvc.perform(get("/api/v1/admin/portfolio"))
+        mockMvc.perform(get("/api/v1/admin/portfolio").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].url").value("https://cdn.qleex.com/photo1.jpg"))
             .andExpect(jsonPath("$.data[0].masterDisplayName").value("Мастер Анна"))
@@ -297,7 +374,8 @@ class AdminControllerTest {
         whenever(portfolioPhotoRepository.findAllWithMasterByModerationStatus(eq(ModerationStatus.APPROVED), any<Pageable>()))
             .thenReturn(PageImpl(listOf(samplePhoto())))
 
-        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "APPROVED"))
+        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "APPROVED")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].moderationStatus").value("APPROVED"))
     }
@@ -307,7 +385,7 @@ class AdminControllerTest {
         whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
             .thenReturn(PageImpl(emptyList()))
 
-        mockMvc.perform(get("/api/v1/admin/portfolio"))
+        mockMvc.perform(get("/api/v1/admin/portfolio").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
             .andExpect(jsonPath("$.data").isEmpty)
@@ -315,7 +393,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET portfolio with invalid status returns 400`() {
-        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "BAD"))
+        mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "BAD")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isBadRequest)
     }
 
@@ -325,16 +404,13 @@ class AdminControllerTest {
         whenever(portfolioPhotoRepository.findById(photo.id!!)).thenReturn(Optional.of(photo))
         whenever(portfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer { it.arguments[0] }
 
-        mockMvc.perform(patch("/api/v1/admin/portfolio/${photo.id}/moderate").param("status", "REJECTED"))
+        mockMvc.perform(patch("/api/v1/admin/portfolio/${photo.id}/moderate")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"status":"REJECTED","reason":"Contains inappropriate content"}""")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
 
         verify(portfolioPhotoRepository).save(argThat<MasterPortfolioPhoto> { moderationStatus == ModerationStatus.REJECTED })
-    }
-
-    @Test
-    fun `PATCH moderate photo with invalid status returns 400`() {
-        mockMvc.perform(patch("/api/v1/admin/portfolio/${UUID.randomUUID()}/moderate").param("status", "BAD"))
-            .andExpect(status().isBadRequest)
     }
 
     @Test
@@ -342,7 +418,46 @@ class AdminControllerTest {
         val unknownId = UUID.fromString("00000000-0000-0000-0000-000000000099")
         whenever(portfolioPhotoRepository.findById(unknownId)).thenReturn(Optional.empty())
 
-        mockMvc.perform(patch("/api/v1/admin/portfolio/$unknownId/moderate").param("status", "REJECTED"))
+        mockMvc.perform(patch("/api/v1/admin/portfolio/$unknownId/moderate")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"status":"REJECTED","reason":"Contains inappropriate content"}""")
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isNotFound)
+    }
+
+    // --- Permission enforcement ---
+
+    @Test
+    fun `SUPPORT cannot access stats (no PERM_VIEW_PLATFORM_STATS)`() {
+        mockMvc.perform(get("/api/v1/admin/stats").with(mockUser(role = Role.SUPPORT, userId = actorId)))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `SUPPORT cannot change user role`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"MASTER","reason":"Should be denied"}""")
+                .with(mockUser(role = Role.SUPPORT, userId = actorId))
+        )
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `FINANCE cannot toggle featured`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/masters/${UUID.randomUUID()}/featured")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"featured":true}""")
+                .with(mockUser(role = Role.FINANCE, userId = actorId))
+        )
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `FINANCE cannot view analytics`() {
+        mockMvc.perform(get("/api/v1/admin/stats").with(mockUser(role = Role.FINANCE, userId = actorId)))
+            .andExpect(status().isForbidden)
     }
 }

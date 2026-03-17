@@ -1,6 +1,7 @@
 package com.qleex.admin
 
 import com.qleex.admin.dto.*
+import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditRepository
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.enums.BookingStatus
@@ -8,15 +9,20 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
-import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 import java.math.BigDecimal
@@ -32,9 +38,11 @@ class AdminController(
     private val auditRepository: AuditRepository,
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val assembler: AdminUserDtoAssembler,
+    private val adminAuditService: AdminAuditService,
 ) {
 
     @GetMapping("/stats")
+    @PreAuthorize("hasAuthority('PERM_VIEW_PLATFORM_STATS')")
     fun stats(): ResponseEntity<ApiResponse<StatsDto>> {
         val stats = StatsDto(
             totalUsers = userRepository.count(),
@@ -46,6 +54,7 @@ class AdminController(
     }
 
     @GetMapping("/users")
+    @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")
     fun listUsers(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
@@ -60,6 +69,7 @@ class AdminController(
     }
 
     @GetMapping("/users/{id}")
+    @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")
     fun getUser(@PathVariable id: UUID): ResponseEntity<ApiResponse<AdminUserDto>> {
         val user = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
         val identities = identityRepository.findAllByUserId(id)
@@ -68,12 +78,39 @@ class AdminController(
     }
 
     @PatchMapping("/users/{id}/role")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
     fun changeRole(
         @PathVariable id: UUID,
-        @RequestBody dto: ChangeRoleDto,
+        @Valid @RequestBody dto: ChangeRoleDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
-        userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val reason = dto.reason.trim()
+        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+
+        // Invariant 1: Cannot change own role
+        if (target.id == actor.id) throw BusinessRuleException("Cannot change own role")
+        // Invariant 2: Only SUPER_ADMIN can modify another SUPER_ADMIN
+        if (target.role == Role.SUPER_ADMIN && actor.role != Role.SUPER_ADMIN)
+            throw BusinessRuleException("Only SUPER_ADMIN can modify another SUPER_ADMIN")
+        // Invariant 3: Only SUPER_ADMIN can grant staff roles
+        if (dto.role.isStaff && actor.role != Role.SUPER_ADMIN)
+            throw BusinessRuleException("Only SUPER_ADMIN can grant staff roles")
+        // Invariant 4: Cannot demote the last SUPER_ADMIN
+        if (target.role == Role.SUPER_ADMIN && dto.role != Role.SUPER_ADMIN) {
+            if (userRepository.countByRole(Role.SUPER_ADMIN) <= 1)
+                throw BusinessRuleException("Cannot demote the last SUPER_ADMIN")
+        }
+
+        val oldRole = target.role.name
         userRepository.updateRole(id, dto.role)
+        adminAuditService.logDangerousAction(
+            action = "CHANGE_USER_ROLE", actor = actor, request = request,
+            entityType = "USER", entityId = id.toString(), reason = reason,
+            oldValue = oldRole, newValue = dto.role.name,
+        )
+
         val updated = userRepository.findById(id).get()
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
@@ -81,12 +118,25 @@ class AdminController(
     }
 
     @PatchMapping("/users/{id}/status")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_STATUS')")
     fun changeStatus(
         @PathVariable id: UUID,
-        @RequestBody dto: ChangeStatusDto,
+        @Valid @RequestBody dto: ChangeStatusDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
-        userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val reason = dto.reason.trim()
+        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+
+        val oldStatus = target.status.name
         userRepository.updateStatus(id, dto.status)
+        adminAuditService.logDangerousAction(
+            action = "CHANGE_USER_STATUS", actor = actor, request = request,
+            entityType = "USER", entityId = id.toString(), reason = reason,
+            oldValue = oldStatus, newValue = dto.status.name,
+        )
+
         val updated = userRepository.findById(id).get()
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
@@ -94,10 +144,13 @@ class AdminController(
     }
 
     @PatchMapping("/users/{id}/platform-fee")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_PLATFORM_FEE')")
     @Transactional
     fun changePlatformFee(
         @PathVariable id: UUID,
-        @RequestBody dto: ChangePlatformFeeDto,
+        @Valid @RequestBody dto: ChangePlatformFeeDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
         val user = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
         val master = masterRepository.findByUserId(id)
@@ -105,13 +158,24 @@ class AdminController(
         if (dto.platformFeePercent < BigDecimal.ZERO || dto.platformFeePercent > BigDecimal(100)) {
             throw BusinessRuleException("Fee must be between 0 and 100")
         }
+        val reason = dto.reason.trim()
+        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+
+        val oldFee = master.platformFeePercent.toPlainString()
         master.platformFeePercent = dto.platformFeePercent
         masterRepository.save(master)
+        adminAuditService.logDangerousAction(
+            action = "CHANGE_PLATFORM_FEE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = master.id.toString(), reason = reason,
+            oldValue = oldFee, newValue = dto.platformFeePercent.toPlainString(),
+        )
+
         val identities = identityRepository.findAllByUserId(id)
         return ResponseEntity.ok(ApiResponse.success(AdminUserDto.from(user, identities, master)))
     }
 
     @GetMapping("/bookings")
+    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
     fun listBookings(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
@@ -124,23 +188,31 @@ class AdminController(
     }
 
     @PatchMapping("/masters/{masterId}/featured")
+    @PreAuthorize("hasAuthority('PERM_TOGGLE_FEATURED')")
     @Transactional
     @CacheEvict(value = ["masters-list"], allEntries = true)
     fun toggleFeatured(
         @PathVariable masterId: UUID,
         @RequestBody dto: ToggleFeaturedDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<FeaturedMasterDto>> {
         val master = masterRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master profile not found") }
         master.isFeatured = dto.featured
         master.updatedAt = java.time.Instant.now()
         masterRepository.save(master)
+        adminAuditService.logWriteAction(
+            action = "TOGGLE_FEATURED", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+        )
         return ResponseEntity.ok(ApiResponse.success(FeaturedMasterDto(masterId, master.isFeatured)))
     }
 
     @GetMapping("/portfolio")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
     fun listPortfolio(
-        @RequestParam(required = false) status: ModerationStatus?,
+        @RequestParam(required = false) status: com.qleex.masters.enums.ModerationStatus?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<AdminPortfolioPhotoDto>>> {
@@ -158,24 +230,43 @@ class AdminController(
     }
 
     @PatchMapping("/portfolio/{photoId}/moderate")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun moderatePortfolioPhoto(
         @PathVariable photoId: UUID,
-        @RequestParam status: ModerationStatus,
+        @Valid @RequestBody dto: ModeratePortfolioDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
         val photo = portfolioPhotoRepository.findById(photoId)
             .orElseThrow { NotFoundException("Photo not found") }
-        photo.moderationStatus = status
+        val reason = dto.reason.trim()
+        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+
+        val oldStatus = photo.moderationStatus.name
+        photo.moderationStatus = dto.status
         portfolioPhotoRepository.save(photo)
+        adminAuditService.logDangerousAction(
+            action = "MODERATE_PORTFOLIO", actor = actor, request = request,
+            entityType = "PORTFOLIO_PHOTO", entityId = photoId.toString(), reason = reason,
+            oldValue = oldStatus, newValue = dto.status.name,
+        )
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     @GetMapping("/audit")
+    @PreAuthorize("hasAuthority('PERM_VIEW_AUDIT_LOG')")
     fun listAudit(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "100") size: Int,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<List<AuditEventDto>>> {
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_AUDIT_LOG", actor = actor, request = request,
+            entityType = "AUDIT_LOG", entityId = "list",
+        )
         val events = auditRepository
             .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
             .map { AuditEventDto.from(it) }

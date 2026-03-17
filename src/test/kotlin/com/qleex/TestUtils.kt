@@ -1,6 +1,7 @@
 package com.qleex
 
 import com.qleex.auth.AccountContext
+import com.qleex.security.RolePermissions
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
@@ -53,7 +54,7 @@ class WithMockQleeUserSecurityContextFactory : WithSecurityContextFactory<WithMo
         val auth = UsernamePasswordAuthenticationToken(
             user,
             null,
-            listOf(SimpleGrantedAuthority("ROLE_${annotation.role.name}")),
+            buildAuthorities(annotation.role),
         )
         return SecurityContextHolder.createEmptyContext().apply { authentication = auth }
     }
@@ -71,11 +72,17 @@ fun mockUser(
     org.springframework.test.web.servlet.request.RequestPostProcessor { request ->
         val user = testUser(id = userId, role = role)
         val auth = UsernamePasswordAuthenticationToken(
-            user, null, listOf(SimpleGrantedAuthority("ROLE_${role.name}")),
+            user, null, buildAuthorities(role),
         )
         SecurityContextHolder.getContext().authentication = auth
         request
     }
+
+fun buildAuthorities(role: Role): List<SimpleGrantedAuthority> = buildList {
+    add(SimpleGrantedAuthority("ROLE_${role.name}"))
+    if (role.isStaff) add(SimpleGrantedAuthority("STAFF"))
+    RolePermissions.forRole(role).forEach { add(SimpleGrantedAuthority("PERM_${it.name}")) }
+}
 
 fun testUser(
     id: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001"),

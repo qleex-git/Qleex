@@ -231,7 +231,7 @@ class SupportTicketServiceTest {
         verify(auditService).log(
             eq("TICKET_CREATED"), eq(clientId), eq("TICKET"), eq(ticketId.toString()),
             argThat { contains("PAYMENT") && contains("URGENT") },
-            isNull(), isNull(),
+            isNull(), isNull(), isNull(), isNull(),
         )
     }
 
@@ -533,7 +533,7 @@ class SupportTicketServiceTest {
         assertEquals(TicketStatus.IN_PROGRESS, result.status)
         verify(auditService).log(
             eq("TICKET_STATUS_CHANGED"), eq(supportUserId), eq("TICKET"), eq(ticketId.toString()),
-            any(), isNull(), isNull(),
+            any(), isNull(), isNull(), isNull(), isNull(),
         )
     }
 

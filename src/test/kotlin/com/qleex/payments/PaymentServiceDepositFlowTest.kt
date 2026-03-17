@@ -252,8 +252,8 @@ class PaymentServiceDepositFlowTest {
 
         paymentService.initiateDeposit(booking, options)
 
-        verify(auditService).log(eq("AUTOPAY_ATTEMPTED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull())
-        verify(auditService).log(eq("AUTOPAY_SUCCEEDED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("AUTOPAY_ATTEMPTED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("AUTOPAY_SUCCEEDED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     // --- 5. Deposit with saved card on untrusted device uses reconfirmation flow ---
@@ -380,7 +380,7 @@ class PaymentServiceDepositFlowTest {
 
         paymentService.initiateDeposit(booking, options)
 
-        verify(auditService).log(eq("CARD_RECONFIRMATION_REQUIRED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull())
+        verify(auditService).log(eq("CARD_RECONFIRMATION_REQUIRED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     // --- 9. Deposit with savePaymentMethod uses redirect save flow ---

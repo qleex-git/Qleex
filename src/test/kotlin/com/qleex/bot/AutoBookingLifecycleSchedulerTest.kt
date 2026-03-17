@@ -193,7 +193,7 @@ class AutoBookingLifecycleSchedulerTest {
         assertEquals(BookingStatus.COMPLETED, booking.status)
         assertEquals(clockTime, booking.autoCompletedAt)
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoCompleted })
-        verify(auditService).log(eq("AUTO_COMPLETED"), isNull(), eq("BOOKING"), any(), isNull(), isNull(), isNull())
+        verify(auditService).log(eq("AUTO_COMPLETED"), isNull(), eq("BOOKING"), any(), isNull(), isNull(), isNull(), isNull(), isNull())
         assertEquals(1.0, meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").count())
     }
 
