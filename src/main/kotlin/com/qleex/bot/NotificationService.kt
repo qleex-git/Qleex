@@ -4,6 +4,7 @@ import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentDisplayFormatter
+import com.qleex.payments.PaymentDisplayFormatter.PaymentLineContext
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
@@ -29,9 +30,12 @@ class NotificationService(
     private fun formatDateTime(instant: Instant, timezone: String): String =
         dateTimeFormatter.withZone(resolveZoneOrUtc(timezone)).format(instant)
 
-    private fun paymentLine(data: BookingNotificationData): String =
+    private fun paymentLine(
+        data: BookingNotificationData,
+        context: PaymentLineContext = PaymentLineContext.PRE_VISIT,
+    ): String =
         PaymentDisplayFormatter.formatPaymentLine(
-            data.priceKopecks, data.paymentMode, data.depositPercent
+            data.priceKopecks, data.paymentMode, data.depositPercent, context
         )?.let { "\nОплата: $it" } ?: ""
 
     fun notifyMasterNewBooking(data: BookingNotificationData) {
@@ -68,11 +72,15 @@ class NotificationService(
             CancelledBy.CLIENT -> {
                 val masterChatId = data.masterChatId ?: return
                 val lateLabel = if (data.isLateCancellation) "\n<i>Поздняя отмена</i>" else ""
+                val paymentContext = if (data.isLateCancellation)
+                    PaymentLineContext.LATE_CANCEL_OR_NO_SHOW
+                else
+                    PaymentLineContext.POST_VISIT
                 val text = """
                     <b>Запись отменена клиентом.</b>
 
                     Услуга: ${data.serviceName}
-                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$reason$lateLabel
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, paymentContext)}$reason$lateLabel
                 """.trimIndent()
                 sendToMaster(masterChatId, text)
             }
@@ -83,7 +91,7 @@ class NotificationService(
 
                     Мастер: ${data.masterDisplayName}
                     Услуга: ${data.serviceName}
-                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$reason
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}$reason
                 """.trimIndent()
                 sendToClient(clientChatId, text)
             }
@@ -106,7 +114,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}
 
             Откройте приложение, чтобы оценить визит
         """.trimIndent()
@@ -119,7 +127,7 @@ class NotificationService(
             <b>Неявка клиента</b>
 
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.LATE_CANCEL_OR_NO_SHOW)}
         """.trimIndent()
         sendToMaster(data.masterChatId, text)
         log.debug("Notified master (chatId={}) about no-show", data.masterChatId)
@@ -156,7 +164,7 @@ class NotificationService(
             <b>Неявка клиента</b>
 
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.LATE_CANCEL_OR_NO_SHOW)}
 
             Запись автоматически отмечена как неявка.
         """.trimIndent()
@@ -195,7 +203,7 @@ class NotificationService(
         val oldTime = formatDateTime(data.oldStartsAt, data.masterTimezone)
         val newTime = formatDateTime(data.newStartsAt, data.masterTimezone)
         val payment = PaymentDisplayFormatter.formatPaymentLine(
-            data.priceKopecks, data.paymentMode, data.depositPercent
+            data.priceKopecks, data.paymentMode, data.depositPercent, PaymentLineContext.PRE_VISIT
         )?.let { "\nОплата: $it" } ?: ""
 
         val masterText = """

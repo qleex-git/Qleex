@@ -1,5 +1,6 @@
 package com.qleex.payments
 
+import com.qleex.payments.PaymentDisplayFormatter.PaymentLineContext
 import com.qleex.payments.enums.PaymentMode
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -35,9 +36,46 @@ class PaymentDisplayFormatterTest {
     }
 
     @Test
-    fun `formatPaymentLine FULL_CARD`() {
+    fun `formatPaymentLine FULL_CARD PRE_VISIT includes post-visit note`() {
         val result = PaymentDisplayFormatter.formatPaymentLine(200_000, PaymentMode.FULL_CARD)
+        assertEquals("💳 2\u00A0000₽ (списание после визита)", result)
+    }
+
+    @Test
+    fun `formatPaymentLine FULL_CARD POST_VISIT plain amount`() {
+        val result = PaymentDisplayFormatter.formatPaymentLine(
+            200_000, PaymentMode.FULL_CARD, context = PaymentLineContext.POST_VISIT
+        )
         assertEquals("💳 2\u00A0000₽", result)
+    }
+
+    @Test
+    fun `formatPaymentLine FULL_CARD LATE_CANCEL_OR_NO_SHOW shows retained deposit`() {
+        val result = PaymentDisplayFormatter.formatPaymentLine(
+            200_000, PaymentMode.FULL_CARD, context = PaymentLineContext.LATE_CANCEL_OR_NO_SHOW
+        )
+        // 20% of 200_000 = 40_000 (400₽)
+        assertEquals("💳 400₽ удержан", result)
+    }
+
+    @Test
+    fun `formatPaymentLine FULL_CARD LATE_CANCEL_OR_NO_SHOW custom 30 percent`() {
+        val result = PaymentDisplayFormatter.formatPaymentLine(
+            200_000, PaymentMode.FULL_CARD, depositPercent = 30, context = PaymentLineContext.LATE_CANCEL_OR_NO_SHOW
+        )
+        // 30% of 200_000 = 60_000 (600₽)
+        assertEquals("💳 600₽ удержан", result)
+    }
+
+    @Test
+    fun `formatPaymentLine DEPOSIT_PLUS_CASH unchanged across all contexts`() {
+        val expected = "💳 400₽ + 💵 1\u00A0600₽"
+        for (ctx in PaymentLineContext.entries) {
+            val result = PaymentDisplayFormatter.formatPaymentLine(
+                200_000, PaymentMode.DEPOSIT_PLUS_CASH, context = ctx
+            )
+            assertEquals(expected, result, "Failed for context $ctx")
+        }
     }
 
     @Test

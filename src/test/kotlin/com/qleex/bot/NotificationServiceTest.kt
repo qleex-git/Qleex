@@ -312,11 +312,13 @@ class NotificationServiceTest {
     // --- Payment line in notifications ---
 
     @Test
-    fun `notifyMasterNewBooking FULL_CARD includes payment line`() {
+    fun `notifyMasterNewBooking FULL_CARD includes post-visit note`() {
         notificationService.notifyMasterNewBooking(
             data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
         )
-        verify(masterBot).sendMessage(eq(100L), argThat { contains("Оплата: 💳") && contains("000₽") })
+        verify(masterBot).sendMessage(eq(100L), argThat {
+            contains("Оплата: 💳") && contains("000₽") && contains("списание после визита")
+        })
     }
 
     @Test
@@ -342,19 +344,41 @@ class NotificationServiceTest {
     }
 
     @Test
-    fun `notifyClientBookingConfirmed FULL_CARD includes payment line`() {
+    fun `notifyClientBookingConfirmed FULL_CARD includes post-visit note`() {
         notificationService.notifyClientBookingConfirmed(
             data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
         )
-        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата: 💳") })
+        verify(clientBot).sendMessage(eq(200L), argThat {
+            contains("Оплата: 💳") && contains("списание после визита")
+        })
     }
 
     @Test
-    fun `notifyBookingCancelled by CLIENT with FULL_CARD includes payment line`() {
+    fun `notifyBookingCancelled by CLIENT with FULL_CARD late cancel shows retained`() {
         notificationService.notifyBookingCancelled(
-            data(cancelledBy = CancelledBy.CLIENT, priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+            data(
+                cancelledBy = CancelledBy.CLIENT,
+                isLateCancellation = true,
+                priceKopecks = 200_000,
+                paymentMode = PaymentMode.FULL_CARD,
+            )
         )
-        verify(masterBot).sendMessage(eq(100L), argThat { contains("Оплата:") })
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("удержан") })
+    }
+
+    @Test
+    fun `notifyBookingCancelled by CLIENT with FULL_CARD early cancel no retained`() {
+        notificationService.notifyBookingCancelled(
+            data(
+                cancelledBy = CancelledBy.CLIENT,
+                isLateCancellation = false,
+                priceKopecks = 200_000,
+                paymentMode = PaymentMode.FULL_CARD,
+            )
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat {
+            contains("Оплата:") && contains("💳 2") && !contains("удержан") && !contains("списание после визита")
+        })
     }
 
     @Test
@@ -366,19 +390,39 @@ class NotificationServiceTest {
     }
 
     @Test
-    fun `notifyClientBookingCompleted FULL_CARD includes payment line`() {
+    fun `notifyClientBookingCompleted FULL_CARD no post-visit note`() {
         notificationService.notifyClientBookingCompleted(
             data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
         )
-        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата:") })
+        verify(clientBot).sendMessage(eq(200L), argThat {
+            contains("Оплата:") && contains("💳") && !contains("списание после визита")
+        })
     }
 
     @Test
-    fun `notifyReminder FULL_CARD includes payment line`() {
+    fun `notifyMasterBookingNoShow FULL_CARD shows retained`() {
+        notificationService.notifyMasterBookingNoShow(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("удержан") })
+    }
+
+    @Test
+    fun `notifyAutoNoShow FULL_CARD shows retained`() {
+        notificationService.notifyAutoNoShow(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("удержан") })
+    }
+
+    @Test
+    fun `notifyReminder FULL_CARD includes post-visit note`() {
         notificationService.notifyReminder(
             data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD), 24
         )
-        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата:") })
+        verify(clientBot).sendMessage(eq(200L), argThat {
+            contains("Оплата:") && contains("списание после визита")
+        })
     }
 
     @Test
