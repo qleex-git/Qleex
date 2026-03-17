@@ -36,7 +36,7 @@ Include:
 
 ## Out of Scope
 
-- Third-party services (Telegram, Google, Apple, YooKassa)
+- Third-party services (Telegram, Google, Apple, T-Bank)
 - Denial-of-service attacks
 - Social engineering
 - Issues in dependencies already reported upstream

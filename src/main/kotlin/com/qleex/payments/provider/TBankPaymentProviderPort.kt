@@ -13,10 +13,9 @@ import java.time.temporal.ChronoUnit
 /**
  * T-Bank (Tinkoff) acquiring provider implementation.
  *
- * Key differences from YooKassa:
- * - Auth: SHA-256 Token signature (not HTTP Basic)
+ * - Auth: SHA-256 Token signature
  * - Amounts: kopecks as Int (matches our model natively)
- * - Idempotency: OrderId uniqueness (not Idempotence-Key header)
+ * - Idempotency: OrderId uniqueness
  * - Two-stage: PayType "T" → AUTHORIZED status
  * - Cancel + Refund: same endpoint POST /v2/Cancel (refund = Cancel with Amount)
  * - Status: POST /v2/GetState (not GET)

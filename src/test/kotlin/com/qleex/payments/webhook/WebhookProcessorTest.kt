@@ -8,8 +8,6 @@ import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
-import com.qleex.payments.provider.ProviderPaymentDetails
-import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
@@ -62,17 +60,8 @@ class WebhookProcessorTest {
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             tBankNormalizer = TBankNotificationNormalizer(),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
-            expectedAccountId = "",
         )
     }
-
-    private fun processorWithShopId(shopId: String) = WebhookProcessor(
-        webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
-        savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
-        tBankNormalizer = TBankNotificationNormalizer(),
-        tBankProperties = com.qleex.payments.provider.TBankProperties(),
-        expectedAccountId = shopId,
-    )
 
     private fun makePayment(externalId: String, status: PaymentStatus = PaymentStatus.PENDING, amountKopecks: Int = 20000): Payment {
         val mockBooking = mock<Booking>()
@@ -80,134 +69,26 @@ class WebhookProcessorTest {
         return Payment(booking = mockBooking, amountKopecks = amountKopecks, status = status, externalId = externalId)
     }
 
-    private fun makeEvent(eventType: String, externalId: String? = "ext-123"): WebhookEvent {
+    private fun makeEvent(source: String, eventType: String, externalId: String? = "ext-123"): WebhookEvent {
         val event = WebhookEvent(
-            source = "YOOKASSA",
+            source = source,
             externalId = externalId,
             eventType = eventType,
-            payload = """{"event":"$eventType","object":{"id":"${externalId ?: ""}","status":"succeeded"}}""",
+            payload = """{"PaymentId":${externalId?.toLongOrNull() ?: 123},"Status":"CONFIRMED","Success":true,"Amount":20000,"OrderId":"${UUID.randomUUID()}","Token":"abc"}""",
         )
         setId(event, UUID.fromString("00000000-0000-0000-0000-000000000001"))
         return event
     }
 
-    private fun succeeded(amountKopecks: Int = 20000, bookingIdStr: String? = null, recipientAccountId: String? = null) =
-        ProviderPaymentDetails(
-            status = ProviderPaymentStatus.SUCCEEDED,
-            amountKopecks = amountKopecks,
-            currency = "RUB",
-            metadata = if (bookingIdStr != null) mapOf("booking_id" to bookingIdStr) else emptyMap(),
-            recipientAccountId = recipientAccountId,
-        )
-
-    private fun pending() =
-        ProviderPaymentDetails(ProviderPaymentStatus.PENDING, 0, "RUB")
-
-    // --- payment.succeeded ---
+    // --- T-Bank: tbank.confirmed (one-stage capture) ---
 
     @Test
-    fun `payment succeeded - verifies via API and marks CAPTURED`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
+    fun `tbank confirmed marks payment CAPTURED via one-stage flow`() {
+        val event = makeEvent("TBANK", "tbank.confirmed", "ext-123")
+        val payment = makePayment("ext-123", PaymentStatus.PENDING, amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(succeeded(20000))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(providerPort).getPaymentDetails("ext-123")
-        verify(paymentService).markDepositCaptured("ext-123")
-        assertNotNull(event.processedAt)
-        assertNull(event.error)
-        assertEquals(0, event.attempts)
-    }
-
-    @Test
-    fun `payment succeeded - does not capture if provider returns non-SUCCEEDED`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(pending())
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertNotNull(event.processedAt)
-    }
-
-    @Test
-    fun `payment succeeded - amount mismatch dead-letters immediately`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(succeeded(15000))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertNotNull(event.processedAt)
-        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
-        assertNull(event.nextRetryAt)
-        assertNotNull(event.error)
-        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
-    }
-
-    @Test
-    fun `payment succeeded - currency mismatch dead-letters immediately`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            ProviderPaymentDetails(ProviderPaymentStatus.SUCCEEDED, 20000, "USD")
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertNotNull(event.processedAt)
-        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
-        assertNull(event.nextRetryAt)
-        assertNotNull(event.error)
-        assertTrue(event.error!!.contains("currency", ignoreCase = true))
-        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
-    }
-
-    @Test
-    fun `payment succeeded - booking_id metadata mismatch dead-letters immediately`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, bookingIdStr = "00000000-0000-0000-0000-000000000099")
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertNotNull(event.processedAt)
-        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
-        assertNull(event.nextRetryAt)
-        assertNotNull(event.error)
-        assertTrue(event.error!!.contains("booking_id", ignoreCase = true))
-        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
-    }
-
-    @Test
-    fun `payment succeeded - matching booking_id in metadata allows CAPTURE`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, bookingIdStr = bookingId.toString())
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
@@ -218,30 +99,44 @@ class WebhookProcessorTest {
     }
 
     @Test
-    fun `payment succeeded - STUB sentinel (amountKopecks=0) skips amount check`() {
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
+    fun `tbank confirmed is no-op for already CAPTURED payment`() {
+        val event = makeEvent("TBANK", "tbank.confirmed", "ext-123")
+        val payment = makePayment("ext-123", PaymentStatus.CAPTURED, amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            ProviderPaymentDetails(ProviderPaymentStatus.SUCCEEDED, 0, "RUB", emptyMap())
-        )
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService, never()).markDepositCaptured(any())
         assertNotNull(event.processedAt)
-        assertNull(event.error)
     }
 
-    // --- payment.canceled ---
+    // --- T-Bank: tbank.authorized ---
 
     @Test
-    fun `payment canceled - marks payment CANCELED`() {
-        val event = makeEvent("payment.canceled", "ext-456")
+    fun `tbank authorized marks payment AUTHORIZED`() {
+        val event = makeEvent("TBANK", "tbank.authorized", "ext-123")
+        val payment = makePayment("ext-123", PaymentStatus.PENDING)
+        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
+        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        processor.processWebhooks()
+
+        assertEquals(PaymentStatus.AUTHORIZED, payment.status)
+        verify(paymentRepository).save(payment)
+        assertNotNull(event.processedAt)
+    }
+
+    // --- T-Bank: tbank.canceled ---
+
+    @Test
+    fun `tbank canceled marks payment CANCELED`() {
+        val event = makeEvent("TBANK", "tbank.canceled", "ext-456")
         val payment = makePayment("ext-456", PaymentStatus.PENDING)
-
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-456")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
@@ -249,69 +144,71 @@ class WebhookProcessorTest {
 
         processor.processWebhooks()
 
+        assertEquals(PaymentStatus.CANCELED, payment.status)
         verify(paymentRepository).save(argThat<Payment> { status == PaymentStatus.CANCELED })
         assertNotNull(event.processedAt)
         assertNull(event.error)
     }
 
     @Test
-    fun `payment canceled - skips if payment already CAPTURED`() {
-        val event = makeEvent("payment.canceled", "ext-456")
+    fun `tbank canceled skips if payment already CAPTURED`() {
+        val event = makeEvent("TBANK", "tbank.canceled", "ext-456")
         val payment = makePayment("ext-456", PaymentStatus.CAPTURED)
-
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-456")).thenReturn(payment)
+        whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
-        verify(paymentRepository, never()).save(any())
+        // Status should remain CAPTURED — only raw status persisted
+        assertEquals(PaymentStatus.CAPTURED, payment.status)
         assertNotNull(event.processedAt)
     }
 
-    // --- edge cases ---
+    // --- Unsupported source ---
 
     @Test
-    fun `unknown event type - marks processedAt without error`() {
-        val event = makeEvent("payment.waiting_for_capture", "ext-789")
+    fun `unsupported source logs warning and increments metric`() {
+        val event = makeEvent("UNKNOWN", "some.event", "ext-789")
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
         verify(paymentService, never()).markDepositCaptured(any())
-        verify(paymentRepository, never()).save(any())
         assertNotNull(event.processedAt)
-        assertNull(event.error)
+        assertEquals(1.0, meterRegistry.counter("webhook.unsupported_source", "source", "UNKNOWN").count(), 0.01)
     }
+
+    // --- Edge cases ---
 
     @Test
     fun `event with null externalId - skipped gracefully`() {
-        val event = makeEvent("payment.succeeded", externalId = null)
+        val event = makeEvent("TBANK", "tbank.confirmed", externalId = null)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
-        verify(providerPort, never()).getPaymentDetails(any())
         verify(paymentService, never()).markDepositCaptured(any())
         assertNotNull(event.processedAt)
     }
 
     @Test
     fun `provider exception - schedules retry and next event still processed`() {
-        val event1 = makeEvent("payment.succeeded", "ext-fail").also {
+        val event1 = makeEvent("TBANK", "tbank.confirmed", "ext-fail").also {
             setId(it, UUID.fromString("00000000-0000-0000-0000-000000000001"))
         }
-        val event2 = makeEvent("payment.succeeded", "ext-ok").also {
+        val event2 = makeEvent("TBANK", "tbank.confirmed", "ext-ok").also {
             setId(it, UUID.fromString("00000000-0000-0000-0000-000000000002"))
         }
-        val payment2 = makePayment("ext-ok", amountKopecks = 20000)
+        val payment2 = makePayment("ext-ok", PaymentStatus.PENDING, amountKopecks = 20000)
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event1, event2))
-        whenever(providerPort.getPaymentDetails("ext-fail")).thenThrow(RuntimeException("Provider down"))
-        whenever(providerPort.getPaymentDetails("ext-ok")).thenReturn(succeeded(20000))
+        whenever(paymentRepository.findByExternalId("ext-fail")).thenThrow(RuntimeException("Provider down"))
         whenever(paymentRepository.findByExternalId("ext-ok")).thenReturn(payment2)
+        whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
@@ -331,19 +228,18 @@ class WebhookProcessorTest {
 
     @Test
     fun `dead-letter after MAX_ATTEMPTS`() {
-        val event = makeEvent("payment.succeeded", "ext-fail").also {
-            it.attempts = WebhookProcessor.MAX_ATTEMPTS - 1  // next failure = MAX_ATTEMPTS
+        val event = makeEvent("TBANK", "tbank.confirmed", "ext-fail").also {
+            it.attempts = WebhookProcessor.MAX_ATTEMPTS - 1
         }
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-fail")).thenThrow(RuntimeException("Persistent failure"))
+        whenever(paymentRepository.findByExternalId("ext-fail")).thenThrow(RuntimeException("Persistent failure"))
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()
 
-        // Dead-letter: processedAt set, no more retries
         assertNotNull(event.processedAt)
         assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
-        assertNull(event.nextRetryAt)  // not updated when dead-lettered
+        assertNull(event.nextRetryAt)
     }
 
     @Test
@@ -363,86 +259,5 @@ class WebhookProcessorTest {
         processor.processWebhooks()
 
         verify(webhookEventRepository, never()).findReadyForProcessing(any())
-    }
-
-    // --- Task 4: recipient account verification ---
-
-    @Test
-    fun `payment succeeded - recipient account mismatch dead-letters immediately`() {
-        val proc = processorWithShopId("shop-12345")
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, recipientAccountId = "shop-WRONG")
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        proc.processWebhooks()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertNotNull(event.processedAt)
-        assertEquals(WebhookProcessor.MAX_ATTEMPTS, event.attempts)
-        assertNotNull(event.error)
-        assertTrue(event.error!!.contains("Recipient account mismatch", ignoreCase = true))
-        assertEquals(1.0, meterRegistry.counter("webhook.permanent_failure").count(), 0.01)
-    }
-
-    @Test
-    fun `payment succeeded - skips recipient check when expectedAccountId is blank (STUB mode)`() {
-        // processor with expectedAccountId="" → check disabled
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, recipientAccountId = "any-shop-id")
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        processor.processWebhooks()
-
-        verify(paymentService).markDepositCaptured("ext-123")
-        assertNotNull(event.processedAt)
-        assertNull(event.error)
-    }
-
-    @Test
-    fun `payment succeeded - skips recipient check when recipientAccountId is null in response`() {
-        val proc = processorWithShopId("shop-12345")
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, recipientAccountId = null) // provider didn't return recipient.account_id
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        proc.processWebhooks()
-
-        verify(paymentService).markDepositCaptured("ext-123")
-        assertNotNull(event.processedAt)
-        assertNull(event.error)
-    }
-
-    @Test
-    fun `payment succeeded - matching recipient account id allows CAPTURE`() {
-        val proc = processorWithShopId("shop-12345")
-        val event = makeEvent("payment.succeeded", "ext-123")
-        val payment = makePayment("ext-123", amountKopecks = 20000)
-        whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            succeeded(20000, recipientAccountId = "shop-12345")
-        )
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
-
-        proc.processWebhooks()
-
-        verify(paymentService).markDepositCaptured("ext-123")
-        assertNotNull(event.processedAt)
-        assertNull(event.error)
     }
 }

@@ -14,13 +14,8 @@ import java.net.http.HttpClient
 import java.time.Duration
 
 @Configuration
-@EnableConfigurationProperties(YooKassaProperties::class, TBankProperties::class, PaymentFlowProperties::class)
+@EnableConfigurationProperties(TBankProperties::class, PaymentFlowProperties::class)
 class PaymentProviderConfig {
-
-    @Bean
-    @ConditionalOnProperty("app.payments.provider", havingValue = "YOOKASSA")
-    fun yookassaPort(props: YooKassaProperties): PaymentProviderPort =
-        YooKassaPaymentProviderPort(props)
 
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
@@ -56,7 +51,6 @@ class PaymentProviderConfig {
         activePort: PaymentProviderPort,
         tbankSigner: TBankSigner?,
         tbankCustomerService: TBankCustomerService?,
-        yooKassaProperties: YooKassaProperties,
         tbankProperties: TBankProperties,
     ): LegacyProviderResolver {
         val ports = mutableMapOf<PaymentProvider, PaymentProviderPort>()
@@ -64,13 +58,7 @@ class PaymentProviderConfig {
 
         when (activePort) {
             is TBankPaymentProviderPort -> ports[PaymentProvider.TBANK] = activePort
-            is YooKassaPaymentProviderPort -> ports[PaymentProvider.YOOKASSA] = activePort
             is StubPaymentProviderPort -> {} // already in map
-        }
-
-        // Register YooKassa legacy port for old payment lifecycle (if credentials configured)
-        if (yooKassaProperties.shopId.isNotBlank() && yooKassaProperties.secretKey.isNotBlank()) {
-            ports.putIfAbsent(PaymentProvider.YOOKASSA, YooKassaPaymentProviderPort(yooKassaProperties))
         }
 
         // Register T-Bank legacy port (if credentials configured but not active)

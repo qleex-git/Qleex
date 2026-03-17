@@ -52,7 +52,6 @@ class SavedPaymentMethodServiceTest {
             savedPaymentMethodRepository,
             cardBindingIntentRepository,
             providerPort,
-            YooKassaProperties(shopId = "test", secretKey = "test", returnUrl = ""),
             AppUrlProperties(clientBaseUrl = "https://qleex.com"),
             DeviceTrustProperties(),
             auditService,
@@ -206,7 +205,7 @@ class SavedPaymentMethodServiceTest {
     fun `initiateBinding creates intent and calls provider`() {
         val intentId = UUID.randomUUID()
         val externalPaymentId = "ext_pay_123"
-        val confirmationUrl = "https://yookassa.ru/confirm"
+        val confirmationUrl = "https://securepay.tinkoff.ru/confirm"
 
         whenever(cardBindingIntentRepository.save(any<CardBindingIntent>())).thenAnswer {
             val intent = it.arguments[0] as CardBindingIntent

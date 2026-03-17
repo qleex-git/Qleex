@@ -11,10 +11,8 @@ import org.springframework.stereotype.Component
  * Lifecycle operations (capture, cancel, refund, reconcile) → provider from payment.provider field.
  *
  * This enables dual-provider coexistence during migration:
- * - New payments go through TBANK
- * - Old YOOKASSA payments continue their lifecycle until fully closed
- * - YooKassa cleanup: only when no PENDING/AUTHORIZED/CREATING payments remain
- *   and no unclosed refunds exist, and chargeback window (180 days) has passed
+ * - New payments go through the active provider (TBANK)
+ * - Old payments continue their lifecycle via their original provider until fully closed
  */
 @Component
 class LegacyProviderResolver(

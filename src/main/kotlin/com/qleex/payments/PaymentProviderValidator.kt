@@ -14,7 +14,7 @@ class PaymentProviderValidator(
     fun validate() {
         if ("prod" in env.activeProfiles && provider == "STUB") {
             throw IllegalStateException(
-                "STUB payment provider is not allowed in production. Set PAYMENT_PROVIDER=YOOKASSA."
+                "STUB payment provider is not allowed in production. Set PAYMENT_PROVIDER=TBANK."
             )
         }
     }

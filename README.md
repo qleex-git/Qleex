@@ -293,7 +293,7 @@ com/qleex/
 - **Account deletion** — 2-phase GDPR (30-day grace period, PII cleanup, S3 cleanup)
 - **Vanity URLs** — `/by-slug/{slug}` для мастеров
 - **Subscriptions** — FREE / PREMIUM с auto-confirm
-- **Payments** — YooKassa (prod) / stub (dev)
+- **Payments** — T-Bank (prod) / stub (dev)
 - **Salons** — создание, управление мастерами
 - **Reviews** — отзывы с рейтингом
 - **Cloudflare Turnstile** — CAPTCHA для auth endpoints

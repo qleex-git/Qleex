@@ -16,7 +16,7 @@ import java.time.temporal.ChronoUnit
  * Uses the stored idempotencyKey so provider retries are safe.
  *
  * Payments older than [creatingExpiryHours] are expired (marked FAILED) instead of retried,
- * because YooKassa idempotency keys are only guaranteed for 24 hours.
+ * because provider idempotency keys are only guaranteed for 24 hours.
  */
 @Component
 class CreatePaymentRetryScheduler(
@@ -40,7 +40,7 @@ class CreatePaymentRetryScheduler(
             val expiryThreshold = Instant.now().minus(creatingExpiryHours, ChronoUnit.HOURS)
 
             staleCreating.forEach { payment ->
-                // YooKassa idempotency window is 24h: expire payments whose key is too old to reuse safely
+                // Provider idempotency window is 24h: expire payments whose key is too old to reuse safely
                 if ((payment.createdAt ?: Instant.EPOCH) < expiryThreshold) {
                     log.warn(
                         "CREATING payment {} is older than {}h, expiring instead of retrying",

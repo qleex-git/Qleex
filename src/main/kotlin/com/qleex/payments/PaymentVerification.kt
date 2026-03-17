@@ -26,12 +26,14 @@ object PaymentVerification {
      * Sentinel skip behavior (STUB/test compatibility):
      * - amountKopecks=0 from provider → amount check skipped
      * - empty metadata (no booking_id key) → booking_id check skipped
-     * - null recipientAccountId or blank expectedAccountId → recipient check skipped
+     * - null recipientAccountId or null expectedAccountId → recipient check skipped
+     *
+     * @param expectedAccountId null if provider does not support recipient account verification
      */
     fun verify(
         details: ProviderPaymentDetails,
         payment: Payment,
-        expectedAccountId: String,
+        expectedAccountId: String? = null,
     ): PaymentVerificationResult {
         // Amount — STUB sentinel: amountKopecks=0 means skip
         if (details.amountKopecks != 0 && details.amountKopecks != payment.amountKopecks) {
@@ -50,7 +52,7 @@ object PaymentVerification {
                 "booking_id mismatch: expected ${payment.booking.id}, got $metaBookingId")
         }
         // Recipient account — skip if not returned or not configured
-        if (details.recipientAccountId != null && expectedAccountId.isNotBlank()
+        if (details.recipientAccountId != null && expectedAccountId != null && expectedAccountId.isNotBlank()
             && details.recipientAccountId != expectedAccountId) {
             return PaymentVerificationResult(false, PaymentMismatchReason.RECIPIENT_MISMATCH,
                 "Recipient account mismatch: expected $expectedAccountId, got ${details.recipientAccountId}")

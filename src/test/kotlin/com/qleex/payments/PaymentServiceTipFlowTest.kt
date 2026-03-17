@@ -15,7 +15,7 @@ import com.qleex.payments.provider.CreatePaymentRequest
 import com.qleex.payments.provider.CreatePaymentResponse
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
-import com.qleex.payments.provider.YooKassaProperties
+
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.audit.AuditService
@@ -54,12 +54,6 @@ class PaymentServiceTipFlowTest {
 
     private val appUrlProperties = AppUrlProperties(
         clientBaseUrl = "https://qleex.com",
-    )
-
-    private val yookassaProperties = YooKassaProperties(
-        shopId = "test-shop",
-        secretKey = "test-key",
-        returnUrl = "",
     )
 
     private val noOpTM = object : PlatformTransactionManager {
@@ -134,7 +128,7 @@ class PaymentServiceTipFlowTest {
             paymentRepository = paymentRepository,
             refundRepository = refundRepository,
             providerPort = providerPort,
-            yookassaProperties = yookassaProperties,
+
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -192,7 +186,7 @@ class PaymentServiceTipFlowTest {
         whenever(savedPaymentMethodService.getActiveForUser(clientId, savedMethodId)).thenReturn(savedMethod)
         whenever(deviceTrustService.isTrustedForSavedPayments(eq(clientId), eq("device-untrusted"), isNull(), isNull())).thenReturn(false)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-tip-2", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-tip-2", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -213,7 +207,7 @@ class PaymentServiceTipFlowTest {
             paymentRepository = paymentRepository,
             refundRepository = refundRepository,
             providerPort = providerPort,
-            yookassaProperties = yookassaProperties,
+
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -239,7 +233,7 @@ class PaymentServiceTipFlowTest {
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(null)
         whenever(savedPaymentMethodService.getActiveForUser(clientId, savedMethodId)).thenReturn(savedMethod)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-tip-3", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-tip-3", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -262,7 +256,7 @@ class PaymentServiceTipFlowTest {
 
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-tip-4", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-tip-4", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p

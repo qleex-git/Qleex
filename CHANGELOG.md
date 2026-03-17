@@ -37,7 +37,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Booking system with slot calculation, GIST exclusion constraint
 - Booking lifecycle: PENDING -> CONFIRMED -> COMPLETED / NO_SHOW / CANCELLED
 - Reviews with rating aggregation
-- Payments (YooKassa prod / stub dev)
+- Payments (T-Bank prod / stub dev)
 - Subscriptions (FREE / PREMIUM) with auto-confirm
 - Salons (create, manage masters)
 - Platform fee and earnings

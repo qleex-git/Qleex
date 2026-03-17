@@ -21,12 +21,12 @@ class PaymentProviderValidatorTest {
     }
 
     @Test
-    fun `passes when YOOKASSA on prod profile`() {
+    fun `passes when TBANK on prod profile`() {
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
 
         assertDoesNotThrow {
-            PaymentProviderValidator("YOOKASSA", env).validate()
+            PaymentProviderValidator("TBANK", env).validate()
         }
     }
 

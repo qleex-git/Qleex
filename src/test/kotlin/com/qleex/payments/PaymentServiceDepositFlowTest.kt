@@ -50,12 +50,6 @@ class PaymentServiceDepositFlowTest {
         clientBaseUrl = "https://qleex.com",
     )
 
-    private val yookassaProperties = YooKassaProperties(
-        shopId = "test-shop",
-        secretKey = "test-key",
-        returnUrl = "",
-    )
-
     private val noOpTM = object : PlatformTransactionManager {
         override fun getTransaction(def: TransactionDefinition?) = SimpleTransactionStatus()
         override fun commit(status: TransactionStatus) {}
@@ -131,7 +125,7 @@ class PaymentServiceDepositFlowTest {
             paymentRepository = paymentRepository,
             refundRepository = refundRepository,
             providerPort = providerPort,
-            yookassaProperties = yookassaProperties,
+
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -290,7 +284,7 @@ class PaymentServiceDepositFlowTest {
         whenever(deviceTrustService.isTrustedForSavedPayments(eq(clientId), eq("device-1"), anyOrNull(), anyOrNull())).thenReturn(false)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -319,7 +313,7 @@ class PaymentServiceDepositFlowTest {
         whenever(deviceTrustService.isTrustedForSavedPayments(eq(clientId), eq("device-1"), anyOrNull(), anyOrNull())).thenReturn(false)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -347,7 +341,7 @@ class PaymentServiceDepositFlowTest {
         whenever(deviceTrustService.isTrustedForSavedPayments(eq(clientId), eq("device-1"), anyOrNull(), anyOrNull())).thenReturn(false)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -376,7 +370,7 @@ class PaymentServiceDepositFlowTest {
         whenever(deviceTrustService.isTrustedForSavedPayments(eq(clientId), eq("device-1"), anyOrNull(), anyOrNull())).thenReturn(false)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -397,7 +391,7 @@ class PaymentServiceDepositFlowTest {
 
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -418,7 +412,7 @@ class PaymentServiceDepositFlowTest {
 
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -439,7 +433,7 @@ class PaymentServiceDepositFlowTest {
             paymentRepository = paymentRepository,
             refundRepository = refundRepository,
             providerPort = providerPort,
-            yookassaProperties = yookassaProperties,
+
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -465,7 +459,7 @@ class PaymentServiceDepositFlowTest {
         whenever(savedPaymentMethodService.getActiveForUser(clientId, savedMethodId)).thenReturn(savedMethod)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
@@ -516,7 +510,7 @@ class PaymentServiceDepositFlowTest {
         whenever(savedPaymentMethodService.getActiveForUser(clientId, savedMethodId)).thenReturn(savedMethod)
         whenever(paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.DEPOSIT)).thenReturn(null)
         whenever(providerPort.createPayment(any())).thenReturn(
-            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://yookassa.ru/pay/test")
+            CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://securepay.tinkoff.ru/pay/test")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p

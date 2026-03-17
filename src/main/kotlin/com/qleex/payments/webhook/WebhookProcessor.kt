@@ -5,14 +5,12 @@ import com.qleex.payments.*
 import com.qleex.payments.enums.ConsentSource
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
-import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -33,7 +31,6 @@ class WebhookProcessor(
     private val reconfirmationIntentRepository: PaymentReconfirmationIntentRepository,
     private val tBankNormalizer: TBankNotificationNormalizer,
     private val tBankProperties: TBankProperties,
-    @Value("\${app.payments.yookassa.shop-id:}") private val expectedAccountId: String = "",
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -51,7 +48,11 @@ class WebhookProcessor(
                 try {
                     when (event.source) {
                         "TBANK" -> processTBankEvent(event)
-                        else -> processYooKassaEvent(event)
+                        else -> {
+                            log.warn("Unsupported webhook source '{}', event={}, externalId={}", event.source, event.id, event.externalId)
+                            meterRegistry.counter("webhook.unsupported_source", "source", event.source).increment()
+                            event.processedAt = Instant.now()
+                        }
                     }
                     event.processedAt = Instant.now()
                     event.error = null
@@ -90,95 +91,6 @@ class WebhookProcessor(
                     }
                 }
                 webhookEventRepository.save(event)
-            }
-        }
-    }
-
-    // ── YooKassa event processing (unchanged logic) ──
-
-    private fun processYooKassaEvent(event: WebhookEvent) {
-        val externalId = event.externalId ?: run {
-            log.debug("Webhook event {} has no externalId, skipping", event.id)
-            return
-        }
-
-        when (event.eventType) {
-            "payment.succeeded" -> {
-                // Defense in depth: verify via API (not from webhook payload)
-                val details = providerPort.getPaymentDetails(externalId)
-                if (details.status != ProviderPaymentStatus.SUCCEEDED) return
-
-                val payment = paymentRepository.findByExternalId(externalId)
-                if (payment == null) {
-                    log.warn("Webhook: payment not found for externalId {}", externalId)
-                    return
-                }
-
-                val result = PaymentVerification.verify(details, payment, expectedAccountId)
-                if (!result.ok) {
-                    log.error("SECURITY: {} for payment {}", result.error, externalId)
-                    meterRegistry.counter("booking.payment.mismatch").increment()
-                    throw PermanentWebhookException(result.error!!)
-                }
-
-                paymentService.markDepositCaptured(externalId)
-                log.info("Webhook: payment {} marked CAPTURED", externalId)
-
-                // Save payment method if requested and provider confirmed
-                if (payment.savePaymentMethodRequested) {
-                    handleSaveFromPayment(payment)
-                }
-
-                // Handle reconfirmation intent → mark device trusted
-                handleReconfirmationCompletion(payment)
-            }
-            "payment.waiting_for_capture" -> {
-                val payment = paymentRepository.findByExternalId(externalId)
-                if (payment == null) {
-                    log.warn("Webhook: payment not found for externalId {}", externalId)
-                    return
-                }
-                if (payment.status == PaymentStatus.AUTHORIZED) return // already handled
-
-                val details = providerPort.getPaymentDetails(externalId)
-                if (details.status != ProviderPaymentStatus.WAITING_FOR_CAPTURE) return
-
-                payment.status = PaymentStatus.AUTHORIZED
-                payment.holdExpiresAt = details.expiresAt ?: payment.holdExpiresAt
-                payment.updatedAt = Instant.now()
-                paymentRepository.save(payment)
-                log.info("Webhook: payment {} marked AUTHORIZED (waiting_for_capture, holdExpiresAt={})", externalId, payment.holdExpiresAt)
-                meterRegistry.counter("payments.authorized").increment()
-            }
-            "payment.canceled" -> {
-                paymentRepository.findByExternalId(externalId)?.let { payment ->
-                    if (payment.status !in listOf(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED)) {
-                        payment.status = PaymentStatus.CANCELED
-                        payment.updatedAt = Instant.now()
-                        paymentRepository.save(payment)
-                        log.info("Webhook: payment {} marked CANCELED", externalId)
-                    }
-
-                    // Handle reconfirmation failure
-                    payment.reconfirmationIntent?.let { intent ->
-                        if (intent.status == "PENDING") {
-                            intent.status = "FAILED"
-                            intent.updatedAt = Instant.now()
-                            reconfirmationIntentRepository.save(intent)
-                        }
-                    }
-                }
-            }
-            "payment_method.active" -> {
-                savedPaymentMethodService.activateFromWebhook(externalId)
-                log.info("Webhook: payment_method {} activated", externalId)
-            }
-            "refund.succeeded" -> {
-                // refundDeposit already marks status REFUNDED synchronously; this is a no-op safety net
-                log.debug("Webhook: refund.succeeded for externalId {}", externalId)
-            }
-            else -> {
-                log.debug("Webhook: unhandled event type '{}', skipping", event.eventType)
             }
         }
     }

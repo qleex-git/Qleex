@@ -102,11 +102,8 @@ class ReconcileSchedulerTest {
         whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
             (invocation.arguments[2] as () -> Any?)()
         }
-        scheduler = ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService, expectedAccountId = "")
+        scheduler = ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService)
     }
-
-    private fun schedulerWithShopId(shopId: String) =
-        ReconcileScheduler(paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService, expectedAccountId = shopId)
 
     @Test
     fun `reconcile does nothing when no stale payments`() {
@@ -263,27 +260,11 @@ class ReconcileSchedulerTest {
         verify(paymentRepository, never()).findPendingOlderThan(any())
     }
 
-    // --- Task 4: recipient account verification ---
+    // --- Recipient account verification (now always skipped — no expectedAccountId configured) ---
 
     @Test
-    fun `reconcile skips CAPTURED when recipient account mismatches`() {
-        val sched = schedulerWithShopId("shop-12345")
-        val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = "shop-WRONG")
-        )
-
-        sched.reconcile()
-
-        verify(paymentService, never()).markDepositCaptured(any())
-        assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
-        assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "recipient_mismatch").count(), 0.01)
-    }
-
-    @Test
-    fun `reconcile skips recipient check when expectedAccountId is blank (STUB mode)`() {
-        // scheduler with expectedAccountId="" — check disabled
+    fun `reconcile captures even when recipientAccountId differs (no expectedAccountId configured)`() {
+        // Without YooKassa, no expectedAccountId is configured, so recipient check is always skipped
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
         whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
@@ -296,15 +277,14 @@ class ReconcileSchedulerTest {
     }
 
     @Test
-    fun `reconcile skips recipient check when recipientAccountId is null in response`() {
-        val sched = schedulerWithShopId("shop-12345")
+    fun `reconcile captures when recipientAccountId is null in response`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
         whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = null)
         )
 
-        sched.reconcile()
+        scheduler.reconcile()
 
         verify(paymentService).markDepositCaptured("ext-123")
     }

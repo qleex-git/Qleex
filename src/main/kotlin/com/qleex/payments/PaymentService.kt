@@ -19,7 +19,6 @@ import com.qleex.payments.provider.CreatePaymentRequest
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.provider.RefundRequest
-import com.qleex.payments.provider.YooKassaProperties
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.RefundRepository
 import io.micrometer.core.instrument.MeterRegistry
@@ -39,7 +38,7 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private val ALLOWED_PAYMENT_HOSTS = setOf("yookassa.ru", "yoomoney.ru", "securepay.tinkoff.ru", "rest-api-test.tinkoff.ru")
+private val ALLOWED_PAYMENT_HOSTS = setOf("securepay.tinkoff.ru", "rest-api-test.tinkoff.ru")
 
 data class InitiateDepositResult(
     val paymentId: UUID,
@@ -90,7 +89,6 @@ class PaymentService(
     private val paymentRepository: PaymentRepository,
     private val refundRepository: RefundRepository,
     private val providerPort: PaymentProviderPort,
-    private val yookassaProperties: YooKassaProperties,
     private val appUrlProperties: AppUrlProperties,
     private val outboxService: OutboxService,
     private val savedPaymentMethodService: SavedPaymentMethodService,
@@ -116,9 +114,7 @@ class PaymentService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     private fun resolveReturnUrl(): String =
-        yookassaProperties.returnUrl.ifBlank {
-            appUrlProperties.clientUrl(PAYMENT_RETURN_PATH)
-        }
+        appUrlProperties.clientUrl(PAYMENT_RETURN_PATH)
 
     private val tx = TransactionTemplate(transactionManager)
     private val txNew = TransactionTemplate(transactionManager).apply {
@@ -331,7 +327,7 @@ class PaymentService(
 
     /**
      * Called by [CreatePaymentRetryScheduler] when a CREATING payment's idempotencyKey has expired
-     * (older than 23h — YooKassa guarantees idempotency for 24h only).
+     * (older than 23h — provider idempotency window is 24h).
      * Marks the payment FAILED so it will not be retried with a stale key.
      */
     @Transactional
@@ -361,7 +357,7 @@ class PaymentService(
                 idempotencyKey = idempotencyKey,
                 amountKopecks = payment.amountKopecks,
                 description = "Депозит: ${payment.booking.service.name} — ${payment.booking.master.displayName}",
-                returnUrl = yookassaProperties.returnUrl,
+                returnUrl = resolveReturnUrl(),
                 metadata = mapOf(
                     "booking_id" to payment.booking.id.toString(),
                     "payment_role" to payment.role.name,
@@ -502,7 +498,7 @@ class PaymentService(
         log.info("Deposit refunded for booking {}", bookingId)
     }
 
-    // keepDeposit: deposit stays with master on late cancel / no-show — no action needed in YooKassa
+    // keepDeposit: deposit stays with master on late cancel / no-show — no action needed at provider
 
     fun initiateTip(booking: Booking, amountKopecks: Int, tipOptions: TipOptions = TipOptions.NONE): InitiateDepositResult {
         // Check existing tip for this booking
@@ -960,7 +956,7 @@ class PaymentService(
 
     /**
      * Validates that a confirmationUrl from the payment provider is HTTPS and belongs to an
-     * allowed YooKassa domain. Returns null for any URL that fails validation so that a
+     * allowed payment provider domain. Returns null for any URL that fails validation so that a
      * misconfigured or compromised provider response cannot store a redirect to an arbitrary host.
      */
     private fun validateConfirmationUrl(url: String?): String? {

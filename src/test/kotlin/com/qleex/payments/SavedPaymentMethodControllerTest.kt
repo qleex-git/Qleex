@@ -68,7 +68,7 @@ class SavedPaymentMethodControllerTest {
     fun `POST bind initiates card binding`() {
         val dto = BindCardResponseDto(
             intentId = intentId,
-            confirmationUrl = "https://yookassa.ru/bind",
+            confirmationUrl = "https://securepay.tinkoff.ru/bind",
         )
         whenever(savedPaymentMethodService.initiateBinding(any(), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(dto)
 

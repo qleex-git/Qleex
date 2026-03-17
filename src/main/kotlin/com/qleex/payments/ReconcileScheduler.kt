@@ -7,7 +7,6 @@ import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -21,7 +20,6 @@ class ReconcileScheduler(
     private val providerPort: PaymentProviderPort,
     private val meterRegistry: MeterRegistry,
     private val schedulerLock: SchedulerLockService,
-    @Value("\${app.payments.yookassa.shop-id:}") private val expectedAccountId: String = "",
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -46,7 +44,7 @@ class ReconcileScheduler(
 
                     when (details.status) {
                         ProviderPaymentStatus.SUCCEEDED -> {
-                            val result = PaymentVerification.verify(details, payment, expectedAccountId)
+                            val result = PaymentVerification.verify(details, payment)
                             if (!result.ok) {
                                 log.error("Reconcile SECURITY: {} for payment {}", result.error, payment.id)
                                 meterRegistry.counter("booking.payment.mismatch").increment()

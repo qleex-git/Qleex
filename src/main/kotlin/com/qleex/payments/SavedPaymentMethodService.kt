@@ -12,7 +12,6 @@ import com.qleex.payments.enums.*
 import com.qleex.payments.provider.BindCardRequest
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentMethodDetails
-import com.qleex.payments.provider.YooKassaProperties
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.SavedPaymentMethodRepository
 import com.qleex.common.config.AppUrlProperties
@@ -37,7 +36,6 @@ class SavedPaymentMethodService(
     private val savedPaymentMethodRepository: SavedPaymentMethodRepository,
     private val cardBindingIntentRepository: CardBindingIntentRepository,
     private val providerPort: PaymentProviderPort,
-    private val yookassaProperties: YooKassaProperties,
     private val appUrlProperties: AppUrlProperties,
     private val deviceTrustProperties: DeviceTrustProperties,
     private val auditService: AuditService,
@@ -143,9 +141,7 @@ class SavedPaymentMethodService(
             )
         )
 
-        val returnUrl = yookassaProperties.returnUrl.ifBlank {
-            appUrlProperties.clientUrl(CARD_BIND_RETURN_PATH)
-        } + "?intentId=${intent.id}"
+        val returnUrl = appUrlProperties.clientUrl(CARD_BIND_RETURN_PATH) + "?intentId=${intent.id}"
 
         val resp = providerPort.bindCard(
             BindCardRequest(

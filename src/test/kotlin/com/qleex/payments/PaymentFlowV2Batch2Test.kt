@@ -130,7 +130,6 @@ class PaymentFlowV2Batch2Test {
             paymentRepository = paymentRepository,
             refundRepository = refundRepository,
             providerPort = providerPort,
-            yookassaProperties = YooKassaProperties(shopId = "", secretKey = "", returnUrl = ""),
             appUrlProperties = AppUrlProperties(clientBaseUrl = "https://qleex.com"),
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,

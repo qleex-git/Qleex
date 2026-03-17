@@ -184,7 +184,7 @@ class BookingControllerTest {
     fun `POST tip returns 200 with TipResultDto`() {
         val tipResult = TipResultDto(
             paymentId = UUID.randomUUID(),
-            confirmationUrl = "https://yookassa.ru/pay/tip",
+            confirmationUrl = "https://securepay.tinkoff.ru/pay/tip",
             status = PaymentStatus.PENDING,
             amountRubles = 300,
         )
@@ -198,7 +198,7 @@ class BookingControllerTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.amountRubles").value(300))
-            .andExpect(jsonPath("$.data.confirmationUrl").value("https://yookassa.ru/pay/tip"))
+            .andExpect(jsonPath("$.data.confirmationUrl").value("https://securepay.tinkoff.ru/pay/tip"))
     }
 
     @Test

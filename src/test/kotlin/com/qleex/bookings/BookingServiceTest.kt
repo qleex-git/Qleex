@@ -488,14 +488,14 @@ class BookingServiceTest {
         val booking = testBooking()
         val payment = mock<Payment>()
         whenever(payment.status).thenReturn(PaymentStatus.PENDING)
-        whenever(payment.confirmationUrl).thenReturn("https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
+        whenever(payment.confirmationUrl).thenReturn("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
         val result = bookingService.getBooking(clientUser, bookingId)
 
-        assertEquals("https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=abc", result.depositConfirmationUrl)
+        assertEquals("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc", result.depositConfirmationUrl)
     }
 
     // --- getAvailableSlots ---
@@ -1046,7 +1046,7 @@ class BookingServiceTest {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(paymentService.initiateTip(eq(booking), eq(100 * 100), any())).thenReturn(
-            InitiateDepositResult(UUID.randomUUID(), "https://yookassa.ru/pay/tip")
+            InitiateDepositResult(UUID.randomUUID(), "https://securepay.tinkoff.ru/pay/tip")
         )
 
         val result = bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))

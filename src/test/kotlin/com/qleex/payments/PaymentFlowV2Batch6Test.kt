@@ -9,8 +9,6 @@ import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.CaptureMode
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
-import com.qleex.payments.provider.ProviderPaymentStatus
-import com.qleex.payments.provider.ProviderPaymentDetails
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.webhook.*
 import com.qleex.payments.repository.CardBindingIntentRepository
@@ -116,37 +114,28 @@ class PaymentFlowV2Batch6Test {
             reconfirmationIntentRepository,
             tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
-            expectedAccountId = "shop-123",
         )
     }
 
-    // --- Webhook: payment.waiting_for_capture ---
+    // --- Webhook: tbank.authorized ---
 
     @Test
-    fun `webhook waiting_for_capture marks payment AUTHORIZED`() {
+    fun `webhook tbank authorized marks payment AUTHORIZED`() {
         val booking = testBooking()
         val payment = testPayment(booking, PaymentStatus.PENDING)
         val event = WebhookEvent(
-            source = "yookassa",
+            source = "TBANK",
             externalId = "ext-123",
-            eventType = "payment.waiting_for_capture",
-            payload = "{}",
+            eventType = "tbank.authorized",
+            payload = """{"PaymentId":123,"Status":"AUTHORIZED","Success":true,"Amount":200000}""",
         )
         setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
-        whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
-            ProviderPaymentDetails(
-                status = ProviderPaymentStatus.WAITING_FOR_CAPTURE,
-                amountKopecks = 200000,
-                currency = "RUB",
-                recipientAccountId = "shop-123",
-            )
-        )
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 
-        // Run via scheduler lock
         whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             (it.arguments[2] as () -> Unit).invoke()
@@ -159,19 +148,20 @@ class PaymentFlowV2Batch6Test {
     }
 
     @Test
-    fun `webhook waiting_for_capture skips already AUTHORIZED payment`() {
+    fun `webhook tbank authorized is no-op for already AUTHORIZED payment`() {
         val booking = testBooking()
         val payment = testPayment(booking, PaymentStatus.AUTHORIZED)
         val event = WebhookEvent(
-            source = "yookassa",
+            source = "TBANK",
             externalId = "ext-123",
-            eventType = "payment.waiting_for_capture",
-            payload = "{}",
+            eventType = "tbank.authorized",
+            payload = """{"PaymentId":123,"Status":"AUTHORIZED","Success":true,"Amount":200000}""",
         )
         setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 
         whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
@@ -181,7 +171,8 @@ class PaymentFlowV2Batch6Test {
 
         webhookProcessor.processWebhooks()
 
-        verify(paymentRepository, never()).save(any<Payment>())
+        // Already AUTHORIZED — no-op, but raw status persisted
+        assertEquals(PaymentStatus.AUTHORIZED, payment.status)
     }
 
     // --- HoldExpiryScheduler tests ---
