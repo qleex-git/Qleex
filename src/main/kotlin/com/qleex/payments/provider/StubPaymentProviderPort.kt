@@ -28,7 +28,7 @@ class StubPaymentProviderPort : PaymentProviderPort {
         CancelResult(externalId = externalId, status = ProviderPaymentStatus.CANCELED)
 
     override fun refundPayment(request: RefundRequest): RefundResponse =
-        RefundResponse(refundId = "stub-refund-${UUID.randomUUID()}", status = "succeeded")
+        RefundResponse(refundId = "stub-refund-${UUID.randomUUID()}", status = ProviderRefundStatus.SUCCEEDED)
 
     override fun getPaymentStatus(externalId: String): ProviderPaymentStatus =
         ProviderPaymentStatus.SUCCEEDED

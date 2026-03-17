@@ -160,6 +160,7 @@ app:
     tbank:
       terminal-key: ${TBANK_TERMINAL_KEY:}
       password: ${TBANK_PASSWORD:}
+      base-url: ${TBANK_BASE_URL:https://securepay.tinkoff.ru}
       return-url: ${TBANK_RETURN_URL:}
       success-url: ${TBANK_SUCCESS_URL:}
       fail-url: ${TBANK_FAIL_URL:}

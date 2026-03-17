@@ -18,9 +18,6 @@ class MasterPayoutSettings(
     @Column(nullable = false)
     var method: PayoutMethod = PayoutMethod.CARD,
 
-    @Column(name = "details_encrypted")
-    var detailsEncrypted: String? = null,
-
     @Column(name = "inn")
     var inn: String? = null,
 

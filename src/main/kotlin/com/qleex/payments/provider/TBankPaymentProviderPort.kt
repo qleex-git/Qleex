@@ -31,7 +31,7 @@ class TBankPaymentProviderPort(
     private val log = LoggerFactory.getLogger(javaClass)
 
     internal val restClient: RestClient = RestClient.builder()
-        .baseUrl("https://securepay.tinkoff.ru")
+        .baseUrl(props.baseUrl)
         .defaultHeaders { h ->
             h.contentType = MediaType.APPLICATION_JSON
         }
@@ -83,8 +83,7 @@ class TBankPaymentProviderPort(
                     put("DATA", request.metadata)
                 }
 
-                // Receipt placeholder (null = no fiscalization yet)
-                // When online cash register is connected, Receipt must be included here
+                // TODO: add Receipt for online cash register (54-ФЗ) when fiscalization is connected
 
                 // Notification URL
                 if (props.notificationUrl.isNotBlank()) {
@@ -380,7 +379,9 @@ class TBankPaymentProviderPort(
         }
 
     /**
-     * Get card list for a specific customer. Used by SavedPaymentMethodService.
+     * Get card list for a specific customer.
+     * Reserved for SavedPaymentMethod enrichment and support tooling.
+     * Currently unused — will be connected when card details display is needed.
      */
     fun getCardList(customerKey: String): List<TBankCardInfo> {
         val params = mapOf<String, Any?>(
@@ -443,10 +444,10 @@ class TBankPaymentProviderPort(
         else -> ProviderPaymentStatus.PENDING
     }
 
-    private fun mapRefundStatus(rawStatus: String?): String = when (rawStatus) {
-        "REFUNDED", "REVERSED", "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> "succeeded"
-        "REJECTED", "AUTH_FAIL" -> "failed"
-        else -> "pending"
+    private fun mapRefundStatus(rawStatus: String?): ProviderRefundStatus = when (rawStatus) {
+        "REFUNDED", "REVERSED", "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> ProviderRefundStatus.SUCCEEDED
+        "REJECTED", "AUTH_FAIL" -> ProviderRefundStatus.FAILED
+        else -> ProviderRefundStatus.PENDING
     }
 
     private fun mapOperationContext(context: OperationContext): String = when (context) {
@@ -458,6 +459,11 @@ class TBankPaymentProviderPort(
         OperationContext.NO_SHOW -> "N"
     }
 
+    /**
+     * Blocking retry with linear backoff (500ms, 1s, 1.5s).
+     * Intentionally blocking: runs in scheduler/async context, not request thread.
+     * Total budget: max 3 attempts, max ~3s total sleep.
+     */
     private fun <T> withRetry(maxAttempts: Int = 3, operation: String, block: () -> T): T {
         var lastEx: Exception? = null
         repeat(maxAttempts) { attempt ->

@@ -112,7 +112,7 @@ class PaymentFlowV2Batch6Test {
             deviceTrustService,
             cardBindingIntentRepository,
             reconfirmationIntentRepository,
-            tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(),
+            tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
         )
     }

@@ -2,7 +2,6 @@ package com.qleex.payments.webhook
 
 import com.qleex.common.lock.SchedulerLockService
 import com.qleex.payments.*
-import com.qleex.payments.enums.ConsentSource
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.TBankProperties
@@ -51,7 +50,6 @@ class WebhookProcessor(
                         else -> {
                             log.warn("Unsupported webhook source '{}', event={}, externalId={}", event.source, event.id, event.externalId)
                             meterRegistry.counter("webhook.unsupported_source", "source", event.source).increment()
-                            event.processedAt = Instant.now()
                         }
                     }
                     event.processedAt = Instant.now()
@@ -253,15 +251,6 @@ class WebhookProcessor(
             log.info("T-Bank: saved payment method (RebillId) from AUTHORIZED notification for payment {}", payment.id)
         } catch (e: Exception) {
             log.warn("T-Bank: failed to save payment method from notification for payment {}: {}", payment.id, e.message)
-        }
-    }
-
-    private fun handleSaveFromPayment(payment: com.qleex.payments.entity.Payment) {
-        try {
-            val details = providerPort.getPaymentDetails(payment.externalId!!)
-            log.info("Save-from-payment: checking method for payment {}", payment.id)
-        } catch (e: Exception) {
-            log.error("Failed to save payment method from payment {}: {}", payment.id, e.message)
         }
     }
 

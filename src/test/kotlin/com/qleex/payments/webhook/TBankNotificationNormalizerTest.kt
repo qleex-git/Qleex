@@ -1,11 +1,13 @@
 package com.qleex.payments.webhook
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class TBankNotificationNormalizerTest {
 
-    private val normalizer = TBankNotificationNormalizer()
+    private val meterRegistry = SimpleMeterRegistry()
+    private val normalizer = TBankNotificationNormalizer(meterRegistry)
 
     @Test
     fun `normalize parses all fields from AUTHORIZED notification`() {
@@ -146,5 +148,31 @@ class TBankNotificationNormalizerTest {
         assertEquals("tbank.form_showed", normalizer.mapEventType("FORM_SHOWED"))
         assertEquals("tbank.authorizing", normalizer.mapEventType("AUTHORIZING"))
         assertEquals("tbank.3ds_checking", normalizer.mapEventType("3DS_CHECKING"))
+    }
+
+    @Test
+    fun `mapEventType returns tbank_unknown for garbage input`() {
+        assertEquals("tbank.unknown", normalizer.mapEventType("<script>alert(1)</script>"))
+        assertEquals("tbank.unknown", normalizer.mapEventType("'; DROP TABLE payments; --"))
+        assertEquals("tbank.unknown", normalizer.mapEventType("TOTALLY_FAKE_STATUS"))
+    }
+
+    @Test
+    fun `mapEventType returns tbank_unknown for empty string`() {
+        assertEquals("tbank.unknown", normalizer.mapEventType(""))
+    }
+
+    @Test
+    fun `mapEventType increments metric for unknown status`() {
+        val before = meterRegistry.counter("webhook.unknown_tbank_status").count()
+        normalizer.mapEventType("UNKNOWN_STATUS_XYZ")
+        assertEquals(before + 1, meterRegistry.counter("webhook.unknown_tbank_status").count())
+    }
+
+    @Test
+    fun `mapEventType is case sensitive — lowercase known status maps to unknown`() {
+        // T-Bank sends statuses in UPPERCASE — lowercase should not match
+        assertEquals("tbank.unknown", normalizer.mapEventType("authorized"))
+        assertEquals("tbank.unknown", normalizer.mapEventType("confirmed"))
     }
 }

@@ -1,5 +1,6 @@
 package com.qleex.payments.webhook
 
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
@@ -7,9 +8,22 @@ import org.springframework.stereotype.Component
  * Normalizes T-Bank flat JSON notification payload into [TBankNotificationPayload].
  */
 @Component
-class TBankNotificationNormalizer {
+class TBankNotificationNormalizer(
+    private val meterRegistry: MeterRegistry,
+) {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        val KNOWN_STATUSES = setOf(
+            "NEW", "FORM_SHOWED", "AUTHORIZING", "3DS_CHECKING", "3DS_CHECKED",
+            "AUTHORIZED", "CONFIRMING", "CONFIRMED",
+            "CANCELED", "REVERSED", "REVERSING",
+            "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED",
+            "REFUNDED", "REFUNDING",
+            "PARTIAL_REFUNDED", "PARTIAL_REVERSED",
+        )
+    }
 
     fun normalize(fields: Map<String, Any?>): TBankNotificationPayload? {
         val terminalKey = fields["TerminalKey"]?.toString()
@@ -63,6 +77,11 @@ class TBankNotificationNormalizer {
         "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED" -> "tbank.canceled"
         "REFUNDED" -> "tbank.refunded"
         "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> "tbank.partial_refunded"
-        else -> "tbank.${rawStatus.lowercase()}"
+        in KNOWN_STATUSES -> "tbank.${rawStatus.lowercase()}"
+        else -> {
+            log.warn("Unknown T-Bank status received: {}", rawStatus)
+            meterRegistry.counter("webhook.unknown_tbank_status").increment()
+            "tbank.unknown"
+        }
     }
 }

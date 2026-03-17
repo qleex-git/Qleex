@@ -58,7 +58,7 @@ class WebhookProcessorTest {
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
-            tBankNormalizer = TBankNotificationNormalizer(),
+            tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
         )
     }

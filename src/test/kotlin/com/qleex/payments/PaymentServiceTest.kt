@@ -16,7 +16,9 @@ import com.qleex.payments.provider.CreatePaymentResponse
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.provider.RefundRequest
+import com.qleex.payments.provider.ProviderRefundStatus
 import com.qleex.payments.provider.RefundResponse
+import com.qleex.payments.provider.TBankProperties
 
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
@@ -150,6 +152,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
+            tBankProperties = TBankProperties(),
             transactionManager = noOpTM,
         )
     }
@@ -233,6 +236,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
+            tBankProperties = TBankProperties(),
             transactionManager = noOpTM,
         )
         val booking = testBooking()
@@ -396,7 +400,7 @@ class PaymentServiceTest {
         val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
         whenever(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(payment)
         whenever(refundRepository.sumSucceededAmountKopecksByPaymentId(paymentId)).thenReturn(0L)
-        whenever(providerPort.refundPayment(any())).thenReturn(RefundResponse("ref-1", "succeeded"))
+        whenever(providerPort.refundPayment(any())).thenReturn(RefundResponse("ref-1", ProviderRefundStatus.SUCCEEDED))
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(refundRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -413,7 +417,7 @@ class PaymentServiceTest {
         val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
         whenever(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(payment)
         whenever(refundRepository.sumSucceededAmountKopecksByPaymentId(paymentId)).thenReturn(0L)
-        whenever(providerPort.refundPayment(any())).thenReturn(RefundResponse("ref-1", "succeeded"))
+        whenever(providerPort.refundPayment(any())).thenReturn(RefundResponse("ref-1", ProviderRefundStatus.SUCCEEDED))
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
         val savedStatuses = mutableListOf<String>()
@@ -582,6 +586,7 @@ class PaymentServiceTest {
                 meterRegistry = SimpleMeterRegistry(),
                 depositPercent = 0,
                 providerName = "STUB",
+                tBankProperties = TBankProperties(),
                 transactionManager = noOpTM,
             )
         }
@@ -606,6 +611,7 @@ class PaymentServiceTest {
                 meterRegistry = SimpleMeterRegistry(),
                 depositPercent = 101,
                 providerName = "STUB",
+                tBankProperties = TBankProperties(),
                 transactionManager = noOpTM,
             )
         }
@@ -630,6 +636,7 @@ class PaymentServiceTest {
                 meterRegistry = SimpleMeterRegistry(),
                 depositPercent = 1,
                 providerName = "STUB",
+                tBankProperties = TBankProperties(),
                 transactionManager = noOpTM,
             )
         }

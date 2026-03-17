@@ -52,7 +52,7 @@ data class RefundRequest(
 
 data class RefundResponse(
     val refundId: String,
-    val status: String,
+    val status: ProviderRefundStatus,
 )
 
 enum class ProviderPaymentStatus {

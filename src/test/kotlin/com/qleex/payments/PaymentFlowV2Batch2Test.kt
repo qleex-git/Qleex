@@ -141,6 +141,7 @@ class PaymentFlowV2Batch2Test {
             meterRegistry = meterRegistry,
             depositPercent = 20,
             providerName = "STUB",
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )
     }

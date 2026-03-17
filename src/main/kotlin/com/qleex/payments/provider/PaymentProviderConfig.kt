@@ -31,7 +31,7 @@ class PaymentProviderConfig {
     @ConditionalOnProperty("app.payments.tbank.terminal-key")
     fun tbankCustomerService(props: TBankProperties, signer: TBankSigner): TBankCustomerService {
         val restClient = RestClient.builder()
-            .baseUrl("https://securepay.tinkoff.ru")
+            .baseUrl(props.baseUrl)
             .defaultHeaders { h -> h.contentType = MediaType.APPLICATION_JSON }
             .requestFactory(
                 JdkClientHttpRequestFactory(

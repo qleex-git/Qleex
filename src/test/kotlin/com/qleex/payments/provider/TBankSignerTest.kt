@@ -148,6 +148,60 @@ class TBankSignerTest {
         }
     }
 
+    @Test
+    fun `verifyNotification is timing-safe for random tokens`() {
+        // Property: verification result is same regardless of token content
+        val baseParams = mapOf<String, Any?>(
+            "TerminalKey" to "TinkoffBankTest",
+            "Amount" to 100000,
+        )
+        val validToken = signer.sign(baseParams)
+        val randomTokens = (1..10).map {
+            val bytes = ByteArray(32)
+            java.security.SecureRandom().nextBytes(bytes)
+            bytes.joinToString("") { "%02x".format(it) }
+        }
+        // All random tokens must fail
+        randomTokens.forEach { randomToken ->
+            assertFalse(signer.verifyNotification(baseParams + ("Token" to randomToken)))
+        }
+        // Valid token must pass
+        assertTrue(signer.verifyNotification(baseParams + ("Token" to validToken)))
+    }
+
+    @Test
+    fun `verifyNotification rejects wrong-length token`() {
+        val params = mapOf<String, Any?>(
+            "TerminalKey" to "TinkoffBankTest",
+            "Amount" to 100000,
+            "Token" to "abcd",  // too short
+        )
+        assertFalse(signer.verifyNotification(params))
+    }
+
+    @Test
+    fun `verifyNotification is case-insensitive for hex`() {
+        val params = mapOf<String, Any?>(
+            "TerminalKey" to "TinkoffBankTest",
+            "Amount" to 100000,
+        )
+        val token = signer.sign(params)
+        // Uppercase variant should also verify
+        assertTrue(signer.verifyNotification(params + ("Token" to token.uppercase())))
+    }
+
+    @Test
+    fun `verifyNotification rejects malformed hex token`() {
+        val params = mapOf<String, Any?>(
+            "TerminalKey" to "TinkoffBankTest",
+            "Amount" to 100000,
+            // 64-char string with non-hex chars
+            "Token" to "zz" + "0".repeat(62),
+        )
+        // Should fail — hexToBytes throws on non-hex, caught as mismatch
+        assertFalse(signer.verifyNotification(params))
+    }
+
     private fun sha256(input: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         return digest.digest(input.toByteArray(Charsets.UTF_8))

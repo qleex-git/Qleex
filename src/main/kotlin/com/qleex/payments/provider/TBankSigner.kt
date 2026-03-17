@@ -42,15 +42,31 @@ class TBankSigner(private val props: TBankProperties) {
     fun verifyNotification(params: Map<String, Any?>): Boolean {
         val receivedToken = params["Token"]?.toString() ?: return false
         val computed = computeToken(params)
-        val valid = receivedToken.equals(computed, ignoreCase = true)
-        if (!valid) {
-            log.warn(
-                "T-Bank notification Token mismatch for TerminalKey={}***",
-                props.terminalKey.take(4),
+        // Validate equal length before constant-time compare (CWE-208)
+        if (receivedToken.length != computed.length) return logMismatch()
+        return try {
+            val valid = MessageDigest.isEqual(
+                hexToBytes(receivedToken.lowercase()),
+                hexToBytes(computed.lowercase()),
             )
+            if (!valid) logMismatch()
+            valid
+        } catch (_: NumberFormatException) {
+            // Malformed hex in received token
+            logMismatch()
         }
-        return valid
     }
+
+    private fun logMismatch(): Boolean {
+        log.warn(
+            "T-Bank notification Token mismatch for TerminalKey={}***",
+            props.terminalKey.take(4),
+        )
+        return false
+    }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     private fun computeToken(params: Map<String, Any?>): String {
         val filtered = params.filterKeys { it !in EXCLUDED_KEYS && it != "Token" }

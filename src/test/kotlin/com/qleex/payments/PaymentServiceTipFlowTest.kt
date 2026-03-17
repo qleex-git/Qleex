@@ -140,6 +140,7 @@ class PaymentServiceTipFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )
     }
@@ -219,6 +220,7 @@ class PaymentServiceTipFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             depositPercent = 20,
             providerName = "STUB",
+            tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )
 

@@ -19,6 +19,7 @@ import com.qleex.payments.provider.CreatePaymentRequest
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.provider.RefundRequest
+import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.RefundRepository
 import io.micrometer.core.instrument.MeterRegistry
@@ -37,8 +38,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
-
-private val ALLOWED_PAYMENT_HOSTS = setOf("securepay.tinkoff.ru", "rest-api-test.tinkoff.ru")
 
 data class InitiateDepositResult(
     val paymentId: UUID,
@@ -100,6 +99,7 @@ class PaymentService(
     private val meterRegistry: MeterRegistry,
     @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
+    private val tBankProperties: TBankProperties,
     transactionManager: PlatformTransactionManager,
 ) {
     companion object {
@@ -163,6 +163,9 @@ class PaymentService(
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
+                        // NOTE: reads live master.platformFeePercent, not booking-time snapshot.
+                        // Acceptable: fee changes are admin-only and rare. If needed, snapshot
+                        // platformFeePercent on Booking entity at creation time.
                         platformFeePercentSnapshot = booking.master.platformFeePercent,
                         captureMode = captureMode,
                         depositAmountKopecks = depositAmountKopecks,
@@ -968,7 +971,8 @@ class PaymentService(
                 return null
             }
             val host = uri.host ?: return null
-            val allowed = ALLOWED_PAYMENT_HOSTS.any { h -> host == h || host.endsWith(".$h") }
+            val allowedHosts = tBankProperties.allowedPaymentHosts.map { it.lowercase() }.toSet()
+            val allowed = allowedHosts.any { h -> host.lowercase() == h || host.lowercase().endsWith(".$h") }
             if (!allowed) {
                 log.warn("[payment] rejected confirmationUrl from disallowed host: {}", host)
                 null
