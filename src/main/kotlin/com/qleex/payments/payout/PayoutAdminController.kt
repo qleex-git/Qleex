@@ -3,6 +3,7 @@ package com.qleex.payments.payout
 import com.qleex.audit.AdminAuditService
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.payout.dto.PayoutDto
+import com.qleex.payments.payout.dto.PayoutSettingsDto
 import com.qleex.payments.payout.dto.RejectPayoutSettingsDto
 import com.qleex.payments.payout.dto.RetryPayoutDto
 import com.qleex.payments.payout.enums.PayoutStatus
@@ -90,6 +91,20 @@ class PayoutAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_PAYOUT_STATS')")
     fun getStats(): ResponseEntity<ApiResponse<PayoutStatsDto>> {
         return ResponseEntity.ok(ApiResponse.success(payoutService.getPayoutStats()))
+    }
+
+    @GetMapping("/masters/{masterId}/payout-settings")
+    @PreAuthorize("hasAuthority('PERM_VERIFY_PAYOUT_SETTINGS')")
+    fun getPayoutSettings(
+        @PathVariable masterId: UUID,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<PayoutSettingsDto?>> {
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_PAYOUT_SETTINGS", actor = actor, request = request,
+            entityType = "PAYOUT_SETTINGS", entityId = masterId.toString(),
+        )
+        return ResponseEntity.ok(ApiResponse.success(payoutService.getPayoutSettings(masterId)))
     }
 
     @PostMapping("/masters/{masterId}/payout-settings/verify")
