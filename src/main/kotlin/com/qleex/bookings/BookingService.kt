@@ -465,6 +465,9 @@ class BookingService(
             serviceName = service.name,
             masterTimezone = master.timezone,
             wasRefunded = !isLate,
+            priceKopecks = newBooking.servicePriceSnapshotKopecks,
+            paymentMode = newBooking.paymentMode,
+            depositPercent = newBooking.depositPercentSnapshot,
         )
         outboxService.publish(DomainEvent.BookingRescheduled(newBooking.id!!, rescheduleData))
         meterRegistry.counter("bookings.rescheduled").increment()

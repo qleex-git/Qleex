@@ -47,10 +47,10 @@ class BookingNotificationHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 12 event types`() {
+    fun `supportedTypes returns all 13 event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(12, types.size)
+        assertEquals(13, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -60,6 +60,7 @@ class BookingNotificationHandlerTest {
                 DomainEventType.BOOKING_NO_SHOW,
                 DomainEventType.BOOKING_RESCHEDULED,
                 DomainEventType.AUTO_NO_SHOW,
+                DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED,
@@ -140,6 +141,15 @@ class BookingNotificationHandlerTest {
         handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}")
 
         verify(notificationService).notifyMasterBookingNoShow(sampleData)
+    }
+
+    @Test
+    fun `handle AUTO_COMPLETED calls notifyClientBookingCompleted`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+
+        handler.handle(DomainEventType.AUTO_COMPLETED, "{}")
+
+        verify(notificationService).notifyClientBookingCompleted(sampleData)
     }
 
     @Test

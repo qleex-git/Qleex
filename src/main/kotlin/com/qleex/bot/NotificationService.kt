@@ -3,6 +3,7 @@ package com.qleex.bot
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
@@ -28,12 +29,17 @@ class NotificationService(
     private fun formatDateTime(instant: Instant, timezone: String): String =
         dateTimeFormatter.withZone(resolveZoneOrUtc(timezone)).format(instant)
 
+    private fun paymentLine(data: BookingNotificationData): String =
+        PaymentDisplayFormatter.formatPaymentLine(
+            data.priceKopecks, data.paymentMode, data.depositPercent
+        )?.let { "\nОплата: $it" } ?: ""
+
     fun notifyMasterNewBooking(data: BookingNotificationData) {
         val text = """
             <b>Новая запись!</b>
 
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
 
             Подтвердите или отмените запись в приложении.
         """.trimIndent()
@@ -47,7 +53,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
 
             Ждём вас!
         """.trimIndent()
@@ -66,7 +72,7 @@ class NotificationService(
                     <b>Запись отменена клиентом.</b>
 
                     Услуга: ${data.serviceName}
-                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}$reason$lateLabel
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$reason$lateLabel
                 """.trimIndent()
                 sendToMaster(masterChatId, text)
             }
@@ -77,7 +83,7 @@ class NotificationService(
 
                     Мастер: ${data.masterDisplayName}
                     Услуга: ${data.serviceName}
-                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}$reason
+                    Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$reason
                 """.trimIndent()
                 sendToClient(clientChatId, text)
             }
@@ -100,7 +106,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
 
             Откройте приложение, чтобы оценить визит
         """.trimIndent()
@@ -165,7 +171,7 @@ class NotificationService(
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
         """.trimIndent()
 
         sendToClient(data.clientChatId, text)
@@ -188,13 +194,16 @@ class NotificationService(
     fun notifyBookingRescheduled(data: RescheduleEventData) {
         val oldTime = formatDateTime(data.oldStartsAt, data.masterTimezone)
         val newTime = formatDateTime(data.newStartsAt, data.masterTimezone)
+        val payment = PaymentDisplayFormatter.formatPaymentLine(
+            data.priceKopecks, data.paymentMode, data.depositPercent
+        )?.let { "\nОплата: $it" } ?: ""
 
         val masterText = """
             <b>Запись перенесена</b>
 
             Услуга: ${data.serviceName}
             Было: $oldTime
-            Стало: $newTime
+            Стало: $newTime$payment
         """.trimIndent()
         sendToMaster(data.masterChatId, masterText)
 
@@ -202,7 +211,7 @@ class NotificationService(
             <b>Запись перенесена ✓</b>
 
             ${data.serviceName} у ${data.masterDisplayName}
-            Новое время: $newTime
+            Новое время: $newTime$payment
         """.trimIndent()
         sendToClient(data.clientChatId, clientText)
         log.debug("Notified about reschedule (old={}, new={})", data.oldBookingId, data.newBookingId)

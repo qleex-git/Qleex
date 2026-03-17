@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.payments.enums.PaymentMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -29,6 +30,9 @@ class NotificationServiceTest {
         cancelReason: String? = null,
         isLateCancellation: Boolean = false,
         masterTimezone: String = "UTC",
+        priceKopecks: Int = 0,
+        paymentMode: PaymentMode? = null,
+        depositPercent: Int? = null,
     ) = BookingNotificationData(
         masterChatId = masterChatId,
         clientChatId = clientChatId,
@@ -41,6 +45,9 @@ class NotificationServiceTest {
         cancelReason = cancelReason,
         isLateCancellation = isLateCancellation,
         masterTimezone = masterTimezone,
+        priceKopecks = priceKopecks,
+        paymentMode = paymentMode,
+        depositPercent = depositPercent,
     )
 
     @BeforeEach
@@ -300,5 +307,101 @@ class NotificationServiceTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
         )
         assertEquals("UTC", defaultData.masterTimezone)
+    }
+
+    // --- Payment line in notifications ---
+
+    @Test
+    fun `notifyMasterNewBooking FULL_CARD includes payment line`() {
+        notificationService.notifyMasterNewBooking(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Оплата: 💳") && contains("000₽") })
+    }
+
+    @Test
+    fun `notifyMasterNewBooking DEPOSIT_PLUS_CASH includes card and cash`() {
+        notificationService.notifyMasterNewBooking(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.DEPOSIT_PLUS_CASH, depositPercent = 20)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("💳") && contains("💵") })
+    }
+
+    @Test
+    fun `notifyMasterNewBooking null paymentMode omits payment line`() {
+        notificationService.notifyMasterNewBooking(data())
+        verify(masterBot).sendMessage(eq(100L), argThat { !contains("Оплата:") })
+    }
+
+    @Test
+    fun `notifyMasterNewBooking zero price omits payment line`() {
+        notificationService.notifyMasterNewBooking(
+            data(priceKopecks = 0, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { !contains("Оплата:") })
+    }
+
+    @Test
+    fun `notifyClientBookingConfirmed FULL_CARD includes payment line`() {
+        notificationService.notifyClientBookingConfirmed(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата: 💳") })
+    }
+
+    @Test
+    fun `notifyBookingCancelled by CLIENT with FULL_CARD includes payment line`() {
+        notificationService.notifyBookingCancelled(
+            data(cancelledBy = CancelledBy.CLIENT, priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(masterBot).sendMessage(eq(100L), argThat { contains("Оплата:") })
+    }
+
+    @Test
+    fun `notifyBookingCancelled by MASTER with DEPOSIT_PLUS_CASH includes payment line`() {
+        notificationService.notifyBookingCancelled(
+            data(cancelledBy = CancelledBy.MASTER, priceKopecks = 200_000, paymentMode = PaymentMode.DEPOSIT_PLUS_CASH)
+        )
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("💳") && contains("💵") })
+    }
+
+    @Test
+    fun `notifyClientBookingCompleted FULL_CARD includes payment line`() {
+        notificationService.notifyClientBookingCompleted(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        )
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата:") })
+    }
+
+    @Test
+    fun `notifyReminder FULL_CARD includes payment line`() {
+        notificationService.notifyReminder(
+            data(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD), 24
+        )
+        verify(clientBot).sendMessage(eq(200L), argThat { contains("Оплата:") })
+    }
+
+    @Test
+    fun `notifyReminder null paymentMode omits payment line`() {
+        notificationService.notifyReminder(data(), 1)
+        verify(clientBot).sendMessage(eq(200L), argThat { !contains("Оплата:") })
+    }
+
+    // --- Backward compatibility ---
+
+    @Test
+    fun `BookingNotificationData defaults payment fields for backward compat`() {
+        val defaultData = BookingNotificationData(
+            masterChatId = 100L,
+            clientChatId = 200L,
+            masterId = java.util.UUID.randomUUID(),
+            clientId = java.util.UUID.randomUUID(),
+            masterDisplayName = "Test",
+            serviceName = "Test",
+            startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+        )
+        assertEquals(0, defaultData.priceKopecks)
+        assertEquals(null, defaultData.paymentMode)
+        assertEquals(null, defaultData.depositPercent)
     }
 }

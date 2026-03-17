@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.payments.dto.TipEventData
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
@@ -190,6 +191,9 @@ data class RescheduleEventData(
     val serviceName: String,
     val masterTimezone: String,
     val wasRefunded: Boolean,
+    val priceKopecks: Int = 0,
+    val paymentMode: PaymentMode? = null,
+    val depositPercent: Int? = null,
 )
 
 data class TicketEventData(

@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
@@ -69,8 +70,8 @@ class NotificationInboxHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 15 types`() {
-        assertEquals(15, handler.supportedTypes().size)
+    fun `supportedTypes returns all 16 types`() {
+        assertEquals(16, handler.supportedTypes().size)
     }
 
     @Test
@@ -296,6 +297,55 @@ class NotificationInboxHandlerTest {
             body = eq("Test subject"),
             entityId = eq(aggregateId),
             entityType = eq(NotificationEntityType.TICKET),
+        )
+    }
+
+    @Test
+    fun `AUTO_COMPLETED notifies client as completed`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
+
+        handler.handle(DomainEventType.AUTO_COMPLETED, "{}", aggregateId)
+
+        verify(inboxService).create(
+            recipientId = eq(clientId),
+            type = eq(NotificationType.AUTO_COMPLETED),
+            title = eq("Визит завершён"),
+            body = any(),
+            entityId = eq(aggregateId),
+            entityType = eq(NotificationEntityType.BOOKING),
+        )
+    }
+
+    @Test
+    fun `BOOKING_CREATED body includes price suffix when priceKopecks set`() {
+        val dataWithPrice = bookingData.copy(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(dataWithPrice)
+
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+
+        verify(inboxService).create(
+            recipientId = eq(masterId),
+            type = eq(NotificationType.BOOKING_CREATED),
+            title = eq("Новая запись"),
+            body = argThat { contains("000₽") },
+            entityId = eq(aggregateId),
+            entityType = eq(NotificationEntityType.BOOKING),
+        )
+    }
+
+    @Test
+    fun `BOOKING_CREATED body has no price suffix when priceKopecks is zero`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
+
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+
+        verify(inboxService).create(
+            recipientId = eq(masterId),
+            type = eq(NotificationType.BOOKING_CREATED),
+            title = eq("Новая запись"),
+            body = argThat { !contains("₽") },
+            entityId = eq(aggregateId),
+            entityType = eq(NotificationEntityType.BOOKING),
         )
     }
 

@@ -6,6 +6,7 @@ import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.slf4j.LoggerFactory
@@ -31,6 +32,7 @@ class NotificationInboxHandler(
         DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.BOOKING_RESCHEDULED,
         DomainEventType.AUTO_NO_SHOW,
+        DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
@@ -54,6 +56,7 @@ class NotificationInboxHandler(
                 DomainEventType.BOOKING_COMPLETED,
                 DomainEventType.BOOKING_NO_SHOW,
                 DomainEventType.AUTO_NO_SHOW,
+                DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
                 DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
@@ -78,6 +81,7 @@ class NotificationInboxHandler(
     private fun handleBookingEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
         val timeFormatted = formatTime(data)
+        val price = PaymentDisplayFormatter.priceSuffix(data.priceKopecks)
         val notifType = NotificationType.valueOf(type.name)
 
         when (type) {
@@ -85,7 +89,7 @@ class NotificationInboxHandler(
                 recipientId = data.masterId,
                 type = notifType,
                 title = "Новая запись",
-                body = "${data.serviceName} — $timeFormatted",
+                body = "${data.serviceName} — $timeFormatted$price",
                 entityId = aggregateId,
                 entityType = NotificationEntityType.BOOKING,
             )
@@ -94,7 +98,7 @@ class NotificationInboxHandler(
                 recipientId = data.clientId,
                 type = notifType,
                 title = "Запись подтверждена",
-                body = "${data.masterDisplayName} подтвердил запись на ${data.serviceName}",
+                body = "${data.serviceName} подтверждён$price",
                 entityId = aggregateId,
                 entityType = NotificationEntityType.BOOKING,
             )
@@ -105,17 +109,17 @@ class NotificationInboxHandler(
                     recipientId = recipientId,
                     type = notifType,
                     title = "Запись отменена",
-                    body = "${data.serviceName} — $timeFormatted",
+                    body = "${data.serviceName} — $timeFormatted$price",
                     entityId = aggregateId,
                     entityType = NotificationEntityType.BOOKING,
                 )
             }
 
-            DomainEventType.BOOKING_COMPLETED -> inboxService.create(
+            DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED -> inboxService.create(
                 recipientId = data.clientId,
                 type = notifType,
                 title = "Визит завершён",
-                body = "${data.serviceName} у ${data.masterDisplayName}",
+                body = "${data.serviceName} у ${data.masterDisplayName}$price",
                 entityId = aggregateId,
                 entityType = NotificationEntityType.BOOKING,
             )

@@ -3,6 +3,7 @@ package com.qleex.bot.dto
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.payments.enums.PaymentMode
 import java.time.Instant
 
 /**
@@ -23,6 +24,9 @@ data class BookingNotificationData(
     @JsonProperty("lateCancellation")
     val isLateCancellation: Boolean = false,
     val masterTimezone: String = "UTC",
+    val priceKopecks: Int = 0,
+    val paymentMode: PaymentMode? = null,
+    val depositPercent: Int? = null,
 )
 
 /**
@@ -41,4 +45,7 @@ fun Booking.toNotificationData() = BookingNotificationData(
     cancelReason       = cancelReason,
     isLateCancellation = isLateCancellation,
     masterTimezone     = master.timezone,
+    priceKopecks       = servicePriceSnapshotKopecks,
+    paymentMode        = paymentMode,
+    depositPercent     = depositPercentSnapshot,
 )
