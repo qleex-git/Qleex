@@ -94,6 +94,9 @@ class Payment(
     @JoinColumn(name = "reconfirmation_intent_id")
     var reconfirmationIntent: PaymentReconfirmationIntent? = null,
 
+    @Column(name = "captured_at")
+    var capturedAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

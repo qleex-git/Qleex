@@ -178,6 +178,15 @@ app:
       notification-url: ${TBANK_NOTIFICATION_URL:}
       hold-duration-days: ${TBANK_HOLD_DURATION_DAYS:7}
       webhook-allowed-ips: ${TBANK_WEBHOOK_ALLOWED_IPS:}
+  payouts:
+    enabled: ${PAYOUTS_ENABLED:false}
+    provider: ${PAYOUT_PROVIDER:STUB}
+    hold-hours: ${PAYOUT_HOLD_HOURS:24}
+    scheduler-interval-ms: 1800000
+    reconcile-interval-ms: 300000
+    batch-size: 50
+    encryption-key: ${PAYOUT_ENCRYPTION_KEY:}
+    stub-mode: IMMEDIATE_SUCCESS
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   media:

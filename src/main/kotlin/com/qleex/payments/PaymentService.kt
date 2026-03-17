@@ -391,6 +391,7 @@ class PaymentService(
         if (payment.status == PaymentStatus.CAPTURED) return  // idempotent
         payment.status = PaymentStatus.CAPTURED
         payment.capturedAmountKopecks = payment.amountKopecks
+        payment.capturedAt = Instant.now()
         payment.updatedAt = Instant.now()
         calculateAndSaveFee(payment)
         paymentRepository.save(payment)
@@ -700,6 +701,7 @@ class PaymentService(
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks ?: payment.amountKopecks
+                payment.capturedAt = Instant.now()
                 payment.holdExpiresAt = null
                 payment.updatedAt = Instant.now()
                 calculateAndSaveFee(payment)
@@ -764,6 +766,7 @@ class PaymentService(
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks
+                payment.capturedAt = Instant.now()
                 payment.holdExpiresAt = null
                 payment.updatedAt = Instant.now()
                 // Fee is calculated on the actually captured (partial) amount
@@ -856,6 +859,7 @@ class PaymentService(
                     txNew.execute {
                         payment.status = PaymentStatus.CAPTURED
                         payment.capturedAmountKopecks = payment.capturedAmountKopecks ?: payment.amountKopecks
+                        payment.capturedAt = payment.capturedAt ?: Instant.now()
                         payment.holdExpiresAt = null
                         payment.updatedAt = Instant.now()
                         calculateAndSaveFee(payment)

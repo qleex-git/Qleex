@@ -48,4 +48,15 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     @Query("SELECT p.booking.id FROM Payment p WHERE p.booking.id IN :bookingIds AND p.role = com.qleex.payments.enums.PaymentRole.TIP AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED")
     fun findBookingIdsWithCapturedTip(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
+
+    @Query(
+        """SELECT p FROM Payment p
+           WHERE p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED
+           AND p.role = com.qleex.payments.enums.PaymentRole.DEPOSIT
+           AND p.capturedAt IS NOT NULL
+           AND p.capturedAt <= :threshold
+           AND p.booking.status = com.qleex.bookings.enums.BookingStatus.COMPLETED
+           AND NOT EXISTS (SELECT 1 FROM com.qleex.payments.payout.entity.Payout po WHERE po.payment.id = p.id)""",
+    )
+    fun findCapturedDepositsWithoutPayout(@Param("threshold") threshold: Instant): List<Payment>
 }

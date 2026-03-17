@@ -66,7 +66,7 @@ class TestDataController(
             """
             TRUNCATE outbox_events, webhook_events,
             payment_reconfirmation_intents, card_binding_intents, saved_payment_methods, trusted_devices,
-            refunds, payments, master_payout_settings,
+            payouts, refunds, payments, master_payout_settings,
             inbox_notifications, ticket_replies, support_tickets, favorites, bookings,
             master_portfolio_photos, master_schedules, master_services, master_profiles,
             subscriptions, salons, reviews,
