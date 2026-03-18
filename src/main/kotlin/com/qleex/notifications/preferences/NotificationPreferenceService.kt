@@ -1,0 +1,96 @@
+package com.qleex.notifications.preferences
+
+import com.qleex.notifications.contact.PiiMasker
+import com.qleex.notifications.contact.UserContactResolver
+import com.qleex.notifications.dto.ChannelPreferenceDto
+import com.qleex.notifications.dto.NotificationPreferencesDto
+import com.qleex.notifications.dto.UpdateNotificationPreferencesDto
+import com.qleex.notifications.entity.NotificationPreference
+import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.users.entity.User
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.util.UUID
+
+@Service
+class NotificationPreferenceService(
+    private val repository: NotificationPreferenceRepository,
+    private val contactResolver: UserContactResolver,
+) {
+    fun getPreferences(user: User): NotificationPreferencesDto {
+        val userId = user.id!!
+        val prefs = repository.findAllByUserId(userId)
+        val contacts = contactResolver.resolveVerifiedContacts(userId)
+
+        val emailPref = prefs.firstOrNull { it.channel == NotificationChannel.EMAIL }
+        val smsPref = prefs.firstOrNull { it.channel == NotificationChannel.SMS }
+
+        val hasEmail = contacts.email != null
+        val hasPhone = contacts.phone != null
+        val hasTelegram = user.telegramClientChatId != null || user.telegramMasterChatId != null
+
+        return NotificationPreferencesDto(
+            telegram = ChannelPreferenceDto(
+                enabled = hasTelegram,
+                available = hasTelegram,
+                editable = false,
+                contactMasked = null,
+            ),
+            email = ChannelPreferenceDto(
+                enabled = if (hasEmail) emailPref?.enabled ?: true else false,
+                available = hasEmail,
+                editable = hasEmail,
+                contactMasked = contacts.email?.let { PiiMasker.maskEmail(it) },
+            ),
+            sms = ChannelPreferenceDto(
+                enabled = if (hasPhone) smsPref?.enabled ?: false else false,
+                available = hasPhone,
+                editable = hasPhone,
+                contactMasked = contacts.phone?.let { PiiMasker.maskPhone(it) },
+            ),
+        )
+    }
+
+    @Transactional
+    fun updatePreferences(user: User, dto: UpdateNotificationPreferencesDto): NotificationPreferencesDto {
+        val userId = user.id!!
+        val contacts = contactResolver.resolveVerifiedContacts(userId)
+
+        if (dto.email != null && contacts.email != null) {
+            upsertPreference(user, NotificationChannel.EMAIL, dto.email)
+        }
+        if (dto.sms != null && contacts.phone != null) {
+            upsertPreference(user, NotificationChannel.SMS, dto.sms)
+        }
+
+        return getPreferences(user)
+    }
+
+    fun isChannelEnabled(userId: UUID, channel: NotificationChannel): Boolean {
+        val pref = repository.findByUserIdAndChannel(userId, channel)
+        return when (channel) {
+            NotificationChannel.EMAIL -> pref?.enabled ?: true   // default ON
+            NotificationChannel.SMS -> pref?.enabled ?: false     // default OFF
+            NotificationChannel.TELEGRAM -> true                  // always on (not stored)
+        }
+    }
+
+    private fun upsertPreference(user: User, channel: NotificationChannel, enabled: Boolean) {
+        val existing = repository.findByUserIdAndChannel(user.id!!, channel)
+        if (existing != null) {
+            existing.enabled = enabled
+            existing.updatedAt = Instant.now()
+            repository.save(existing)
+        } else {
+            repository.save(
+                NotificationPreference(
+                    user = user,
+                    channel = channel,
+                    enabled = enabled,
+                )
+            )
+        }
+    }
+}

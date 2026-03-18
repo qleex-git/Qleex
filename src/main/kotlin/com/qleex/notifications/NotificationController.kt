@@ -1,9 +1,8 @@
 package com.qleex.notifications
 
 import com.qleex.common.response.ApiResponse
-import com.qleex.notifications.dto.InboxNotificationDto
-import com.qleex.notifications.dto.MarkReadRequestDto
-import com.qleex.notifications.dto.UnreadCountDto
+import com.qleex.notifications.dto.*
+import com.qleex.notifications.preferences.NotificationPreferenceService
 import com.qleex.users.entity.User
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -13,6 +12,7 @@ import org.springframework.web.bind.annotation.*
 @RequestMapping("/api/v1/app/notifications")
 class NotificationController(
     private val service: InboxNotificationService,
+    private val preferenceService: NotificationPreferenceService,
 ) {
     @GetMapping
     fun list(
@@ -39,5 +39,22 @@ class NotificationController(
     ): ResponseEntity<ApiResponse<Nothing?>> {
         service.markRead(user, request?.ids)
         return ResponseEntity.ok(ApiResponse(success = true, data = null))
+    }
+
+    @GetMapping("/preferences")
+    fun getPreferences(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<NotificationPreferencesDto>> {
+        val prefs = preferenceService.getPreferences(user)
+        return ResponseEntity.ok(ApiResponse(success = true, data = prefs))
+    }
+
+    @PutMapping("/preferences")
+    fun updatePreferences(
+        @AuthenticationPrincipal user: User,
+        @RequestBody dto: UpdateNotificationPreferencesDto,
+    ): ResponseEntity<ApiResponse<NotificationPreferencesDto>> {
+        val prefs = preferenceService.updatePreferences(user, dto)
+        return ResponseEntity.ok(ApiResponse(success = true, data = prefs))
     }
 }

@@ -1,12 +1,12 @@
 package com.qleex.notifications
 
-import com.qleex.notifications.dto.InboxNotificationDto
+import com.qleex.notifications.dto.*
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
+import com.qleex.notifications.preferences.NotificationPreferenceService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -20,6 +20,7 @@ import java.util.UUID
 class NotificationControllerTest {
 
     @Mock lateinit var service: InboxNotificationService
+    @Mock lateinit var preferenceService: NotificationPreferenceService
 
     private lateinit var controller: NotificationController
 
@@ -32,7 +33,7 @@ class NotificationControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = NotificationController(service)
+        controller = NotificationController(service, preferenceService)
     }
 
     @Test
@@ -85,5 +86,54 @@ class NotificationControllerTest {
 
         assertTrue(response.body!!.success)
         verify(service).markRead(user, null)
+    }
+
+    @Test
+    fun `GET preferences returns defaults for new user`() {
+        val prefs = NotificationPreferencesDto(
+            telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
+            email = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "u***@example.com"),
+            sms = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "+7***4567"),
+        )
+        whenever(preferenceService.getPreferences(user)).thenReturn(prefs)
+
+        val response = controller.getPreferences(user)
+
+        assertTrue(response.body!!.success)
+        assertTrue(response.body!!.data!!.email.enabled)
+        assertFalse(response.body!!.data!!.sms.enabled)
+    }
+
+    @Test
+    fun `PUT preferences updates email and sms`() {
+        val dto = UpdateNotificationPreferencesDto(email = false, sms = true)
+        val prefs = NotificationPreferencesDto(
+            telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
+            email = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "u***@example.com"),
+            sms = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "+7***4567"),
+        )
+        whenever(preferenceService.updatePreferences(user, dto)).thenReturn(prefs)
+
+        val response = controller.updatePreferences(user, dto)
+
+        assertTrue(response.body!!.success)
+        assertFalse(response.body!!.data!!.email.enabled)
+        assertTrue(response.body!!.data!!.sms.enabled)
+    }
+
+    @Test
+    fun `PUT preferences null fields leave unchanged`() {
+        val dto = UpdateNotificationPreferencesDto(email = null, sms = null)
+        val prefs = NotificationPreferencesDto(
+            telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
+            email = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "u***@example.com"),
+            sms = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "+7***4567"),
+        )
+        whenever(preferenceService.updatePreferences(user, dto)).thenReturn(prefs)
+
+        val response = controller.updatePreferences(user, dto)
+
+        assertTrue(response.body!!.success)
+        assertTrue(response.body!!.data!!.email.enabled)
     }
 }

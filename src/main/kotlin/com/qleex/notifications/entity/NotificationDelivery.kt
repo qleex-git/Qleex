@@ -1,0 +1,66 @@
+package com.qleex.notifications.entity
+
+import com.qleex.notifications.enums.DeliveryStatus
+import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.users.entity.User
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "notification_deliveries")
+class NotificationDelivery(
+    @Column(name = "outbox_event_id", nullable = false)
+    val outboxEventId: UUID,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    val user: User,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val channel: NotificationChannel,
+
+    @Column(name = "event_type", nullable = false)
+    val eventType: String,
+
+    @Column(nullable = false)
+    val recipient: String,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var status: DeliveryStatus = DeliveryStatus.PENDING,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_class")
+    var failureClass: FailureClass? = null,
+
+    @Column(name = "error_message")
+    var errorMessage: String? = null,
+
+    @Column(name = "provider_message_id")
+    var providerMessageId: String? = null,
+
+    @Column(nullable = false)
+    var attempts: Int = 0,
+
+    @Column(name = "max_attempts", nullable = false)
+    var maxAttempts: Int = 5,
+
+    @Column(name = "next_retry_at")
+    var nextRetryAt: Instant? = null,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Column(name = "sent_at")
+    var sentAt: Instant? = null,
+
+    @Column(name = "failed_at")
+    var failedAt: Instant? = null,
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

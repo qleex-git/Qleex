@@ -27,6 +27,7 @@ data class SenderProperties(
     data class SmtpProps(
         val fromAddress: String = "noreply@qleex.com",
         val fromName: String = "Qleex",
+        val replyTo: String = "support@qleex.com",
     )
 
     enum class FallbackMode {

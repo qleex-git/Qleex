@@ -27,6 +27,24 @@ class SmtpEmailSender(
             helper.setTo(to)
             helper.setSubject(subject)
             helper.setText(body, buildHtml(body))
+            helper.setReplyTo(props.smtp.replyTo)
+            mailSender.send(message)
+            meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "sent").increment()
+        } catch (e: Exception) {
+            meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "failed").increment()
+            throw SenderException("smtp", null, "Email send failed: ${e.message}", e)
+        }
+    }
+
+    override fun sendEmail(to: String, subject: String, htmlBody: String, plainBody: String) {
+        try {
+            val message = mailSender.createMimeMessage()
+            val helper = MimeMessageHelper(message, true, "UTF-8")
+            helper.setFrom(InternetAddress(props.smtp.fromAddress, props.smtp.fromName))
+            helper.setTo(to)
+            helper.setSubject(subject)
+            helper.setText(plainBody, htmlBody)
+            helper.setReplyTo(props.smtp.replyTo)
             mailSender.send(message)
             meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "sent").increment()
         } catch (e: Exception) {
