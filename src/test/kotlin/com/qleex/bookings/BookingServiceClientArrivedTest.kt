@@ -18,6 +18,7 @@ import com.qleex.payments.PaymentAction
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.enums.PaymentMode
+import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
@@ -47,6 +48,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var subscriptionService: SubscriptionService
+    @Mock lateinit var promoCodeService: PromoCodeService
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
 
@@ -116,6 +118,7 @@ class BookingServiceClientArrivedTest {
             outboxService,
             paymentService,
             subscriptionService,
+            promoCodeService,
             reviewRepository,
             auditService,
             PaymentFlowProperties(),

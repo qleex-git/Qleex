@@ -7,6 +7,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.promo.dto.BookingPromoDto
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -51,6 +52,7 @@ data class BookingDto(
     val tipWindowEndsAt: Instant?,
     val canReschedule: Boolean,
     val reschedule: RescheduleInfoDto,
+    val promo: BookingPromoDto? = null,
     val client: BookingClientDto? = null,
     val autopayCompleted: Boolean = false,
     val requiresReconfirmation: Boolean = false,
@@ -73,6 +75,7 @@ data class BookingDto(
             now: Instant = Instant.now(),
             canReschedule: Boolean = false,
             reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null),
+            promo: BookingPromoDto? = null,
             client: BookingClientDto? = null,
             autopayCompleted: Boolean = false,
             requiresReconfirmation: Boolean = false,
@@ -119,6 +122,7 @@ data class BookingDto(
             tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
             canReschedule = canReschedule,
             reschedule = reschedule,
+            promo = promo,
             client = client,
             autopayCompleted = autopayCompleted,
             requiresReconfirmation = requiresReconfirmation,

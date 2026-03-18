@@ -5,6 +5,7 @@ import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
 import com.qleex.payments.PaymentAction
+import com.qleex.promo.PromoCodeService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
@@ -61,6 +62,7 @@ class BookingServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var promoCodeService: PromoCodeService
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var subscriptionService: SubscriptionService
@@ -128,6 +130,7 @@ class BookingServiceTest {
             outboxService,
             paymentService,
             subscriptionService,
+            promoCodeService,
             reviewRepository,
             auditService,
             paymentFlowProperties = PaymentFlowProperties(),

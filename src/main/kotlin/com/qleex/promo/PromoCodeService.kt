@@ -1,0 +1,277 @@
+package com.qleex.promo
+
+import com.qleex.audit.AuditService
+import com.qleex.bookings.entity.Booking
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.payments.enums.PaymentMode
+import com.qleex.promo.dto.PromoValidationResultDto
+import com.qleex.promo.dto.UserPromoCodeDto
+import com.qleex.promo.entity.PromoCode
+import com.qleex.promo.entity.PromoUsage
+import com.qleex.promo.enums.*
+import com.qleex.promo.repository.PromoCodeRepository
+import com.qleex.promo.repository.PromoUsageRepository
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Instant
+import java.util.UUID
+
+data class ApplyPromoResult(
+    val promoCode: PromoCode,
+    val discountKopecks: Int,
+)
+
+@Service
+class PromoCodeService(
+    private val promoCodeRepository: PromoCodeRepository,
+    private val promoUsageRepository: PromoUsageRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val auditService: AuditService,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val codePattern = Regex("^[A-Z0-9_-]{3,32}$")
+
+    fun validate(
+        userId: UUID,
+        code: String,
+        serviceId: UUID,
+        masterId: UUID,
+        paymentMode: PaymentMode? = null,
+    ): PromoValidationResultDto {
+        val normalized = code.uppercase().trim()
+        if (!codePattern.matches(normalized)) {
+            return invalidResult(normalized, PromoValidationFailure.NOT_FOUND)
+        }
+
+        val promo = promoCodeRepository.findByCode(normalized)
+            ?: return invalidResult(normalized, PromoValidationFailure.NOT_FOUND)
+
+        val now = Instant.now(clock)
+
+        if (promo.status != PromoCodeStatus.ACTIVE) {
+            return invalidResult(normalized, PromoValidationFailure.DISABLED)
+        }
+        if (now.isBefore(promo.validFrom)) {
+            return invalidResult(normalized, PromoValidationFailure.NOT_ACTIVE_YET)
+        }
+        if (promo.validUntil != null && !now.isBefore(promo.validUntil)) {
+            return invalidResult(normalized, PromoValidationFailure.EXPIRED)
+        }
+        if (promo.owner != null && promo.owner.id == userId && promo.type == PromoCodeType.REFERRAL_FRIEND) {
+            return invalidResult(normalized, PromoValidationFailure.SELF_USE_NOT_ALLOWED)
+        }
+        if (paymentMode != null && paymentMode != PaymentMode.FULL_CARD) {
+            return invalidResult(normalized, PromoValidationFailure.FULL_CARD_REQUIRED)
+        }
+        if (promo.maxUsesTotal != null && promoUsageRepository.countEffectiveUses(promo.id!!) >= promo.maxUsesTotal) {
+            return invalidResult(normalized, PromoValidationFailure.MAX_USES_REACHED)
+        }
+        if (promoUsageRepository.countEffectiveUsesByUser(promo.id!!, userId) >= promo.maxUsesPerUser) {
+            return invalidResult(normalized, PromoValidationFailure.ALREADY_USED)
+        }
+
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, masterId)
+        val servicePriceKopecks = service?.priceKopecks ?: 0
+
+        if (servicePriceKopecks < promo.minOrderKopecks) {
+            return invalidResult(normalized, PromoValidationFailure.MIN_ORDER_NOT_MET)
+        }
+
+        val discount = calculateDiscount(promo, servicePriceKopecks)
+
+        return PromoValidationResultDto(
+            valid = true,
+            code = promo.code,
+            discountRubles = discount / 100,
+            discountKopecks = discount,
+            promoCodeId = promo.id,
+            discountType = promo.discountType,
+            discountLabel = formatDiscountLabel(promo),
+        )
+    }
+
+    fun calculateDiscount(promoCode: PromoCode, servicePriceKopecks: Int): Int {
+        val raw = when (promoCode.discountType) {
+            DiscountType.PERCENT -> (servicePriceKopecks.toLong() * promoCode.discountValue / 100).toInt()
+            DiscountType.FIXED -> promoCode.discountValue
+        }
+        val capped = if (promoCode.discountType == DiscountType.PERCENT && promoCode.discountCapKopecks != null) {
+            minOf(raw, promoCode.discountCapKopecks)
+        } else {
+            raw
+        }
+        return minOf(capped, servicePriceKopecks)
+    }
+
+    @Transactional
+    fun applyToBooking(userId: UUID, code: String, booking: Booking, servicePriceKopecks: Int): ApplyPromoResult {
+        require(booking.id != null) { "Booking must be persisted before applying promo" }
+
+        val normalized = code.uppercase().trim()
+        val promo = promoCodeRepository.findByCodeForUpdate(normalized)
+            ?: throw BusinessRuleException("Промокод не найден")
+
+        validateOrThrow(userId, promo, servicePriceKopecks, PaymentMode.FULL_CARD)
+
+        val discount = calculateDiscount(promo, servicePriceKopecks)
+
+        promoUsageRepository.save(
+            PromoUsage(
+                promoCode = promo,
+                user = booking.client,
+                booking = booking,
+                discountKopecks = discount,
+            )
+        )
+
+        auditService.log(
+            "PROMO_CODE_APPLIED", userId, "BOOKING", booking.id.toString(),
+            """{"promoCodeId":"${promo.id}","code":"${promo.code}","bookingId":"${booking.id}","discountKopecks":$discount,"servicePriceKopecks":$servicePriceKopecks,"discountType":"${promo.discountType}","discountValue":${promo.discountValue}}""",
+        )
+
+        return ApplyPromoResult(promoCode = promo, discountKopecks = discount)
+    }
+
+    fun returnOnCancel(bookingId: UUID, financialOutcome: String? = null) {
+        val usage = promoUsageRepository.findByBookingId(bookingId) ?: return
+        if (usage.status != PromoUsageStatus.APPLIED) return
+
+        usage.status = PromoUsageStatus.RETURNED
+        usage.updatedAt = Instant.now(clock)
+        promoUsageRepository.save(usage)
+
+        auditService.log(
+            "PROMO_CODE_RETURNED", usage.user.id, "BOOKING", bookingId.toString(),
+            """{"promoCodeId":"${usage.promoCode.id}","bookingId":"$bookingId","discountKopecks":${usage.discountKopecks},"previousStatus":"APPLIED","newStatus":"RETURNED","financialOutcome":"${financialOutcome ?: "unknown"}"}""",
+        )
+    }
+
+    fun markConsumed(bookingId: UUID) {
+        val usage = promoUsageRepository.findByBookingId(bookingId) ?: return
+        if (usage.status != PromoUsageStatus.APPLIED) return
+
+        usage.status = PromoUsageStatus.CONSUMED
+        usage.updatedAt = Instant.now(clock)
+        promoUsageRepository.save(usage)
+    }
+
+    fun getBestForUser(
+        userId: UUID,
+        serviceId: UUID,
+        masterId: UUID,
+        paymentMode: PaymentMode = PaymentMode.FULL_CARD,
+    ): PromoValidationResultDto? {
+        if (paymentMode != PaymentMode.FULL_CARD) return null
+
+        val ownedCodes = promoCodeRepository.findAllByOwnerIdAndStatus(userId, PromoCodeStatus.ACTIVE)
+        val globalCodes = promoCodeRepository.findActiveGlobalCodes(Instant.now(clock))
+
+        return (ownedCodes + globalCodes)
+            .mapNotNull { code ->
+                try {
+                    val result = validate(userId, code.code, serviceId, masterId, paymentMode)
+                    if (result.valid) result else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            .maxByOrNull { it.discountRubles }
+    }
+
+    fun getUserPromoCodes(userId: UUID): List<UserPromoCodeDto> {
+        val now = Instant.now(clock)
+        val codes = promoCodeRepository.findAllByOwnerId(userId)
+
+        return codes.map { promo ->
+            val usages = promoUsageRepository.findByPromoCodeIdAndUserId(promo.id!!, userId)
+            val lastUsage = usages.firstOrNull()
+            val effectiveUses = promoUsageRepository.countEffectiveUsesByUser(promo.id, userId)
+
+            val isExpired = promo.validUntil != null && !now.isBefore(promo.validUntil)
+            val isUsed = effectiveUses >= promo.maxUsesPerUser
+            val isDisabled = promo.status != PromoCodeStatus.ACTIVE
+
+            val availability = when {
+                isUsed -> "used"
+                isExpired || isDisabled -> "expired"
+                else -> "active"
+            }
+
+            UserPromoCodeDto(
+                id = promo.id,
+                code = promo.code,
+                type = promo.type,
+                typeLabel = typeLabel(promo.type),
+                discountLabel = formatDiscountLabel(promo),
+                minOrderRubles = promo.minOrderKopecks / 100,
+                validUntil = promo.validUntil,
+                usedAt = lastUsage?.createdAt,
+                availability = availability,
+                canApplyNow = availability == "active",
+            )
+        }.sortedWith(
+            compareBy<UserPromoCodeDto> {
+                when (it.availability) {
+                    "active" -> 0
+                    "used" -> 1
+                    "expired" -> 2
+                    else -> 3
+                }
+            }.thenByDescending { it.canApplyNow }
+        )
+    }
+
+    private fun validateOrThrow(userId: UUID, promo: PromoCode, servicePriceKopecks: Int, paymentMode: PaymentMode) {
+        val now = Instant.now(clock)
+
+        if (promo.status != PromoCodeStatus.ACTIVE) {
+            throw BusinessRuleException("Промокод недоступен")
+        }
+        if (now.isBefore(promo.validFrom)) {
+            throw BusinessRuleException("Промокод ещё не активен")
+        }
+        if (promo.validUntil != null && !now.isBefore(promo.validUntil)) {
+            throw BusinessRuleException("Промокод истёк")
+        }
+        if (promo.owner != null && promo.owner.id == userId && promo.type == PromoCodeType.REFERRAL_FRIEND) {
+            throw BusinessRuleException("Нельзя использовать собственный реферальный код")
+        }
+        if (paymentMode != PaymentMode.FULL_CARD) {
+            throw BusinessRuleException("Промокод доступен только при полной оплате картой")
+        }
+        if (promo.maxUsesTotal != null && promoUsageRepository.countEffectiveUses(promo.id!!) >= promo.maxUsesTotal) {
+            throw BusinessRuleException("Промокод исчерпан")
+        }
+        if (promoUsageRepository.countEffectiveUsesByUser(promo.id!!, userId) >= promo.maxUsesPerUser) {
+            throw BusinessRuleException("Вы уже использовали этот промокод")
+        }
+        if (servicePriceKopecks < promo.minOrderKopecks) {
+            throw BusinessRuleException("Минимальная сумма заказа: ${promo.minOrderKopecks / 100} ₽")
+        }
+    }
+
+    private fun invalidResult(code: String, reason: PromoValidationFailure) = PromoValidationResultDto(
+        valid = false,
+        code = code,
+        reasonCode = reason,
+    )
+
+    private fun formatDiscountLabel(promo: PromoCode): String = when (promo.discountType) {
+        DiscountType.PERCENT -> {
+            val base = "${promo.discountValue}%"
+            if (promo.discountCapKopecks != null) "$base (макс. ${promo.discountCapKopecks / 100} ₽)" else base
+        }
+        DiscountType.FIXED -> "${promo.discountValue / 100} ₽"
+    }
+
+    private fun typeLabel(type: PromoCodeType): String = when (type) {
+        PromoCodeType.REFERRAL_FRIEND -> "Персональный"
+        PromoCodeType.REFERRAL_REWARD -> "Персональный"
+        PromoCodeType.PARTNER_PROMO -> "Партнёрский"
+        PromoCodeType.MARKETING -> "Акция"
+    }
+}

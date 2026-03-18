@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.promo.entity.PromoCode
 import com.qleex.users.entity.User
 import jakarta.persistence.*
 import java.time.Instant
@@ -69,6 +70,13 @@ class Booking(
 
     @Column(name = "auto_completed_at")
     var autoCompletedAt: Instant? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "promo_code_id")
+    var promoCode: PromoCode? = null,
+
+    @Column(name = "discount_amount_kopecks", nullable = false)
+    var discountAmountKopecks: Int = 0,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

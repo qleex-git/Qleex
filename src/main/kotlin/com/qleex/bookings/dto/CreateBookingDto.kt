@@ -14,4 +14,5 @@ data class CreateBookingDto(
     val savePaymentMethod: Boolean? = null,
     val deviceId: String? = null,
     val paymentMode: PaymentMode? = null,
+    val promoCode: String? = null,
 )

@@ -10,6 +10,7 @@ import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
+import com.qleex.payments.PaymentAction
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.exception.NotFoundException
@@ -27,6 +28,8 @@ import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.promo.PromoCodeService
+import com.qleex.promo.dto.BookingPromoDto
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
@@ -54,6 +57,7 @@ class BookingService(
     private val outboxService: OutboxService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
+    private val promoCodeService: PromoCodeService,
     private val reviewRepository: ReviewRepository,
     private val auditService: AuditService,
     private val paymentFlowProperties: PaymentFlowProperties,
@@ -115,6 +119,11 @@ class BookingService(
             throw BusinessRuleException("Full card payment is not yet available")
         }
 
+        // Validate promo + FULL_CARD requirement
+        if (dto.promoCode != null && paymentMode != PaymentMode.FULL_CARD) {
+            throw BusinessRuleException("Промокод доступен только при полной оплате картой")
+        }
+
         val booking = bookingRepository.save(
             Booking(
                 client = client,
@@ -128,6 +137,16 @@ class BookingService(
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
             )
         )
+
+        // Apply promo code after booking is persisted (needs id for usage row)
+        if (dto.promoCode != null) {
+            val promoResult = promoCodeService.applyToBooking(
+                client.id, dto.promoCode, booking, service.priceKopecks,
+            )
+            booking.promoCode = promoResult.promoCode
+            booking.discountAmountKopecks = promoResult.discountKopecks
+            bookingRepository.save(booking)
+        }
 
         val depositOptions = DepositOptions(
             savedPaymentMethodId = dto.savedPaymentMethodId,
@@ -193,6 +212,16 @@ class BookingService(
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
 
+        // Promo usage lifecycle: return on full refund, consume on penalty
+        if (booking.promoCode != null) {
+            when (paymentAction) {
+                is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction ->
+                    promoCodeService.returnOnCancel(booking.id!!, paymentAction::class.simpleName)
+                is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull ->
+                    promoCodeService.markConsumed(booking.id!!)
+            }
+        }
+
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
 
@@ -212,6 +241,10 @@ class BookingService(
         booking.status = BookingStatus.COMPLETED
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
+
+        if (booking.promoCode != null) {
+            promoCodeService.markConsumed(booking.id!!)
+        }
 
         outboxService.publish(DomainEvent.BookingCompleted(booking.id!!, booking.toNotificationData()))
 
@@ -234,6 +267,10 @@ class BookingService(
 
         val paymentAction = paymentService.resolveNoShowAction(booking)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
+
+        if (booking.promoCode != null) {
+            promoCodeService.markConsumed(booking.id!!)
+        }
 
         outboxService.publish(DomainEvent.BookingNoShow(booking.id!!, booking.toNotificationData()))
 
@@ -599,6 +636,14 @@ class BookingService(
             reasonBlockedMessage = rescheduleBlockedMessage,
         )
 
+        val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {
+            BookingPromoDto(
+                code = booking.promoCode!!.code,
+                discountRubles = booking.discountAmountKopecks / 100,
+                promoCodeId = booking.promoCode!!.id!!,
+            )
+        } else null
+
         return BookingDto.from(
             b = booking,
             paymentStatus = paymentStatus,
@@ -617,6 +662,7 @@ class BookingService(
             now = now,
             canReschedule = canReschedule,
             reschedule = rescheduleInfo,
+            promo = promoDto,
             client = clientDto,
             autopayCompleted = autopayCompleted,
             requiresReconfirmation = requiresReconfirmation,

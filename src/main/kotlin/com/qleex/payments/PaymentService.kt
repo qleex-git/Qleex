@@ -128,9 +128,10 @@ class PaymentService(
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
-        // Calculate payment amount from booking snapshots
+        // Calculate payment amount from booking snapshots (discount applied for FULL_CARD promo)
+        val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
         val paymentAmountKopecks = when (booking.paymentMode) {
-            PaymentMode.FULL_CARD -> booking.servicePriceSnapshotKopecks
+            PaymentMode.FULL_CARD -> effectivePrice
             PaymentMode.DEPOSIT_PLUS_CASH -> (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
         }
         val depositAmountKopecks = (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
@@ -987,17 +988,51 @@ class PaymentService(
         calculateAndSaveFeeForAmount(payment, payment.amountKopecks)
     }
 
+    /**
+     * PROMO BOOKING FEE LOGIC
+     *
+     * Master payout = servicePrice - fee(servicePrice)  [always full price]
+     * Payment amount = servicePrice - discount           [discounted charge]
+     * Platform fee = paymentAmount - masterPayout         [CAN BE NEGATIVE = subsidy]
+     *
+     * Example: service 2000₽, promo 400₽, commission 10%
+     *   Charged: 1600₽, Master: 1800₽, Platform: -200₽ (subsidy)
+     *
+     * DOWNSTREAM IMPACT (negative platformFeeKopecks):
+     * - PayoutService: copies platformFeeKopecks → payout shows negative fee (correct: subsidy)
+     * - PayoutDto/EarningsDto: display negative fee (admin sees platform subsidy)
+     * - PaymentDto: shows negative platformFeeKopecks
+     * - Analytics: SUM(platformFeeKopecks) includes negative → reduces total revenue (correct)
+     * All downstream code uses masterPayoutKopecks (always positive) for actual payouts.
+     * No code assumes platformFeeKopecks >= 0.
+     */
     private fun calculateAndSaveFeeForAmount(payment: Payment, amountKopecks: Int) {
         // Use snapshot captured at booking time — not current master profile value
         val feePercent = payment.platformFeePercentSnapshot
         require(feePercent >= BigDecimal.ZERO && feePercent <= BigDecimal(100)) {
             "platformFeePercentSnapshot out of range: $feePercent"
         }
-        val fee = BigDecimal(amountKopecks)
-            .multiply(feePercent)
-            .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
-            .toInt()
-        payment.platformFeeKopecks = fee
-        payment.masterPayoutKopecks = amountKopecks - fee
+
+        val booking = payment.booking
+        val hasPromoDiscount = booking.discountAmountKopecks > 0
+
+        if (hasPromoDiscount) {
+            // Master always gets payout based on full service price (undiscounted)
+            val fullServicePrice = booking.servicePriceSnapshotKopecks
+            val masterFee = BigDecimal(fullServicePrice)
+                .multiply(feePercent)
+                .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
+                .toInt()
+            payment.masterPayoutKopecks = fullServicePrice - masterFee
+            // Platform fee = charged amount - master payout (can be negative = subsidy)
+            payment.platformFeeKopecks = amountKopecks - payment.masterPayoutKopecks!!
+        } else {
+            val fee = BigDecimal(amountKopecks)
+                .multiply(feePercent)
+                .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
+                .toInt()
+            payment.platformFeeKopecks = fee
+            payment.masterPayoutKopecks = amountKopecks - fee
+        }
     }
 }
