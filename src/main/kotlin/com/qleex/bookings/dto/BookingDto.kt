@@ -74,7 +74,7 @@ data class BookingDto(
             hasTip: Boolean = false,
             now: Instant = Instant.now(),
             canReschedule: Boolean = false,
-            reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null),
+            reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null, 0, 2, 2),
             promo: BookingPromoDto? = null,
             client: BookingClientDto? = null,
             autopayCompleted: Boolean = false,
@@ -158,4 +158,7 @@ data class RescheduleInfoDto(
     val message: String,
     val reasonBlocked: RescheduleBlockedReason?,
     val reasonBlockedMessage: String?,
+    val rescheduleCount: Int = 0,
+    val maxReschedules: Int = 2,
+    val remainingReschedules: Int = 2,
 )

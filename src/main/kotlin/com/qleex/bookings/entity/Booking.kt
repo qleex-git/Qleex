@@ -71,6 +71,9 @@ class Booking(
     @Column(name = "auto_completed_at")
     var autoCompletedAt: Instant? = null,
 
+    @Column(name = "reschedule_count", nullable = false)
+    var rescheduleCount: Int = 0,
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "promo_code_id")
     var promoCode: PromoCode? = null,

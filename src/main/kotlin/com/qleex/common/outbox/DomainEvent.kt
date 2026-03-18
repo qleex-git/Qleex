@@ -191,6 +191,7 @@ data class RescheduleEventData(
     val serviceName: String,
     val masterTimezone: String,
     val wasRefunded: Boolean,
+    val rescheduleCount: Int = 0,
     val priceKopecks: Int = 0,
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,

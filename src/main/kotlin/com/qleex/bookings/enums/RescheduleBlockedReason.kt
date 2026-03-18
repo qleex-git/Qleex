@@ -6,4 +6,5 @@ enum class RescheduleBlockedReason {
     MASTER_INACTIVE,
     SERVICE_INACTIVE,
     TOO_SOON,
+    MAX_RESCHEDULES,
 }

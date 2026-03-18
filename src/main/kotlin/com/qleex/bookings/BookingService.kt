@@ -86,6 +86,7 @@ class BookingService(
         const val RETURNING_CLIENT_THRESHOLD = 1
         const val TRUSTED_REGULAR_THRESHOLD = 3
         const val SLOT_STEP_MINUTES = 15L
+        const val MAX_RESCHEDULES = 2
     }
 
     @Transactional
@@ -435,6 +436,13 @@ class BookingService(
             throw BusinessRuleException("Cannot reschedule a booking with status ${booking.status}")
         }
 
+        if (booking.rescheduleCount >= MAX_RESCHEDULES) {
+            throw BusinessRuleException(
+                "Достигнут лимит переносов ($MAX_RESCHEDULES)",
+                com.qleex.common.response.ErrorCode.MAX_RESCHEDULES_REACHED,
+            )
+        }
+
         if (dto.startsAt == booking.startsAt) {
             throw BusinessRuleException("Выберите другое время для переноса")
         }
@@ -486,6 +494,7 @@ class BookingService(
                 paymentMode = booking.paymentMode,
                 servicePriceSnapshotKopecks = service.priceKopecks,
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                rescheduleCount = booking.rescheduleCount + 1,
             )
         )
 
@@ -508,6 +517,7 @@ class BookingService(
             serviceName = service.name,
             masterTimezone = master.timezone,
             wasRefunded = !isLate,
+            rescheduleCount = newBooking.rescheduleCount,
             priceKopecks = newBooking.servicePriceSnapshotKopecks,
             paymentMode = newBooking.paymentMode,
             depositPercent = newBooking.depositPercentSnapshot,
@@ -517,7 +527,7 @@ class BookingService(
 
         auditService.log(
             "BOOKING_RESCHEDULED", user.id, "BOOKING", newBooking.id.toString(),
-            """{"oldBookingId":"${booking.id}","oldStartsAt":"${booking.startsAt}","newStartsAt":"${newBooking.startsAt}","refunded":${!isLate}}""",
+            """{"oldBookingId":"${booking.id}","oldStartsAt":"${booking.startsAt}","newStartsAt":"${newBooking.startsAt}","refunded":${!isLate},"rescheduleCount":${newBooking.rescheduleCount}}""",
         )
 
         // Compute payment outcome
@@ -626,6 +636,7 @@ class BookingService(
             !isActive -> RescheduleBlockedReason.BOOKING_NOT_ACTIVE
             !now.isBefore(booking.startsAt) -> RescheduleBlockedReason.PAST_START_TIME
             booking.startsAt.isBefore(minRescheduleAt) -> RescheduleBlockedReason.TOO_SOON
+            booking.rescheduleCount >= MAX_RESCHEDULES -> RescheduleBlockedReason.MAX_RESCHEDULES
             !booking.master.isActive -> RescheduleBlockedReason.MASTER_INACTIVE
             !booking.service.isActive -> RescheduleBlockedReason.SERVICE_INACTIVE
             else -> null
@@ -635,6 +646,7 @@ class BookingService(
             RescheduleBlockedReason.BOOKING_NOT_ACTIVE -> null
             RescheduleBlockedReason.PAST_START_TIME -> null
             RescheduleBlockedReason.TOO_SOON -> "Перенос недоступен менее чем за $MIN_LEAD_TIME_MINUTES минут до записи"
+            RescheduleBlockedReason.MAX_RESCHEDULES -> "Достигнут лимит переносов"
             RescheduleBlockedReason.MASTER_INACTIVE -> "Мастер временно не принимает записи"
             RescheduleBlockedReason.SERVICE_INACTIVE -> "Услуга больше недоступна"
             null -> null
@@ -649,6 +661,9 @@ class BookingService(
             },
             reasonBlocked = rescheduleBlockedReason,
             reasonBlockedMessage = rescheduleBlockedMessage,
+            rescheduleCount = booking.rescheduleCount,
+            maxReschedules = MAX_RESCHEDULES,
+            remainingReschedules = (MAX_RESCHEDULES - booking.rescheduleCount).coerceAtLeast(0),
         )
 
         val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {

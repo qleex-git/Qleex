@@ -4,6 +4,8 @@ import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
+import com.qleex.bookings.enums.RescheduleBlockedReason
+import com.qleex.common.response.ErrorCode
 import com.qleex.payments.PaymentAction
 import com.qleex.promo.PromoCodeService
 import com.qleex.bookings.entity.Booking
@@ -1529,6 +1531,194 @@ class BookingServiceTest {
         }
         // In unit tests without real transactions, we can't verify rollback,
         // but we verify the exception type ensures @Transactional will rollback.
+    }
+
+    // --- reschedule count limit ---
+
+    @Test
+    fun `reschedule count 0 succeeds and new booking has count 1`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 0
+
+        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        assertEquals(1, result.newBooking.reschedule.rescheduleCount)
+    }
+
+    @Test
+    fun `reschedule count 1 succeeds and new booking has count 2`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 1
+
+        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        assertEquals(2, result.newBooking.reschedule.rescheduleCount)
+    }
+
+    @Test
+    fun `reschedule count 2 throws MAX_RESCHEDULES_REACHED`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 2
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+        assertEquals(ErrorCode.MAX_RESCHEDULES_REACHED, ex.errorCode)
+        assertTrue(ex.message!!.contains("лимит переносов"))
+    }
+
+    @Test
+    fun `reschedule old booking keeps original count after reschedule`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 1
+
+        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        assertEquals(1, booking.rescheduleCount)
+    }
+
+    @Test
+    fun `reschedule validation failure does not increment count`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.PENDING,
+            rescheduleCount = 1,
+        ).also { setId(it, bookingId) }
+
+        val newStartsAt = Instant.parse("2025-06-03T10:00:00Z")
+        val dto = RescheduleBookingDto(startsAt = newStartsAt)
+
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        // Slot is taken
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(listOf(Booking(
+                client = testUser(id = UUID.randomUUID(), role = Role.CLIENT),
+                master = master, service = service,
+                startsAt = newStartsAt, endsAt = newStartsAt.plusSeconds(3600),
+            ).also { setId(it, UUID.randomUUID()) }))
+
+        assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+        // In a real @Transactional, the old booking status change would be rolled back.
+        // The rescheduleCount on the old booking itself was never mutated.
+        assertEquals(1, booking.rescheduleCount)
+    }
+
+    @Test
+    fun `buildDto count 2 returns MAX_RESCHEDULES blocked reason with remainingReschedules 0`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.CONFIRMED,
+            rescheduleCount = 2,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertFalse(result.canReschedule)
+        assertEquals(RescheduleBlockedReason.MAX_RESCHEDULES, result.reschedule.reasonBlocked)
+        assertEquals("Достигнут лимит переносов", result.reschedule.reasonBlockedMessage)
+        assertEquals(0, result.reschedule.remainingReschedules)
+        assertEquals(2, result.reschedule.rescheduleCount)
+        assertEquals(2, result.reschedule.maxReschedules)
+    }
+
+    @Test
+    fun `buildDto count 1 returns no blocked reason with remainingReschedules 1`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.CONFIRMED,
+            rescheduleCount = 1,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertTrue(result.canReschedule)
+        assertNull(result.reschedule.reasonBlocked)
+        assertEquals(1, result.reschedule.remainingReschedules)
+        assertEquals(1, result.reschedule.rescheduleCount)
+    }
+
+    @Test
+    fun `buildDto blocked reason priority BOOKING_NOT_ACTIVE wins over MAX_RESCHEDULES`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking = Booking(
+            client = clientUser, master = master, service = service,
+            startsAt = fixedInstant.plusSeconds(48 * 3600L),
+            endsAt = fixedInstant.plusSeconds(49 * 3600L),
+            status = BookingStatus.CANCELLED,
+            rescheduleCount = 2,
+        ).also { setId(it, bookingId) }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+
+        val result = bookingService.getBooking(clientUser, bookingId)
+
+        assertFalse(result.canReschedule)
+        assertEquals(RescheduleBlockedReason.BOOKING_NOT_ACTIVE, result.reschedule.reasonBlocked)
+    }
+
+    @Test
+    fun `concurrent reschedule second attempt sees CANCELLED status and fails`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 0
+
+        // First reschedule succeeds
+        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        // After first reschedule, booking status is CANCELLED
+        assertEquals(BookingStatus.CANCELLED, booking.status)
+
+        // Second attempt on the same booking — already CANCELLED
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        }
+        assertTrue(ex.message!!.contains("CANCELLED"))
+    }
+
+    @Test
+    fun `rescheduleCount inherited correctly in new booking with all fields preserved`() {
+        val (booking, dto) = setupReschedule()
+        booking.rescheduleCount = 1
+
+        val savedBookings = mutableListOf<Booking>()
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            savedBookings.add(b)
+            b
+        }
+
+        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+
+        // The new booking (last saved with newBookingId) should have count 2
+        val newBooking = savedBookings.last { it.id == newBookingId }
+        assertEquals(2, newBooking.rescheduleCount)
+        assertEquals(booking.client.id, newBooking.client.id)
+        assertEquals(booking.master.id, newBooking.master.id)
+        assertEquals(booking.service.id, newBooking.service.id)
+        assertEquals(booking.paymentMode, newBooking.paymentMode)
+        assertEquals(2, result.newBooking.reschedule.rescheduleCount)
     }
 
     private fun projectionOf(clientId: UUID, count: Long): ClientCountProjection =
