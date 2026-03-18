@@ -70,6 +70,15 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                     AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%'
               )
           )
+          AND (
+              :category IS NULL
+              OR EXISTS (
+                  SELECT 1 FROM master_services ms2
+                  WHERE ms2.master_id = mp.id
+                    AND ms2.is_active = true
+                    AND ms2.category = CAST(:category AS TEXT)
+              )
+          )
         ORDER BY
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) ELSE 0 END DESC,
@@ -85,5 +94,6 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("city") city: String?,
         @Param("salonId") salonId: UUID?,
         @Param("sort") sort: String,
+        @Param("category") category: String? = null,
     ): List<MasterSearchProjection>
 }

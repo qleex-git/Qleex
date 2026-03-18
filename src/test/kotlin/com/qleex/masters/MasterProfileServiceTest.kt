@@ -15,6 +15,7 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.enums.MasterSort
+import com.qleex.masters.enums.ServiceCategory
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
@@ -156,7 +157,7 @@ class MasterProfileServiceTest {
     fun `listMasters returns results from search query`() {
         val projection = mockProjection()
         val ms = testMasterService()
-        whenever(masterProfileRepository.searchMasters(null, null, null, "DEFAULT")).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(null, null, null, "DEFAULT", null)).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(listOf(ms))
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -169,39 +170,39 @@ class MasterProfileServiceTest {
 
     @Test
     fun `listMasters passes query param to repository`() {
-        whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
 
         service.listMasters(null, null, "маник", MasterSort.DEFAULT)
 
-        verify(masterProfileRepository).searchMasters("маник", null, null, "DEFAULT")
+        verify(masterProfileRepository).searchMasters("маник", null, null, "DEFAULT", null)
     }
 
     @Test
     fun `listMasters passes city and salonId to repository`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
-        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull())).thenReturn(emptyList())
 
         service.listMasters("Moscow", salonId, null, MasterSort.DEFAULT)
 
-        verify(masterProfileRepository).searchMasters(null, "Moscow", salonId, "DEFAULT")
+        verify(masterProfileRepository).searchMasters(null, "Moscow", salonId, "DEFAULT", null)
     }
 
     @Test
     fun `listMasters passes sort param to repository`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull())).thenReturn(emptyList())
 
         service.listMasters(null, null, null, MasterSort.RATING)
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "RATING")
+        verify(masterProfileRepository).searchMasters(null, null, null, "RATING", null)
     }
 
     @Test
     fun `listMasters trims blank query to null`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
 
         service.listMasters(null, null, "  ", MasterSort.DEFAULT)
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT")
+        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", null)
     }
 
     @Test
@@ -210,7 +211,7 @@ class MasterProfileServiceTest {
         val p1 = mockProjection(id = masterId, displayName = "Master 1")
         val p2 = mockProjection(id = id2, displayName = "Master 2")
         val ms1 = testMasterService()
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(p1, p2))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(p1, p2))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId, id2))).thenReturn(listOf(ms1))
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -224,7 +225,7 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns isFeatured from projection`() {
         val projection = mockProjection(isFeatured = true)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -235,7 +236,7 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns isPremium from projection`() {
         val projection = mockProjection(isPremium = true)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -246,7 +247,7 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns avgRating null when zero`() {
         val projection = mockProjection(avgRating = 0.0)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -257,7 +258,7 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns avgRating when non-zero`() {
         val projection = mockProjection(avgRating = 4.5)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
@@ -267,7 +268,7 @@ class MasterProfileServiceTest {
 
     @Test
     fun `listMasters returns empty list when no results`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
 
         val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
 
@@ -1039,5 +1040,114 @@ class MasterProfileServiceTest {
         verify(userAuthIdentityRepository).existsByUserIdAndProviderAndAccountContext(
             userId, AuthProvider.PHONE, AccountContext.MASTER
         )
+    }
+
+    // --- Service Category ---
+
+    @Test
+    fun `addService with category HAIR saves correct category`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val dto = CreateMasterServiceDto(title = "Haircut", price = 2000, durationMinutes = 60, category = ServiceCategory.HAIR)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
+            val s = it.arguments[0] as MasterService
+            setId(s, serviceId)
+            s
+        }
+
+        val result = service.addService(user, dto)
+
+        assertEquals(ServiceCategory.HAIR, result.category)
+        verify(masterServiceRepository).save(argThat<MasterService> { category == ServiceCategory.HAIR })
+    }
+
+    @Test
+    fun `addService without category saves null category`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val dto = CreateMasterServiceDto(title = "Custom", price = 1000, durationMinutes = 30)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
+            val s = it.arguments[0] as MasterService
+            setId(s, serviceId)
+            s
+        }
+
+        val result = service.addService(user, dto)
+
+        assertNull(result.category)
+    }
+
+    @Test
+    fun `updateService changes category from null to NAILS`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val ms = testMasterService(profile)
+        assertNull(ms.category)
+        val dto = CreateMasterServiceDto(title = "Manicure", price = 3000, durationMinutes = 90, category = ServiceCategory.NAILS)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
+
+        val result = service.updateService(user, serviceId, dto)
+
+        assertEquals(ServiceCategory.NAILS, result.category)
+    }
+
+    @Test
+    fun `updateService changes category from HAIR to NAILS`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        val ms = testMasterService(profile)
+        ms.category = ServiceCategory.HAIR
+        val dto = CreateMasterServiceDto(title = "Gel nails", price = 4000, durationMinutes = 120, category = ServiceCategory.NAILS)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
+
+        val result = service.updateService(user, serviceId, dto)
+
+        assertEquals(ServiceCategory.NAILS, result.category)
+    }
+
+    @Test
+    fun `listMasters passes category to repository`() {
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"))).thenReturn(emptyList())
+
+        service.listMasters(category = ServiceCategory.HAIR)
+
+        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", "HAIR")
+    }
+
+    @Test
+    fun `listMasters with null category passes null`() {
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+
+        service.listMasters()
+
+        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", null)
+    }
+
+    @Test
+    fun `MasterServiceDto from preserves category`() {
+        val profile = testMasterProfile()
+        val ms = testMasterService(profile)
+        ms.category = ServiceCategory.MASSAGE
+
+        val dto = MasterServiceDto.from(ms)
+
+        assertEquals(ServiceCategory.MASSAGE, dto.category)
+    }
+
+    @Test
+    fun `MasterServiceDto from maps null category to null`() {
+        val profile = testMasterProfile()
+        val ms = testMasterService(profile)
+        assertNull(ms.category)
+
+        val dto = MasterServiceDto.from(ms)
+
+        assertNull(dto.category)
     }
 }

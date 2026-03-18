@@ -14,6 +14,7 @@ import com.qleex.masters.entity.MasterScheduleException
 import com.qleex.masters.enums.ClosedReason
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.enums.ServiceCategory
 import com.qleex.masters.enums.ScheduleExceptionType
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import org.springframework.cache.annotation.CacheEvict
@@ -67,18 +68,20 @@ class MasterProfileService(
         data class Redirect(val newSlug: String) : SlugLookupResult()
     }
 
-    @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none')")
+    @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none') + ':' + (#category?.name ?: 'all')")
     fun listMasters(
         city: String? = null,
         salonId: UUID? = null,
         q: String? = null,
         sort: MasterSort = MasterSort.DEFAULT,
+        category: ServiceCategory? = null,
     ): List<MasterProfileSummaryDto> {
         val projections = masterProfileRepository.searchMasters(
             query = q?.trim()?.takeIf { it.isNotBlank() },
             city = city,
             salonId = salonId,
             sort = sort.name,
+            category = category?.name,
         )
 
         val masterIds = projections.map { it.getId() }
@@ -167,6 +170,7 @@ class MasterProfileService(
                 name = dto.title,
                 priceKopecks = dto.price * 100,
                 durationMinutes = dto.durationMinutes,
+                category = dto.category,
             )
         )
         updateCompleteness(profile)
@@ -182,6 +186,7 @@ class MasterProfileService(
         service.name = dto.title
         service.priceKopecks = dto.price * 100
         service.durationMinutes = dto.durationMinutes
+        service.category = dto.category
         masterServiceRepository.save(service)
         updateCompleteness(profile)
         return MasterServiceDto.from(service)

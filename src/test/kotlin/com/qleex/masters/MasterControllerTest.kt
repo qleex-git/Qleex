@@ -8,6 +8,7 @@ import com.qleex.common.response.ErrorCode
 import com.qleex.masters.dto.*
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.MasterSort
+import com.qleex.masters.enums.ServiceCategory
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
@@ -71,7 +72,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT))
+        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT, null))
             .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
@@ -82,7 +83,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterProfileService.listMasters("Moscow", null, null, MasterSort.DEFAULT))
+        whenever(masterProfileService.listMasters("Moscow", null, null, MasterSort.DEFAULT, null))
             .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
@@ -92,7 +93,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with search query`() {
-        whenever(masterProfileService.listMasters(null, null, "маник", MasterSort.DEFAULT))
+        whenever(masterProfileService.listMasters(null, null, "маник", MasterSort.DEFAULT, null))
             .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("q", "маник"))
@@ -102,7 +103,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with sort by rating`() {
-        whenever(masterProfileService.listMasters(null, null, null, MasterSort.RATING))
+        whenever(masterProfileService.listMasters(null, null, null, MasterSort.RATING, null))
             .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("sort", "RATING"))
@@ -113,7 +114,7 @@ class MasterControllerTest {
     @Test
     fun `GET public masters with all params`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000030")
-        whenever(masterProfileService.listMasters("Moscow", salonId, "cut", MasterSort.POPULAR))
+        whenever(masterProfileService.listMasters("Moscow", salonId, "cut", MasterSort.POPULAR, null))
             .thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(
@@ -375,6 +376,22 @@ class MasterControllerTest {
     }
 
     // --- I25-C: Guard tests ---
+
+    @Test
+    fun `GET public masters with category filter`() {
+        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT, ServiceCategory.HAIR))
+            .thenReturn(listOf(sampleSummaryDto()))
+
+        mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIR"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+    }
+
+    @Test
+    fun `GET public masters with invalid category returns 400`() {
+        mockMvc.perform(get("/api/v1/public/masters").param("category", "INVALID_CATEGORY"))
+            .andExpect(status().isBadRequest)
+    }
 
     @Test
     fun `POST create profile with CLIENT role returns 403`() {

@@ -1,5 +1,6 @@
 package com.qleex.masters.dto
 
+import com.qleex.masters.enums.ServiceCategory
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -10,4 +11,5 @@ data class CreateMasterServiceDto(
     @field:NotBlank @field:Size(max = 200) val title: String,
     @field:Min(0) val price: Int,
     @field:Positive @field:Max(1440) val durationMinutes: Int,
+    val category: ServiceCategory? = null,
 )

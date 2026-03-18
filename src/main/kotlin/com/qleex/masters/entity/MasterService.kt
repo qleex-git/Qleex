@@ -1,5 +1,6 @@
 package com.qleex.masters.entity
 
+import com.qleex.masters.enums.ServiceCategory
 import jakarta.persistence.*
 import java.time.Instant
 import java.util.UUID
@@ -19,6 +20,10 @@ class MasterService(
 
     @Column(name = "duration_minutes", nullable = false)
     var durationMinutes: Int,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "category")
+    var category: ServiceCategory? = null,
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
