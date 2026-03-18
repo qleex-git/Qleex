@@ -12,4 +12,6 @@ interface TicketReplyRepository : JpaRepository<TicketReply, UUID> {
     fun findAllByTicketIdAndIsInternalFalseOrderByCreatedAtAsc(ticketId: UUID): List<TicketReply>
 
     fun countByTicket_AuthorIdAndCreatedAtAfter(authorId: UUID, after: Instant): Long
+
+    fun findAllByTicketIdInAndIsInternalFalseOrderByCreatedAtAsc(ticketIds: List<UUID>): List<TicketReply>
 }

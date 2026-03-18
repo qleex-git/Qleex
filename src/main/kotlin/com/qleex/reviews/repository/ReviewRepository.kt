@@ -10,6 +10,8 @@ import java.util.UUID
 
 interface ReviewRepository : JpaRepository<Review, UUID> {
 
+    fun findAllByClientIdOrderByCreatedAtDesc(clientId: UUID): List<Review>
+
     fun findAllByMasterIdOrderByCreatedAtDesc(masterId: UUID): List<Review>
 
     fun findByBookingId(bookingId: UUID): Review?

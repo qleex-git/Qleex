@@ -64,7 +64,7 @@ class GlobalExceptionHandler {
     fun handleBusinessRule(ex: BusinessRuleException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity
             .status(HttpStatus.CONFLICT)
-            .body(ApiResponse.error(ex.message ?: "Business rule violation", ex.errorCode))
+            .body(ApiResponse.error(ex.message ?: "Business rule violation", ex.errorCode, ex.details))
 
     @ExceptionHandler(OAuthProviderDisabledException::class)
     fun handleOAuthDisabled(ex: OAuthProviderDisabledException): ResponseEntity<ApiResponse<Nothing>> =

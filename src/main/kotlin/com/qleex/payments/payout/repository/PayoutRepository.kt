@@ -12,6 +12,8 @@ import java.util.UUID
 
 interface PayoutRepository : JpaRepository<Payout, UUID> {
 
+    fun findAllByMasterIdOrderByCreatedAtDesc(masterId: UUID): List<Payout>
+
     fun findByPaymentId(paymentId: UUID): Payout?
 
     fun findByMasterId(masterId: UUID, pageable: Pageable): Page<Payout>

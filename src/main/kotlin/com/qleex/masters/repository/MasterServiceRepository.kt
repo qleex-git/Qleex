@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
 interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
+    fun findAllByMasterId(masterId: UUID): List<MasterService>
+
     fun findAllByMasterIdAndIsActiveTrue(masterId: UUID): List<MasterService>
     fun findByIdAndMasterId(id: UUID, masterId: UUID): MasterService?
     fun countByMasterIdAndIsActiveTrue(masterId: UUID): Long

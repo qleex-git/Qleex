@@ -1,0 +1,193 @@
+package com.qleex.users.dto
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+data class DataExportDto(
+    val schemaVersion: Int = 1,
+    val exportedAt: Instant,
+    val platform: String = "Qleex",
+    val scope: String = "All user data stored in Qleex application domain. Binary files exported as URLs. Capped sections declare truncation.",
+    val user: UserExportSection,
+    val authIdentities: List<AuthIdentityExportItem>,
+    val bookings: ExportSection<BookingExportItem>,
+    val reviews: List<ReviewExportItem>,
+    val favorites: List<FavoriteExportItem>,
+    val payments: List<PaymentExportItem>,
+    val tickets: List<TicketExportItem>,
+    val notifications: ExportSection<NotificationExportItem>,
+    val notificationPreferences: List<NotificationPreferenceExportItem>,
+    val auditLog: ExportSection<AuditEventExportItem>,
+    val masterProfile: MasterProfileExportSection?,
+    val masterServices: List<MasterServiceExportItem>?,
+    val masterSchedule: List<MasterScheduleExportItem>?,
+    val masterScheduleExceptions: List<MasterScheduleExceptionExportItem>?,
+    val masterPortfolioPhotos: List<PortfolioPhotoExportItem>?,
+    val masterBookings: ExportSection<BookingExportItem>?,
+    val reviewsReceived: List<ReviewExportItem>?,
+    val payouts: List<PayoutExportItem>?,
+)
+
+data class ExportSection<T>(
+    val total: Long,
+    val exported: Int,
+    val truncated: Boolean,
+    val items: List<T>,
+)
+
+data class UserExportSection(
+    val id: UUID,
+    val role: String,
+    val status: String,
+    val name: String?,
+    val accountContext: String,
+    val createdAt: Instant,
+    val deletionRequestedAt: Instant?,
+    val deletionScheduledAt: Instant?,
+)
+
+data class AuthIdentityExportItem(
+    val provider: String,
+    val providerUserId: String,
+    val verified: Boolean,
+    val accountContext: String,
+    val createdAt: Instant,
+)
+
+data class BookingExportItem(
+    val id: UUID,
+    val status: String,
+    val masterName: String?,
+    val serviceTitle: String?,
+    val startsAt: Instant,
+    val endsAt: Instant,
+    val priceKopecks: Int,
+    val paymentMode: String,
+    val cancelledBy: String?,
+    val cancelReason: String?,
+    val isLateCancellation: Boolean,
+    val rescheduleCount: Int,
+    val discountAmountKopecks: Int,
+    val createdAt: Instant,
+)
+
+data class ReviewExportItem(
+    val id: UUID,
+    val bookingId: UUID?,
+    val rating: Int,
+    val text: String?,
+    val masterReply: String?,
+    val masterReplyAt: Instant?,
+    val createdAt: Instant,
+)
+
+data class FavoriteExportItem(
+    val masterId: UUID,
+    val masterDisplayName: String?,
+    val createdAt: Instant,
+)
+
+data class PaymentExportItem(
+    val id: UUID,
+    val bookingId: UUID?,
+    val amountKopecks: Int,
+    val status: String,
+    val role: String,
+    val provider: String,
+    val platformFeeKopecks: Int,
+    val createdAt: Instant,
+)
+
+data class TicketExportItem(
+    val id: UUID,
+    val type: String,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val createdAt: Instant,
+    val replies: List<TicketReplyExportItem>,
+)
+
+data class TicketReplyExportItem(
+    val message: String,
+    val isFromSupport: Boolean,
+    val createdAt: Instant,
+)
+
+data class NotificationExportItem(
+    val type: String,
+    val title: String,
+    val body: String,
+    val entityType: String?,
+    val entityId: UUID?,
+    val read: Boolean,
+    val createdAt: Instant,
+)
+
+data class NotificationPreferenceExportItem(
+    val channel: String,
+    val enabled: Boolean,
+)
+
+data class AuditEventExportItem(
+    val action: String,
+    val entityType: String?,
+    val entityId: String?,
+    val ipAddress: String?,
+    val createdAt: Instant,
+)
+
+data class MasterProfileExportSection(
+    val displayName: String,
+    val bio: String?,
+    val city: String,
+    val timezone: String,
+    val slug: String?,
+    val avatarUrl: String?,
+    val bufferMinutes: Int,
+    val vacationStart: LocalDate?,
+    val vacationEnd: LocalDate?,
+    val platformFeePercent: String,
+    val createdAt: Instant,
+)
+
+data class MasterServiceExportItem(
+    val id: UUID,
+    val name: String,
+    val priceKopecks: Int,
+    val durationMinutes: Int,
+    val category: String?,
+    val active: Boolean,
+    val createdAt: Instant,
+)
+
+data class MasterScheduleExportItem(
+    val dayOfWeek: String,
+    val startTime: LocalTime,
+    val endTime: LocalTime,
+)
+
+data class MasterScheduleExceptionExportItem(
+    val date: LocalDate,
+    val type: String,
+    val customStartTime: LocalTime?,
+    val customEndTime: LocalTime?,
+)
+
+data class PortfolioPhotoExportItem(
+    val url: String,
+    val position: Int,
+)
+
+data class PayoutExportItem(
+    val id: UUID,
+    val grossAmountKopecks: Int,
+    val netAmountKopecks: Int,
+    val platformFeeKopecks: Int,
+    val status: String,
+    val type: String,
+    val createdAt: Instant,
+    val processedAt: Instant?,
+)

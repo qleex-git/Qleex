@@ -42,6 +42,9 @@ class User(
     @Column(name = "deletion_last_restored_at")
     var deletionLastRestoredAt: Instant? = null,
 
+    @Column(name = "last_data_export_at")
+    var lastDataExportAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
