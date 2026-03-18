@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.bookings.buildBadges
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterSearchProjection
+import java.time.LocalDate
 import java.util.UUID
 
 data class MasterProfileSummaryDto(
@@ -21,6 +22,7 @@ data class MasterProfileSummaryDto(
     val salonId: UUID?,
     val salonName: String?,
     val badges: List<String>,
+    val onVacation: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -30,6 +32,7 @@ data class MasterProfileSummaryDto(
             reviewCount: Long = 0,
             isPremium: Boolean = false,
             hasVerifiedPhone: Boolean = false,
+            onVacation: Boolean = false,
         ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
@@ -45,14 +48,19 @@ data class MasterProfileSummaryDto(
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
             badges = buildBadges(averageRating, reviewCount, hasVerifiedPhone),
+            onVacation = onVacation,
         )
 
         fun from(
             projection: MasterSearchProjection,
             services: List<MasterServiceDto>,
+            today: LocalDate,
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
+            val vs = projection.getVacationStart()
+            val ve = projection.getVacationEnd()
+            val vacationNow = vs != null && ve != null && !today.isBefore(vs) && !today.isAfter(ve)
             return MasterProfileSummaryDto(
                 id = projection.getId(),
                 displayName = projection.getDisplayName(),
@@ -68,6 +76,7 @@ data class MasterProfileSummaryDto(
                 salonId = projection.getSalonId(),
                 salonName = projection.getSalonName(),
                 badges = buildBadges(avgRating, reviewCount),
+                onVacation = vacationNow,
             )
         }
     }

@@ -125,4 +125,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL")
     fun findConfirmedForAutoComplete(@Param("cutoff") cutoff: Instant): List<Booking>
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd")
+    fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
 }

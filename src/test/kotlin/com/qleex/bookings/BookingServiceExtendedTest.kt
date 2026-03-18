@@ -45,6 +45,7 @@ class BookingServiceExtendedTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var promoCodeService: PromoCodeService
@@ -95,6 +96,7 @@ class BookingServiceExtendedTest {
             masterProfileRepository,
             masterServiceRepository,
             masterScheduleRepository,
+            masterScheduleExceptionRepository,
             outboxService,
             paymentService,
             subscriptionService,

@@ -10,8 +10,12 @@ import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.ImageProcessingData
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.dto.*
+import com.qleex.masters.entity.MasterScheduleException
+import com.qleex.masters.enums.ClosedReason
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.enums.ScheduleExceptionType
+import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import com.qleex.masters.entity.MasterPortfolioPhoto
@@ -33,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 @Service
@@ -41,6 +47,7 @@ class MasterProfileService(
     private val masterServiceRepository: MasterServiceRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
+    private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val reviewRepository: ReviewRepository,
     private val outboxService: OutboxService,
     private val storageService: StorageService,
@@ -81,10 +88,12 @@ class MasterProfileService(
                 .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
         } else emptyMap()
 
+        val today = LocalDate.now(clock)
         return projections.map { projection ->
             MasterProfileSummaryDto.from(
                 projection,
                 servicesByMaster[projection.getId()] ?: emptyList(),
+                today,
             )
         }
     }
@@ -141,6 +150,7 @@ class MasterProfileService(
         profile.city = dto.city
         profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
         profile.timezone = dto.timezone ?: profile.timezone
+        if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
         updateCompleteness(profile)
@@ -390,6 +400,157 @@ class MasterProfileService(
         )
     }
 
+    // ── Schedule Exceptions ────────────────────────────────────────────────
+
+    fun getScheduleExceptions(user: User): List<ScheduleExceptionDto> {
+        val profile = getMasterProfileByUser(user)
+        return masterScheduleExceptionRepository.findAllByMasterId(profile.id!!)
+            .map { ScheduleExceptionDto.from(it) }
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun upsertScheduleException(user: User, dto: CreateScheduleExceptionDto): ScheduleExceptionDto {
+        val profile = getMasterProfileByUser(user)
+
+        // Validate: no past dates
+        val today = LocalDate.now(clock.withZone(ZoneId.of(profile.timezone)))
+        if (dto.date.isBefore(today)) {
+            throw BusinessRuleException("Cannot create exception for a past date")
+        }
+
+        // Validate: max 365 exceptions
+        val count = masterScheduleExceptionRepository.countByMasterId(profile.id!!)
+        val existing = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(profile.id!!, dto.date)
+        if (existing == null && count >= 365) {
+            throw BusinessRuleException("Maximum 365 schedule exceptions allowed")
+        }
+
+        // Validate CUSTOM_HOURS
+        if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) {
+            if (dto.startTime == null || dto.endTime == null) {
+                throw BusinessRuleException("Start time and end time are required for custom hours")
+            }
+            if (!dto.endTime.isAfter(dto.startTime)) {
+                throw BusinessRuleException("End time must be after start time")
+            }
+            if (java.time.Duration.between(dto.startTime, dto.endTime).toMinutes() < 30) {
+                throw BusinessRuleException("Custom hours window must be at least 30 minutes")
+            }
+        }
+
+        // Validate note length
+        if (dto.note != null && dto.note.length > 200) {
+            throw BusinessRuleException("Note must not exceed 200 characters")
+        }
+
+        // Upsert: delete existing if present, then insert
+        if (existing != null) {
+            masterScheduleExceptionRepository.delete(existing)
+        }
+
+        val exception = masterScheduleExceptionRepository.save(
+            MasterScheduleException(
+                master = profile,
+                exceptionDate = dto.date,
+                type = dto.type,
+                startTime = if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) dto.startTime else null,
+                endTime = if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) dto.endTime else null,
+                note = dto.note?.trim()?.takeIf { it.isNotBlank() },
+            )
+        )
+        return ScheduleExceptionDto.from(exception)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun deleteScheduleException(user: User, exceptionId: UUID) {
+        val profile = getMasterProfileByUser(user)
+        val deleted = masterScheduleExceptionRepository.deleteByMasterIdAndId(profile.id!!, exceptionId)
+        if (deleted == 0L) throw NotFoundException("Schedule exception not found")
+    }
+
+    // ── Vacation ────────────────────────────────────────────────────────────
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun setVacation(user: User, dto: SetVacationDto): SetVacationResultDto {
+        val profile = getMasterProfileByUser(user)
+
+        // Clear vacation
+        if (dto.vacationStart == null && dto.vacationEnd == null) {
+            profile.vacationStart = null
+            profile.vacationEnd = null
+            profile.updatedAt = Instant.now()
+            masterProfileRepository.save(profile)
+            return SetVacationResultDto(profile = buildProfileDto(profile), affectedBookingsCount = 0)
+        }
+
+        if (dto.vacationStart == null || dto.vacationEnd == null) {
+            throw BusinessRuleException("Both vacationStart and vacationEnd must be provided, or both null to clear")
+        }
+        if (dto.vacationEnd.isBefore(dto.vacationStart)) {
+            throw BusinessRuleException("Vacation end must not be before start")
+        }
+
+        profile.vacationStart = dto.vacationStart
+        profile.vacationEnd = dto.vacationEnd
+        profile.updatedAt = Instant.now()
+        masterProfileRepository.save(profile)
+
+        // Count affected bookings (PENDING/CONFIRMED in vacation range)
+        val zone = ZoneId.of(profile.timezone)
+        val rangeStart = dto.vacationStart.atStartOfDay(zone).toInstant()
+        val rangeEnd = dto.vacationEnd.plusDays(1).atStartOfDay(zone).toInstant()
+        val affected = bookingRepository.countActiveBookingsForMasterInRange(
+            profile.id!!, rangeStart, rangeEnd,
+        )
+
+        return SetVacationResultDto(
+            profile = buildProfileDto(profile),
+            affectedBookingsCount = affected.toInt(),
+        )
+    }
+
+    // ── Public Availability ─────────────────────────────────────────────────
+
+    fun getPublicAvailability(masterId: UUID, from: LocalDate, to: LocalDate): List<DayAvailabilityDto> {
+        val master = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+
+        val maxDays = 90L
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > maxDays) {
+            throw BusinessRuleException("Maximum range is $maxDays days")
+        }
+
+        val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
+        val exceptions = masterScheduleExceptionRepository
+            .findAllByMasterIdAndExceptionDateBetween(master.id!!, from, to)
+            .associateBy { it.exceptionDate }
+
+        val result = mutableListOf<DayAvailabilityDto>()
+        var date = from
+        while (!date.isAfter(to)) {
+            val dayOfWeek = com.qleex.masters.enums.DayOfWeek.valueOf(date.dayOfWeek.name)
+            val dailySchedules = schedules.filter { it.dayOfWeek == dayOfWeek }
+            val exception = exceptions[date]
+
+            val availability = resolveDayAvailability(master, date, dailySchedules, exception)
+            val status = if (availability.available) DayAvailabilityDto.DayStatus.OPEN else DayAvailabilityDto.DayStatus.CLOSED
+            result.add(DayAvailabilityDto(date = date, status = status))
+            date = date.plusDays(1)
+        }
+        return result
+    }
+
+    // ── onVacation helper ───────────────────────────────────────────────────
+
+    fun isOnVacation(master: MasterProfile): Boolean {
+        val today = LocalDate.now(clock.withZone(ZoneId.of(master.timezone)))
+        return master.vacationStart != null && master.vacationEnd != null &&
+            !today.isBefore(master.vacationStart) && !today.isAfter(master.vacationEnd)
+    }
+
     fun getMasterProfileByUser(user: User): MasterProfile =
         masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
@@ -417,6 +578,7 @@ class MasterProfileService(
             hasVerifiedPhone = hasVerifiedPhone,
             trust = trust,
             profileCompleteness = profile.profileCompletenessPercent,
+            onVacation = isOnVacation(profile),
         )
     }
 }

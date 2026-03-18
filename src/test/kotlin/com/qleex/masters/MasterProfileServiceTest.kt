@@ -53,6 +53,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var storageService: StorageService
@@ -123,6 +124,8 @@ class MasterProfileServiceTest {
         on { getReviewCount() } doReturn reviewCount
         on { getIsPremium() } doReturn isPremium
         on { getSlug() } doReturn null
+        on { getVacationStart() } doReturn null
+        on { getVacationEnd() } doReturn null
     }
 
     @BeforeEach
@@ -134,6 +137,7 @@ class MasterProfileServiceTest {
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
+            masterScheduleExceptionRepository,
             reviewRepository,
             outboxService,
             storageService,

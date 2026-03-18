@@ -60,6 +60,7 @@ class BookingServiceTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var promoCodeService: PromoCodeService
@@ -127,6 +128,7 @@ class BookingServiceTest {
             masterProfileRepository,
             masterServiceRepository,
             masterScheduleRepository,
+            masterScheduleExceptionRepository,
             outboxService,
             paymentService,
             subscriptionService,
@@ -524,11 +526,11 @@ class BookingServiceTest {
 
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
-        // 10:00-12:00 with 30 min slots = 4 slots
-        assertEquals(4, slots.size)
+        // 10:00-12:00 with 30 min service, 15 min step = 7 slots (10:00, 10:15, 10:30, 10:45, 11:00, 11:15, 11:30)
+        assertEquals(7, slots.size)
         assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
         assertEquals(Instant.parse("2025-06-02T10:30:00Z"), slots[0].endsAt)
-        assertEquals(Instant.parse("2025-06-02T11:30:00Z"), slots[3].startsAt)
+        assertEquals(Instant.parse("2025-06-02T11:30:00Z"), slots[6].startsAt)
     }
 
     @Test
@@ -552,7 +554,9 @@ class BookingServiceTest {
 
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
-        // 10:00-13:00, 60 min slots = 3 candidates, minus 11:00 occupied = 2
+        // 10:00-13:00, 60 min service, 15 min step = 9 candidates
+        // Occupied: 11:00-12:00. Candidates overlapping: 10:15,10:30,10:45,11:00,11:15,11:30,11:45 blocked.
+        // Free: 10:00 (10:00-11:00), 12:00 (12:00-13:00) = 2
         assertEquals(2, slots.size)
         assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
         assertEquals(Instant.parse("2025-06-02T12:00:00Z"), slots[1].startsAt)
@@ -735,11 +739,12 @@ class BookingServiceTest {
 
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
-        assertEquals(4, slots.size)
+        // 10:00-12:00 Moscow, 30 min service, 15 min step = 7 slots
+        assertEquals(7, slots.size)
         // 10:00 Moscow = 07:00 UTC
         assertEquals(Instant.parse("2025-06-02T07:00:00Z"), slots[0].startsAt)
         assertEquals(Instant.parse("2025-06-02T07:30:00Z"), slots[0].endsAt)
-        assertEquals(Instant.parse("2025-06-02T08:30:00Z"), slots[3].startsAt)
+        assertEquals(Instant.parse("2025-06-02T08:30:00Z"), slots[6].startsAt)
     }
 
     @Test
@@ -758,10 +763,11 @@ class BookingServiceTest {
 
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
-        assertEquals(2, slots.size)
+        // 10:00-12:00 NY, 60 min service, 15 min step = 5 slots (10:00,10:15,10:30,10:45,11:00)
+        assertEquals(5, slots.size)
         // 10:00 NY = 14:00 UTC
         assertEquals(Instant.parse("2025-06-02T14:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-02T15:00:00Z"), slots[1].startsAt)
+        assertEquals(Instant.parse("2025-06-02T15:00:00Z"), slots[4].startsAt)
     }
 
     @Test
@@ -885,11 +891,11 @@ class BookingServiceTest {
 
         val slots = bookingService.getAvailableSlots(masterId, date, serviceId)
 
-        // 3 hours / 60 min = 3 slots: 20:00, 21:00, 22:00 NY → 00:00, 01:00, 02:00 UTC next day
-        assertEquals(3, slots.size)
+        // 3 hours, 60 min service, 15 min step = 9 slots: 20:00-22:00 at 15 min intervals
+        assertEquals(9, slots.size)
         assertEquals(Instant.parse("2025-06-03T00:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-03T01:00:00Z"), slots[1].startsAt)
-        assertEquals(Instant.parse("2025-06-03T02:00:00Z"), slots[2].startsAt)
+        assertEquals(Instant.parse("2025-06-03T00:15:00Z"), slots[1].startsAt)
+        assertEquals(Instant.parse("2025-06-03T02:00:00Z"), slots[8].startsAt)
     }
 
     // --- Enriched DTO / batch / action booleans ---

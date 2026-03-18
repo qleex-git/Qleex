@@ -5,6 +5,7 @@ import com.qleex.users.entity.User
 import jakarta.persistence.*
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -50,6 +51,15 @@ class MasterProfile(
 
     @Column(name = "is_featured", nullable = false)
     var isFeatured: Boolean = false,
+
+    @Column(name = "buffer_minutes", nullable = false)
+    var bufferMinutes: Int = 0,
+
+    @Column(name = "vacation_start")
+    var vacationStart: LocalDate? = null,
+
+    @Column(name = "vacation_end")
+    var vacationEnd: LocalDate? = null,
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,

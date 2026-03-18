@@ -67,6 +67,14 @@ class MasterController(
         @RequestParam serviceId: UUID,
     ) = ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, serviceId)))
 
+    @GetMapping("/api/v1/public/masters/{masterId}/availability")
+    fun getPublicAvailability(
+        @PathVariable masterId: UUID,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate,
+    ): ResponseEntity<ApiResponse<List<DayAvailabilityDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getPublicAvailability(masterId, from, to)))
+
     // ── Master self-management ────────────────────────────────────────────────
 
     @GetMapping("/api/v1/app/masters/me/earnings")
@@ -168,6 +176,43 @@ class MasterController(
         masterProfileService.deletePortfolioPhoto(user, photoId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    // ── Schedule Exceptions ─────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/masters/me/schedule-exceptions")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getScheduleExceptions(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<ScheduleExceptionDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getScheduleExceptions(user)))
+
+    @PostMapping("/api/v1/app/masters/me/schedule-exceptions")
+    @PreAuthorize("hasRole('MASTER')")
+    fun upsertScheduleException(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateScheduleExceptionDto,
+    ): ResponseEntity<ApiResponse<ScheduleExceptionDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.upsertScheduleException(user, dto)))
+
+    @DeleteMapping("/api/v1/app/masters/me/schedule-exceptions/{exceptionId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteScheduleException(
+        @AuthenticationPrincipal user: User,
+        @PathVariable exceptionId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        masterProfileService.deleteScheduleException(user, exceptionId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // ── Vacation ──────────────────────────────────────────────────────────────────
+
+    @PutMapping("/api/v1/app/masters/me/vacation")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setVacation(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: SetVacationDto,
+    ): ResponseEntity<ApiResponse<SetVacationResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.setVacation(user, dto)))
 
     // ── Slug management ─────────────────────────────────────────────────────────
 

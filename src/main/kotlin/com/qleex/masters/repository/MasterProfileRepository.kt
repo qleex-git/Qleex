@@ -31,7 +31,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             COALESCE(r.review_count, 0) AS "reviewCount",
             COALESCE(b.booking_count, 0) AS "bookingCount",
             CASE WHEN sub.id IS NOT NULL THEN true ELSE false END AS "isPremium",
-            mp.slug
+            mp.slug,
+            mp.vacation_start AS "vacationStart",
+            mp.vacation_end AS "vacationEnd"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         LEFT JOIN LATERAL (

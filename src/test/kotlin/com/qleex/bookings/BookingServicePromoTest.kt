@@ -50,6 +50,7 @@ class BookingServicePromoTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var subscriptionService: SubscriptionService
@@ -127,7 +128,8 @@ class BookingServicePromoTest {
         meterRegistry = SimpleMeterRegistry()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            masterScheduleRepository, outboxService, paymentService, subscriptionService,
+            masterScheduleRepository, masterScheduleExceptionRepository,
+            outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
             meterRegistry, fixedClock,
