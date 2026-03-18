@@ -1,12 +1,18 @@
 package com.qleex.reviews.repository
 
 import com.qleex.reviews.entity.Review
+import com.qleex.reviews.enums.ReviewModerationStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.UUID
+
+interface ReviewStatsProjection {
+    fun getRating(): Int
+    fun getCount(): Long
+}
 
 interface ReviewRepository : JpaRepository<Review, UUID> {
 
@@ -18,8 +24,11 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
 
     fun existsByBookingId(bookingId: UUID): Boolean
 
-    @Query("SELECT AVG(r.rating) FROM Review r WHERE r.master.id = :masterId")
+    @Query("SELECT AVG(r.rating) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED'")
     fun averageRatingByMasterId(@Param("masterId") masterId: UUID): Double?
+
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED'")
+    fun countApprovedByMasterId(@Param("masterId") masterId: UUID): Long
 
     fun countByMasterId(masterId: UUID): Long
 
@@ -35,4 +44,87 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
         @Param("masterId") masterId: UUID,
         pageable: Pageable,
     ): Page<Review>
+
+    // --- Paginated public reviews (APPROVED only) ---
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.master.id = :masterId
+          AND r.moderationStatus = 'APPROVED'
+          AND (:minRating IS NULL OR r.rating >= :minRating)
+          AND (:withTextOnly = false OR (r.text IS NOT NULL AND TRIM(r.text) <> ''))
+        ORDER BY r.createdAt DESC, r.id DESC
+    """)
+    fun findPublicReviewsNewest(
+        @Param("masterId") masterId: UUID,
+        @Param("minRating") minRating: Int?,
+        @Param("withTextOnly") withTextOnly: Boolean,
+        pageable: Pageable,
+    ): Page<Review>
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.master.id = :masterId
+          AND r.moderationStatus = 'APPROVED'
+          AND (:minRating IS NULL OR r.rating >= :minRating)
+          AND (:withTextOnly = false OR (r.text IS NOT NULL AND TRIM(r.text) <> ''))
+        ORDER BY r.createdAt ASC, r.id ASC
+    """)
+    fun findPublicReviewsOldest(
+        @Param("masterId") masterId: UUID,
+        @Param("minRating") minRating: Int?,
+        @Param("withTextOnly") withTextOnly: Boolean,
+        pageable: Pageable,
+    ): Page<Review>
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.master.id = :masterId
+          AND r.moderationStatus = 'APPROVED'
+          AND (:minRating IS NULL OR r.rating >= :minRating)
+          AND (:withTextOnly = false OR (r.text IS NOT NULL AND TRIM(r.text) <> ''))
+        ORDER BY r.rating DESC, r.createdAt DESC, r.id DESC
+    """)
+    fun findPublicReviewsHighest(
+        @Param("masterId") masterId: UUID,
+        @Param("minRating") minRating: Int?,
+        @Param("withTextOnly") withTextOnly: Boolean,
+        pageable: Pageable,
+    ): Page<Review>
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.master.id = :masterId
+          AND r.moderationStatus = 'APPROVED'
+          AND (:minRating IS NULL OR r.rating >= :minRating)
+          AND (:withTextOnly = false OR (r.text IS NOT NULL AND TRIM(r.text) <> ''))
+        ORDER BY r.rating ASC, r.createdAt DESC, r.id DESC
+    """)
+    fun findPublicReviewsLowest(
+        @Param("masterId") masterId: UUID,
+        @Param("minRating") minRating: Int?,
+        @Param("withTextOnly") withTextOnly: Boolean,
+        pageable: Pageable,
+    ): Page<Review>
+
+    // --- Stats (APPROVED only) ---
+
+    @Query("""
+        SELECT r.rating AS rating, COUNT(r) AS count
+        FROM Review r
+        WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED'
+        GROUP BY r.rating
+        ORDER BY r.rating
+    """)
+    fun ratingDistribution(@Param("masterId") masterId: UUID): List<ReviewStatsProjection>
+
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED' AND r.masterReply IS NOT NULL")
+    fun countApprovedWithReply(@Param("masterId") masterId: UUID): Long
+
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED' AND r.text IS NOT NULL AND TRIM(r.text) <> ''")
+    fun countApprovedWithText(@Param("masterId") masterId: UUID): Long
+
+    // --- Admin ---
+
+    fun findByModerationStatus(status: ReviewModerationStatus, pageable: Pageable): Page<Review>
 }

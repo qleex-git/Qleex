@@ -117,6 +117,7 @@ class AutoBookingLifecycleScheduler(
         log.debug("Auto-completing {} CLIENT_ARRIVED bookings", bookings.size)
         bookings.forEach { booking ->
             booking.status = BookingStatus.COMPLETED
+            booking.completedAt = now
             booking.autoCompletedAt = now
             booking.updatedAt = now
             bookingRepository.save(booking)
@@ -151,6 +152,7 @@ class AutoBookingLifecycleScheduler(
 
             // Step 2: Complete
             booking.status = BookingStatus.COMPLETED
+            booking.completedAt = now
             booking.autoCompletedAt = now
             booking.updatedAt = now
             bookingRepository.save(booking)

@@ -68,6 +68,9 @@ class Booking(
     @Column(name = "complete_reminder_sent_at")
     var completeReminderSentAt: Instant? = null,
 
+    @Column(name = "completed_at")
+    var completedAt: Instant? = null,
+
     @Column(name = "auto_completed_at")
     var autoCompletedAt: Instant? = null,
 

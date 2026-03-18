@@ -15,6 +15,8 @@ enum class Permission {
     VIEW_ANALYTICS,
     // Support Tickets
     VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
+    // Reviews
+    MODERATE_REVIEWS,
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
     // System

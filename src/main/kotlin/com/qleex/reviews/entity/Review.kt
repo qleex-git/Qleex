@@ -3,6 +3,7 @@ package com.qleex.reviews.entity
 import com.qleex.bookings.entity.Booking
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.reviews.dto.ReviewReplyEventData
+import com.qleex.reviews.enums.ReviewModerationStatus
 import com.qleex.users.entity.User
 import jakarta.persistence.*
 import java.time.Instant
@@ -34,6 +35,22 @@ class Review(
 
     @Column(name = "master_reply_at")
     var masterReplyAt: Instant? = null,
+
+    @Column(name = "master_reply_edited_at")
+    var masterReplyEditedAt: Instant? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false)
+    var moderationStatus: ReviewModerationStatus = ReviewModerationStatus.APPROVED,
+
+    @Column(name = "moderation_reason")
+    var moderationReason: String? = null,
+
+    @Column(name = "moderated_by")
+    var moderatedBy: UUID? = null,
+
+    @Column(name = "moderated_at")
+    var moderatedAt: Instant? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

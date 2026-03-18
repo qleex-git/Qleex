@@ -192,6 +192,17 @@ class NotificationService(
         log.debug("Sent {}h reminder", hoursAhead)
     }
 
+    fun notifyMasterNewReview(data: BookingNotificationData) {
+        val text = """
+            <b>Новый отзыв!</b>
+
+            Клиент оставил отзыв за услугу "${data.serviceName}".
+            Откройте приложение, чтобы ответить.
+        """.trimIndent()
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
+        log.debug("Notified master (chatId={}) about new review", data.masterChatId)
+    }
+
     fun notifyClientReviewReply(data: ReviewReplyEventData) {
         val text = """
             <b>Ответ на ваш отзыв</b>

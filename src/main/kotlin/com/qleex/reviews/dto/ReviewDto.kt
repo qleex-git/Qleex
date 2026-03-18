@@ -13,10 +13,12 @@ data class ReviewDto(
     val serviceName: String,
     val masterReply: String?,
     val masterReplyAt: Instant?,
+    val masterReplyEditedAt: Instant? = null,
+    val moderationStatus: String? = null,
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(review: Review) = ReviewDto(
+        fun from(review: Review, includeModerationStatus: Boolean = false) = ReviewDto(
             id = review.id!!,
             clientId = review.client.id!!,
             clientName = review.client.name,
@@ -25,6 +27,8 @@ data class ReviewDto(
             serviceName = review.booking.service.name,
             masterReply = review.masterReply,
             masterReplyAt = review.masterReplyAt,
+            masterReplyEditedAt = review.masterReplyEditedAt,
+            moderationStatus = if (includeModerationStatus) review.moderationStatus.name else null,
             createdAt = review.createdAt,
         )
     }

@@ -53,6 +53,7 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
+        DomainEventType.REVIEW_CREATED,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -245,6 +246,7 @@ class BookingEmailSmsNotificationHandler(
             }
             DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
                 listOf(data.clientId to RecipientRole.CLIENT)
+            DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
             DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
                 data.clientId to RecipientRole.CLIENT,
                 data.masterId to RecipientRole.MASTER,

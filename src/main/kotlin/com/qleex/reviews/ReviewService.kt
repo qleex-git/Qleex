@@ -9,13 +9,13 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.reviews.dto.CreateReviewDto
-import com.qleex.reviews.dto.CreateReviewReplyDto
-import com.qleex.reviews.dto.ReviewDto
+import com.qleex.reviews.dto.*
 import com.qleex.reviews.entity.Review
 import com.qleex.reviews.entity.toReplyEventData
+import com.qleex.reviews.enums.ReviewModerationStatus
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.users.entity.User
+import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,15 +42,15 @@ class ReviewService(
             throw NotFoundException("Booking not found")
         }
 
-        if (booking.status != BookingStatus.COMPLETED) {
-            throw BusinessRuleException("Can only review completed bookings")
-        }
-
-        // One review per booking: app-level check provides friendly validation error message.
-        // DB unique constraint on reviews.booking_id (V9) is the final enforcement against
-        // concurrent duplicate submissions.
-        if (reviewRepository.existsByBookingId(bookingId)) {
-            throw BusinessRuleException("Review already exists")
+        val hasReview = reviewRepository.existsByBookingId(bookingId)
+        if (!ReviewPolicy.canCreate(booking, hasReview, Instant.now(clock))) {
+            throw BusinessRuleException(
+                when {
+                    booking.status != BookingStatus.COMPLETED -> "Can only review completed bookings"
+                    hasReview -> "Review already exists"
+                    else -> "Review window has expired"
+                }
+            )
         }
 
         val review = reviewRepository.save(
@@ -94,11 +94,37 @@ class ReviewService(
             """{"bookingId":"${review.booking.id}"}""",
         )
 
-        return ReviewDto.from(review)
+        return ReviewDto.from(review, includeModerationStatus = true)
+    }
+
+    @Transactional
+    fun editReply(user: User, reviewId: UUID, dto: CreateReviewReplyDto): ReviewDto {
+        val review = reviewRepository.findById(reviewId)
+            .orElseThrow { NotFoundException("Review not found") }
+        val masterProfile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found")
+        if (review.master.id != masterProfile.id)
+            throw NotFoundException("Review not found")
+        if (review.masterReply == null)
+            throw BusinessRuleException("No reply to edit")
+
+        if (!ReviewPolicy.canEditReply(review, Instant.now(clock))) {
+            throw BusinessRuleException("Время редактирования истекло (24ч)")
+        }
+
+        review.masterReply = dto.effectiveText
+        review.masterReplyEditedAt = Instant.now(clock)
+        // masterReplyAt НЕ мутируется — original timestamp preserved
+        reviewRepository.save(review)
+
+        auditService.log("REVIEW_REPLY_EDITED", user.id, "REVIEW", review.id.toString())
+
+        return ReviewDto.from(review, includeModerationStatus = true)
     }
 
     fun getReviewsForMaster(masterId: UUID): List<ReviewDto> =
         reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
+            .filter { it.moderationStatus == ReviewModerationStatus.APPROVED }
             .map { ReviewDto.from(it) }
 
     fun getReviewsForCurrentMaster(user: User, page: Int, size: Int): List<ReviewDto> {
@@ -108,9 +134,117 @@ class ReviewService(
         val safeSize = size.coerceIn(1, 50)
         return reviewRepository.findAllByMasterIdUnrepliedFirst(
             masterProfile.id!!, PageRequest.of(safePage, safeSize),
-        ).content.map { ReviewDto.from(it) }
+        ).content.map { ReviewDto.from(it, includeModerationStatus = true) }
     }
 
     fun getReviewForBooking(bookingId: UUID): ReviewDto? =
         reviewRepository.findByBookingId(bookingId)?.let { ReviewDto.from(it) }
+
+    // --- Paginated public reviews ---
+
+    fun getReviewsForMasterPaginated(
+        masterId: UUID,
+        page: Int,
+        size: Int,
+        minRating: Int?,
+        withTextOnly: Boolean,
+        sort: ReviewSort,
+    ): PagedReviewsDto {
+        val safePage = page.coerceAtLeast(0)
+        val safeSize = size.coerceIn(1, 50)
+        val pageable = PageRequest.of(safePage, safeSize)
+
+        val reviewPage: Page<Review> = when (sort) {
+            ReviewSort.NEWEST -> reviewRepository.findPublicReviewsNewest(masterId, minRating, withTextOnly, pageable)
+            ReviewSort.OLDEST -> reviewRepository.findPublicReviewsOldest(masterId, minRating, withTextOnly, pageable)
+            ReviewSort.HIGHEST -> reviewRepository.findPublicReviewsHighest(masterId, minRating, withTextOnly, pageable)
+            ReviewSort.LOWEST -> reviewRepository.findPublicReviewsLowest(masterId, minRating, withTextOnly, pageable)
+        }
+
+        return PagedReviewsDto(
+            reviews = reviewPage.content.map { ReviewDto.from(it) },
+            page = safePage,
+            size = safeSize,
+            totalCount = reviewPage.totalElements,
+            totalPages = reviewPage.totalPages,
+            hasNext = reviewPage.hasNext(),
+            hasPrevious = reviewPage.hasPrevious(),
+            sort = sort.name,
+            filters = ReviewFiltersDto(minRating = minRating, withTextOnly = withTextOnly),
+        )
+    }
+
+    fun getReviewSummary(masterId: UUID): ReviewSummaryDto {
+        val totalCount = reviewRepository.countApprovedByMasterId(masterId)
+        if (totalCount == 0L) {
+            return ReviewSummaryDto(
+                averageRating = null,
+                totalCount = 0,
+                distribution = (1..5).map { RatingCount(it, 0) },
+                replyRate = null,
+                withTextCount = 0,
+            )
+        }
+
+        val avgRating = reviewRepository.averageRatingByMasterId(masterId)
+        val distribution = reviewRepository.ratingDistribution(masterId)
+        val repliedCount = reviewRepository.countApprovedWithReply(masterId)
+        val withTextCount = reviewRepository.countApprovedWithText(masterId)
+
+        // Fill in missing ratings with 0 count
+        val distributionMap = distribution.associate { it.getRating() to it.getCount() }
+        val fullDistribution = (1..5).map { RatingCount(it, distributionMap[it] ?: 0) }
+
+        return ReviewSummaryDto(
+            averageRating = avgRating?.let { Math.round(it * 10.0) / 10.0 },
+            totalCount = totalCount,
+            distribution = fullDistribution,
+            replyRate = repliedCount.toDouble() / totalCount,
+            withTextCount = withTextCount,
+        )
+    }
+
+    // --- Admin moderation ---
+
+    @Transactional
+    fun moderateReview(reviewId: UUID, dto: ModerateReviewDto, actor: User) {
+        val review = reviewRepository.findById(reviewId)
+            .orElseThrow { NotFoundException("Review not found") }
+
+        if (dto.status == ReviewModerationStatus.REJECTED) {
+            val reason = dto.reason?.trim()
+            if (reason.isNullOrEmpty() || reason.length < 5) {
+                throw BusinessRuleException("Reason is required for rejection (min 5 chars)")
+            }
+            review.moderationReason = reason
+        } else {
+            review.moderationReason = null
+        }
+
+        review.moderationStatus = dto.status
+        review.moderatedBy = actor.id
+        review.moderatedAt = Instant.now(clock)
+        reviewRepository.save(review)
+
+        auditService.log(
+            "REVIEW_MODERATED", actor.id, "REVIEW", review.id.toString(),
+            """{"status":"${dto.status}","masterId":"${review.master.id}"}""",
+        )
+    }
+
+    fun getReviewsForAdmin(
+        status: ReviewModerationStatus?,
+        page: Int,
+        size: Int,
+    ): Page<Review> {
+        val safePage = page.coerceAtLeast(0)
+        val safeSize = size.coerceIn(1, 50)
+        val pageable = PageRequest.of(safePage, safeSize)
+
+        return if (status != null) {
+            reviewRepository.findByModerationStatus(status, pageable)
+        } else {
+            reviewRepository.findAll(pageable)
+        }
+    }
 }

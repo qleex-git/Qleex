@@ -37,6 +37,7 @@ import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
 import com.qleex.promo.dto.BookingPromoDto
+import com.qleex.reviews.ReviewPolicy
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
@@ -249,6 +250,7 @@ class BookingService(
             throw BusinessRuleException("Only CONFIRMED or CLIENT_ARRIVED bookings can be completed")
         }
         booking.status = BookingStatus.COMPLETED
+        booking.completedAt = Instant.now(clock)
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
@@ -694,6 +696,7 @@ class BookingService(
 
         val trimmedReason = reason.trim()
         booking.status = BookingStatus.COMPLETED
+        booking.completedAt = Instant.now(clock)
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
@@ -945,7 +948,8 @@ class BookingService(
             paymentStatus = paymentStatus,
             depositConfirmationUrl = depositConfirmationUrl,
             hasReview = hasReview,
-            canReview = isCompleted && !hasReview,
+            canReview = ReviewPolicy.canCreate(booking, hasReview, now),
+            reviewWindowEndsAt = ReviewPolicy.reviewDeadline(booking),
             canCancel = isActive && now.isBefore(booking.startsAt),
             canBookAgain = isFinal && booking.master.isActive && booking.service.isActive,
             cancellation = CancellationInfoDto(

@@ -25,6 +25,7 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         val url = bookingNotificationLink(role, bookingId)
         val label = when (eventType) {
             DomainEventType.BOOKING_CANCELLED -> "Посмотреть записи"
+            DomainEventType.REVIEW_CREATED -> "Посмотреть отзыв"
             else -> "Посмотреть запись"
         }
         return EmailCta(label, url)

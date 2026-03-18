@@ -62,6 +62,13 @@ class NotificationContentBuilder {
                     "Визит завершён: ${data.serviceName}\nМастер: ${data.masterDisplayName}\nСтоимость: $price",
                 )
             }
+            DomainEventType.REVIEW_CREATED -> {
+                Triple(
+                    "Новый отзыв — Qleex",
+                    "Клиент оставил отзыв за услугу <b>${escapeHtml(data.serviceName)}</b>.<br>Откройте приложение, чтобы ответить.",
+                    "Клиент оставил отзыв за услугу ${data.serviceName}. Откройте приложение, чтобы ответить.",
+                )
+            }
             DomainEventType.BOOKING_RESCHEDULED -> return null // handled separately
             DomainEventType.REMINDER_24H -> {
                 val subjectText = "Напоминание: запись завтра — Qleex"

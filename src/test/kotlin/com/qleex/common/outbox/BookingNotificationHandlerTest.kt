@@ -153,12 +153,12 @@ class BookingNotificationHandlerTest {
     }
 
     @Test
-    fun `handle REVIEW_CREATED is a no-op`() {
+    fun `handle REVIEW_CREATED calls notifyMasterNewReview`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
         handler.handle(DomainEventType.REVIEW_CREATED, "{}")
 
-        verifyNoMoreInteractions(notificationService)
+        verify(notificationService).notifyMasterNewReview(sampleData)
     }
 
     @Test

@@ -10,6 +10,9 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
+import com.qleex.reviews.ReviewService
+import com.qleex.reviews.dto.ModerateReviewDto
+import com.qleex.reviews.enums.ReviewModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
@@ -43,6 +46,7 @@ class AdminController(
     private val adminAuditService: AdminAuditService,
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
     private val bookingService: BookingService,
+    private val reviewService: ReviewService,
 ) {
 
     @GetMapping("/stats")
@@ -373,5 +377,31 @@ class AdminController(
             .map { AuditEventDto.from(it) }
             .toList()
         return ResponseEntity.ok(ApiResponse.success(events))
+    }
+
+    // --- Review Moderation ---
+
+    @GetMapping("/reviews")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_REVIEWS')")
+    fun listReviews(
+        @RequestParam(required = false) status: ReviewModerationStatus?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<List<AdminReviewDto>>> {
+        val reviews = reviewService.getReviewsForAdmin(status, page, size)
+            .map { AdminReviewDto.from(it) }
+            .toList()
+        return ResponseEntity.ok(ApiResponse.success(reviews))
+    }
+
+    @PatchMapping("/reviews/{reviewId}/moderate")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_REVIEWS')")
+    fun moderateReview(
+        @PathVariable reviewId: UUID,
+        @Valid @RequestBody dto: ModerateReviewDto,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        reviewService.moderateReview(reviewId, dto, actor)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 }

@@ -62,7 +62,7 @@ class BookingNotificationHandler(
             DomainEventType.AUTO_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
             DomainEventType.BOOKING_NO_SHOW -> notificationService.notifyMasterBookingNoShow(data)
             DomainEventType.REMINDER_1H -> notificationService.notifyReminder(data, 1)
-            DomainEventType.REVIEW_CREATED -> {} // Consumed by notification inbox (future batch)
+            DomainEventType.REVIEW_CREATED -> notificationService.notifyMasterNewReview(data)
             else -> {}
         }
     }

@@ -102,10 +102,11 @@ class BookingEmailSmsNotificationHandlerTest {
     }
 
     @Test
-    fun `supportedTypes returns correct 8 types`() {
-        assertEquals(8, handler.supportedTypes().size)
+    fun `supportedTypes returns correct 9 types`() {
+        assertEquals(9, handler.supportedTypes().size)
         assertTrue(handler.supportedTypes().contains(DomainEventType.BOOKING_CREATED))
         assertTrue(handler.supportedTypes().contains(DomainEventType.REMINDER_1H))
+        assertTrue(handler.supportedTypes().contains(DomainEventType.REVIEW_CREATED))
     }
 
     @Test
