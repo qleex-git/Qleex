@@ -4,9 +4,14 @@ import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
+import com.qleex.bookings.BookingService
+import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.ErrorCode
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
@@ -17,6 +22,7 @@ import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -59,6 +65,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var assembler: AdminUserDtoAssembler
     @MockitoBean lateinit var adminAuditService: AdminAuditService
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
+    @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -288,7 +295,7 @@ class AdminControllerTest {
 
     @Test
     fun `GET bookings returns paginated list`() {
-        whenever(bookingRepository.findAll(any<Pageable>()))
+        whenever(bookingRepository.findAllFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any()))
             .thenReturn(PageImpl(listOf(sampleBooking())))
 
         mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10")
@@ -558,6 +565,219 @@ class AdminControllerTest {
     @Test
     fun `FINANCE cannot view analytics`() {
         mockMvc.perform(get("/api/v1/admin/stats").with(mockUser(role = Role.FINANCE, userId = actorId)))
+            .andExpect(status().isForbidden)
+    }
+
+    // --- Admin Booking Management ---
+
+    private fun sampleBookingDto(): BookingDto = BookingDto.from(sampleBooking())
+
+    private fun sampleActionResult(
+        oldStatus: String = "PENDING",
+        newStatus: String = "CANCELLED",
+        action: String = "ADMIN_CANCEL",
+        changed: Boolean = true,
+        paymentOutcome: String? = "NoAction",
+        promoOutcome: String? = null,
+    ) = AdminBookingActionResult(
+        booking = sampleBookingDto(),
+        oldStatus = oldStatus,
+        newStatus = newStatus,
+        action = action,
+        changed = changed,
+        paymentOutcome = paymentOutcome,
+        promoOutcome = promoOutcome,
+    )
+
+    @Test
+    fun `POST cancel returns AdminBookingActionResult with correct fields`() {
+        val result = sampleActionResult()
+        whenever(bookingService.adminCancelBooking(any(), any(), any())).thenReturn(result)
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin cancel for test reason"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.oldStatus").value("PENDING"))
+            .andExpect(jsonPath("$.data.newStatus").value("CANCELLED"))
+            .andExpect(jsonPath("$.data.action").value("ADMIN_CANCEL"))
+            .andExpect(jsonPath("$.data.changed").value(true))
+            .andExpect(jsonPath("$.data.paymentOutcome").value("NoAction"))
+    }
+
+    @Test
+    fun `POST cancel with short reason returns 400`() {
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"ab"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST cancel with blank reason returns 400`() {
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":""}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST cancel notFound returns 404`() {
+        val bookingId = UUID.randomUUID()
+        whenever(bookingService.adminCancelBooking(eq(bookingId), any(), any()))
+            .thenThrow(NotFoundException("Booking not found"))
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/$bookingId/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin cancel not found test"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `POST confirm success`() {
+        val result = sampleActionResult(oldStatus = "PENDING", newStatus = "CONFIRMED", action = "ADMIN_CONFIRM")
+        whenever(bookingService.adminConfirmBooking(any(), any(), any())).thenReturn(result)
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin confirm for testing"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.action").value("ADMIN_CONFIRM"))
+            .andExpect(jsonPath("$.data.newStatus").value("CONFIRMED"))
+    }
+
+    @Test
+    fun `POST confirm invalidStatus returns 409`() {
+        val bookingId = UUID.randomUUID()
+        whenever(bookingService.adminConfirmBooking(eq(bookingId), any(), any()))
+            .thenThrow(BusinessRuleException(
+                "Cannot confirm a booking with status CONFIRMED",
+                ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
+            ))
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/$bookingId/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin confirm again test"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `POST complete success`() {
+        val result = sampleActionResult(oldStatus = "CONFIRMED", newStatus = "COMPLETED", action = "ADMIN_COMPLETE")
+        whenever(bookingService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/complete")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin complete for testing"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.action").value("ADMIN_COMPLETE"))
+    }
+
+    @Test
+    fun `POST complete idempotent returns changed false`() {
+        val result = sampleActionResult(
+            oldStatus = "COMPLETED", newStatus = "COMPLETED", action = "ADMIN_COMPLETE",
+            changed = false, paymentOutcome = null,
+        )
+        whenever(bookingService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/complete")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin complete again test"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.changed").value(false))
+    }
+
+    @Test
+    fun `POST no-show success`() {
+        val result = sampleActionResult(
+            oldStatus = "CONFIRMED", newStatus = "NO_SHOW", action = "ADMIN_NO_SHOW",
+            paymentOutcome = "CaptureDeposit",
+        )
+        whenever(bookingService.adminMarkNoShow(any(), any(), any())).thenReturn(result)
+
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/no-show")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Admin no-show for testing"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.action").value("ADMIN_NO_SHOW"))
+            .andExpect(jsonPath("$.data.paymentOutcome").value("CaptureDeposit"))
+    }
+
+    @Test
+    fun `GET bookings by id returns enriched detail`() {
+        val detail = AdminBookingDetailDto(
+            booking = sampleBookingDto(),
+            paymentStatus = "CAPTURED",
+            paymentMode = "DEPOSIT_PLUS_CASH",
+            promoCode = null,
+            discountAmountKopecks = 0,
+            rescheduleCount = 0,
+            cancelledBy = null,
+            isLateCancellation = false,
+        )
+        val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
+        whenever(bookingService.getAdminBookingDetail(bookingId)).thenReturn(detail)
+
+        mockMvc.perform(
+            get("/api/v1/admin/bookings/$bookingId")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.paymentStatus").value("CAPTURED"))
+            .andExpect(jsonPath("$.data.paymentMode").value("DEPOSIT_PLUS_CASH"))
+    }
+
+    @Test
+    fun `GET bookings with filters works`() {
+        whenever(bookingRepository.findAllFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any()))
+            .thenReturn(PageImpl(listOf(sampleBooking())))
+
+        mockMvc.perform(
+            get("/api/v1/admin/bookings")
+                .param("status", "PENDING")
+                .param("page", "0").param("size", "10")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].masterName").value("Master"))
+    }
+
+    @Test
+    fun `SUPPORT cannot POST cancel (no PERM_MANAGE_BOOKINGS)`() {
+        mockMvc.perform(
+            post("/api/v1/admin/bookings/${UUID.randomUUID()}/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"Support should not cancel"}""")
+                .with(mockUser(role = Role.SUPPORT, userId = actorId))
+        )
             .andExpect(status().isForbidden)
     }
 }

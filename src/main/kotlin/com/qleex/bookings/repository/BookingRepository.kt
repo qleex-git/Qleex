@@ -4,6 +4,8 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -17,6 +19,24 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Booking b WHERE b.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): Optional<Booking>
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE (:status IS NULL OR b.status = :status)
+          AND (:clientId IS NULL OR b.client.id = :clientId)
+          AND (:masterId IS NULL OR b.master.id = :masterId)
+          AND (CAST(:fromTime AS java.time.Instant) IS NULL OR b.startsAt >= :fromTime)
+          AND (CAST(:toTime AS java.time.Instant) IS NULL OR b.startsAt < :toTime)
+        ORDER BY b.startsAt DESC
+    """)
+    fun findAllFiltered(
+        @Param("status") status: BookingStatus?,
+        @Param("clientId") clientId: UUID?,
+        @Param("masterId") masterId: UUID?,
+        @Param("fromTime") fromTime: Instant?,
+        @Param("toTime") toTime: Instant?,
+        pageable: Pageable,
+    ): Page<Booking>
 
     fun findAllByClientIdOrderByStartsAtDesc(clientId: UUID): List<Booking>
 

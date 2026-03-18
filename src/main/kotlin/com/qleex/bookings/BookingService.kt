@@ -1,5 +1,7 @@
 package com.qleex.bookings
 
+import com.qleex.admin.dto.AdminBookingActionResult
+import com.qleex.admin.dto.AdminBookingDetailDto
 import com.qleex.bookings.dto.*
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
@@ -10,6 +12,7 @@ import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.response.ErrorCode
 import com.qleex.payments.PaymentAction
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
@@ -549,6 +552,269 @@ class BookingService(
             depositMessage = depositMessage,
             refundExpected = paymentAction == ReschedulePaymentAction.REFUNDED_AND_RECHARGED,
             requiresNewDeposit = paymentAction != ReschedulePaymentAction.NONE,
+        )
+    }
+
+    // --- Admin booking management ---
+
+    @Transactional
+    fun adminCancelBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val oldStatus = booking.status
+
+        val allowedFrom = setOf(BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CLIENT_ARRIVED)
+        if (oldStatus !in allowedFrom) {
+            throw BusinessRuleException(
+                "Cannot cancel a booking with status $oldStatus",
+                ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_CANCEL", "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
+            )
+        }
+
+        val trimmedReason = reason.trim()
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelledBy = CancelledBy.SYSTEM
+        booking.cancelReason = trimmedReason
+        booking.isLateCancellation = false
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        val paymentAction = paymentService.resolvePaymentAction(booking, CancelledBy.SYSTEM, false)
+        paymentService.executePaymentAction(booking.id!!, paymentAction)
+        val paymentOutcome = paymentAction::class.simpleName
+
+        var promoOutcome: String? = null
+        if (booking.promoCode != null) {
+            when (paymentAction) {
+                is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> {
+                    promoCodeService.returnOnCancel(booking.id!!, paymentOutcome)
+                    promoOutcome = "RETURNED"
+                }
+                is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> {
+                    promoCodeService.markConsumed(booking.id!!)
+                    promoOutcome = "CONSUMED"
+                }
+            }
+        }
+
+        val notificationData = booking.toNotificationData().copy(
+            initiatedBy = "ADMIN",
+            initiatedByUserId = actor.id,
+        )
+        outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, notificationData))
+
+        auditService.log(
+            "ADMIN_CANCEL_BOOKING", actor.id, "BOOKING", bookingId.toString(),
+            """{"oldStatus":"${oldStatus.name}","newStatus":"CANCELLED","reason":"$trimmedReason","paymentOutcome":"$paymentOutcome","promoOutcome":"$promoOutcome"}""",
+        )
+        meterRegistry.counter("admin.booking.cancel", "oldStatus", oldStatus.name).increment()
+
+        return AdminBookingActionResult(
+            booking = buildDto(booking),
+            oldStatus = oldStatus.name,
+            newStatus = BookingStatus.CANCELLED.name,
+            action = "ADMIN_CANCEL",
+            changed = true,
+            paymentOutcome = paymentOutcome,
+            promoOutcome = promoOutcome,
+        )
+    }
+
+    @Transactional
+    fun adminConfirmBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val oldStatus = booking.status
+
+        if (oldStatus != BookingStatus.PENDING) {
+            throw BusinessRuleException(
+                "Cannot confirm a booking with status $oldStatus",
+                ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_CONFIRM", "allowedFrom" to "PENDING"),
+            )
+        }
+
+        val trimmedReason = reason.trim()
+        booking.status = BookingStatus.CONFIRMED
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        val notificationData = booking.toNotificationData().copy(
+            initiatedBy = "ADMIN",
+            initiatedByUserId = actor.id,
+        )
+        outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, notificationData))
+
+        auditService.log(
+            "ADMIN_CONFIRM_BOOKING", actor.id, "BOOKING", bookingId.toString(),
+            """{"oldStatus":"${oldStatus.name}","newStatus":"CONFIRMED","reason":"$trimmedReason"}""",
+        )
+        meterRegistry.counter("admin.booking.confirm", "oldStatus", oldStatus.name).increment()
+
+        return AdminBookingActionResult(
+            booking = buildDto(booking),
+            oldStatus = oldStatus.name,
+            newStatus = BookingStatus.CONFIRMED.name,
+            action = "ADMIN_CONFIRM",
+            changed = true,
+            paymentOutcome = null,
+            promoOutcome = null,
+        )
+    }
+
+    @Transactional
+    fun adminCompleteBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val oldStatus = booking.status
+
+        // Idempotent: already completed
+        if (oldStatus == BookingStatus.COMPLETED) {
+            meterRegistry.counter("admin.booking.complete", "idempotent", "true").increment()
+            return AdminBookingActionResult(
+                booking = buildDto(booking),
+                oldStatus = oldStatus.name,
+                newStatus = oldStatus.name,
+                action = "ADMIN_COMPLETE",
+                changed = false,
+                paymentOutcome = null,
+                promoOutcome = null,
+            )
+        }
+
+        val allowedFrom = setOf(BookingStatus.CONFIRMED, BookingStatus.CLIENT_ARRIVED)
+        if (oldStatus !in allowedFrom) {
+            throw BusinessRuleException(
+                "Cannot complete a booking with status $oldStatus",
+                ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_COMPLETE", "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
+            )
+        }
+
+        val trimmedReason = reason.trim()
+        booking.status = BookingStatus.COMPLETED
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        // Verify payment state — warn but don't block
+        val payment = paymentService.findByBookingId(booking.id!!)
+        val paymentInconsistent = payment != null && payment.status !in listOf(
+            PaymentStatus.CAPTURED, PaymentStatus.CANCELED,
+        )
+        if (paymentInconsistent) {
+            log.warn("Admin complete booking {} with inconsistent payment status: {}", bookingId, payment?.status)
+        }
+
+        var promoOutcome: String? = null
+        if (booking.promoCode != null) {
+            promoCodeService.markConsumed(booking.id!!)
+            promoOutcome = "CONSUMED"
+        }
+
+        val notificationData = booking.toNotificationData().copy(
+            initiatedBy = "ADMIN",
+            initiatedByUserId = actor.id,
+        )
+        outboxService.publish(DomainEvent.BookingCompleted(booking.id!!, notificationData))
+
+        auditService.log(
+            "ADMIN_COMPLETE_BOOKING", actor.id, "BOOKING", bookingId.toString(),
+            """{"oldStatus":"${oldStatus.name}","newStatus":"COMPLETED","reason":"$trimmedReason","paymentInconsistent":$paymentInconsistent}""",
+        )
+        meterRegistry.counter("admin.booking.complete", "idempotent", "false").increment()
+
+        return AdminBookingActionResult(
+            booking = buildDto(booking),
+            oldStatus = oldStatus.name,
+            newStatus = BookingStatus.COMPLETED.name,
+            action = "ADMIN_COMPLETE",
+            changed = true,
+            paymentOutcome = if (paymentInconsistent) "WARNING_INCONSISTENT" else null,
+            promoOutcome = promoOutcome,
+        )
+    }
+
+    @Transactional
+    fun adminMarkNoShow(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val oldStatus = booking.status
+
+        // Idempotent: already NO_SHOW
+        if (oldStatus == BookingStatus.NO_SHOW) {
+            meterRegistry.counter("admin.booking.no_show", "idempotent", "true").increment()
+            return AdminBookingActionResult(
+                booking = buildDto(booking),
+                oldStatus = oldStatus.name,
+                newStatus = oldStatus.name,
+                action = "ADMIN_NO_SHOW",
+                changed = false,
+                paymentOutcome = null,
+                promoOutcome = null,
+            )
+        }
+
+        if (oldStatus != BookingStatus.CONFIRMED) {
+            throw BusinessRuleException(
+                "Cannot mark no-show for a booking with status $oldStatus",
+                ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_NO_SHOW", "allowedFrom" to "CONFIRMED"),
+            )
+        }
+
+        val trimmedReason = reason.trim()
+        booking.status = BookingStatus.NO_SHOW
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        val paymentAction = paymentService.resolveNoShowAction(booking)
+        paymentService.executePaymentAction(booking.id!!, paymentAction)
+        val paymentOutcome = paymentAction::class.simpleName
+
+        var promoOutcome: String? = null
+        if (booking.promoCode != null) {
+            promoCodeService.markConsumed(booking.id!!)
+            promoOutcome = "CONSUMED"
+        }
+
+        val notificationData = booking.toNotificationData().copy(
+            initiatedBy = "ADMIN",
+            initiatedByUserId = actor.id,
+        )
+        outboxService.publish(DomainEvent.BookingNoShow(booking.id!!, notificationData))
+
+        auditService.log(
+            "ADMIN_NO_SHOW_BOOKING", actor.id, "BOOKING", bookingId.toString(),
+            """{"oldStatus":"${oldStatus.name}","newStatus":"NO_SHOW","reason":"$trimmedReason","paymentOutcome":"$paymentOutcome"}""",
+        )
+        meterRegistry.counter("admin.booking.no_show", "idempotent", "false").increment()
+
+        return AdminBookingActionResult(
+            booking = buildDto(booking),
+            oldStatus = oldStatus.name,
+            newStatus = BookingStatus.NO_SHOW.name,
+            action = "ADMIN_NO_SHOW",
+            changed = true,
+            paymentOutcome = paymentOutcome,
+            promoOutcome = promoOutcome,
+        )
+    }
+
+    fun getAdminBookingDetail(bookingId: UUID): AdminBookingDetailDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        val payment = paymentService.findByBookingId(booking.id!!)
+
+        return AdminBookingDetailDto(
+            booking = buildDto(booking, paymentStatus = payment?.status),
+            paymentStatus = payment?.status?.name,
+            paymentMode = booking.paymentMode.name,
+            promoCode = booking.promoCode?.code,
+            discountAmountKopecks = booking.discountAmountKopecks,
+            rescheduleCount = booking.rescheduleCount,
+            cancelledBy = booking.cancelledBy?.name,
+            isLateCancellation = booking.isLateCancellation,
         )
     }
 

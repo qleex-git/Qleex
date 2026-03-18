@@ -28,6 +28,8 @@ data class BookingNotificationData(
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,
     val bookingId: java.util.UUID? = null,
+    val initiatedBy: String? = null,
+    val initiatedByUserId: java.util.UUID? = null,
 )
 
 /**

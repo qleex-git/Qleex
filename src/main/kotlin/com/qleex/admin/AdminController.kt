@@ -3,6 +3,7 @@ package com.qleex.admin
 import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditRepository
+import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
@@ -26,6 +27,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 
 @RestController
@@ -40,6 +42,7 @@ class AdminController(
     private val assembler: AdminUserDtoAssembler,
     private val adminAuditService: AdminAuditService,
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
+    private val bookingService: BookingService,
 ) {
 
     @GetMapping("/stats")
@@ -180,12 +183,71 @@ class AdminController(
     fun listBookings(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        @RequestParam(required = false) status: BookingStatus?,
+        @RequestParam(required = false) clientId: UUID?,
+        @RequestParam(required = false) masterId: UUID?,
+        @RequestParam(required = false) from: Instant?,
+        @RequestParam(required = false) to: Instant?,
     ): ResponseEntity<ApiResponse<List<BookingDto>>> {
+        val cappedSize = size.coerceAtMost(100)
         val bookings = bookingRepository
-            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
+            .findAllFiltered(status, clientId, masterId, from, to, PageRequest.of(page, cappedSize))
             .map { BookingDto.from(it) }
             .toList()
         return ResponseEntity.ok(ApiResponse.success(bookings))
+    }
+
+    @GetMapping("/bookings/{bookingId}")
+    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
+    fun getBooking(
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<AdminBookingDetailDto>> {
+        val detail = bookingService.getAdminBookingDetail(bookingId)
+        return ResponseEntity.ok(ApiResponse.success(detail))
+    }
+
+    @PostMapping("/bookings/{bookingId}/cancel")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_BOOKINGS')")
+    fun adminCancelBooking(
+        @PathVariable bookingId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
+        val result = bookingService.adminCancelBooking(bookingId, dto.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PostMapping("/bookings/{bookingId}/confirm")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_BOOKINGS')")
+    fun adminConfirmBooking(
+        @PathVariable bookingId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
+        val result = bookingService.adminConfirmBooking(bookingId, dto.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PostMapping("/bookings/{bookingId}/complete")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_BOOKINGS')")
+    fun adminCompleteBooking(
+        @PathVariable bookingId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
+        val result = bookingService.adminCompleteBooking(bookingId, dto.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PostMapping("/bookings/{bookingId}/no-show")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_BOOKINGS')")
+    fun adminMarkNoShow(
+        @PathVariable bookingId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
+        val result = bookingService.adminMarkNoShow(bookingId, dto.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(result))
     }
 
     @PatchMapping("/masters/{masterId}/featured")
