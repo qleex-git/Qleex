@@ -1,7 +1,10 @@
 package com.qleex.masters.repository
 
 import com.qleex.masters.entity.MasterService
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
 interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
@@ -10,4 +13,20 @@ interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
     fun countByMasterIdAndIsActiveTrue(masterId: UUID): Long
     fun findAllByMasterIdInAndIsActiveTrue(masterIds: List<UUID>): List<MasterService>
     fun existsByMasterIdAndIsActiveTrue(masterId: UUID): Boolean
+
+    @Query(
+        """
+        SELECT s FROM MasterService s JOIN FETCH s.master m
+        WHERE s.category IS NULL AND s.isActive = true AND m.isActive = true
+        ORDER BY s.createdAt DESC
+        """,
+        countQuery = """
+        SELECT COUNT(s) FROM MasterService s JOIN s.master m
+        WHERE s.category IS NULL AND s.isActive = true AND m.isActive = true
+        """,
+    )
+    fun findUncategorizedActive(pageable: Pageable): Page<MasterService>
+
+    @Query("SELECT COUNT(s) FROM MasterService s JOIN s.master m WHERE s.category IS NULL AND s.isActive = true AND m.isActive = true")
+    fun countUncategorizedActive(): Long
 }

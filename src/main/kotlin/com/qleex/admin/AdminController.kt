@@ -39,6 +39,7 @@ class AdminController(
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val assembler: AdminUserDtoAssembler,
     private val adminAuditService: AdminAuditService,
+    private val serviceCategoryAdminService: ServiceCategoryAdminService,
 ) {
 
     @GetMapping("/stats")
@@ -253,6 +254,44 @@ class AdminController(
             oldValue = oldStatus, newValue = dto.status.name,
         )
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // --- Service Categories ---
+
+    @GetMapping("/services/uncategorized")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SERVICE_CATEGORIES')")
+    fun uncategorizedServices(
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<UncategorizedReportDto>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        return ResponseEntity.ok(ApiResponse.success(serviceCategoryAdminService.listUncategorized(page, size)))
+    }
+
+    @PatchMapping("/services/{serviceId}/category")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SERVICE_CATEGORIES')")
+    fun setServiceCategory(
+        @PathVariable serviceId: UUID,
+        @Valid @RequestBody dto: SetServiceCategoryDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<SetCategoryResultDto>> {
+        val result = serviceCategoryAdminService.setCategory(serviceId, dto.category, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PatchMapping("/services/bulk-category")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SERVICE_CATEGORIES')")
+    fun bulkSetServiceCategory(
+        @RequestBody dto: BulkSetCategoryDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<BulkCategoryResultDto>> {
+        if (dto.serviceIds.isEmpty() || dto.serviceIds.size > 100) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("serviceIds must contain 1 to 100 elements"))
+        val result = serviceCategoryAdminService.bulkSetCategory(dto.serviceIds, dto.category, dto.onlyIfNull, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(result))
     }
 
     @GetMapping("/audit")

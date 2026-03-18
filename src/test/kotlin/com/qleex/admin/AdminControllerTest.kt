@@ -1,17 +1,18 @@
 package com.qleex.admin
 
-import com.qleex.admin.dto.AdminUserDto
-import com.qleex.admin.dto.AdminUserDtoAssembler
+import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.enums.ServiceCategory
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.TestSecurityArgumentResolver
@@ -57,6 +58,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
     @MockitoBean lateinit var assembler: AdminUserDtoAssembler
     @MockitoBean lateinit var adminAuditService: AdminAuditService
+    @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -423,6 +425,104 @@ class AdminControllerTest {
             .content("""{"status":"REJECTED","reason":"Contains inappropriate content"}""")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isNotFound)
+    }
+
+    // --- Service Categories ---
+
+    @Test
+    fun `GET uncategorized returns 200 with report DTO`() {
+        val report = UncategorizedReportDto(
+            totalUncategorized = 5,
+            page = 0,
+            size = 50,
+            totalPages = 1,
+            services = listOf(
+                UncategorizedServiceDto(
+                    serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020"),
+                    serviceName = "Стрижка",
+                    masterId = UUID.fromString("00000000-0000-0000-0000-000000000010"),
+                    masterDisplayName = "Мастер Анна",
+                    createdAt = Instant.parse("2025-06-01T10:00:00Z"),
+                ),
+            ),
+        )
+        whenever(serviceCategoryAdminService.listUncategorized(0, 50)).thenReturn(report)
+
+        mockMvc.perform(get("/api/v1/admin/services/uncategorized").with(mockUser(role = Role.ADMIN, userId = actorId)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.totalUncategorized").value(5))
+            .andExpect(jsonPath("$.data.services[0].serviceName").value("Стрижка"))
+    }
+
+    @Test
+    fun `PATCH service category returns 200 with result`() {
+        val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
+        val result = SetCategoryResultDto(
+            service = MasterServiceDto(
+                id = serviceId, title = "Стрижка", price = 2000,
+                durationMinutes = 60, isActive = true, category = ServiceCategory.HAIR,
+            ),
+            oldCategory = null,
+            newCategory = ServiceCategory.HAIR,
+        )
+        whenever(serviceCategoryAdminService.setCategory(eq(serviceId), eq(ServiceCategory.HAIR), any(), any()))
+            .thenReturn(result)
+
+        mockMvc.perform(
+            patch("/api/v1/admin/services/$serviceId/category")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"category":"HAIR"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.newCategory").value("HAIR"))
+            .andExpect(jsonPath("$.data.oldCategory").doesNotExist())
+    }
+
+    @Test
+    fun `PATCH service category with unknown ID returns 404`() {
+        val unknownId = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        whenever(serviceCategoryAdminService.setCategory(eq(unknownId), any(), any(), any()))
+            .thenThrow(com.qleex.common.exception.NotFoundException("Service not found"))
+
+        mockMvc.perform(
+            patch("/api/v1/admin/services/$unknownId/category")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"category":"HAIR"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `PATCH bulk-category returns 200 with counts`() {
+        val result = BulkCategoryResultDto(
+            requestedCount = 3, matchedCount = 3, updatedCount = 2, category = ServiceCategory.NAILS,
+        )
+        whenever(serviceCategoryAdminService.bulkSetCategory(any(), eq(ServiceCategory.NAILS), eq(true), any(), any()))
+            .thenReturn(result)
+
+        mockMvc.perform(
+            patch("/api/v1/admin/services/bulk-category")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"serviceIds":["${UUID.randomUUID()}","${UUID.randomUUID()}","${UUID.randomUUID()}"],"category":"NAILS","onlyIfNull":true}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.requestedCount").value(3))
+            .andExpect(jsonPath("$.data.updatedCount").value(2))
+            .andExpect(jsonPath("$.data.category").value("NAILS"))
+    }
+
+    @Test
+    fun `PATCH bulk-category with empty list returns 400`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/services/bulk-category")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"serviceIds":[],"category":"HAIR","onlyIfNull":true}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId))
+        )
+            .andExpect(status().isBadRequest)
     }
 
     // --- Permission enforcement ---

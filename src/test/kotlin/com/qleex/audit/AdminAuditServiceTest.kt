@@ -101,6 +101,42 @@ class AdminAuditServiceTest {
     }
 
     @Test
+    fun `logWriteActionWithDetails includes custom details in metadata`() {
+        val request = mockRequest()
+        whenever(clientIpResolver.resolve(request)).thenReturn("10.0.0.1")
+        MDC.put("requestId", "req-456")
+
+        adminAuditService.logWriteActionWithDetails(
+            action = "SET_SERVICE_CATEGORY", actor = actor, request = request,
+            entityType = "MASTER_SERVICE", entityId = "service-1",
+            details = mapOf(
+                "oldCategory" to null,
+                "newCategory" to "HAIR",
+                "isOverwrite" to false,
+                "serviceName" to "Стрижка",
+            ),
+        )
+
+        verify(auditService).log(
+            action = eq("SET_SERVICE_CATEGORY"),
+            actorId = eq(actorId),
+            entityType = eq("MASTER_SERVICE"),
+            entityId = eq("service-1"),
+            metadata = argThat {
+                contains("actorRole") && contains("ADMIN") &&
+                    contains("newCategory") && contains("HAIR") &&
+                    contains("serviceName") && contains("Стрижка") &&
+                    contains("isOverwrite")
+            },
+            ipAddress = eq("10.0.0.1"),
+            userAgent = eq("TestAgent/1.0"),
+            reason = isNull(),
+            requestId = eq("req-456"),
+        )
+        MDC.remove("requestId")
+    }
+
+    @Test
     fun `logSensitiveRead logs lightweight audit`() {
         val request = mockRequest()
         whenever(clientIpResolver.resolve(request)).thenReturn("10.0.0.1")
