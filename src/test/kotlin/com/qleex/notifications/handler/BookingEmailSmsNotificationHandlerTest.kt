@@ -2,8 +2,10 @@ package com.qleex.notifications.handler
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.contact.UserContactResolver
+import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.notifications.content.NotificationContentBuilder
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
@@ -43,6 +45,12 @@ class BookingEmailSmsNotificationHandlerTest {
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val contentBuilder = NotificationContentBuilder()
+    private val urlProperties = AppUrlProperties(
+        clientBaseUrl = "https://qleex.com",
+        masterBaseUrl = "https://master.qleex.com",
+        adminBaseUrl = "https://admin.qleex.com",
+    )
+    private val deepLinkBuilder = DeepLinkBuilder(urlProperties)
     private lateinit var handler: BookingEmailSmsNotificationHandler
 
     private val masterId = UUID.randomUUID()
@@ -80,7 +88,7 @@ class BookingEmailSmsNotificationHandlerTest {
         handler = BookingEmailSmsNotificationHandler(
             deliveryRepository, emailDeliveryService, smsDeliveryService,
             contentBuilder, contactResolver, preferenceService,
-            userRepository, objectMapper, meterRegistry,
+            userRepository, objectMapper, meterRegistry, deepLinkBuilder,
         )
     }
 
@@ -304,6 +312,102 @@ class BookingEmailSmsNotificationHandlerTest {
         verify(deliveryRepository).save(argThat<NotificationDelivery> {
             status == DeliveryStatus.FAILED && failedAt != null && nextRetryAt == null
         })
+    }
+
+    @Test
+    fun `BOOKING_CREATED email contains master deep link`() {
+        val data = bookingData()
+        val payload = objectMapper.writeValueAsString(data)
+        setupContacts(masterId, email = "master@example.com")
+        setupUser(masterId, masterUser)
+        whenever(preferenceService.isChannelEnabled(masterId, NotificationChannel.EMAIL)).thenReturn(true)
+        whenever(deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(any(), any(), any())).thenReturn(false)
+        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent())
+        whenever(deliveryRepository.save(any<NotificationDelivery>())).thenAnswer { it.arguments[0] }
+
+        handler.handle(DomainEventType.BOOKING_CREATED, payload, aggregateId)
+
+        verify(emailDeliveryService).send(
+            any(), any(),
+            argThat { contains("/master/bookings?open=$aggregateId") },
+            argThat { contains("/master/bookings?open=$aggregateId") },
+            any(),
+        )
+    }
+
+    @Test
+    fun `BOOKING_CONFIRMED email contains client deep link`() {
+        val data = bookingData()
+        val payload = objectMapper.writeValueAsString(data)
+        setupContacts(clientId, email = "client@example.com")
+        setupUser(clientId, clientUser)
+        whenever(preferenceService.isChannelEnabled(clientId, NotificationChannel.EMAIL)).thenReturn(true)
+        whenever(deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(any(), any(), any())).thenReturn(false)
+        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent())
+        whenever(deliveryRepository.save(any<NotificationDelivery>())).thenAnswer { it.arguments[0] }
+
+        handler.handle(DomainEventType.BOOKING_CONFIRMED, payload, aggregateId)
+
+        verify(emailDeliveryService).send(
+            any(), any(),
+            argThat { contains("/bookings?open=$aggregateId") },
+            argThat { contains("/bookings?open=$aggregateId") },
+            any(),
+        )
+    }
+
+    @Test
+    fun `BOOKING_CANCELLED email uses recipient-specific link`() {
+        val data = bookingData(cancelledBy = CancelledBy.MASTER)
+        val payload = objectMapper.writeValueAsString(data)
+        setupContacts(clientId, email = "client@example.com")
+        setupUser(clientId, clientUser)
+        whenever(preferenceService.isChannelEnabled(clientId, NotificationChannel.EMAIL)).thenReturn(true)
+        whenever(deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(any(), any(), any())).thenReturn(false)
+        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent())
+        whenever(deliveryRepository.save(any<NotificationDelivery>())).thenAnswer { it.arguments[0] }
+
+        handler.handle(DomainEventType.BOOKING_CANCELLED, payload, aggregateId)
+
+        verify(emailDeliveryService).send(
+            any(), any(),
+            argThat { contains("/bookings?open=$aggregateId") && contains("Посмотреть записи") },
+            any(), any(),
+        )
+    }
+
+    @Test
+    fun `REMINDER_1H emails have booking link for both roles`() {
+        val data = bookingData()
+        val payload = objectMapper.writeValueAsString(data)
+        setupContacts(clientId, email = "client@example.com")
+        setupContacts(masterId, email = "master@example.com")
+        setupUser(clientId, clientUser)
+        setupUser(masterId, masterUser)
+        whenever(preferenceService.isChannelEnabled(any(), eq(NotificationChannel.EMAIL))).thenReturn(true)
+        whenever(deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(any(), any(), any())).thenReturn(false)
+        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent())
+        whenever(deliveryRepository.save(any<NotificationDelivery>())).thenAnswer { it.arguments[0] }
+
+        handler.handle(DomainEventType.REMINDER_1H, payload, aggregateId)
+
+        verify(emailDeliveryService, times(2)).send(any(), any(), argThat { contains("?open=$aggregateId") }, any(), any())
+    }
+
+    @Test
+    fun `SMS does not contain any URL`() {
+        val data = bookingData()
+        val payload = objectMapper.writeValueAsString(data)
+        setupContacts(clientId, email = null, phone = "+79991234567")
+        setupUser(clientId, clientUser)
+        whenever(preferenceService.isChannelEnabled(clientId, NotificationChannel.SMS)).thenReturn(true)
+        whenever(deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(any(), any(), any())).thenReturn(false)
+        whenever(smsDeliveryService.send(any(), any(), any())).thenReturn(DeliveryResult.Sent())
+        whenever(deliveryRepository.save(any<NotificationDelivery>())).thenAnswer { it.arguments[0] }
+
+        handler.handle(DomainEventType.BOOKING_CONFIRMED, payload, aggregateId)
+
+        verify(smsDeliveryService).send(any(), argThat { !contains("http") }, any())
     }
 
     @Test

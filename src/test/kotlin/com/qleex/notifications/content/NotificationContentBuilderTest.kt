@@ -133,6 +133,34 @@ class NotificationContentBuilderTest {
     }
 
     @Test
+    fun `email with CTA contains button in HTML`() {
+        val cta = DeepLinkBuilder.EmailCta("Посмотреть запись", "https://qleex.com/bookings?open=123")
+        val content = builder.buildEmail(DomainEventType.BOOKING_CONFIRMED, bookingData(), RecipientRole.CLIENT, cta)
+
+        assertNotNull(content)
+        assertTrue(content!!.htmlBody.contains("Посмотреть запись"))
+        assertTrue(content.htmlBody.contains("https://qleex.com/bookings?open=123"))
+        assertTrue(content.htmlBody.contains("href="))
+    }
+
+    @Test
+    fun `email with CTA contains readable link in plain text`() {
+        val cta = DeepLinkBuilder.EmailCta("Посмотреть запись", "https://qleex.com/bookings?open=123")
+        val content = builder.buildEmail(DomainEventType.BOOKING_CONFIRMED, bookingData(), RecipientRole.CLIENT, cta)
+
+        assertNotNull(content)
+        assertTrue(content!!.plainBody.contains("Посмотреть запись: https://qleex.com/bookings?open=123"))
+    }
+
+    @Test
+    fun `email without CTA has no button`() {
+        val content = builder.buildEmail(DomainEventType.BOOKING_CONFIRMED, bookingData(), RecipientRole.CLIENT)
+
+        assertNotNull(content)
+        assertFalse(content!!.htmlBody.contains("Посмотреть запись"))
+    }
+
+    @Test
     fun `buildRescheduleSms within char limit`() {
         val data = RescheduleEventData(
             oldBookingId = UUID.randomUUID(),

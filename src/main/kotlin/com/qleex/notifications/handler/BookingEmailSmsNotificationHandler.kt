@@ -7,6 +7,7 @@ import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.contact.UserContactResolver
+import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.notifications.content.NotificationContentBuilder
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.notifications.delivery.DeliveryResult
@@ -38,6 +39,7 @@ class BookingEmailSmsNotificationHandler(
     private val userRepository: UserRepository,
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
+    private val deepLinkBuilder: DeepLinkBuilder,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -66,10 +68,11 @@ class BookingEmailSmsNotificationHandler(
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
+                val cta = deepLinkBuilder.bookingEmailCta(type, role, aggregateId)
                 processDelivery(aggregateId, userId, role, type.name) { channel, recipient ->
                     when (channel) {
                         NotificationChannel.EMAIL -> {
-                            val content = contentBuilder.buildEmail(type, data, role) ?: return@processDelivery null
+                            val content = contentBuilder.buildEmail(type, data, role, cta) ?: return@processDelivery null
                             emailDeliveryService.send(recipient, content.subject, content.htmlBody, content.plainBody, type.name)
                         }
                         NotificationChannel.SMS -> {
@@ -92,10 +95,11 @@ class BookingEmailSmsNotificationHandler(
             data.clientId to RecipientRole.CLIENT,
         )
         for ((userId, role) in recipients) {
+            val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.BOOKING_RESCHEDULED, role, data.newBookingId)
             processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel, recipient ->
                 when (channel) {
                     NotificationChannel.EMAIL -> {
-                        val content = contentBuilder.buildRescheduleEmail(data, role)
+                        val content = contentBuilder.buildRescheduleEmail(data, role, cta)
                         emailDeliveryService.send(recipient, content.subject, content.htmlBody, content.plainBody, DomainEventType.BOOKING_RESCHEDULED.name)
                     }
                     NotificationChannel.SMS -> {

@@ -3,6 +3,8 @@ package com.qleex.bot
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.notifications.content.DeepLinkBuilder
+import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.PaymentDisplayFormatter.PaymentLineContext
 import com.qleex.payments.dto.TipEventData
@@ -15,11 +17,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 @Service
 class NotificationService(
     @Qualifier("clientBotClient") private val clientBot: TelegramBotClient,
     @Qualifier("masterBotClient") private val masterBot: TelegramBotClient,
+    private val deepLinkBuilder: DeepLinkBuilder,
 ) {
     private val log = LoggerFactory.getLogger(NotificationService::class.java)
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
@@ -47,7 +51,7 @@ class NotificationService(
 
             Подтвердите или отмените запись в приложении.
         """.trimIndent()
-        sendToMaster(data.masterChatId, text)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Notified master (chatId={}) about new booking", data.masterChatId)
     }
 
@@ -61,7 +65,7 @@ class NotificationService(
 
             Ждём вас!
         """.trimIndent()
-        sendToClient(data.clientChatId, text)
+        sendToClientWithLink(data.clientChatId, text, data.bookingId)
         log.debug("Notified client (chatId={}) about confirmed booking", data.clientChatId)
     }
 
@@ -82,7 +86,7 @@ class NotificationService(
                     Услуга: ${data.serviceName}
                     Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, paymentContext)}$reason$lateLabel
                 """.trimIndent()
-                sendToMaster(masterChatId, text)
+                sendToMasterWithLink(masterChatId, text, data.bookingId)
             }
             CancelledBy.MASTER -> {
                 val clientChatId = data.clientChatId ?: return
@@ -93,13 +97,14 @@ class NotificationService(
                     Услуга: ${data.serviceName}
                     Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}$reason
                 """.trimIndent()
-                sendToClient(clientChatId, text)
+                sendToClientWithLink(clientChatId, text, data.bookingId)
             }
             CancelledBy.SYSTEM -> {
                 data.clientChatId?.let { chatId ->
-                    sendToClient(
+                    sendToClientWithLink(
                         chatId,
-                        "Ваша запись на ${formatDateTime(data.startsAt, data.masterTimezone)} была отменена системой."
+                        "Ваша запись на ${formatDateTime(data.startsAt, data.masterTimezone)} была отменена системой.",
+                        data.bookingId,
                     )
                 }
             }
@@ -118,7 +123,7 @@ class NotificationService(
 
             Откройте приложение, чтобы оценить визит
         """.trimIndent()
-        sendToClient(data.clientChatId, text)
+        sendToClientWithLink(data.clientChatId, text, data.bookingId)
         log.debug("Notified client (chatId={}) about completed booking", data.clientChatId)
     }
 
@@ -129,7 +134,7 @@ class NotificationService(
             Услуга: ${data.serviceName}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.LATE_CANCEL_OR_NO_SHOW)}
         """.trimIndent()
-        sendToMaster(data.masterChatId, text)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Notified master (chatId={}) about no-show", data.masterChatId)
     }
 
@@ -142,7 +147,7 @@ class NotificationService(
 
             Отметьте приход клиента в приложении.
         """.trimIndent()
-        sendToMaster(data.masterChatId, text)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Sent arrival reminder to master (chatId={})", data.masterChatId)
     }
 
@@ -155,7 +160,7 @@ class NotificationService(
 
             Не забудьте завершить визит в приложении.
         """.trimIndent()
-        sendToMaster(data.masterChatId, text)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Sent complete reminder to master (chatId={})", data.masterChatId)
     }
 
@@ -168,7 +173,7 @@ class NotificationService(
 
             Запись автоматически отмечена как неявка.
         """.trimIndent()
-        sendToMaster(data.masterChatId, text)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Notified master (chatId={}) about auto no-show", data.masterChatId)
     }
 
@@ -182,8 +187,8 @@ class NotificationService(
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
         """.trimIndent()
 
-        sendToClient(data.clientChatId, text)
-        sendToMaster(data.masterChatId, text)
+        sendToClientWithLink(data.clientChatId, text, data.bookingId)
+        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
         log.debug("Sent {}h reminder", hoursAhead)
     }
 
@@ -213,7 +218,7 @@ class NotificationService(
             Было: $oldTime
             Стало: $newTime$payment
         """.trimIndent()
-        sendToMaster(data.masterChatId, masterText)
+        sendToMasterWithLink(data.masterChatId, masterText, data.newBookingId)
 
         val clientText = """
             <b>Запись перенесена ✓</b>
@@ -221,7 +226,7 @@ class NotificationService(
             ${data.serviceName} у ${data.masterDisplayName}
             Новое время: $newTime$payment
         """.trimIndent()
-        sendToClient(data.clientChatId, clientText)
+        sendToClientWithLink(data.clientChatId, clientText, data.newBookingId)
         log.debug("Notified about reschedule (old={}, new={})", data.oldBookingId, data.newBookingId)
     }
 
@@ -261,5 +266,35 @@ class NotificationService(
             return
         }
         clientBot.sendMessage(chatId, text)
+    }
+
+    private fun sendToMasterWithLink(chatId: Long?, text: String, bookingId: UUID?) {
+        if (chatId == null) return
+        if (!masterBot.isConfigured) {
+            log.warn("tg_notify_skipped: master bot not configured (masterChatId={})", chatId)
+            return
+        }
+        if (bookingId != null) {
+            val url = deepLinkBuilder.bookingNotificationLink(RecipientRole.MASTER, bookingId)
+            masterBot.sendMessageWithWebAppButton(chatId, text, "Открыть запись", url)
+        } else {
+            log.debug("tg_no_deep_link: bookingId=null, sending plain text to master")
+            masterBot.sendMessage(chatId, text)
+        }
+    }
+
+    private fun sendToClientWithLink(chatId: Long?, text: String, bookingId: UUID?) {
+        if (chatId == null) return
+        if (!clientBot.isConfigured) {
+            log.warn("tg_notify_skipped: client bot not configured (clientChatId={})", chatId)
+            return
+        }
+        if (bookingId != null) {
+            val url = deepLinkBuilder.bookingNotificationLink(RecipientRole.CLIENT, bookingId)
+            clientBot.sendMessageWithWebAppButton(chatId, text, "Открыть запись", url)
+        } else {
+            log.debug("tg_no_deep_link: bookingId=null, sending plain text to client")
+            clientBot.sendMessage(chatId, text)
+        }
     }
 }

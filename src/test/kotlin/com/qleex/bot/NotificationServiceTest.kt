@@ -2,6 +2,9 @@ package com.qleex.bot
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.payments.enums.PaymentMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -21,6 +24,12 @@ class NotificationServiceTest {
     @Mock lateinit var clientBot: TelegramBotClient
     @Mock lateinit var masterBot: TelegramBotClient
 
+    private val urlProperties = AppUrlProperties(
+        clientBaseUrl = "https://qleex.com",
+        masterBaseUrl = "https://master.qleex.com",
+        adminBaseUrl = "https://admin.qleex.com",
+    )
+    private val deepLinkBuilder = DeepLinkBuilder(urlProperties)
     private lateinit var notificationService: NotificationService
 
     private fun data(
@@ -54,7 +63,7 @@ class NotificationServiceTest {
     fun setUp() {
         whenever(clientBot.isConfigured).thenReturn(true)
         whenever(masterBot.isConfigured).thenReturn(true)
-        notificationService = NotificationService(clientBot, masterBot)
+        notificationService = NotificationService(clientBot, masterBot, deepLinkBuilder)
     }
 
     // --- notifyMasterNewBooking ---
@@ -221,7 +230,7 @@ class NotificationServiceTest {
     @Test
     fun `unconfigured masterBot logs warn and skips`() {
         whenever(masterBot.isConfigured).thenReturn(false)
-        notificationService = NotificationService(clientBot, masterBot)
+        notificationService = NotificationService(clientBot, masterBot, deepLinkBuilder)
 
         notificationService.notifyMasterNewBooking(data())
 
@@ -231,7 +240,7 @@ class NotificationServiceTest {
     @Test
     fun `unconfigured clientBot logs warn and skips`() {
         whenever(clientBot.isConfigured).thenReturn(false)
-        notificationService = NotificationService(clientBot, masterBot)
+        notificationService = NotificationService(clientBot, masterBot, deepLinkBuilder)
 
         notificationService.notifyClientBookingConfirmed(data())
 
@@ -447,5 +456,101 @@ class NotificationServiceTest {
         assertEquals(0, defaultData.priceKopecks)
         assertEquals(null, defaultData.paymentMode)
         assertEquals(null, defaultData.depositPercent)
+    }
+
+    // --- Deep link buttons ---
+
+    private val testBookingId = java.util.UUID.randomUUID()
+
+    private fun dataWithBookingId(
+        masterChatId: Long? = 100L,
+        clientChatId: Long? = 200L,
+        cancelledBy: CancelledBy? = null,
+        bookingId: java.util.UUID? = testBookingId,
+    ) = BookingNotificationData(
+        masterChatId = masterChatId,
+        clientChatId = clientChatId,
+        masterId = java.util.UUID.randomUUID(),
+        clientId = java.util.UUID.randomUUID(),
+        masterDisplayName = "Master Name",
+        serviceName = "Haircut",
+        startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+        cancelledBy = cancelledBy,
+        bookingId = bookingId,
+    )
+
+    @Test
+    fun `notifyMasterNewBooking calls sendMessageWithWebAppButton with correct URL`() {
+        notificationService.notifyMasterNewBooking(dataWithBookingId())
+
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), any(), eq("Открыть запись"),
+            argThat { contains("/master/bookings?open=$testBookingId") },
+        )
+    }
+
+    @Test
+    fun `notifyClientBookingConfirmed calls sendMessageWithWebAppButton with correct URL`() {
+        notificationService.notifyClientBookingConfirmed(dataWithBookingId())
+
+        verify(clientBot).sendMessageWithWebAppButton(
+            eq(200L), any(), eq("Открыть запись"),
+            argThat { contains("/bookings?open=$testBookingId") },
+        )
+    }
+
+    @Test
+    fun `notifyReminder calls sendMessageWithWebAppButton for both bots`() {
+        notificationService.notifyReminder(dataWithBookingId(), 24)
+
+        verify(clientBot).sendMessageWithWebAppButton(
+            eq(200L), any(), eq("Открыть запись"),
+            argThat { contains("/bookings?open=$testBookingId") },
+        )
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), any(), eq("Открыть запись"),
+            argThat { contains("/master/bookings?open=$testBookingId") },
+        )
+    }
+
+    @Test
+    fun `null bookingId falls back to sendMessage (graceful degradation)`() {
+        notificationService.notifyMasterNewBooking(dataWithBookingId(bookingId = null))
+
+        verify(masterBot).sendMessage(eq(100L), any())
+        verify(masterBot, never()).sendMessageWithWebAppButton(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `notifyBookingRescheduled uses newBookingId for Telegram button`() {
+        val newBookingId = java.util.UUID.randomUUID()
+        val rescheduleData = RescheduleEventData(
+            oldBookingId = java.util.UUID.randomUUID(),
+            newBookingId = newBookingId,
+            oldStartsAt = Instant.parse("2025-06-02T10:00:00Z"),
+            newStartsAt = Instant.parse("2025-06-03T14:00:00Z"),
+            oldEndsAt = Instant.parse("2025-06-02T11:00:00Z"),
+            newEndsAt = Instant.parse("2025-06-03T15:00:00Z"),
+            serviceId = java.util.UUID.randomUUID(),
+            masterChatId = 100L,
+            clientChatId = 200L,
+            masterId = java.util.UUID.randomUUID(),
+            clientId = java.util.UUID.randomUUID(),
+            masterDisplayName = "Master",
+            serviceName = "Haircut",
+            masterTimezone = "UTC",
+            wasRefunded = false,
+        )
+
+        notificationService.notifyBookingRescheduled(rescheduleData)
+
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), any(), eq("Открыть запись"),
+            argThat { contains("/master/bookings?open=$newBookingId") },
+        )
+        verify(clientBot).sendMessageWithWebAppButton(
+            eq(200L), any(), eq("Открыть запись"),
+            argThat { contains("/bookings?open=$newBookingId") },
+        )
     }
 }

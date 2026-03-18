@@ -20,7 +20,7 @@ class NotificationContentBuilder {
     data class SmsContent(val text: String)
     enum class RecipientRole { CLIENT, MASTER }
 
-    fun buildEmail(type: DomainEventType, data: BookingNotificationData, role: RecipientRole): EmailContent? {
+    fun buildEmail(type: DomainEventType, data: BookingNotificationData, role: RecipientRole, cta: DeepLinkBuilder.EmailCta? = null): EmailContent? {
         val tz = data.masterTimezone
         val time = formatDateTime(data.startsAt, tz)
         val price = PaymentDisplayFormatter.formatRub(data.priceKopecks)
@@ -100,8 +100,8 @@ class NotificationContentBuilder {
 
         return EmailContent(
             subject = subject,
-            htmlBody = wrapHtmlEmail(subject, bodyHtml),
-            plainBody = buildPlainText(subject, bodyPlain),
+            htmlBody = wrapHtmlEmail(subject, bodyHtml, cta),
+            plainBody = buildPlainText(subject, bodyPlain, cta),
         )
     }
 
@@ -138,7 +138,7 @@ class NotificationContentBuilder {
         return SmsContent(text)
     }
 
-    fun buildRescheduleEmail(data: RescheduleEventData, role: RecipientRole): EmailContent {
+    fun buildRescheduleEmail(data: RescheduleEventData, role: RecipientRole, cta: DeepLinkBuilder.EmailCta? = null): EmailContent {
         val tz = data.masterTimezone
         val oldTime = formatDateTime(data.oldStartsAt, tz)
         val newTime = formatDateTime(data.newStartsAt, tz)
@@ -155,8 +155,8 @@ class NotificationContentBuilder {
 
         return EmailContent(
             subject = "Запись перенесена — Qleex",
-            htmlBody = wrapHtmlEmail("Запись перенесена — Qleex", bodyHtml),
-            plainBody = buildPlainText("Запись перенесена — Qleex", bodyPlain),
+            htmlBody = wrapHtmlEmail("Запись перенесена — Qleex", bodyHtml, cta),
+            plainBody = buildPlainText("Запись перенесена — Qleex", bodyPlain, cta),
         )
     }
 
@@ -184,22 +184,33 @@ class NotificationContentBuilder {
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
 
-    fun wrapHtmlEmail(subject: String, bodyHtml: String): String = """
+    fun wrapHtmlEmail(subject: String, bodyHtml: String, cta: DeepLinkBuilder.EmailCta? = null): String {
+        val ctaBlock = if (cta != null) """
+          <div style="margin-top: 20px; text-align: center;">
+            <a href="${cta.url}" style="display: inline-block; padding: 12px 24px; background: #111; color: #fff; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 15px;">${cta.label}</a>
+          </div>
+        """.trimIndent() else ""
+
+        return """
         <!DOCTYPE html>
         <html><body style="font-family: -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a1a;">
           <div style="border-bottom: 2px solid #f0f0f0; padding-bottom: 16px; margin-bottom: 16px;">
             <b style="font-size: 18px;">Qleex</b>
           </div>
           <div>$bodyHtml</div>
+          $ctaBlock
           <div style="border-top: 1px solid #f0f0f0; padding-top: 16px; margin-top: 24px; font-size: 13px; color: #999;">
             Вопросы? Напишите на <a href="mailto:support@qleex.com">support@qleex.com</a><br>
             Вы получаете это письмо, потому что зарегистрированы на Qleex.
           </div>
         </body></html>
     """.trimIndent()
+    }
 
-    private fun buildPlainText(subject: String, bodyText: String): String =
-        "$bodyText\n\n---\nВопросы? Напишите на support@qleex.com\nВы получаете это письмо, потому что зарегистрированы на Qleex."
+    private fun buildPlainText(subject: String, bodyText: String, cta: DeepLinkBuilder.EmailCta? = null): String {
+        val ctaLine = if (cta != null) "\n\n${cta.label}: ${cta.url}" else ""
+        return "$bodyText$ctaLine\n\n---\nВопросы? Напишите на support@qleex.com\nВы получаете это письмо, потому что зарегистрированы на Qleex."
+    }
 
     companion object {
         private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")

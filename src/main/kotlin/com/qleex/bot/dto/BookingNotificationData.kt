@@ -27,6 +27,7 @@ data class BookingNotificationData(
     val priceKopecks: Int = 0,
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,
+    val bookingId: java.util.UUID? = null,
 )
 
 /**
@@ -48,4 +49,5 @@ fun Booking.toNotificationData() = BookingNotificationData(
     priceKopecks       = servicePriceSnapshotKopecks,
     paymentMode        = paymentMode,
     depositPercent     = depositPercentSnapshot,
+    bookingId          = id,
 )
