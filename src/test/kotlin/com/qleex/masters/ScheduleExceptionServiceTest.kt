@@ -48,6 +48,7 @@ class ScheduleExceptionServiceTest {
     @Mock lateinit var slugService: SlugService
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
     private lateinit var service: MasterProfileService
@@ -79,8 +80,8 @@ class ScheduleExceptionServiceTest {
             masterProfileRepository, masterServiceRepository, masterScheduleRepository,
             masterPortfolioPhotoRepository, masterScheduleExceptionRepository,
             reviewRepository, outboxService, storageService, subscriptionService,
-            slugService, slugHistoryRepository, bookingRepository, userAuthIdentityRepository,
-            fixedClock,
+            slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
+            userAuthIdentityRepository, fixedClock,
         )
     }
 

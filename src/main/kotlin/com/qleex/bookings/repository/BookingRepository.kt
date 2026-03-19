@@ -148,4 +148,6 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd")
     fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
+
+    fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
 }

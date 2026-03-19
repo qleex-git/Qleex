@@ -56,6 +56,7 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var subscriptionService: SubscriptionService
+    @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -106,8 +107,8 @@ class BookingServiceScheduleExceptionTest {
             bookingRepository, masterProfileRepository, masterServiceRepository,
             masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            reviewRepository, auditService, paymentFlowProperties = PaymentFlowProperties(),
-            meterRegistry, fixedClock,
+            reviewRepository, auditService, recurringBookingService,
+            paymentFlowProperties = PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)

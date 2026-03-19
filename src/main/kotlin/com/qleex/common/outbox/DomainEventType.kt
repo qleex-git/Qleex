@@ -37,6 +37,10 @@ enum class DomainEventType(val aggregateType: String) {
     // Favorite
     FAVORITE_MILESTONE("MASTER"),
 
+    // Recurring
+    RECURRING_SERIES_CREATED("RECURRING_BOOKING"),
+    RECURRING_SERIES_CANCELLED("RECURRING_BOOKING"),
+
     // Ticket
     TICKET_CREATED("TICKET"),
     TICKET_REPLY_ADDED("TICKET"),

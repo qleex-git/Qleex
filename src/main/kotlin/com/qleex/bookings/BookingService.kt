@@ -7,6 +7,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
+import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
@@ -70,6 +71,7 @@ class BookingService(
     private val promoCodeService: PromoCodeService,
     private val reviewRepository: ReviewRepository,
     private val auditService: AuditService,
+    private val recurringBookingService: RecurringBookingService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -144,6 +146,11 @@ class BookingService(
             throw BusinessRuleException("Промокод доступен только при полной оплате картой")
         }
 
+        // Recurring + promo guard
+        if (dto.recurring != null && dto.promoCode != null) {
+            throw BusinessRuleException("Promo codes not supported for recurring bookings")
+        }
+
         val booking = bookingRepository.save(
             Booking(
                 client = client,
@@ -175,6 +182,13 @@ class BookingService(
             userId = client.id,
         )
         val depositResult = paymentService.initiateDeposit(booking, depositOptions)
+
+        // Create recurring series if requested
+        if (dto.recurring != null) {
+            val series = recurringBookingService.createSeries(client, master, service, dto.startsAt, dto.recurring)
+            booking.recurringBooking = series
+            bookingRepository.save(booking)
+        }
 
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
@@ -973,6 +987,7 @@ class BookingService(
             reschedule = rescheduleInfo,
             promo = promoDto,
             client = clientDto,
+            recurringBookingId = booking.recurringBooking?.id,
             autopayCompleted = autopayCompleted,
             requiresReconfirmation = requiresReconfirmation,
             reconfirmationIntentId = reconfirmationIntentId,

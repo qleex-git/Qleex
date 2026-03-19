@@ -1,5 +1,6 @@
 package com.qleex.bookings.dto
 
+import com.qleex.bookings.recurring.dto.RecurringBookingOptions
 import com.qleex.payments.enums.PaymentMode
 import jakarta.validation.constraints.Future
 import jakarta.validation.constraints.NotNull
@@ -15,4 +16,5 @@ data class CreateBookingDto(
     val deviceId: String? = null,
     val paymentMode: PaymentMode? = null,
     val promoCode: String? = null,
+    val recurring: RecurringBookingOptions? = null,
 )

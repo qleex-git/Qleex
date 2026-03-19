@@ -2,6 +2,7 @@ package com.qleex.bookings.entity
 
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.recurring.entity.RecurringBooking
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -83,6 +84,10 @@ class Booking(
 
     @Column(name = "discount_amount_kopecks", nullable = false)
     var discountAmountKopecks: Int = 0,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recurring_booking_id")
+    var recurringBooking: RecurringBooking? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

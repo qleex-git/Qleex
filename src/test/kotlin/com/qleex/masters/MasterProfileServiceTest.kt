@@ -62,6 +62,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var slugService: SlugService
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
     private lateinit var service: MasterProfileService
@@ -146,6 +147,7 @@ class MasterProfileServiceTest {
             slugService,
             slugHistoryRepository,
             bookingRepository,
+            recurringBookingService,
             userAuthIdentityRepository,
             fixedClock,
         )

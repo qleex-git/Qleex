@@ -3,6 +3,7 @@ package com.qleex.masters
 import com.qleex.auth.AccountContext
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -56,6 +57,7 @@ class MasterProfileService(
     private val slugService: SlugService,
     private val slugHistoryRepository: MasterSlugHistoryRepository,
     private val bookingRepository: BookingRepository,
+    private val recurringBookingService: RecurringBookingService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val clock: Clock,
 ) {
@@ -200,6 +202,7 @@ class MasterProfileService(
             ?: throw NotFoundException("Service not found")
         service.isActive = false
         masterServiceRepository.save(service)
+        recurringBookingService.cancelSeriesForService(service.id!!)
         updateCompleteness(profile)
     }
 

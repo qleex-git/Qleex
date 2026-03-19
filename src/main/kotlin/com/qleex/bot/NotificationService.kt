@@ -1,5 +1,7 @@
 package com.qleex.bot
 
+import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
+import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.favorites.dto.FavoriteMilestoneData
@@ -263,6 +265,25 @@ class NotificationService(
         """.trimIndent()
         sendToMaster(data.masterChatId, text)
         log.debug("Notified master about favorites milestone {}", data.milestone)
+    }
+
+    fun notifyRecurringSeriesCancelled(data: RecurringSeriesEventData) {
+        val reasonText = when (data.cancellationReason) {
+            SeriesCancellationReason.MASTER_REQUEST -> "Мастер ${data.masterDisplayName} отменил вашу регулярную запись"
+            SeriesCancellationReason.MASTER_INACTIVE -> "Мастер ${data.masterDisplayName} приостановил работу"
+            SeriesCancellationReason.SERVICE_INACTIVE -> "Услуга \"${data.serviceName}\" больше недоступна"
+            SeriesCancellationReason.NO_SHOW_POLICY -> "Серия отменена из-за частых неявок"
+            SeriesCancellationReason.UNGENERATABLE -> "Не удалось создать записи — расписание мастера изменилось"
+            else -> return // CLIENT_REQUEST, NATURAL_EXPIRY — no notification needed
+        }
+        val text = """
+            <b>Регулярная запись отменена</b>
+
+            $reasonText.
+            Услуга: ${data.serviceName}
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
     }
 
     fun sendAccountDeletionWarning(user: User) {

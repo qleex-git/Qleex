@@ -1,5 +1,6 @@
 package com.qleex.common.outbox
 
+import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.payments.dto.TipEventData
@@ -29,6 +30,7 @@ class BookingNotificationHandler(
         DomainEventType.REVIEW_CREATED,
         DomainEventType.REVIEW_REPLY,
         DomainEventType.TIP_RECEIVED,
+        DomainEventType.RECURRING_SERIES_CANCELLED,
     )
 
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
@@ -45,6 +47,11 @@ class BookingNotificationHandler(
         if (type == DomainEventType.TIP_RECEIVED) {
             val data = objectMapper.readValue(payload, TipEventData::class.java)
             notificationService.notifyMasterTipReceived(data)
+            return
+        }
+        if (type == DomainEventType.RECURRING_SERIES_CANCELLED) {
+            val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
+            notificationService.notifyRecurringSeriesCancelled(data)
             return
         }
         handle(type, payload)

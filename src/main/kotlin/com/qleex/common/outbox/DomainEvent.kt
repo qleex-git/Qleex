@@ -1,5 +1,6 @@
 package com.qleex.common.outbox
 
+import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.payments.dto.TipEventData
@@ -175,6 +176,22 @@ sealed class DomainEvent {
         override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.FAVORITE_MILESTONE
+    }
+
+    data class RecurringSeriesCreated(
+        override val aggregateId: UUID,
+        val data: RecurringSeriesEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.RECURRING_SERIES_CREATED
+    }
+
+    data class RecurringSeriesCancelled(
+        override val aggregateId: UUID,
+        val data: RecurringSeriesEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.RECURRING_SERIES_CANCELLED
     }
 }
 

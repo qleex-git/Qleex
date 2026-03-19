@@ -52,6 +52,7 @@ class BookingServiceExtendedTest {
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var subscriptionService: SubscriptionService
+    @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -103,6 +104,7 @@ class BookingServiceExtendedTest {
             promoCodeService,
             reviewRepository,
             auditService,
+            recurringBookingService,
             paymentFlowProperties = PaymentFlowProperties(),
             meterRegistry,
             fixedClock,

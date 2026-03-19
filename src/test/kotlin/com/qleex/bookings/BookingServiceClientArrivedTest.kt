@@ -52,6 +52,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var promoCodeService: PromoCodeService
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
+    @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
     private lateinit var bookingService: BookingService
     private val meterRegistry = SimpleMeterRegistry()
@@ -123,6 +124,7 @@ class BookingServiceClientArrivedTest {
             promoCodeService,
             reviewRepository,
             auditService,
+            recurringBookingService,
             PaymentFlowProperties(),
             meterRegistry,
             clock,

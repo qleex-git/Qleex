@@ -47,10 +47,10 @@ class BookingNotificationHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 13 event types`() {
+    fun `supportedTypes returns all 14 event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(13, types.size)
+        assertEquals(14, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -66,6 +66,7 @@ class BookingNotificationHandlerTest {
                 DomainEventType.REVIEW_CREATED,
                 DomainEventType.REVIEW_REPLY,
                 DomainEventType.TIP_RECEIVED,
+                DomainEventType.RECURRING_SERIES_CANCELLED,
             ),
             types,
         )
