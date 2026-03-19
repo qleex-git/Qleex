@@ -11,4 +11,5 @@ data class MasterStatsDto(
     val completionRate: Int?,
     val memberSinceDays: Long,
     val profileCompleteness: Int,
+    val favoritesCount: Int,
 )

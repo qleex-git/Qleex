@@ -2,6 +2,7 @@ package com.qleex.masters.repository
 
 import com.qleex.masters.entity.MasterProfile
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.UUID
@@ -15,6 +16,24 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findBySlug(slug: String): MasterProfile?
     fun existsBySlug(slug: String): Boolean
     fun findAllByUserIdIn(userIds: Collection<UUID>): List<MasterProfile>
+
+    @Modifying
+    @Query("UPDATE MasterProfile m SET m.favoritesCount = m.favoritesCount + 1 WHERE m.id = :masterId")
+    fun incrementFavoritesCount(@Param("masterId") masterId: UUID): Int
+
+    @Modifying
+    @Query("UPDATE MasterProfile m SET m.favoritesCount = GREATEST(m.favoritesCount - 1, 0) WHERE m.id = :masterId")
+    fun decrementFavoritesCount(@Param("masterId") masterId: UUID): Int
+
+    @Modifying
+    @Query(
+        value = """
+        UPDATE master_profiles mp
+        SET favorites_count = (SELECT COUNT(*) FROM favorites f WHERE f.master_id = mp.id)
+        """,
+        nativeQuery = true,
+    )
+    fun reconcileFavoritesCount(): Int
 
     @Query(
         value = """
@@ -33,7 +52,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN sub.id IS NOT NULL THEN true ELSE false END AS "isPremium",
             mp.slug,
             mp.vacation_start AS "vacationStart",
-            mp.vacation_end AS "vacationEnd"
+            mp.vacation_end AS "vacationEnd",
+            mp.favorites_count AS "favoritesCount"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         LEFT JOIN LATERAL (
@@ -81,7 +101,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           )
         ORDER BY
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
-            CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) ELSE 0 END DESC,
+            CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
             CASE WHEN sub.id IS NOT NULL THEN 0 ELSE 1 END,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,

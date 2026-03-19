@@ -388,6 +388,7 @@ class MasterProfileService(
             completionRate = completionRate,
             memberSinceDays = memberDays,
             profileCompleteness = profile.profileCompletenessPercent,
+            favoritesCount = profile.favoritesCount,
         )
     }
 
@@ -584,6 +585,7 @@ class MasterProfileService(
             trust = trust,
             profileCompleteness = profile.profileCompletenessPercent,
             onVacation = isOnVacation(profile),
+            favoritesCount = profile.favoritesCount,
         )
     }
 }

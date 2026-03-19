@@ -1,7 +1,7 @@
 package com.qleex.masters.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.qleex.bookings.buildBadges
+import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import java.time.Instant
 import java.time.LocalDate
@@ -32,6 +32,7 @@ data class MasterProfileDto(
     val vacationStart: LocalDate? = null,
     val vacationEnd: LocalDate? = null,
     val onVacation: Boolean = false,
+    val favoritesCount: Int = 0,
 ) {
     companion object {
         fun from(
@@ -46,6 +47,7 @@ data class MasterProfileDto(
             trust: MasterTrustDto? = null,
             profileCompleteness: Int = 0,
             onVacation: Boolean = false,
+            favoritesCount: Int = 0,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -64,13 +66,14 @@ data class MasterProfileDto(
             isPremium = isPremium,
             slug = profile.slug,
             createdAt = profile.createdAt,
-            badges = buildBadges(averageRating, reviewCount, hasVerifiedPhone),
+            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount),
             profileCompleteness = profileCompleteness,
             trust = trust,
             bufferMinutes = profile.bufferMinutes,
             vacationStart = profile.vacationStart,
             vacationEnd = profile.vacationEnd,
             onVacation = onVacation,
+            favoritesCount = favoritesCount,
         )
     }
 }

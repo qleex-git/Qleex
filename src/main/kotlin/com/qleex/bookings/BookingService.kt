@@ -18,6 +18,7 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.exception.NotFoundException
 import org.springframework.security.access.AccessDeniedException
+import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.DayAvailability
 import com.qleex.masters.enums.ClosedReason
 import com.qleex.masters.enums.DayOfWeek
@@ -906,7 +907,7 @@ class BookingService(
 
         val avgRating = reviewRepository.averageRatingByMasterId(booking.master.id!!)
         val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
-        val badges = buildBadges(avgRating, reviewCount)
+        val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
 
         val minRescheduleAt = now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
         val rescheduleBlockedReason = when {
@@ -1110,8 +1111,3 @@ class BookingService(
     }
 }
 
-fun buildBadges(avgRating: Double?, reviewCount: Long, hasVerifiedPhone: Boolean = false): List<String> = buildList {
-    if (reviewCount >= 10) add("experienced")
-    if (avgRating != null && avgRating >= 4.5) add("top_rated")
-    if (hasVerifiedPhone) add("phone_verified")
-}

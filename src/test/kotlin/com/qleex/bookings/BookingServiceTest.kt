@@ -1072,18 +1072,18 @@ class BookingServiceTest {
         assertFalse(result.master.badges.contains("experienced"))
     }
 
-    // --- buildBadges function ---
+    // --- buildBadges (moved to MasterBadgeService) ---
 
     @Test
-    fun `buildBadges includes phone_verified when hasVerifiedPhone=true`() {
-        val badges = buildBadges(avgRating = null, reviewCount = 0, hasVerifiedPhone = true)
+    fun `MasterBadgeService includes phone_verified when hasVerifiedPhone=true`() {
+        val badges = com.qleex.masters.MasterBadgeService.buildBadges(avgRating = null, reviewCount = 0, hasVerifiedPhone = true)
 
         assertTrue(badges.contains("phone_verified"))
     }
 
     @Test
-    fun `buildBadges excludes phone_verified when hasVerifiedPhone=false`() {
-        val badges = buildBadges(avgRating = null, reviewCount = 0, hasVerifiedPhone = false)
+    fun `MasterBadgeService excludes phone_verified when hasVerifiedPhone=false`() {
+        val badges = com.qleex.masters.MasterBadgeService.buildBadges(avgRating = null, reviewCount = 0, hasVerifiedPhone = false)
 
         assertFalse(badges.contains("phone_verified"))
     }

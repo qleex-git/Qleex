@@ -12,9 +12,11 @@ interface FavoriteRepository : JpaRepository<Favorite, UUID> {
 
     fun existsByUserIdAndMasterId(userId: UUID, masterId: UUID): Boolean
 
-    fun deleteByUserIdAndMasterId(userId: UUID, masterId: UUID)
+    fun deleteByUserIdAndMasterId(userId: UUID, masterId: UUID): Long
 
     fun countByUserId(userId: UUID): Long
+
+    fun countByMasterId(masterId: UUID): Long
 
     @Query("SELECT f.master.id FROM Favorite f WHERE f.user.id = :userId")
     fun findMasterIdsByUserId(@Param("userId") userId: UUID): Set<UUID>

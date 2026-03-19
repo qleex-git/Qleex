@@ -34,6 +34,9 @@ enum class DomainEventType(val aggregateType: String) {
     SUBSCRIPTION_ACTIVATED("SUBSCRIPTION"),
     SUBSCRIPTION_CANCELLED("SUBSCRIPTION"),
 
+    // Favorite
+    FAVORITE_MILESTONE("MASTER"),
+
     // Ticket
     TICKET_CREATED("TICKET"),
     TICKET_REPLY_ADDED("TICKET"),

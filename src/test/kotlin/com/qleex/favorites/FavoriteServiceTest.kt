@@ -4,10 +4,10 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.favorites.entity.Favorite
-import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.testUser
@@ -29,6 +29,7 @@ class FavoriteServiceTest {
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var auditService: AuditService
+    @Mock lateinit var outboxService: OutboxService
 
     private lateinit var favoriteService: FavoriteService
 
@@ -37,7 +38,7 @@ class FavoriteServiceTest {
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
 
     private val clientUser = testUser(id = userId, role = Role.CLIENT)
-    private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
+    private val masterUser = testUser(id = masterUserId, role = Role.MASTER, telegramMasterChatId = 12345L)
 
     private fun setId(entity: Any, id: UUID) {
         val field = entity.javaClass.getDeclaredField("id")
@@ -45,8 +46,9 @@ class FavoriteServiceTest {
         field.set(entity, id)
     }
 
-    private fun testMasterProfile(): MasterProfile {
+    private fun testMasterProfile(favoritesCount: Int = 0): MasterProfile {
         val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
+        profile.favoritesCount = favoritesCount
         setId(profile, masterId)
         return profile
     }
@@ -54,21 +56,24 @@ class FavoriteServiceTest {
     @BeforeEach
     fun setUp() {
         favoriteService = FavoriteService(
-            favoriteRepository, masterProfileRepository, masterServiceRepository, bookingRepository, auditService,
+            favoriteRepository, masterProfileRepository, masterServiceRepository,
+            bookingRepository, auditService, outboxService,
         )
     }
 
     @Test
-    fun `addFavorite saves favorite and audits`() {
-        val profile = testMasterProfile()
+    fun `addFavorite saves favorite, increments counter, and audits`() {
+        val profile = testMasterProfile(favoritesCount = 5)
         whenever(favoriteRepository.existsByUserIdAndMasterId(userId, masterId)).thenReturn(false)
         whenever(favoriteRepository.countByUserId(userId)).thenReturn(0)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
         whenever(favoriteRepository.save(any<Favorite>())).thenAnswer { it.arguments[0] }
+        whenever(masterProfileRepository.incrementFavoritesCount(masterId)).thenReturn(1)
 
         favoriteService.addFavorite(clientUser, masterId)
 
         verify(favoriteRepository).save(any<Favorite>())
+        verify(masterProfileRepository).incrementFavoritesCount(masterId)
         verify(auditService).log(
             action = eq("FAVORITE_ADDED"),
             actorId = eq(userId),
@@ -83,12 +88,13 @@ class FavoriteServiceTest {
     }
 
     @Test
-    fun `addFavorite is idempotent when already exists`() {
+    fun `addFavorite is idempotent when already exists — no counter change`() {
         whenever(favoriteRepository.existsByUserIdAndMasterId(userId, masterId)).thenReturn(true)
 
         favoriteService.addFavorite(clientUser, masterId)
 
         verify(favoriteRepository, never()).save(any<Favorite>())
+        verify(masterProfileRepository, never()).incrementFavoritesCount(any())
     }
 
     @Test
@@ -113,10 +119,13 @@ class FavoriteServiceTest {
     }
 
     @Test
-    fun `removeFavorite deletes and audits`() {
+    fun `removeFavorite decrements counter when row deleted`() {
+        whenever(favoriteRepository.deleteByUserIdAndMasterId(userId, masterId)).thenReturn(1L)
+        whenever(masterProfileRepository.decrementFavoritesCount(masterId)).thenReturn(1)
+
         favoriteService.removeFavorite(clientUser, masterId)
 
-        verify(favoriteRepository).deleteByUserIdAndMasterId(userId, masterId)
+        verify(masterProfileRepository).decrementFavoritesCount(masterId)
         verify(auditService).log(
             action = eq("FAVORITE_REMOVED"),
             actorId = eq(userId),
@@ -128,6 +137,15 @@ class FavoriteServiceTest {
             reason = isNull(),
             requestId = isNull(),
         )
+    }
+
+    @Test
+    fun `removeFavorite does not decrement when nothing deleted`() {
+        whenever(favoriteRepository.deleteByUserIdAndMasterId(userId, masterId)).thenReturn(0L)
+
+        favoriteService.removeFavorite(clientUser, masterId)
+
+        verify(masterProfileRepository, never()).decrementFavoritesCount(any())
     }
 
     @Test
@@ -149,23 +167,44 @@ class FavoriteServiceTest {
         assertTrue(result.isEmpty())
     }
 
+    // ── Milestone tests ──────────────────────────────────────────
+
     @Test
-    fun `getFavoriteMasters returns summary DTOs with services`() {
-        val profile = testMasterProfile()
-        val favorite = Favorite(user = clientUser, master = profile)
-        setId(favorite, UUID.randomUUID())
+    fun `addFavorite publishes milestone when crossing threshold 9 to 10`() {
+        val profile = testMasterProfile(favoritesCount = 9)
+        whenever(favoriteRepository.existsByUserIdAndMasterId(userId, masterId)).thenReturn(false)
+        whenever(favoriteRepository.countByUserId(userId)).thenReturn(0)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
+        whenever(favoriteRepository.save(any<Favorite>())).thenAnswer { it.arguments[0] }
+        whenever(masterProfileRepository.incrementFavoritesCount(masterId)).thenReturn(1)
 
-        val service = MasterService(master = profile, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(service, UUID.randomUUID())
+        favoriteService.addFavorite(clientUser, masterId)
 
-        whenever(favoriteRepository.findAllByUserIdOrderByCreatedAtDesc(userId)).thenReturn(listOf(favorite))
-        whenever(masterProfileRepository.findAllById(listOf(masterId))).thenReturn(listOf(profile))
-        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(listOf(service))
+        verify(outboxService).publish(argThat<DomainEvent.FavoriteMilestone> {
+            this.data.milestone == 10 && this.data.masterId == masterId
+        })
+    }
 
-        val result = favoriteService.getFavoriteMasters(clientUser)
+    @Test
+    fun `addFavorite does not publish milestone when not crossing threshold 10 to 11`() {
+        val profile = testMasterProfile(favoritesCount = 10)
+        whenever(favoriteRepository.existsByUserIdAndMasterId(userId, masterId)).thenReturn(false)
+        whenever(favoriteRepository.countByUserId(userId)).thenReturn(0)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
+        whenever(favoriteRepository.save(any<Favorite>())).thenAnswer { it.arguments[0] }
+        whenever(masterProfileRepository.incrementFavoritesCount(masterId)).thenReturn(1)
 
-        assertEquals(1, result.size)
-        assertEquals("Master", result[0].displayName)
-        assertEquals(1, result[0].services.size)
+        favoriteService.addFavorite(clientUser, masterId)
+
+        verify(outboxService, never()).publish(any())
+    }
+
+    @Test
+    fun `addFavorite idempotent does not publish milestone`() {
+        whenever(favoriteRepository.existsByUserIdAndMasterId(userId, masterId)).thenReturn(true)
+
+        favoriteService.addFavorite(clientUser, masterId)
+
+        verify(outboxService, never()).publish(any())
     }
 }

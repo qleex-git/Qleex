@@ -1,7 +1,7 @@
 package com.qleex.masters.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.qleex.bookings.buildBadges
+import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterSearchProjection
 import java.time.LocalDate
@@ -23,6 +23,7 @@ data class MasterProfileSummaryDto(
     val salonName: String?,
     val badges: List<String>,
     val onVacation: Boolean = false,
+    val favoritesCount: Int = 0,
 ) {
     companion object {
         fun from(
@@ -33,6 +34,7 @@ data class MasterProfileSummaryDto(
             isPremium: Boolean = false,
             hasVerifiedPhone: Boolean = false,
             onVacation: Boolean = false,
+            favoritesCount: Int = 0,
         ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
@@ -47,8 +49,9 @@ data class MasterProfileSummaryDto(
             slug = profile.slug,
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
-            badges = buildBadges(averageRating, reviewCount, hasVerifiedPhone),
+            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount),
             onVacation = onVacation,
+            favoritesCount = favoritesCount,
         )
 
         fun from(
@@ -61,6 +64,7 @@ data class MasterProfileSummaryDto(
             val vs = projection.getVacationStart()
             val ve = projection.getVacationEnd()
             val vacationNow = vs != null && ve != null && !today.isBefore(vs) && !today.isAfter(ve)
+            val favCount = projection.getFavoritesCount()
             return MasterProfileSummaryDto(
                 id = projection.getId(),
                 displayName = projection.getDisplayName(),
@@ -75,8 +79,9 @@ data class MasterProfileSummaryDto(
                 slug = projection.getSlug(),
                 salonId = projection.getSalonId(),
                 salonName = projection.getSalonName(),
-                badges = buildBadges(avgRating, reviewCount),
+                badges = MasterBadgeService.buildBadges(avgRating, reviewCount, favoritesCount = favCount),
                 onVacation = vacationNow,
+                favoritesCount = favCount,
             )
         }
     }

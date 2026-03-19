@@ -34,6 +34,7 @@ class OutboxService(
                 is DomainEvent.TipReceived -> event.data
                 is DomainEvent.BookingClientArrived -> event.data
                 is DomainEvent.AutoCompleted -> event.data
+                is DomainEvent.FavoriteMilestone -> event.data
             },
         )
         val json = objectMapper.writeValueAsString(envelope)

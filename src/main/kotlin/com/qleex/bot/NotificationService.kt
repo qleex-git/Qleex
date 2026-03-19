@@ -2,6 +2,7 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
@@ -251,6 +252,17 @@ class NotificationService(
         """.trimIndent()
         sendToMaster(data.masterChatId, text)
         log.debug("Notified master (chatId={}) about tip received", data.masterChatId)
+    }
+
+    fun notifyMasterFavoriteMilestone(data: FavoriteMilestoneData) {
+        val text = """
+            <b>${data.milestone} клиентов добавили вас в избранное!</b>
+
+            Вы становитесь популярнее — так держать!
+            Обновите портфолио, чтобы привлечь ещё больше клиентов.
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Notified master about favorites milestone {}", data.milestone)
     }
 
     fun sendAccountDeletionWarning(user: User) {

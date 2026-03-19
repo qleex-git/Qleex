@@ -4,13 +4,19 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
 import com.qleex.favorites.dto.FavoriteMasterCardDto
+import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterServiceDto
+import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
+import org.springframework.cache.annotation.CacheEvict
+import org.springframework.cache.annotation.Caching
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -23,12 +29,18 @@ class FavoriteService(
     private val masterServiceRepository: MasterServiceRepository,
     private val bookingRepository: BookingRepository,
     private val auditService: AuditService,
+    private val outboxService: OutboxService,
 ) {
     companion object {
         const val MAX_FAVORITES = 100
+        val MILESTONES = listOf(10, 25, 50, 100)
     }
 
     @Transactional
+    @Caching(evict = [
+        CacheEvict(value = ["masters-list"], allEntries = true),
+        CacheEvict(value = ["master-profile"], allEntries = true),
+    ])
     fun addFavorite(user: User, masterId: UUID) {
         if (favoriteRepository.existsByUserIdAndMasterId(user.id!!, masterId)) return
 
@@ -39,16 +51,29 @@ class FavoriteService(
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
 
+        val oldCount = master.favoritesCount
+
         favoriteRepository.save(Favorite(user = user, master = master))
+        masterProfileRepository.incrementFavoritesCount(masterId)
 
         auditService.log(
             "FAVORITE_ADDED", user.id, "MASTER_PROFILE", masterId.toString(),
         )
+
+        val newCount = oldCount + 1
+        checkAndPublishMilestone(masterId, master, oldCount, newCount)
     }
 
     @Transactional
+    @Caching(evict = [
+        CacheEvict(value = ["masters-list"], allEntries = true),
+        CacheEvict(value = ["master-profile"], allEntries = true),
+    ])
     fun removeFavorite(user: User, masterId: UUID) {
-        favoriteRepository.deleteByUserIdAndMasterId(user.id!!, masterId)
+        val deleted = favoriteRepository.deleteByUserIdAndMasterId(user.id!!, masterId)
+        if (deleted > 0) {
+            masterProfileRepository.decrementFavoritesCount(masterId)
+        }
 
         auditService.log(
             "FAVORITE_REMOVED", user.id, "MASTER_PROFILE", masterId.toString(),
@@ -74,6 +99,7 @@ class FavoriteService(
             MasterProfileSummaryDto.from(
                 profile,
                 servicesByMaster[profile.id!!] ?: emptyList(),
+                favoritesCount = profile.favoritesCount,
             )
         }
     }
@@ -115,6 +141,7 @@ class FavoriteService(
                 master = MasterProfileSummaryDto.from(
                     profile,
                     servicesByMaster[mid] ?: emptyList(),
+                    favoritesCount = profile.favoritesCount,
                 ),
                 lastBookedServiceTitle = lastBooking?.service?.name,
                 lastBookedServiceId = lastServiceId,
@@ -146,6 +173,21 @@ class FavoriteService(
             lastBookedAt = lastBooking?.startsAt,
             completedBookingsCount = completedBookings.size,
             canBookAgain = canBookAgain,
+        )
+    }
+
+    private fun checkAndPublishMilestone(masterId: UUID, master: MasterProfile, oldCount: Int, newCount: Int) {
+        val crossed = MILESTONES.firstOrNull { oldCount < it && newCount >= it } ?: return
+        outboxService.publish(
+            DomainEvent.FavoriteMilestone(
+                aggregateId = masterId,
+                data = FavoriteMilestoneData(
+                    masterId = masterId,
+                    masterChatId = master.user.telegramMasterChatId,
+                    milestone = crossed,
+                    masterDisplayName = master.displayName,
+                ),
+            ),
         )
     }
 }

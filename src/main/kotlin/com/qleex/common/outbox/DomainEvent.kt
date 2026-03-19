@@ -1,6 +1,7 @@
 package com.qleex.common.outbox
 
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.reviews.dto.ReviewReplyEventData
@@ -166,6 +167,14 @@ sealed class DomainEvent {
         override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TIP_RECEIVED
+    }
+
+    data class FavoriteMilestone(
+        override val aggregateId: UUID,
+        val data: FavoriteMilestoneData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.FAVORITE_MILESTONE
     }
 }
 

@@ -61,6 +61,9 @@ class MasterProfile(
     @Column(name = "vacation_end")
     var vacationEnd: LocalDate? = null,
 
+    @Column(name = "favorites_count", nullable = false)
+    var favoritesCount: Int = 0,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 
