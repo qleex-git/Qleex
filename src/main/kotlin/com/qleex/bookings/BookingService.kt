@@ -80,6 +80,8 @@ class BookingService(
         const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L
+        const val MAX_NO_SHOWS = 3
+        const val NO_SHOW_BLOCK_WINDOW_DAYS = 30L
         const val TIP_MIN_RUBLES = 50
         const val TIP_MAX_RUBLES = 10_000
         const val TIP_WINDOW_DAYS = 30L
@@ -99,6 +101,12 @@ class BookingService(
         val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
             throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
+        }
+
+        val noShowSince = Instant.now(clock).minus(NO_SHOW_BLOCK_WINDOW_DAYS, ChronoUnit.DAYS)
+        val noShowCount = bookingRepository.countNoShowsByClientSince(client.id, noShowSince)
+        if (noShowCount >= MAX_NO_SHOWS) {
+            throw BusinessRuleException("Booking temporarily unavailable due to frequent no-shows")
         }
 
         val minStartsAt = Instant.now(clock).plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)

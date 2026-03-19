@@ -696,6 +696,44 @@ class BookingServiceTest {
         assertEquals(bookingId, result.id)
     }
 
+    // --- Blocking frequent no-shows ---
+
+    @Test
+    fun `createBooking throws when client has too many no-shows`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(3L)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
+        }
+        assertTrue(ex.message!!.contains("no-shows"))
+    }
+
+    @Test
+    fun `createBooking succeeds when no-shows below limit`() {
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(2L)
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
+
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            setId(b, bookingId)
+            b
+        }
+
+        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
+
+        assertEquals(bookingId, result.id)
+    }
+
     // --- PREMIUM auto-confirm ---
 
     @Test
