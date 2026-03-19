@@ -91,7 +91,9 @@ abstract class AbstractIntegrationTest {
         dataSource.connection.use { conn ->
             conn.createStatement().execute(
                 """
-                TRUNCATE outbox_events, payments, master_payout_settings, bookings,
+                TRUNCATE outbox_events, payments, master_payout_settings,
+                client_tag_assignments, master_tags, client_notes,
+                bookings,
                 master_portfolio_photos, master_schedules, master_services, master_profiles,
                 subscriptions, salons, reviews,
                 refresh_tokens, user_auth_identities, otp_codes,

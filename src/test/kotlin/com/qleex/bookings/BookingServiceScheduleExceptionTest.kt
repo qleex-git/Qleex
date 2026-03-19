@@ -59,6 +59,8 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+    @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+    @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -111,6 +113,7 @@ class BookingServiceScheduleExceptionTest {
             outboxService, paymentService, subscriptionService, promoCodeService,
             reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
+            clientNoteRepository, clientTagAssignmentRepository,
             paymentFlowProperties = PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))

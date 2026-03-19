@@ -60,6 +60,8 @@ class BookingServicePromoTest {
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+    @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+    @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -135,6 +137,7 @@ class BookingServicePromoTest {
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
+            clientNoteRepository, clientTagAssignmentRepository,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
             meterRegistry, fixedClock,
         )
@@ -152,6 +155,11 @@ class BookingServicePromoTest {
         lenient().whenever(bookingRepository.countCompletedByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(any())).thenReturn(emptyList())
         lenient().whenever(bookingServiceItemRepository.findAllByBookingIdInOrderBySortOrder(any())).thenReturn(emptyList())
+        // Client CRM stubs
+        lenient().whenever(clientNoteRepository.findByMasterIdAndClientId(any(), any())).thenReturn(null)
+        lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
+        lenient().whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientId(any(), any())).thenReturn(emptyList())
+        lenient().whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
     }
 
     private fun stubForCreateBooking(startsAt: Instant = Instant.parse("2025-06-02T10:00:00Z")) {

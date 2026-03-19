@@ -60,6 +60,8 @@ class AdminBookingServiceTest {
     @Mock lateinit var subscriptionService: SubscriptionService
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+    @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+    @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -140,6 +142,8 @@ class AdminBookingServiceTest {
             recurringBookingService,
             serviceBundleResolver,
             bookingServiceItemRepository,
+            clientNoteRepository,
+            clientTagAssignmentRepository,
             paymentFlowProperties = PaymentFlowProperties(),
             meterRegistry,
             fixedClock,

@@ -93,6 +93,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     fun existsByClientIdAndStatusIn(clientId: UUID, statuses: Collection<BookingStatus>): Boolean
     fun existsByMasterIdAndStatusIn(masterId: UUID, statuses: Collection<BookingStatus>): Boolean
+    fun existsByMasterIdAndClientId(masterId: UUID, clientId: UUID): Boolean
 
     fun countByMasterId(masterId: UUID): Long
 

@@ -21,6 +21,9 @@ data class BookingClientDto(
     val riskLevel: String,
     val signals: List<String>,
     val actionHint: String?,
+    val note: String? = null,
+    val alert: String? = null,
+    val tags: List<com.qleex.clientnotes.dto.TagDto> = emptyList(),
 )
 
 data class BookingDto(
@@ -55,6 +58,7 @@ data class BookingDto(
     val reschedule: RescheduleInfoDto,
     val services: List<BookingServiceItemDto> = emptyList(),
     val promo: BookingPromoDto? = null,
+    val masterNote: String? = null,
     val client: BookingClientDto? = null,
     val recurringBookingId: UUID? = null,
     val autopayCompleted: Boolean = false,
@@ -85,6 +89,7 @@ data class BookingDto(
             autopayCompleted: Boolean = false,
             requiresReconfirmation: Boolean = false,
             reconfirmationIntentId: UUID? = null,
+            masterNote: String? = null,
             services: List<BookingServiceItemDto> = emptyList(),
         ) = BookingDto(
             id = b.id!!,
@@ -131,6 +136,7 @@ data class BookingDto(
             reschedule = reschedule,
             services = services,
             promo = promo,
+            masterNote = masterNote,
             client = client,
             recurringBookingId = recurringBookingId,
             autopayCompleted = autopayCompleted,

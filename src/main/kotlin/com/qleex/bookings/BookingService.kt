@@ -76,6 +76,8 @@ class BookingService(
     private val recurringBookingService: RecurringBookingService,
     private val serviceBundleResolver: ServiceBundleResolver,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
+    private val clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository,
+    private val clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -415,12 +417,18 @@ class BookingService(
             val noShowSince = Instant.now(clock).minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
             val lateCancelSince = Instant.now(clock).minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
             val clientId = booking.client.id!!
+            val clientNote = clientNoteRepository.findByMasterIdAndClientId(booking.master.id!!, clientId)
+            val clientTags = clientTagAssignmentRepository.findAllByMasterIdAndClientId(booking.master.id!!, clientId)
+                .map { com.qleex.clientnotes.dto.TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color) }
             buildClientDto(
                 booking.client.name,
                 bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
                 bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW),
                 bookingRepository.countNoShowsByClientSince(clientId, noShowSince),
                 bookingRepository.countLateCancellationsByClientSince(clientId, lateCancelSince),
+                note = clientNote?.note,
+                alert = clientNote?.alert,
+                tags = clientTags,
             )
         } else null
 
@@ -435,6 +443,19 @@ class BookingService(
             clientDto = clientDto,
             serviceItems = serviceItems,
         )
+    }
+
+    @Transactional
+    fun updateBookingNote(user: User, bookingId: UUID, dto: com.qleex.clientnotes.dto.UpdateBookingNoteDto): BookingDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.master.user.id != user.id) throw NotFoundException("Booking not found")
+
+        booking.masterNote = dto.note?.ifEmpty { null }
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        return buildDto(booking)
     }
 
     @Transactional
@@ -1060,6 +1081,7 @@ class BookingService(
             canReschedule = canReschedule,
             reschedule = rescheduleInfo,
             promo = promoDto,
+            masterNote = if (clientDto != null) booking.masterNote else null,
             services = servicesDto,
             client = clientDto,
             recurringBookingId = booking.recurringBooking?.id,
@@ -1138,6 +1160,9 @@ class BookingService(
         noShowsAllTime: Long,
         recentNoShows: Long,
         lateCancellations: Long,
+        note: String? = null,
+        alert: String? = null,
+        tags: List<com.qleex.clientnotes.dto.TagDto> = emptyList(),
     ): BookingClientDto {
         val hasNoShowFlag = recentNoShows >= NO_SHOW_FLAG_THRESHOLD
         val hasLateCancelFlag = lateCancellations >= LATE_CANCEL_FLAG_THRESHOLD
@@ -1166,6 +1191,9 @@ class BookingService(
             riskLevel = riskLevel,
             signals = signals,
             actionHint = actionHint,
+            note = note,
+            alert = alert,
+            tags = tags,
         )
     }
 
@@ -1182,13 +1210,27 @@ class BookingService(
         val completedMap = toCountMap(bookingRepository.countCompletedByClientIdsAndMaster(clientIds, masterId))
         val clientNameMap = bookings.associate { it.client.id!! to it.client.name }
 
+        // Batch-load CRM data
+        val noteMap = clientNoteRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
+            .associateBy { it.client.id!! }
+        val tagAssignments = clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
+            .groupBy { it.client.id!! }
+
         return clientIds.associateWith { cid ->
+            val clientNote = noteMap[cid]
+            val clientTags = tagAssignments[cid]?.map {
+                com.qleex.clientnotes.dto.TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color)
+            } ?: emptyList()
+
             buildClientDto(
                 clientNameMap[cid],
                 completedMap[cid] ?: 0L,
                 noShowAllTimeMap[cid] ?: 0L,
                 recentNoShowMap[cid] ?: 0L,
                 lateCancelMap[cid] ?: 0L,
+                note = clientNote?.note,
+                alert = clientNote?.alert,
+                tags = clientTags,
             )
         }
     }

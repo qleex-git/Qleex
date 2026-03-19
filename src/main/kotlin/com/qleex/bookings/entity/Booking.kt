@@ -89,6 +89,9 @@ class Booking(
     @JoinColumn(name = "recurring_booking_id")
     var recurringBooking: RecurringBooking? = null,
 
+    @Column(name = "master_note")
+    var masterNote: String? = null,
+
     @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC")
     var serviceItems: MutableList<BookingServiceItem> = mutableListOf(),
