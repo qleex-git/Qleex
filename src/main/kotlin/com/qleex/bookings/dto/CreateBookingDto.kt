@@ -17,4 +17,5 @@ data class CreateBookingDto(
     val paymentMode: PaymentMode? = null,
     val promoCode: String? = null,
     val recurring: RecurringBookingOptions? = null,
+    val additionalServiceIds: List<UUID>? = null,
 )

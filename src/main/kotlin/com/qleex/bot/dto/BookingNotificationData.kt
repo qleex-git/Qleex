@@ -36,20 +36,31 @@ data class BookingNotificationData(
  * Вызывать строго ВНУТРИ @Transactional — все lazy-ассоциации
  * загружаются в открытой Hibernate-сессии.
  */
-fun Booking.toNotificationData() = BookingNotificationData(
-    masterChatId       = master.user.telegramMasterChatId,
-    clientChatId       = client.telegramClientChatId,
-    masterId           = master.user.id!!,
-    clientId           = client.id!!,
-    masterDisplayName  = master.displayName,
-    serviceName        = service.name,
-    startsAt           = startsAt,
-    cancelledBy        = cancelledBy,
-    cancelReason       = cancelReason,
-    isLateCancellation = isLateCancellation,
-    masterTimezone     = master.timezone,
-    priceKopecks       = servicePriceSnapshotKopecks,
-    paymentMode        = paymentMode,
-    depositPercent     = depositPercentSnapshot,
-    bookingId          = id,
-)
+fun Booking.toNotificationData(): BookingNotificationData {
+    val serviceNames = if (serviceItems.isNotEmpty()) {
+        val items = serviceItems.sortedBy { it.sortOrder }
+        if (items.size <= 3) {
+            items.joinToString(", ") { it.serviceName }
+        } else {
+            items.take(2).joinToString(", ") { it.serviceName } + " +${items.size - 2} ещё"
+        }
+    } else service.name
+
+    return BookingNotificationData(
+        masterChatId       = master.user.telegramMasterChatId,
+        clientChatId       = client.telegramClientChatId,
+        masterId           = master.user.id!!,
+        clientId           = client.id!!,
+        masterDisplayName  = master.displayName,
+        serviceName        = serviceNames,
+        startsAt           = startsAt,
+        cancelledBy        = cancelledBy,
+        cancelReason       = cancelReason,
+        isLateCancellation = isLateCancellation,
+        masterTimezone     = master.timezone,
+        priceKopecks       = servicePriceSnapshotKopecks,
+        paymentMode        = paymentMode,
+        depositPercent     = depositPercentSnapshot,
+        bookingId          = id,
+    )
+}

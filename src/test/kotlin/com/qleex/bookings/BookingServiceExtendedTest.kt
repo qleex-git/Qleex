@@ -3,6 +3,7 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.OutboxService
@@ -53,6 +54,8 @@ class BookingServiceExtendedTest {
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var subscriptionService: SubscriptionService
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+    @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+    @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -105,6 +108,8 @@ class BookingServiceExtendedTest {
             reviewRepository,
             auditService,
             recurringBookingService,
+            serviceBundleResolver,
+            bookingServiceItemRepository,
             paymentFlowProperties = PaymentFlowProperties(),
             meterRegistry,
             fixedClock,
@@ -136,7 +141,9 @@ class BookingServiceExtendedTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), isNull(), eq(masterId))).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        )
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
@@ -224,6 +231,7 @@ class BookingServiceExtendedTest {
         val dto = RescheduleBookingDto(startsAt = newStartsAt)
 
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             if (b.id == null) setId(b, newBookingId)

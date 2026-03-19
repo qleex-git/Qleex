@@ -53,6 +53,7 @@ data class BookingDto(
     val tipWindowEndsAt: Instant?,
     val canReschedule: Boolean,
     val reschedule: RescheduleInfoDto,
+    val services: List<BookingServiceItemDto> = emptyList(),
     val promo: BookingPromoDto? = null,
     val client: BookingClientDto? = null,
     val recurringBookingId: UUID? = null,
@@ -84,6 +85,7 @@ data class BookingDto(
             autopayCompleted: Boolean = false,
             requiresReconfirmation: Boolean = false,
             reconfirmationIntentId: UUID? = null,
+            services: List<BookingServiceItemDto> = emptyList(),
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -127,6 +129,7 @@ data class BookingDto(
             tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
             canReschedule = canReschedule,
             reschedule = reschedule,
+            services = services,
             promo = promo,
             client = client,
             recurringBookingId = recurringBookingId,
@@ -147,6 +150,13 @@ data class BookingMasterDto(
 
 data class BookingServiceDto(
     val id: UUID,
+    val title: String,
+    val durationMinutes: Int,
+    val price: Int,
+)
+
+data class BookingServiceItemDto(
+    val serviceId: UUID?,
     val title: String,
     val durationMinutes: Int,
     val price: Int,

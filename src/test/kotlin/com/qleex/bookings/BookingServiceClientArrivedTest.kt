@@ -53,6 +53,8 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+    @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+    @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
 
     private lateinit var bookingService: BookingService
     private val meterRegistry = SimpleMeterRegistry()
@@ -125,6 +127,8 @@ class BookingServiceClientArrivedTest {
             reviewRepository,
             auditService,
             recurringBookingService,
+            serviceBundleResolver,
+            bookingServiceItemRepository,
             PaymentFlowProperties(),
             meterRegistry,
             clock,

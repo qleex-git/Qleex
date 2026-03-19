@@ -1,6 +1,8 @@
 package com.qleex.masters
 
 import com.qleex.bookings.BookingService
+import com.qleex.bookings.dto.SlotDto
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.favorites.FavoriteService
 import com.qleex.favorites.ViewerContextDto
@@ -66,8 +68,16 @@ class MasterController(
     fun getAvailableSlots(
         @PathVariable masterId: UUID,
         @RequestParam date: LocalDate,
-        @RequestParam serviceId: UUID,
-    ) = ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, serviceId)))
+        @RequestParam(required = false) serviceId: UUID?,
+        @RequestParam(required = false) serviceIds: List<UUID>?,
+    ): ResponseEntity<ApiResponse<List<SlotDto>>> {
+        if (serviceId != null && !serviceIds.isNullOrEmpty()) {
+            throw BusinessRuleException("Provide serviceId or serviceIds, not both")
+        }
+        val resolved = serviceIds ?: listOfNotNull(serviceId)
+        if (resolved.isEmpty()) throw BusinessRuleException("At least one serviceId is required")
+        return ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, resolved)))
+    }
 
     @GetMapping("/api/v1/public/masters/{masterId}/availability")
     fun getPublicAvailability(

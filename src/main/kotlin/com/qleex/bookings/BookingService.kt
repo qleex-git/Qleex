@@ -4,11 +4,13 @@ import com.qleex.admin.dto.AdminBookingActionResult
 import com.qleex.admin.dto.AdminBookingDetailDto
 import com.qleex.bookings.dto.*
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
@@ -72,6 +74,8 @@ class BookingService(
     private val reviewRepository: ReviewRepository,
     private val auditService: AuditService,
     private val recurringBookingService: RecurringBookingService,
+    private val serviceBundleResolver: ServiceBundleResolver,
+    private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -124,11 +128,14 @@ class BookingService(
             throw BusinessRuleException("Мастер недоступен для записи")
         }
 
-        val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, master.id!!)
-            ?: throw NotFoundException("Service not found for this master")
-        if (!service.isActive) throw BusinessRuleException("Service is not active")
+        // Multi-service: resolve bundle (validates all services)
+        if (dto.recurring != null && !dto.additionalServiceIds.isNullOrEmpty()) {
+            throw BusinessRuleException("Multi-service bookings are not supported for recurring series")
+        }
+        val bundle = serviceBundleResolver.resolve(dto.serviceId, dto.additionalServiceIds, master.id!!)
+        val service = bundle.services.first() // primary — for Booking.service FK
 
-        val endsAt = dto.startsAt.plusSeconds(service.durationMinutes * 60L)
+        val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
 
         validateWithinSchedule(master, dto.startsAt, endsAt)
         checkNoOverlap(master, dto.startsAt, endsAt)
@@ -160,15 +167,27 @@ class BookingService(
                 endsAt = endsAt,
                 status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
                 paymentMode = paymentMode,
-                servicePriceSnapshotKopecks = service.priceKopecks,
+                servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
             )
         )
 
+        // Create service line items through aggregate (cascade will persist)
+        bundle.services.forEachIndexed { index, svc ->
+            booking.serviceItems.add(
+                BookingServiceItem(
+                    booking = booking, service = svc,
+                    serviceName = svc.name, priceKopecks = svc.priceKopecks,
+                    durationMinutes = svc.durationMinutes, sortOrder = index,
+                )
+            )
+        }
+        bookingRepository.save(booking)
+
         // Apply promo code after booking is persisted (needs id for usage row)
         if (dto.promoCode != null) {
             val promoResult = promoCodeService.applyToBooking(
-                client.id, dto.promoCode, booking, service.priceKopecks,
+                client.id, dto.promoCode, booking, bundle.totalPriceKopecks,
             )
             booking.promoCode = promoResult.promoCode
             booking.discountAmountKopecks = promoResult.discountKopecks
@@ -362,6 +381,9 @@ class BookingService(
         val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
         val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
         val clientDtos = if (isMaster && master != null) batchClientDtos(bookings, master.id!!) else emptyMap()
+        val serviceItemsByBookingId = bookingServiceItemRepository
+            .findAllByBookingIdInOrderBySortOrder(bookingIds)
+            .groupBy { it.booking.id!! }
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -372,6 +394,7 @@ class BookingService(
                 hasReview = booking.id in reviewedIds,
                 hasTip = booking.id in tippedIds,
                 clientDto = clientDtos[booking.client.id!!],
+                serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
             )
         }
     }
@@ -401,6 +424,8 @@ class BookingService(
             )
         } else null
 
+        val serviceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
+
         return buildDto(
             booking,
             paymentStatus = payment?.status,
@@ -408,6 +433,7 @@ class BookingService(
             hasReview = hasReview,
             hasTip = hasTip,
             clientDto = clientDto,
+            serviceItems = serviceItems,
         )
     }
 
@@ -424,7 +450,7 @@ class BookingService(
             throw BusinessRuleException("Tip window expired")
 
         val amount = dto.amountRubles ?: throw BusinessRuleException("Tip amount is required")
-        val bookingPriceRubles = booking.service.priceKopecks / 100
+        val bookingPriceRubles = booking.servicePriceSnapshotKopecks / 100
         val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
         if (amount < TIP_MIN_RUBLES)
             throw BusinessRuleException("Minimum tip is $TIP_MIN_RUBLES₽")
@@ -441,7 +467,7 @@ class BookingService(
 
         auditService.log(
             "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),
-            """{"amountKopecks":$amountKopecks,"bookingPriceKopecks":${booking.service.priceKopecks}}""",
+            """{"amountKopecks":$amountKopecks,"bookingPriceKopecks":${booking.servicePriceSnapshotKopecks}}""",
         )
 
         return TipResultDto(
@@ -489,6 +515,15 @@ class BookingService(
         val service = booking.service
         if (!service.isActive) throw BusinessRuleException("Service is not active")
 
+        // Load line-item snapshots for duration/price calculation
+        val oldServiceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
+        val totalDurationSeconds = if (oldServiceItems.isNotEmpty()) {
+            oldServiceItems.sumOf { it.durationMinutes } * 60L
+        } else service.durationMinutes * 60L
+        val totalPriceKopecks = if (oldServiceItems.isNotEmpty()) {
+            oldServiceItems.sumOf { it.priceKopecks }
+        } else service.priceKopecks
+
         // Cancel old booking
         val isLate = Duration.between(now, booking.startsAt).toHours() < master.cancellationWindowHours
         booking.status = BookingStatus.CANCELLED
@@ -505,7 +540,7 @@ class BookingService(
         }
 
         // Validate new slot (old booking is now CANCELLED — won't conflict)
-        val endsAt = dto.startsAt.plusSeconds(service.durationMinutes * 60L)
+        val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
         validateWithinSchedule(master, dto.startsAt, endsAt)
         checkNoOverlap(master, dto.startsAt, endsAt)
 
@@ -520,15 +555,34 @@ class BookingService(
                 endsAt = endsAt,
                 status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
                 paymentMode = booking.paymentMode,
-                servicePriceSnapshotKopecks = service.priceKopecks,
+                servicePriceSnapshotKopecks = totalPriceKopecks,
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
                 rescheduleCount = booking.rescheduleCount + 1,
             )
         )
 
+        // Copy line-item snapshots to new booking (snapshot-preserving!)
+        oldServiceItems.forEach { item ->
+            newBooking.serviceItems.add(
+                BookingServiceItem(
+                    booking = newBooking, service = item.service,
+                    serviceName = item.serviceName,
+                    priceKopecks = item.priceKopecks,
+                    durationMinutes = item.durationMinutes,
+                    sortOrder = item.sortOrder,
+                )
+            )
+        }
+        if (newBooking.serviceItems.isNotEmpty()) {
+            bookingRepository.save(newBooking) // cascade persists items
+        }
+
         val depositResult = paymentService.initiateDeposit(newBooking)
 
-        // Publish event
+        // Publish event — serviceName from snapshots
+        val serviceName = if (oldServiceItems.size > 1) {
+            oldServiceItems.joinToString(", ") { it.serviceName }
+        } else service.name
         val rescheduleData = RescheduleEventData(
             oldBookingId = booking.id!!,
             newBookingId = newBooking.id!!,
@@ -542,7 +596,7 @@ class BookingService(
             masterId = master.user.id!!,
             clientId = user.id!!,
             masterDisplayName = master.displayName,
-            serviceName = service.name,
+            serviceName = serviceName,
             masterTimezone = master.timezone,
             wasRefunded = !isLate,
             rescheduleCount = newBooking.rescheduleCount,
@@ -844,12 +898,11 @@ class BookingService(
         )
     }
 
-    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceId: UUID): List<SlotDto> {
+    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceIds: List<UUID>): List<SlotDto> {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
 
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, master.id!!)
-            ?: throw NotFoundException("Service not found for this master")
+        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!)
 
         val availability = resolveDayAvailabilityForMaster(master, date)
         if (!availability.available) return emptyList()
@@ -861,7 +914,7 @@ class BookingService(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
         )
 
-        val durationSeconds = service.durationMinutes * 60L
+        val durationSeconds = bundle.totalDurationSeconds
         val stepSeconds = SLOT_STEP_MINUTES * 60
         val bufferSeconds = master.bufferMinutes * 60L
         val slots = mutableListOf<SlotDto>()
@@ -905,6 +958,7 @@ class BookingService(
         autopayCompleted: Boolean = false,
         requiresReconfirmation: Boolean = false,
         reconfirmationIntentId: UUID? = null,
+        serviceItems: List<BookingServiceItem> = emptyList(),
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -958,6 +1012,26 @@ class BookingService(
             remainingReschedules = (MAX_RESCHEDULES - booking.rescheduleCount).coerceAtLeast(0),
         )
 
+        val servicesDto = if (serviceItems.isNotEmpty()) {
+            serviceItems.map {
+                BookingServiceItemDto(
+                    serviceId = it.service?.id,
+                    title = it.serviceName,
+                    durationMinutes = it.durationMinutes,
+                    price = it.priceKopecks / 100,
+                )
+            }
+        } else {
+            listOf(
+                BookingServiceItemDto(
+                    serviceId = booking.service.id!!,
+                    title = booking.service.name,
+                    durationMinutes = booking.service.durationMinutes,
+                    price = booking.service.priceKopecks / 100,
+                )
+            )
+        }
+
         val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {
             BookingPromoDto(
                 code = booking.promoCode!!.code,
@@ -986,6 +1060,7 @@ class BookingService(
             canReschedule = canReschedule,
             reschedule = rescheduleInfo,
             promo = promoDto,
+            services = servicesDto,
             client = clientDto,
             recurringBookingId = booking.recurringBooking?.id,
             autopayCompleted = autopayCompleted,

@@ -2,6 +2,7 @@ package com.qleex.bookings.recurring
 
 import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.bookings.recurring.dto.RecurringBookingDto
@@ -273,6 +274,18 @@ class RecurringBookingService(
                 recurringBooking = series,
             )
         )
+
+        // Add single service line item for consistency with multi-service model
+        booking.serviceItems.add(
+            BookingServiceItem(
+                booking = booking, service = series.service,
+                serviceName = series.service.name,
+                priceKopecks = series.service.priceKopecks,
+                durationMinutes = series.service.durationMinutes,
+                sortOrder = 0,
+            )
+        )
+        bookingRepository.save(booking)
 
         outboxService.publish(
             DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData())

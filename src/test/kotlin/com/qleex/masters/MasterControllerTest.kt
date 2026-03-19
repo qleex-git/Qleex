@@ -153,7 +153,7 @@ class MasterControllerTest {
         val slots = listOf(
             SlotDto(Instant.parse("2025-06-02T10:00:00Z"), Instant.parse("2025-06-02T11:00:00Z")),
         )
-        whenever(bookingService.getAvailableSlots(eq(masterId), any(), eq(serviceId))).thenReturn(slots)
+        whenever(bookingService.getAvailableSlots(eq(masterId), any(), eq(listOf(serviceId)))).thenReturn(slots)
 
         mockMvc.perform(
             get("/api/v1/public/masters/$masterId/slots")

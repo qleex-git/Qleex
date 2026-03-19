@@ -282,7 +282,7 @@ class RecurringBookingServiceTest {
         assertEquals(0, series.consecutiveSkips)
         assertEquals(date, series.lastGeneratedDate)
         assertEquals(RecurrencePolicy.advanceDate(date, 2), series.nextOccurrenceDate)
-        verify(bookingRepository).save(any<Booking>())
+        verify(bookingRepository, times(2)).save(any<Booking>())
         verify(outboxService).publish(any())
     }
 
@@ -301,7 +301,7 @@ class RecurringBookingServiceTest {
         service.generateSingleOccurrence(series)
 
         val bookingCaptor = argumentCaptor<Booking>()
-        verify(bookingRepository).save(bookingCaptor.capture())
+        verify(bookingRepository, times(2)).save(bookingCaptor.capture())
         assertNotNull(bookingCaptor.firstValue.recurringBooking)
         assertEquals(seriesId, bookingCaptor.firstValue.recurringBooking!!.id)
     }
@@ -465,7 +465,7 @@ class RecurringBookingServiceTest {
         service.generateSingleOccurrence(series)
 
         val bookingCaptor = argumentCaptor<Booking>()
-        verify(bookingRepository).save(bookingCaptor.capture())
+        verify(bookingRepository, times(2)).save(bookingCaptor.capture())
         assertEquals(BookingStatus.CONFIRMED, bookingCaptor.firstValue.status)
     }
 
@@ -505,7 +505,7 @@ class RecurringBookingServiceTest {
 
         // Skip March 2 (vacation) → consecutiveSkips=1, then created March 16 → reset to 0
         assertEquals(0, series.consecutiveSkips)
-        verify(bookingRepository).save(any<Booking>())
+        verify(bookingRepository, times(2)).save(any<Booking>())
     }
 
     // --- cancelSeriesForService ---

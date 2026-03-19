@@ -89,6 +89,10 @@ class Booking(
     @JoinColumn(name = "recurring_booking_id")
     var recurringBooking: RecurringBooking? = null,
 
+    @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
+    @OrderBy("sortOrder ASC")
+    var serviceItems: MutableList<BookingServiceItem> = mutableListOf(),
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

@@ -1,0 +1,37 @@
+package com.qleex.bookings.entity
+
+import com.qleex.masters.entity.MasterService
+import jakarta.persistence.*
+import java.time.Instant
+import java.util.UUID
+
+@Entity
+@Table(name = "booking_services")
+class BookingServiceItem(
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id", nullable = false)
+    val booking: Booking,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id")
+    val service: MasterService?,
+
+    @Column(name = "service_name", nullable = false)
+    val serviceName: String,
+
+    @Column(name = "price_kopecks", nullable = false)
+    val priceKopecks: Int,
+
+    @Column(name = "duration_minutes", nullable = false)
+    val durationMinutes: Int,
+
+    @Column(name = "sort_order", nullable = false)
+    val sortOrder: Int = 0,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

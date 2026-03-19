@@ -58,6 +58,8 @@ class BookingServicePromoTest {
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+    @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+    @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -132,6 +134,7 @@ class BookingServicePromoTest {
             masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
+            serviceBundleResolver, bookingServiceItemRepository,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
             meterRegistry, fixedClock,
         )
@@ -147,6 +150,8 @@ class BookingServicePromoTest {
         lenient().whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.countLateCancellationsByClientIdsSince(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.countCompletedByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(any())).thenReturn(emptyList())
+        lenient().whenever(bookingServiceItemRepository.findAllByBookingIdInOrderBySortOrder(any())).thenReturn(emptyList())
     }
 
     private fun stubForCreateBooking(startsAt: Instant = Instant.parse("2025-06-02T10:00:00Z")) {
@@ -154,7 +159,9 @@ class BookingServicePromoTest {
         val ms = testMasterService(master)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId))).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        )
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
@@ -185,8 +192,8 @@ class BookingServicePromoTest {
         val result = bookingService.createBooking(clientUser, dto)
 
         verify(promoCodeService).applyToBooking(eq(clientId), eq("FRIEND10"), any(), eq(200_000))
-        // Booking saved twice: initial + after promo
-        verify(bookingRepository, times(2)).save(any<Booking>())
+        // Booking saved three times: initial + service items cascade + after promo
+        verify(bookingRepository, times(3)).save(any<Booking>())
     }
 
     @Test
@@ -202,8 +209,8 @@ class BookingServicePromoTest {
         bookingService.createBooking(clientUser, dto)
 
         verify(promoCodeService, never()).applyToBooking(any(), any(), any(), any())
-        // Booking saved once
-        verify(bookingRepository, times(1)).save(any<Booking>())
+        // Booking saved twice: initial + service items cascade
+        verify(bookingRepository, times(2)).save(any<Booking>())
     }
 
     @Test
@@ -212,7 +219,9 @@ class BookingServicePromoTest {
         val ms = testMasterService(master)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId))).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        )
         lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         lenient().whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
