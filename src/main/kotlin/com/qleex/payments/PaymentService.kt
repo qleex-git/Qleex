@@ -7,6 +7,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.payments.dto.EarningsDto
+import com.qleex.payments.dto.RevenueByDayDto
 import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.Refund
@@ -36,6 +37,7 @@ import java.math.RoundingMode
 import java.net.URI
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -663,12 +665,11 @@ class PaymentService(
         else paymentRepository.findBookingIdsWithCapturedTip(bookingIds)
 
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
-        val payments = paymentRepository.findByMasterIdAndStatusAndPeriod(
-            masterId, PaymentStatus.CAPTURED, from, to,
-        )
+        val payments = paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to)
         val totalKopecks = payments.sumOf { (it.capturedAmountKopecks ?: it.amountKopecks).toLong() }
         val feeKopecks = payments.sumOf { it.platformFeeKopecks.toLong() }
         val payoutKopecks = payments.sumOf { it.masterPayoutKopecks.toLong() }
+        val bookingsCount = payments.map { it.booking.id }.distinct().size
         return EarningsDto(
             totalKopecks = totalKopecks,
             total = totalKopecks / 100,
@@ -676,8 +677,23 @@ class PaymentService(
             platformFee = feeKopecks / 100,
             payoutKopecks = payoutKopecks,
             payout = payoutKopecks / 100,
-            bookingsCount = payments.size,
+            bookingsCount = bookingsCount,
+            avgCheckRubles = if (bookingsCount > 0) totalKopecks / 100 / bookingsCount else 0,
         )
+    }
+
+    fun getDailyRevenue(masterId: UUID, from: Instant, to: Instant, timezone: String): List<RevenueByDayDto> {
+        val sparse = paymentRepository.findDailyRevenue(masterId, from, to, timezone)
+        val sparseMap = sparse.associate {
+            it.getDay().toLocalDate() to RevenueByDayDto(it.getDay().toLocalDate(), it.getTotalRubles(), it.getPaidBookingsCount())
+        }
+        val zone = ZoneId.of(timezone)
+        val fromDate = from.atZone(zone).toLocalDate()
+        val toDate = to.atZone(zone).toLocalDate()
+        return generateSequence(fromDate) { it.plusDays(1) }
+            .takeWhile { it < toDate }
+            .map { sparseMap[it] ?: RevenueByDayDto(it, 0, 0) }
+            .toList()
     }
 
     // --- Two-stage payment operations ---

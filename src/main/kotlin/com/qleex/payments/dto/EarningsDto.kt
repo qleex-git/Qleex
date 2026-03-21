@@ -8,4 +8,5 @@ data class EarningsDto(
     val payoutKopecks: Long,
     val payout: Long,
     val bookingsCount: Int,
+    val avgCheckRubles: Long,
 )

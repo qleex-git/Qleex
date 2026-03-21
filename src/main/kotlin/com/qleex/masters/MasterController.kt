@@ -13,6 +13,7 @@ import com.qleex.masters.enums.ServiceCategory
 import java.time.Clock
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.EarningsDto
+import com.qleex.payments.dto.RevenueByDayDto
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.subscriptions.dto.SubscriptionDto
 import com.qleex.subscriptions.enums.SubscriptionPlan
@@ -25,6 +26,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -34,6 +36,7 @@ class MasterController(
     private val bookingService: BookingService,
     private val nextSlotService: NextSlotService,
     private val paymentService: PaymentService,
+    private val csvExportService: com.qleex.payments.CsvExportService,
     private val subscriptionService: SubscriptionService,
     private val favoriteService: FavoriteService,
     private val clock: Clock,
@@ -119,9 +122,47 @@ class MasterController(
     ): ResponseEntity<ApiResponse<EarningsDto>> {
         require(!from.isAfter(to)) { "'from' must not be after 'to'" }
         val master = masterProfileService.getMasterProfileByUser(user)
-        val fromInstant = from.atStartOfDay(ZoneOffset.UTC).toInstant()
-        val toInstant = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val zone = ZoneId.of(master.timezone)
+        val fromInstant = from.atStartOfDay(zone).toInstant()
+        val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
         return ResponseEntity.ok(ApiResponse.success(paymentService.getEarnings(master.id!!, fromInstant, toInstant)))
+    }
+
+    @GetMapping("/api/v1/app/masters/me/earnings/daily")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getEarningsDaily(
+        @AuthenticationPrincipal user: User,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate,
+    ): ResponseEntity<ApiResponse<List<RevenueByDayDto>>> {
+        require(!from.isAfter(to)) { "'from' must not be after 'to'" }
+        require(java.time.temporal.ChronoUnit.DAYS.between(from, to) <= 365) { "Period must not exceed 365 days" }
+        val master = masterProfileService.getMasterProfileByUser(user)
+        val zone = ZoneId.of(master.timezone)
+        val fromInstant = from.atStartOfDay(zone).toInstant()
+        val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
+        return ResponseEntity.ok(ApiResponse.success(paymentService.getDailyRevenue(master.id!!, fromInstant, toInstant, master.timezone)))
+    }
+
+    @GetMapping("/api/v1/app/masters/me/earnings/export")
+    @PreAuthorize("hasRole('MASTER')")
+    fun exportEarnings(
+        @AuthenticationPrincipal user: User,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate,
+    ): ResponseEntity<ByteArray> {
+        require(!from.isAfter(to)) { "'from' must not be after 'to'" }
+        require(java.time.temporal.ChronoUnit.DAYS.between(from, to) <= 365) { "Period must not exceed 365 days" }
+        val master = masterProfileService.getMasterProfileByUser(user)
+        val zone = ZoneId.of(master.timezone)
+        val fromInstant = from.atStartOfDay(zone).toInstant()
+        val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
+        val csv = csvExportService.export(user, master.id!!, fromInstant, toInstant, master.timezone)
+        return ResponseEntity.ok()
+            .header("Content-Type", "text/csv; charset=UTF-8")
+            .header("Content-Disposition", "attachment; filename=\"earnings_${from}_${to}.csv\"")
+            .header("Cache-Control", "no-store, private")
+            .body(csv)
     }
 
     @GetMapping("/api/v1/app/masters/me/stats")

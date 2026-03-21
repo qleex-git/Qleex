@@ -41,6 +41,7 @@ class MasterControllerTest {
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
+    @MockitoBean lateinit var csvExportService: com.qleex.payments.CsvExportService
     @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
     @MockitoBean lateinit var favoriteService: com.qleex.favorites.FavoriteService
     @MockitoBean lateinit var jwtService: JwtService
@@ -368,6 +369,28 @@ class MasterControllerTest {
             get("/api/v1/app/masters/me/earnings")
                 .with(mockUser(Role.MASTER))
                 .param("from", "2025-06-10")
+                .param("to", "2025-06-01")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `GET earnings daily with from after to returns 400`() {
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/earnings/daily")
+                .with(mockUser(Role.MASTER))
+                .param("from", "2025-06-10")
+                .param("to", "2025-06-01")
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `GET earnings daily with period exceeding 365 days returns 400`() {
+        mockMvc.perform(
+            get("/api/v1/app/masters/me/earnings/daily")
+                .with(mockUser(Role.MASTER))
+                .param("from", "2024-01-01")
                 .param("to", "2025-06-01")
         )
             .andExpect(status().isBadRequest)

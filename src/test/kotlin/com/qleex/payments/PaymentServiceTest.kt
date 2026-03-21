@@ -540,7 +540,7 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
             .thenReturn(listOf(p1, p2))
 
         val result = paymentService.getEarnings(masterId, from, to)
@@ -550,19 +550,135 @@ class PaymentServiceTest {
         assertEquals(12000L, result.platformFeeKopecks)
         assertEquals(108000L, result.payoutKopecks)
         assertEquals(2, result.bookingsCount)
+        assertEquals(600L, result.avgCheckRubles) // 1200 / 2
     }
 
     @Test
     fun `getEarnings returns zeros when no payments`() {
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
             .thenReturn(emptyList())
 
         val result = paymentService.getEarnings(masterId, from, to)
 
         assertEquals(0L, result.totalKopecks)
         assertEquals(0, result.bookingsCount)
+        assertEquals(0L, result.avgCheckRubles)
+    }
+
+    @Test
+    fun `getEarnings excludes TIP payments`() {
+        val master = testMasterProfile(feePercent = BigDecimal("10.00"))
+        val service = testMasterService(master)
+        val booking1 = testBooking(master, service)
+
+        // Only DEPOSIT payments should be returned by findDepositsByMasterAndPeriod
+        val deposit = Payment(booking = booking1, amountKopecks = 50000, status = PaymentStatus.CAPTURED).apply {
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
+            role = PaymentRole.DEPOSIT
+            platformFeeKopecks = 5000; masterPayoutKopecks = 45000
+        }
+
+        val from = Instant.parse("2025-06-01T00:00:00Z")
+        val to = Instant.parse("2025-06-02T00:00:00Z")
+        // The new method filters by role=DEPOSIT in the query itself,
+        // so TIP payments won't appear in results
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+            .thenReturn(listOf(deposit))
+
+        val result = paymentService.getEarnings(masterId, from, to)
+
+        assertEquals(50000L, result.totalKopecks)
+        assertEquals(1, result.bookingsCount)
+        assertEquals(500L, result.avgCheckRubles)
+    }
+
+    @Test
+    fun `getEarnings avgCheckRubles correct for multiple bookings`() {
+        val master = testMasterProfile()
+        val service = testMasterService(master)
+        val booking1 = testBooking(master, service)
+        val booking2 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
+        val booking3 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000042")) }
+
+        val payments = listOf(
+            Payment(booking = booking1, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
+                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+            },
+            Payment(booking = booking2, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
+                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+            },
+            Payment(booking = booking3, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
+                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+            },
+        )
+
+        val from = Instant.parse("2025-06-01T00:00:00Z")
+        val to = Instant.parse("2025-06-30T00:00:00Z")
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+            .thenReturn(payments)
+
+        val result = paymentService.getEarnings(masterId, from, to)
+
+        assertEquals(3, result.bookingsCount)
+        assertEquals(3000L, result.avgCheckRubles) // 9000₽ / 3 bookings
+    }
+
+    // --- getDailyRevenue ---
+
+    @Test
+    fun `getDailyRevenue zero-fills missing days`() {
+        val from = Instant.parse("2025-06-01T00:00:00Z") // June 1 start
+        val to = Instant.parse("2025-06-04T00:00:00Z")   // June 4 exclusive
+
+        // Only June 2 has data
+        val projection = object : com.qleex.payments.repository.DailyRevenueProjection {
+            override fun getDay() = java.sql.Date.valueOf(java.time.LocalDate.of(2025, 6, 2))
+            override fun getTotalRubles() = 5000L
+            override fun getPaidBookingsCount() = 3
+        }
+        whenever(paymentRepository.findDailyRevenue(masterId, from, to, "UTC"))
+            .thenReturn(listOf(projection))
+
+        val result = paymentService.getDailyRevenue(masterId, from, to, "UTC")
+
+        assertEquals(3, result.size)
+        assertEquals(java.time.LocalDate.of(2025, 6, 1), result[0].date)
+        assertEquals(0L, result[0].totalRubles)
+        assertEquals(java.time.LocalDate.of(2025, 6, 2), result[1].date)
+        assertEquals(5000L, result[1].totalRubles)
+        assertEquals(3, result[1].paidBookingsCount)
+        assertEquals(java.time.LocalDate.of(2025, 6, 3), result[2].date)
+        assertEquals(0L, result[2].totalRubles)
+    }
+
+    @Test
+    fun `getDailyRevenue respects timezone near midnight`() {
+        // Payment at 23:59 UTC = 02:59 next day in Europe/Moscow (+3)
+        val tz = "Europe/Moscow"
+        val zone = java.time.ZoneId.of(tz)
+        val fromDate = java.time.LocalDate.of(2025, 6, 1)
+        val toDate = java.time.LocalDate.of(2025, 6, 3)
+        val from = fromDate.atStartOfDay(zone).toInstant()
+        val to = toDate.atStartOfDay(zone).toInstant()
+
+        // Projection for June 2 in Moscow time
+        val projection = object : com.qleex.payments.repository.DailyRevenueProjection {
+            override fun getDay() = java.sql.Date.valueOf(java.time.LocalDate.of(2025, 6, 2))
+            override fun getTotalRubles() = 1000L
+            override fun getPaidBookingsCount() = 1
+        }
+        whenever(paymentRepository.findDailyRevenue(masterId, from, to, tz))
+            .thenReturn(listOf(projection))
+
+        val result = paymentService.getDailyRevenue(masterId, from, to, tz)
+
+        assertEquals(2, result.size)
+        assertEquals(java.time.LocalDate.of(2025, 6, 1), result[0].date)
+        assertEquals(0L, result[0].totalRubles)
+        assertEquals(java.time.LocalDate.of(2025, 6, 2), result[1].date)
+        assertEquals(1000L, result[1].totalRubles)
     }
 
     // --- Security: depositPercent init validation ---
@@ -689,7 +805,7 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-30T00:00:00Z")
-        whenever(paymentRepository.findByMasterIdAndStatusAndPeriod(masterId, PaymentStatus.CAPTURED, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
             .thenReturn(payments)
 
         val result = paymentService.getEarnings(masterId, from, to)

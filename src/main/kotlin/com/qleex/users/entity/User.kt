@@ -45,6 +45,9 @@ class User(
     @Column(name = "last_data_export_at")
     var lastDataExportAt: Instant? = null,
 
+    @Column(name = "last_earnings_export_at")
+    var lastEarningsExportAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
