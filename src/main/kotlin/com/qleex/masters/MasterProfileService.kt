@@ -70,20 +70,22 @@ class MasterProfileService(
         data class Redirect(val newSlug: String) : SlugLookupResult()
     }
 
-    @Cacheable("masters-list", key = "(#q ?: '') + ':' + (#sort?.name ?: 'DEFAULT') + ':' + (#city ?: 'all') + ':' + (#salonId ?: 'none') + ':' + (#category?.name ?: 'all')")
+    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none')")
     fun listMasters(
-        city: String? = null,
-        salonId: UUID? = null,
-        q: String? = null,
-        sort: MasterSort = MasterSort.DEFAULT,
-        category: ServiceCategory? = null,
+        filters: MasterCatalogFilters,
     ): List<MasterProfileSummaryDto> {
         val projections = masterProfileRepository.searchMasters(
-            query = q?.trim()?.takeIf { it.isNotBlank() },
-            city = city,
-            salonId = salonId,
-            sort = sort.name,
-            category = category?.name,
+            query = filters.q,
+            city = filters.city,
+            salonId = filters.salonId,
+            sort = filters.sort.name,
+            category = filters.category?.name,
+            priceMinKopecks = filters.priceMinKopecks,
+            priceMaxKopecks = filters.priceMaxKopecks,
+            minRating = filters.minRating,
+            availableToday = filters.availableToday,
+            today = filters.today,
+            todayDow = filters.todayDow,
         )
 
         val masterIds = projections.map { it.getId() }

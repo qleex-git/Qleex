@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.LocalDate
 import java.util.UUID
 
 interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
@@ -99,6 +100,30 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                     AND ms2.category = CAST(:category AS TEXT)
               )
           )
+          AND (
+              :priceMinKopecks IS NULL AND :priceMaxKopecks IS NULL
+              OR EXISTS (
+                  SELECT 1 FROM master_services ms_price
+                  WHERE ms_price.master_id = mp.id AND ms_price.is_active = true
+                    AND (:priceMinKopecks IS NULL OR ms_price.price_kopecks >= :priceMinKopecks)
+                    AND (:priceMaxKopecks IS NULL OR ms_price.price_kopecks <= :priceMaxKopecks)
+              )
+          )
+          AND (:minRating IS NULL OR COALESCE(r.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
+          AND (:availableToday = false OR (
+              (mp.vacation_start IS NULL OR mp.vacation_end IS NULL
+               OR CAST(:today AS DATE) < mp.vacation_start OR CAST(:today AS DATE) > mp.vacation_end)
+              AND NOT EXISTS (
+                  SELECT 1 FROM master_schedule_exceptions mse
+                  WHERE mse.master_id = mp.id AND mse.exception_date = CAST(:today AS DATE) AND mse.type = 'DAY_OFF'
+              )
+              AND (
+                  EXISTS (SELECT 1 FROM master_schedules ms_sched
+                          WHERE ms_sched.master_id = mp.id AND ms_sched.day_of_week = CAST(:todayDow AS TEXT))
+                  OR EXISTS (SELECT 1 FROM master_schedule_exceptions mse2
+                             WHERE mse2.master_id = mp.id AND mse2.exception_date = CAST(:today AS DATE) AND mse2.type = 'CUSTOM_HOURS')
+              )
+          ))
         ORDER BY
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
@@ -115,5 +140,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("salonId") salonId: UUID?,
         @Param("sort") sort: String,
         @Param("category") category: String? = null,
+        @Param("priceMinKopecks") priceMinKopecks: Int? = null,
+        @Param("priceMaxKopecks") priceMaxKopecks: Int? = null,
+        @Param("minRating") minRating: Double? = null,
+        @Param("availableToday") availableToday: Boolean = false,
+        @Param("today") today: LocalDate? = null,
+        @Param("todayDow") todayDow: String? = null,
     ): List<MasterSearchProjection>
 }

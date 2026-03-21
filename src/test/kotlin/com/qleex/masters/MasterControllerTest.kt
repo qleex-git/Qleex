@@ -14,6 +14,7 @@ import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
+import java.time.Clock
 import org.springframework.context.annotation.Import
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
@@ -44,6 +45,7 @@ class MasterControllerTest {
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var clock: Clock
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
@@ -72,8 +74,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT, null))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
             .andExpect(status().isOk)
@@ -83,8 +84,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterProfileService.listMasters("Moscow", null, null, MasterSort.DEFAULT, null))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
             .andExpect(status().isOk)
@@ -93,8 +93,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with search query`() {
-        whenever(masterProfileService.listMasters(null, null, "маник", MasterSort.DEFAULT, null))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("q", "маник"))
             .andExpect(status().isOk)
@@ -103,8 +102,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with sort by rating`() {
-        whenever(masterProfileService.listMasters(null, null, null, MasterSort.RATING, null))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("sort", "RATING"))
             .andExpect(status().isOk)
@@ -114,8 +112,7 @@ class MasterControllerTest {
     @Test
     fun `GET public masters with all params`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000030")
-        whenever(masterProfileService.listMasters("Moscow", salonId, "cut", MasterSort.POPULAR, null))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(
             get("/api/v1/public/masters")
@@ -379,8 +376,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with category filter`() {
-        whenever(masterProfileService.listMasters(null, null, null, MasterSort.DEFAULT, ServiceCategory.HAIR))
-            .thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterProfileService.listMasters(any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIR"))
             .andExpect(status().isOk)

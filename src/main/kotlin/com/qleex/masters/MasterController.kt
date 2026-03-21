@@ -9,6 +9,7 @@ import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.*
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
+import java.time.Clock
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.subscriptions.SubscriptionService
@@ -33,6 +34,7 @@ class MasterController(
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
     private val favoriteService: FavoriteService,
+    private val clock: Clock,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
 
@@ -43,8 +45,18 @@ class MasterController(
         @RequestParam(required = false) q: String?,
         @RequestParam(required = false, defaultValue = "DEFAULT") sort: MasterSort,
         @RequestParam(required = false) category: ServiceCategory?,
-    ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(city, salonId, q, sort, category)))
+        @RequestParam(required = false) priceMin: Int?,
+        @RequestParam(required = false) priceMax: Int?,
+        @RequestParam(required = false) minRating: Double?,
+        @RequestParam(required = false) availableToday: Boolean?,
+    ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> {
+        val filters = MasterCatalogFilters.from(
+            city = city, salonId = salonId, q = q, sort = sort, category = category,
+            priceMin = priceMin, priceMax = priceMax, minRating = minRating,
+            availableToday = availableToday, clock = clock,
+        )
+        return ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(filters)))
+    }
 
     @GetMapping("/api/v1/public/masters/{masterId}")
     fun getMaster(

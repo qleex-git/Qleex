@@ -42,6 +42,7 @@ import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.*
@@ -72,6 +73,22 @@ class MasterProfileServiceTest {
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
     private val photoId = UUID.fromString("00000000-0000-0000-0000-000000000030")
+
+    private fun filters(
+        city: String? = null,
+        salonId: UUID? = null,
+        q: String? = null,
+        sort: MasterSort = MasterSort.DEFAULT,
+        category: ServiceCategory? = null,
+        priceMin: Int? = null,
+        priceMax: Int? = null,
+        minRating: Double? = null,
+        availableToday: Boolean? = null,
+    ) = MasterCatalogFilters.from(
+        city = city, salonId = salonId, q = q, sort = sort, category = category,
+        priceMin = priceMin, priceMax = priceMax, minRating = minRating,
+        availableToday = availableToday, clock = fixedClock,
+    )
 
     private fun testMasterProfile(user: com.qleex.users.entity.User = testUser(id = userId, role = Role.MASTER)): MasterProfile {
         val profile = MasterProfile(
@@ -159,10 +176,10 @@ class MasterProfileServiceTest {
     fun `listMasters returns results from search query`() {
         val projection = mockProjection()
         val ms = testMasterService()
-        whenever(masterProfileRepository.searchMasters(null, null, null, "DEFAULT", null)).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(listOf(ms))
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertEquals(1, result.size)
         assertEquals("Test Master", result[0].displayName)
@@ -172,39 +189,39 @@ class MasterProfileServiceTest {
 
     @Test
     fun `listMasters passes query param to repository`() {
-        whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters(null, null, "маник", MasterSort.DEFAULT)
+        service.listMasters(filters(q = "маник"))
 
-        verify(masterProfileRepository).searchMasters("маник", null, null, "DEFAULT", null)
+        verify(masterProfileRepository).searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
     fun `listMasters passes city and salonId to repository`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
-        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters("Moscow", salonId, null, MasterSort.DEFAULT)
+        service.listMasters(filters(city = "Moscow", salonId = salonId))
 
-        verify(masterProfileRepository).searchMasters(null, "Moscow", salonId, "DEFAULT", null)
+        verify(masterProfileRepository).searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
     fun `listMasters passes sort param to repository`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters(null, null, null, MasterSort.RATING)
+        service.listMasters(filters(sort = MasterSort.RATING))
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "RATING", null)
+        verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
     fun `listMasters trims blank query to null`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters(null, null, "  ", MasterSort.DEFAULT)
+        service.listMasters(filters(q = "  "))
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", null)
+        verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
@@ -213,10 +230,10 @@ class MasterProfileServiceTest {
         val p1 = mockProjection(id = masterId, displayName = "Master 1")
         val p2 = mockProjection(id = id2, displayName = "Master 2")
         val ms1 = testMasterService()
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(p1, p2))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(p1, p2))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId, id2))).thenReturn(listOf(ms1))
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertEquals(2, result.size)
         assertEquals(1, result[0].services.size)
@@ -227,10 +244,10 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns isFeatured from projection`() {
         val projection = mockProjection(isFeatured = true)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertTrue(result[0].isFeatured)
     }
@@ -238,10 +255,10 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns isPremium from projection`() {
         val projection = mockProjection(isPremium = true)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertTrue(result[0].isPremium)
     }
@@ -249,10 +266,10 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns avgRating null when zero`() {
         val projection = mockProjection(avgRating = 0.0)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertNull(result[0].averageRating)
     }
@@ -260,19 +277,19 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters returns avgRating when non-zero`() {
         val projection = mockProjection(avgRating = 4.5)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(listOf(projection))
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertEquals(4.5, result[0].averageRating)
     }
 
     @Test
     fun `listMasters returns empty list when no results`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        val result = service.listMasters(null, null, null, MasterSort.DEFAULT)
+        val result = service.listMasters(filters())
 
         assertTrue(result.isEmpty())
     }
@@ -1115,20 +1132,20 @@ class MasterProfileServiceTest {
 
     @Test
     fun `listMasters passes category to repository`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"))).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters(category = ServiceCategory.HAIR)
+        service.listMasters(filters(category = ServiceCategory.HAIR))
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", "HAIR")
+        verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
     fun `listMasters with null category passes null`() {
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters()
+        service.listMasters(filters())
 
-        verify(masterProfileRepository).searchMasters(null, null, null, "DEFAULT", null)
+        verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull())
     }
 
     @Test
@@ -1151,5 +1168,127 @@ class MasterProfileServiceTest {
         val dto = MasterServiceDto.from(ms)
 
         assertNull(dto.category)
+    }
+
+    // --- MasterCatalogFilters validation ---
+
+    @Test
+    fun `filters priceMin negative throws BusinessRuleException`() {
+        assertThrows(BusinessRuleException::class.java) {
+            filters(priceMin = -1)
+        }
+    }
+
+    @Test
+    fun `filters priceMax negative throws BusinessRuleException`() {
+        assertThrows(BusinessRuleException::class.java) {
+            filters(priceMax = -1)
+        }
+    }
+
+    @Test
+    fun `filters priceMin greater than priceMax throws BusinessRuleException`() {
+        assertThrows(BusinessRuleException::class.java) {
+            filters(priceMin = 5000, priceMax = 1000)
+        }
+    }
+
+    @Test
+    fun `filters minRating greater than 5 throws BusinessRuleException`() {
+        assertThrows(BusinessRuleException::class.java) {
+            filters(minRating = 5.1)
+        }
+    }
+
+    @Test
+    fun `filters minRating negative throws BusinessRuleException`() {
+        assertThrows(BusinessRuleException::class.java) {
+            filters(minRating = -0.1)
+        }
+    }
+
+    @Test
+    fun `filters converts priceMin and priceMax to kopecks`() {
+        val f = filters(priceMin = 1000, priceMax = 3000)
+        assertEquals(100000, f.priceMinKopecks)
+        assertEquals(300000, f.priceMaxKopecks)
+    }
+
+    @Test
+    fun `filters availableToday sets today and todayDow`() {
+        val f = filters(availableToday = true)
+        // fixedClock = 2026-03-09T12:00:00Z = Monday
+        assertEquals(LocalDate.of(2026, 3, 9), f.today)
+        assertEquals("MONDAY", f.todayDow)
+        assertTrue(f.availableToday)
+    }
+
+    @Test
+    fun `filters availableToday false leaves today null`() {
+        val f = filters(availableToday = false)
+        assertNull(f.today)
+        assertNull(f.todayDow)
+        assertFalse(f.availableToday)
+    }
+
+    @Test
+    fun `listMasters passes priceMinKopecks to repository`() {
+        whenever(masterProfileRepository.searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            eq(100000), isNull(), isNull(), eq(false), isNull(), isNull(),
+        )).thenReturn(emptyList())
+
+        service.listMasters(filters(priceMin = 1000))
+
+        verify(masterProfileRepository).searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            eq(100000), isNull(), isNull(), eq(false), isNull(), isNull(),
+        )
+    }
+
+    @Test
+    fun `listMasters passes priceRange to repository`() {
+        whenever(masterProfileRepository.searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            eq(100000), eq(300000), isNull(), eq(false), isNull(), isNull(),
+        )).thenReturn(emptyList())
+
+        service.listMasters(filters(priceMin = 1000, priceMax = 3000))
+
+        verify(masterProfileRepository).searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            eq(100000), eq(300000), isNull(), eq(false), isNull(), isNull(),
+        )
+    }
+
+    @Test
+    fun `listMasters passes minRating to repository`() {
+        whenever(masterProfileRepository.searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            isNull(), isNull(), eq(4.0), eq(false), isNull(), isNull(),
+        )).thenReturn(emptyList())
+
+        service.listMasters(filters(minRating = 4.0))
+
+        verify(masterProfileRepository).searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            isNull(), isNull(), eq(4.0), eq(false), isNull(), isNull(),
+        )
+    }
+
+    @Test
+    fun `listMasters passes availableToday params to repository`() {
+        val today = LocalDate.of(2026, 3, 9)
+        whenever(masterProfileRepository.searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            isNull(), isNull(), isNull(), eq(true), eq(today), eq("MONDAY"),
+        )).thenReturn(emptyList())
+
+        service.listMasters(filters(availableToday = true))
+
+        verify(masterProfileRepository).searchMasters(
+            isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
+            isNull(), isNull(), isNull(), eq(true), eq(today), eq("MONDAY"),
+        )
     }
 }
