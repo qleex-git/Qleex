@@ -54,7 +54,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.slug,
             mp.vacation_start AS "vacationStart",
             mp.vacation_end AS "vacationEnd",
-            mp.favorites_count AS "favoritesCount"
+            mp.favorites_count AS "favoritesCount",
+            mp.timezone AS "timezone",
+            mp.buffer_minutes AS "bufferMinutes"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         LEFT JOIN LATERAL (

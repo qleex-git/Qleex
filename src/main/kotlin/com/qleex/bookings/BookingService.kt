@@ -80,6 +80,7 @@ class BookingService(
     private val clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository,
     private val clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val slotEngine: SlotEngine,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -101,7 +102,6 @@ class BookingService(
         const val NO_SHOW_WINDOW_DAYS = 365L
         const val RETURNING_CLIENT_THRESHOLD = 1
         const val TRUSTED_REGULAR_THRESHOLD = 3
-        const val SLOT_STEP_MINUTES = 15L
         const val MAX_RESCHEDULES = 2
     }
 
@@ -929,9 +929,6 @@ class BookingService(
 
         val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!)
 
-        val availability = resolveDayAvailabilityForMaster(master, date)
-        if (!availability.available) return emptyList()
-
         val zone = resolveZone(master.timezone)
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
@@ -939,38 +936,23 @@ class BookingService(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
         )
 
-        val durationSeconds = bundle.totalDurationSeconds
-        val stepSeconds = SLOT_STEP_MINUTES * 60
-        val bufferSeconds = master.bufferMinutes * 60L
-        val slots = mutableListOf<SlotDto>()
-
-        for (window in availability.windows) {
-            var candidateStart = date.atTime(window.start).atZone(zone).toInstant()
-            val blockEnd = date.atTime(window.end).atZone(zone).toInstant()
-
-            while (!candidateStart.plusSeconds(durationSeconds).isAfter(blockEnd)) {
-                val candidateEnd = candidateStart.plusSeconds(durationSeconds)
-                val overlaps = existingBookings.any { b ->
-                    b.startsAt < candidateEnd && b.endsAt.plusSeconds(bufferSeconds) > candidateStart
-                }
-                if (!overlaps) {
-                    slots.add(SlotDto(candidateStart, candidateEnd))
-                }
-                candidateStart = candidateStart.plusSeconds(stepSeconds)
-            }
-        }
-
-        return slots
-    }
-
-    private fun resolveDayAvailabilityForMaster(
-        master: com.qleex.masters.entity.MasterProfile,
-        date: LocalDate,
-    ): DayAvailability {
-        val customDayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
-        val weeklySchedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(master.id!!, customDayOfWeek)
+        val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
         val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
-        return resolveDayAvailability(master, date, weeklySchedules, exception)
+
+        val ctx = SlotEngine.SlotSearchContext(
+            zone = zone,
+            now = Instant.now(clock),
+            durationSeconds = bundle.totalDurationSeconds,
+            bufferSeconds = master.bufferMinutes * 60L,
+            vacationStart = master.vacationStart,
+            vacationEnd = master.vacationEnd,
+            schedulesByDow = schedules.groupBy { it.dayOfWeek }
+                .mapValues { (_, v) -> v.map { com.qleex.masters.TimeWindow(it.startTime, it.endTime) } },
+            exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
+            bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
+        )
+
+        return slotEngine.findSlotsForDay(ctx, date)
     }
 
     private fun buildDto(
@@ -1106,7 +1088,10 @@ class BookingService(
         val slotTime = startsAt.atZone(zone).toLocalTime()
         val slotEndTime = endsAt.atZone(zone).toLocalTime()
 
-        val availability = resolveDayAvailabilityForMaster(master, date)
+        val customDayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
+        val weeklySchedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(master.id!!, customDayOfWeek)
+        val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
+        val availability = resolveDayAvailability(master, date, weeklySchedules, exception)
 
         if (!availability.available) {
             val message = when (availability.closedReason) {

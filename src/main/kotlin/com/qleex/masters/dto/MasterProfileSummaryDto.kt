@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterSearchProjection
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -24,6 +25,8 @@ data class MasterProfileSummaryDto(
     val badges: List<String>,
     val onVacation: Boolean = false,
     val favoritesCount: Int = 0,
+    val nextSlotAt: Instant? = null,
+    val timezone: String? = null,
 ) {
     companion object {
         fun from(
@@ -35,6 +38,7 @@ data class MasterProfileSummaryDto(
             hasVerifiedPhone: Boolean = false,
             onVacation: Boolean = false,
             favoritesCount: Int = 0,
+            nextSlotAt: Instant? = null,
         ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
@@ -52,12 +56,15 @@ data class MasterProfileSummaryDto(
             badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount),
             onVacation = onVacation,
             favoritesCount = favoritesCount,
+            nextSlotAt = nextSlotAt,
+            timezone = profile.timezone,
         )
 
         fun from(
             projection: MasterSearchProjection,
             services: List<MasterServiceDto>,
             today: LocalDate,
+            nextSlotAt: Instant? = null,
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
@@ -82,6 +89,8 @@ data class MasterProfileSummaryDto(
                 badges = MasterBadgeService.buildBadges(avgRating, reviewCount, favoritesCount = favCount),
                 onVacation = vacationNow,
                 favoritesCount = favCount,
+                nextSlotAt = nextSlotAt,
+                timezone = projection.getTimezone(),
             )
         }
     }

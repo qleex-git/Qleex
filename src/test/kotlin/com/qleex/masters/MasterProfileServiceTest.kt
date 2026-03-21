@@ -65,6 +65,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+    @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
 
     private lateinit var service: MasterProfileService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
@@ -145,6 +146,9 @@ class MasterProfileServiceTest {
         on { getSlug() } doReturn null
         on { getVacationStart() } doReturn null
         on { getVacationEnd() } doReturn null
+        on { getFavoritesCount() } doReturn 0
+        on { getTimezone() } doReturn "UTC"
+        on { getBufferMinutes() } doReturn 0
     }
 
     @BeforeEach
@@ -166,6 +170,7 @@ class MasterProfileServiceTest {
             bookingRepository,
             recurringBookingService,
             userAuthIdentityRepository,
+            nextSlotService,
             fixedClock,
         )
     }

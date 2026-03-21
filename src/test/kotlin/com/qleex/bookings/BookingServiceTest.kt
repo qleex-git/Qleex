@@ -75,6 +75,7 @@ class BookingServiceTest {
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -131,6 +132,7 @@ class BookingServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        slotEngine = SlotEngine(fixedClock)
         bookingService = BookingService(
             bookingRepository,
             masterProfileRepository,
@@ -150,6 +152,7 @@ class BookingServiceTest {
             clientTagAssignmentRepository,
             clientCrmAssembler,
             paymentFlowProperties = PaymentFlowProperties(),
+            slotEngine,
             meterRegistry,
             fixedClock,
         )
@@ -554,8 +557,9 @@ class BookingServiceTest {
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
@@ -578,8 +582,9 @@ class BookingServiceTest {
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         // Existing booking 11:00-12:00
         val existingBooking = Booking(
             client = clientUser, master = master, service = ms,
@@ -606,7 +611,13 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 1) // Sunday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.SUNDAY)).thenReturn(emptyList())
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        )
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
 
         val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
 
@@ -805,8 +816,9 @@ class BookingServiceTest {
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
@@ -831,8 +843,9 @@ class BookingServiceTest {
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
@@ -923,8 +936,9 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        )
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -957,8 +971,9 @@ class BookingServiceTest {
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(20, 0), endTime = LocalTime.of(23, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 

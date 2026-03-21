@@ -1,6 +1,7 @@
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
+import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.RecurringBookingService
@@ -59,6 +60,7 @@ class MasterProfileService(
     private val bookingRepository: BookingRepository,
     private val recurringBookingService: RecurringBookingService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val nextSlotService: NextSlotService,
     private val clock: Clock,
 ) {
     companion object {
@@ -89,18 +91,34 @@ class MasterProfileService(
         )
 
         val masterIds = projections.map { it.getId() }
-        val servicesByMaster = if (masterIds.isNotEmpty()) {
+        val serviceEntitiesByMaster = if (masterIds.isNotEmpty()) {
             masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
                 .groupBy { it.master.id!! }
-                .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+        } else emptyMap()
+
+        val serviceDtosByMaster = serviceEntitiesByMaster
+            .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+
+        // Batch next-slot enrichment
+        val nextSlots = if (masterIds.isNotEmpty()) {
+            nextSlotService.findNextSlotBatch(
+                masterIds = masterIds,
+                servicesByMaster = serviceEntitiesByMaster,
+                timezones = projections.associate { it.getId() to it.getTimezone() },
+                vacations = projections.associate {
+                    it.getId() to (it.getVacationStart() to it.getVacationEnd())
+                },
+                buffers = projections.associate { it.getId() to it.getBufferMinutes() },
+            )
         } else emptyMap()
 
         val today = LocalDate.now(clock)
         return projections.map { projection ->
             MasterProfileSummaryDto.from(
                 projection,
-                servicesByMaster[projection.getId()] ?: emptyList(),
+                serviceDtosByMaster[projection.getId()] ?: emptyList(),
                 today,
+                nextSlotAt = nextSlots[projection.getId()],
             )
         }
     }

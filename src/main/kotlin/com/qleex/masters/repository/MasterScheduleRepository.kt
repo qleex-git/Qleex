@@ -10,4 +10,5 @@ interface MasterScheduleRepository : JpaRepository<MasterSchedule, UUID> {
     fun deleteAllByMasterId(masterId: UUID)
     fun findAllByMasterIdAndDayOfWeek(masterId: UUID, dayOfWeek: DayOfWeek): List<MasterSchedule>
     fun existsByMasterId(masterId: UUID): Boolean
+    fun findAllByMasterIdIn(masterIds: Collection<UUID>): List<MasterSchedule>
 }

@@ -19,4 +19,6 @@ interface MasterSearchProjection {
     fun getVacationStart(): java.time.LocalDate?
     fun getVacationEnd(): java.time.LocalDate?
     fun getFavoritesCount(): Int
+    fun getTimezone(): String
+    fun getBufferMinutes(): Int
 }

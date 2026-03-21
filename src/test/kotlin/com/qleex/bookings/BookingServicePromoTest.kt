@@ -63,6 +63,7 @@ class BookingServicePromoTest {
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -140,7 +141,7 @@ class BookingServicePromoTest {
             serviceBundleResolver, bookingServiceItemRepository,
             clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            meterRegistry, fixedClock,
+            slotEngine, meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)

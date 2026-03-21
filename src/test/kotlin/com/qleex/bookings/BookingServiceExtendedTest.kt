@@ -59,6 +59,7 @@ class BookingServiceExtendedTest {
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -117,6 +118,7 @@ class BookingServiceExtendedTest {
             clientTagAssignmentRepository,
             clientCrmAssembler,
             paymentFlowProperties = PaymentFlowProperties(),
+            slotEngine,
             meterRegistry,
             fixedClock,
         )

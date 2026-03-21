@@ -15,4 +15,9 @@ interface MasterScheduleExceptionRepository : JpaRepository<MasterScheduleExcept
     ): List<MasterScheduleException>
     fun countByMasterId(masterId: UUID): Long
     fun deleteByMasterIdAndId(masterId: UUID, id: UUID): Long
+    fun findAllByMasterIdInAndExceptionDateBetween(
+        masterIds: Collection<UUID>,
+        from: LocalDate,
+        to: LocalDate,
+    ): List<MasterScheduleException>
 }

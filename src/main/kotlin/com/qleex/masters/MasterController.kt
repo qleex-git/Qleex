@@ -1,6 +1,7 @@
 package com.qleex.masters
 
 import com.qleex.bookings.BookingService
+import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
@@ -31,6 +32,7 @@ import java.util.UUID
 class MasterController(
     private val masterProfileService: MasterProfileService,
     private val bookingService: BookingService,
+    private val nextSlotService: NextSlotService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
     private val favoriteService: FavoriteService,
@@ -98,6 +100,13 @@ class MasterController(
         @RequestParam to: LocalDate,
     ): ResponseEntity<ApiResponse<List<DayAvailabilityDto>>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getPublicAvailability(masterId, from, to)))
+
+    @GetMapping("/api/v1/public/masters/{masterId}/next-slot")
+    fun getNextSlot(
+        @PathVariable masterId: UUID,
+        @RequestParam(required = false) serviceId: UUID?,
+    ): ResponseEntity<ApiResponse<SlotDto?>> =
+        ResponseEntity.ok(ApiResponse.success(nextSlotService.findNextSlot(masterId, serviceId)))
 
     // ── Master self-management ────────────────────────────────────────────────
 

@@ -64,6 +64,7 @@ class BookingServiceMultiServiceTest {
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -109,6 +110,7 @@ class BookingServiceMultiServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        slotEngine = SlotEngine(fixedClock)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             masterScheduleRepository, masterScheduleExceptionRepository,
@@ -116,7 +118,7 @@ class BookingServiceMultiServiceTest {
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
             clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotEngine, meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
@@ -264,8 +266,9 @@ class BookingServiceMultiServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1)), eq(masterId))).thenReturn(bundle)
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
@@ -283,8 +286,9 @@ class BookingServiceMultiServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
         whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1, serviceId2)), eq(masterId))).thenReturn(bundle)
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
+        whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 

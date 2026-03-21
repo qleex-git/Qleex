@@ -243,4 +243,17 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
 
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.master.id IN :masterIds
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND b.status <> 'CANCELLED'
+    """)
+    fun findNonCancelledForMastersInRange(
+        @Param("masterIds") masterIds: Collection<UUID>,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+    ): List<Booking>
 }

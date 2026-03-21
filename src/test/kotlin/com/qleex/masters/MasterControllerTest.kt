@@ -39,6 +39,7 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
     @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
     @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
     @MockitoBean lateinit var favoriteService: com.qleex.favorites.FavoriteService
