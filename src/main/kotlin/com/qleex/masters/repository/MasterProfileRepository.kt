@@ -56,7 +56,10 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.vacation_end AS "vacationEnd",
             mp.favorites_count AS "favoritesCount",
             mp.timezone AS "timezone",
-            mp.buffer_minutes AS "bufferMinutes"
+            mp.buffer_minutes AS "bufferMinutes",
+            CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
+              ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
+            ELSE NULL END AS "distanceMeters"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         LEFT JOIN LATERAL (
@@ -111,6 +114,14 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                     AND (:priceMaxKopecks IS NULL OR ms_price.price_kopecks <= :priceMaxKopecks)
               )
           )
+          AND (CAST(:lat AS DOUBLE PRECISION) IS NULL OR (
+              mp.location IS NOT NULL
+              AND ST_DWithin(
+                mp.location,
+                ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography,
+                CAST(:radiusMeters AS INTEGER)
+              )
+          ))
           AND (:minRating IS NULL OR COALESCE(r.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
           AND (:availableToday = false OR (
               (mp.vacation_start IS NULL OR mp.vacation_end IS NULL
@@ -127,6 +138,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               )
           ))
         ORDER BY
+            CASE WHEN :sort = 'DISTANCE' AND CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
+              ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
+            ELSE 2147483647 END ASC,
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
@@ -148,5 +162,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("availableToday") availableToday: Boolean = false,
         @Param("today") today: LocalDate? = null,
         @Param("todayDow") todayDow: String? = null,
+        @Param("lat") lat: Double? = null,
+        @Param("lng") lng: Double? = null,
+        @Param("radiusMeters") radiusMeters: Int? = null,
     ): List<MasterSearchProjection>
 }

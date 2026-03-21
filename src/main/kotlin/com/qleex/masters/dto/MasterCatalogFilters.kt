@@ -19,6 +19,9 @@ data class MasterCatalogFilters(
     val availableToday: Boolean = false,
     val today: LocalDate? = null,
     val todayDow: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radiusKm: Int? = null,
 ) {
     companion object {
         fun from(
@@ -32,6 +35,9 @@ data class MasterCatalogFilters(
             minRating: Double?,
             availableToday: Boolean?,
             clock: Clock,
+            latitude: Double? = null,
+            longitude: Double? = null,
+            radiusKm: Int? = null,
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -42,6 +48,19 @@ data class MasterCatalogFilters(
             if (minRating != null && (minRating < 0 || minRating > 5))
                 throw BusinessRuleException("minRating must be between 0 and 5")
 
+            // Geo validation
+            if ((latitude == null) != (longitude == null))
+                throw BusinessRuleException("latitude and longitude must be both set or both null")
+            if (latitude != null && (latitude < -90.0 || latitude > 90.0))
+                throw BusinessRuleException("latitude must be between -90 and 90")
+            if (longitude != null && (longitude < -180.0 || longitude > 180.0))
+                throw BusinessRuleException("longitude must be between -180 and 180")
+            if (radiusKm != null && (radiusKm < 1 || radiusKm > 100))
+                throw BusinessRuleException("radiusKm must be between 1 and 100")
+
+            // DISTANCE sort without coordinates → fallback to DEFAULT
+            val effectiveSort = if (sort == MasterSort.DISTANCE && latitude == null) MasterSort.DEFAULT else sort
+
             val isAvailableToday = availableToday == true
             val today = if (isAvailableToday) LocalDate.now(clock) else null
             val todayDow = today?.dayOfWeek?.name
@@ -50,7 +69,7 @@ data class MasterCatalogFilters(
                 city = city,
                 salonId = salonId,
                 q = q?.trim()?.takeIf { it.isNotBlank() },
-                sort = sort,
+                sort = effectiveSort,
                 category = category,
                 priceMinKopecks = priceMin?.times(100),
                 priceMaxKopecks = priceMax?.times(100),
@@ -58,6 +77,9 @@ data class MasterCatalogFilters(
                 availableToday = isAvailableToday,
                 today = today,
                 todayDow = todayDow,
+                latitude = latitude,
+                longitude = longitude,
+                radiusKm = radiusKm,
             )
         }
     }

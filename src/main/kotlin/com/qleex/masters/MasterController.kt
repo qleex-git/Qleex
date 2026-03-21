@@ -54,11 +54,15 @@ class MasterController(
         @RequestParam(required = false) priceMax: Int?,
         @RequestParam(required = false) minRating: Double?,
         @RequestParam(required = false) availableToday: Boolean?,
+        @RequestParam(required = false) latitude: Double?,
+        @RequestParam(required = false) longitude: Double?,
+        @RequestParam(required = false) radiusKm: Int?,
     ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> {
         val filters = MasterCatalogFilters.from(
             city = city, salonId = salonId, q = q, sort = sort, category = category,
             priceMin = priceMin, priceMax = priceMax, minRating = minRating,
             availableToday = availableToday, clock = clock,
+            latitude = latitude, longitude = longitude, radiusKm = radiusKm,
         )
         return ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(filters)))
     }

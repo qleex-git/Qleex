@@ -1,6 +1,7 @@
 package com.qleex.masters.dto
 
 import com.qleex.common.validation.ValidPublicUrl
+import com.qleex.masters.enums.GeoSource
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -14,4 +15,8 @@ data class UpsertMasterProfileDto(
     @field:Min(0) @field:Max(168) val cancellationWindowHours: Int? = null,
     @field:Size(max = 50) val timezone: String? = null,
     @field:Min(0) @field:Max(120) val bufferMinutes: Int? = null,
+    @field:Size(max = 500) val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val geoSource: GeoSource? = null,
 )

@@ -21,4 +21,5 @@ interface MasterSearchProjection {
     fun getFavoritesCount(): Int
     fun getTimezone(): String
     fun getBufferMinutes(): Int
+    fun getDistanceMeters(): Double?
 }

@@ -5,4 +5,5 @@ enum class MasterSort {
     RATING,
     POPULAR,
     NEWEST,
+    DISTANCE,
 }

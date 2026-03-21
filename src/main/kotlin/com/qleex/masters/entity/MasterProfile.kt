@@ -3,6 +3,7 @@ package com.qleex.masters.entity
 import com.qleex.salons.entity.Salon
 import com.qleex.users.entity.User
 import jakarta.persistence.*
+import com.qleex.masters.enums.GeoSource
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -60,6 +61,22 @@ class MasterProfile(
 
     @Column(name = "vacation_end")
     var vacationEnd: LocalDate? = null,
+
+    @Column(name = "address")
+    var address: String? = null,
+
+    @Column(name = "latitude")
+    var latitude: Double? = null,
+
+    @Column(name = "longitude")
+    var longitude: Double? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "geo_source")
+    var geoSource: GeoSource? = null,
+
+    @Column(name = "geo_updated_at")
+    var geoUpdatedAt: Instant? = null,
 
     @Column(name = "favorites_count", nullable = false)
     var favoritesCount: Int = 0,

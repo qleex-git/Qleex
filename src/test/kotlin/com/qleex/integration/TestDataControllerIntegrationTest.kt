@@ -35,7 +35,7 @@ class TestDataControllerIntegrationTest {
 
     companion object {
         @JvmStatic
-        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:18")
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgis/postgis:18-3.5")
             .withDatabaseName("qleex_test")
             .withUsername("qleex")
             .withPassword("qleex")

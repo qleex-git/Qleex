@@ -14,6 +14,7 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.dto.*
 import com.qleex.masters.entity.MasterScheduleException
 import com.qleex.masters.enums.ClosedReason
+import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.enums.ServiceCategory
@@ -72,10 +73,11 @@ class MasterProfileService(
         data class Redirect(val newSlug: String) : SlugLookupResult()
     }
 
-    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none')")
+    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
     ): List<MasterProfileSummaryDto> {
+        val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
         val projections = masterProfileRepository.searchMasters(
             query = filters.q,
             city = filters.city,
@@ -88,6 +90,9 @@ class MasterProfileService(
             availableToday = filters.availableToday,
             today = filters.today,
             todayDow = filters.todayDow,
+            lat = filters.latitude,
+            lng = filters.longitude,
+            radiusMeters = radiusMeters,
         )
 
         val masterIds = projections.map { it.getId() }
@@ -119,6 +124,7 @@ class MasterProfileService(
                 serviceDtosByMaster[projection.getId()] ?: emptyList(),
                 today,
                 nextSlotAt = nextSlots[projection.getId()],
+                distanceKm = MasterProfileSummaryDto.metersToKm(projection.getDistanceMeters()),
             )
         }
     }
@@ -147,6 +153,7 @@ class MasterProfileService(
         if (masterProfileRepository.findByUserId(user.id!!) != null) {
             throw BusinessRuleException("Master profile already exists")
         }
+        validateGeoFields(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val profile = masterProfileRepository.save(
             MasterProfile(
@@ -158,6 +165,11 @@ class MasterProfileService(
                 cancellationWindowHours = dto.cancellationWindowHours ?: 24,
                 timezone = dto.timezone ?: "Europe/Moscow",
                 slug = slug,
+                address = dto.address,
+                latitude = dto.latitude,
+                longitude = dto.longitude,
+                geoSource = if (dto.latitude != null) (dto.geoSource ?: GeoSource.MANUAL) else null,
+                geoUpdatedAt = if (dto.latitude != null) Instant.now() else null,
             )
         )
         updateCompleteness(profile)
@@ -167,6 +179,7 @@ class MasterProfileService(
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
+        validateGeoFields(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
         profile.displayName = dto.displayName
@@ -176,6 +189,7 @@ class MasterProfileService(
         profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
         profile.timezone = dto.timezone ?: profile.timezone
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
+        applyGeoFields(profile, dto)
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
         updateCompleteness(profile)
@@ -578,6 +592,35 @@ class MasterProfileService(
         val today = LocalDate.now(clock.withZone(ZoneId.of(master.timezone)))
         return master.vacationStart != null && master.vacationEnd != null &&
             !today.isBefore(master.vacationStart) && !today.isAfter(master.vacationEnd)
+    }
+
+    private fun validateGeoFields(dto: UpsertMasterProfileDto) {
+        val hasLat = dto.latitude != null
+        val hasLng = dto.longitude != null
+        require(hasLat == hasLng) { "latitude and longitude must be both set or both null" }
+        if (dto.latitude != null) {
+            require(dto.latitude in -90.0..90.0) { "latitude must be between -90 and 90" }
+            require(dto.longitude!! in -180.0..180.0) { "longitude must be between -180 and 180" }
+        }
+    }
+
+    private fun applyGeoFields(profile: MasterProfile, dto: UpsertMasterProfileDto) {
+        profile.address = dto.address
+
+        val hasLat = dto.latitude != null
+        if (hasLat) {
+            profile.latitude = dto.latitude
+            profile.longitude = dto.longitude
+            profile.geoSource = dto.geoSource ?: GeoSource.MANUAL
+            profile.geoUpdatedAt = Instant.now()
+        } else if (dto.address == null) {
+            // Explicit clear: both address and coordinates null → clear all geo
+            profile.latitude = null
+            profile.longitude = null
+            profile.geoSource = null
+            profile.geoUpdatedAt = null
+        }
+        // If address != null but lat/lng null → address updated, coordinates preserved
     }
 
     fun getMasterProfileByUser(user: User): MasterProfile =

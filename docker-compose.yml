@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:18
+    image: postgis/postgis:18-3.5
     container_name: qleex-postgres
     environment:
       POSTGRES_DB: qleex

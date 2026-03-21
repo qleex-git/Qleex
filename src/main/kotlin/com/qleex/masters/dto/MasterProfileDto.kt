@@ -33,6 +33,9 @@ data class MasterProfileDto(
     val vacationEnd: LocalDate? = null,
     val onVacation: Boolean = false,
     val favoritesCount: Int = 0,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 ) {
     companion object {
         fun from(
@@ -74,6 +77,9 @@ data class MasterProfileDto(
             vacationEnd = profile.vacationEnd,
             onVacation = onVacation,
             favoritesCount = favoritesCount,
+            address = profile.address,
+            latitude = profile.latitude,
+            longitude = profile.longitude,
         )
     }
 }

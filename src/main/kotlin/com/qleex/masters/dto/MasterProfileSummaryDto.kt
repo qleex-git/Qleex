@@ -27,6 +27,7 @@ data class MasterProfileSummaryDto(
     val favoritesCount: Int = 0,
     val nextSlotAt: Instant? = null,
     val timezone: String? = null,
+    val distanceKm: Double? = null,
 ) {
     companion object {
         fun from(
@@ -65,6 +66,7 @@ data class MasterProfileSummaryDto(
             services: List<MasterServiceDto>,
             today: LocalDate,
             nextSlotAt: Instant? = null,
+            distanceKm: Double? = null,
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
@@ -91,7 +93,13 @@ data class MasterProfileSummaryDto(
                 favoritesCount = favCount,
                 nextSlotAt = nextSlotAt,
                 timezone = projection.getTimezone(),
+                distanceKm = distanceKm,
             )
+        }
+
+        fun metersToKm(meters: Double?): Double? {
+            if (meters == null) return null
+            return Math.round(meters / 100.0) / 10.0
         }
     }
 }
