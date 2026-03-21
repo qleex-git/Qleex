@@ -79,6 +79,8 @@ class BookingService(
     private val clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository,
     private val clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository,
     private val clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler,
+    private val chatService: com.qleex.chat.ChatService,
+    private val chatPolicy: com.qleex.chat.BookingChatPolicy,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val slotEngine: SlotEngine,
     private val meterRegistry: MeterRegistry,
@@ -387,6 +389,7 @@ class BookingService(
         val serviceItemsByBookingId = bookingServiceItemRepository
             .findAllByBookingIdInOrderBySortOrder(bookingIds)
             .groupBy { it.booking.id!! }
+        val unreadChatCounts = chatService.getUnreadCountForBookings(user.id!!, bookingIds)
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -398,6 +401,7 @@ class BookingService(
                 hasTip = booking.id in tippedIds,
                 clientDto = clientDtos[booking.client.id!!],
                 serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
+                unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
             )
         }
     }
@@ -966,6 +970,7 @@ class BookingService(
         requiresReconfirmation: Boolean = false,
         reconfirmationIntentId: UUID? = null,
         serviceItems: List<BookingServiceItem> = emptyList(),
+        unreadChatCount: Int = 0,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -1074,6 +1079,10 @@ class BookingService(
             autopayCompleted = autopayCompleted,
             requiresReconfirmation = requiresReconfirmation,
             reconfirmationIntentId = reconfirmationIntentId,
+            unreadChatCount = unreadChatCount,
+            chatAvailable = chatPolicy.isChatAvailable(booking, now),
+            chatWritable = chatPolicy.canWrite(booking.client, booking, now) || chatPolicy.canWrite(booking.master.user, booking, now),
+            chatWritableUntil = chatPolicy.chatWritableUntil(booking),
         )
     }
 

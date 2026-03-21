@@ -129,6 +129,25 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
         return instant.atZone(zone).format(DATE_TIME_FORMATTER)
     }
 
+    fun buildChatPush(data: com.qleex.chat.ChatMessageEventData): PushPayload? {
+        val webUrl = deepLinkBuilder.bookingNotificationLink(
+            if (data.senderRole == "CLIENT") RecipientRole.MASTER else RecipientRole.CLIENT,
+            data.bookingId,
+        ) + "&tab=chat"
+
+        return PushPayload(
+            title = "\uD83D\uDCAC ${data.senderName}",
+            body = data.messagePreview,
+            collapseKey = "chat-${data.bookingId}",
+            priority = PushPriority.NORMAL,
+            navigation = PushNavigation(
+                entityType = "BOOKING",
+                entityId = data.bookingId.toString(),
+                webUrl = webUrl,
+            ),
+        )
+    }
+
     companion object {
         private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd.MM HH:mm")
     }

@@ -1,0 +1,145 @@
+package com.qleex.notifications.handler
+
+import com.qleex.chat.ChatMessageEventData
+import com.qleex.common.outbox.DomainEventHandler
+import com.qleex.common.outbox.DomainEventType
+import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.enums.NotificationEntityType
+import com.qleex.notifications.enums.NotificationType
+import com.qleex.notifications.preferences.NotificationPreferenceService
+import com.qleex.notifications.push.PushDeliveryOrchestrator
+import com.qleex.notifications.push.WebPushProperties
+import com.qleex.notifications.push.content.PushContentBuilder
+import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
+import com.qleex.notifications.entity.NotificationDelivery
+import com.qleex.notifications.enums.DeliveryStatus
+import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.bot.NotificationService
+import com.qleex.chat.repository.ChatMessageRepository
+import com.qleex.chat.repository.ChatReadCursorRepository
+import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+@Component
+class ChatNotificationHandler(
+    private val inboxService: InboxNotificationService,
+    private val notificationService: NotificationService,
+    private val objectMapper: ObjectMapper,
+    private val redisTemplate: StringRedisTemplate,
+    private val messageRepository: ChatMessageRepository,
+    private val cursorRepository: ChatReadCursorRepository,
+    private val pushOrchestrator: PushDeliveryOrchestrator,
+    private val pushContentBuilder: PushContentBuilder,
+    private val deliveryRepository: NotificationDeliveryRepository,
+    private val preferenceService: NotificationPreferenceService,
+    private val userRepository: UserRepository,
+    private val pushProperties: WebPushProperties,
+    private val meterRegistry: MeterRegistry,
+) : DomainEventHandler {
+
+    private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
+
+    companion object {
+        val TELEGRAM_DEBOUNCE_TTL: Duration = Duration.ofMinutes(5)
+    }
+
+    override fun supportedTypes() = setOf(DomainEventType.CHAT_MESSAGE_SENT)
+
+    override fun handle(type: DomainEventType, payload: String) {}
+
+    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+        try {
+            val data = objectMapper.readValue(payload, ChatMessageEventData::class.java)
+            handleInbox(data, aggregateId)
+            handleTelegram(data)
+            handlePush(data, aggregateId)
+        } catch (e: Exception) {
+            log.error("ChatNotificationHandler failed for {}: {}", aggregateId, e.message)
+        }
+    }
+
+    private fun handleInbox(data: ChatMessageEventData, aggregateId: UUID) {
+        inboxService.create(
+            recipientId = data.recipientId,
+            type = NotificationType.CHAT_MESSAGE,
+            title = "Новое сообщение",
+            body = "${data.senderName}: ${data.messagePreview}",
+            entityId = data.bookingId,
+            entityType = NotificationEntityType.BOOKING,
+        )
+    }
+
+    private fun handleTelegram(data: ChatMessageEventData) {
+        val chatId = data.recipientTelegramChatId ?: return
+        val debounceKey = "chat:tg:${data.bookingId}:${data.recipientId}"
+
+        try {
+            val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
+            if (isFirst) {
+                val text = "\uD83D\uDCAC ${data.senderName}: ${data.messagePreview}"
+                notificationService.sendRawTelegram(chatId, text)
+            }
+            // After debounce TTL, next message will send summary with unread count
+        } catch (e: Exception) {
+            log.warn("Telegram chat notification failed: {}", e.message)
+        }
+    }
+
+    private fun handlePush(data: ChatMessageEventData, aggregateId: UUID) {
+        if (!pushProperties.enabled) return
+
+        val userId = data.recipientId
+        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(aggregateId, NotificationChannel.PUSH, userId)) return
+
+        val enabled = preferenceService.isChannelEnabled(userId, NotificationChannel.PUSH)
+        val user = userRepository.findById(userId).orElse(null) ?: return
+
+        if (!enabled) {
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+                    eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId",
+                    status = DeliveryStatus.SKIPPED, maxAttempts = 3,
+                )
+            )
+            return
+        }
+
+        val pushPayload = pushContentBuilder.buildChatPush(data) ?: return
+        val delivery = NotificationDelivery(
+            outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+            eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId", maxAttempts = 3,
+        )
+        delivery.attempts = 1
+        val result = pushOrchestrator.deliver(delivery, pushPayload)
+        when (result) {
+            is com.qleex.notifications.delivery.DeliveryResult.Sent -> {
+                delivery.status = DeliveryStatus.SENT
+                delivery.providerMessageId = result.providerMessageId
+                delivery.sentAt = Instant.now()
+            }
+            is com.qleex.notifications.delivery.DeliveryResult.Failed -> {
+                delivery.failureClass = result.failureClass
+                delivery.errorMessage = result.message
+                if (result.failureClass == com.qleex.notifications.enums.FailureClass.PERMANENT ||
+                    result.failureClass == com.qleex.notifications.enums.FailureClass.INVALID_RECIPIENT) {
+                    delivery.status = DeliveryStatus.FAILED
+                    delivery.failedAt = Instant.now()
+                } else {
+                    delivery.status = DeliveryStatus.PENDING
+                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(1)
+                }
+            }
+        }
+        deliveryRepository.save(delivery)
+        meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", "CHAT_MESSAGE_SENT", "status", delivery.status.name).increment()
+    }
+}

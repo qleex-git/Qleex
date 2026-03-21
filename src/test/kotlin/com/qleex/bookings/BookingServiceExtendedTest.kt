@@ -59,6 +59,8 @@ class BookingServiceExtendedTest {
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    @Mock lateinit var chatService: com.qleex.chat.ChatService
+    private val chatPolicy = com.qleex.chat.BookingChatPolicy()
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -117,6 +119,8 @@ class BookingServiceExtendedTest {
             clientNoteRepository,
             clientTagAssignmentRepository,
             clientCrmAssembler,
+            chatService,
+            chatPolicy,
             paymentFlowProperties = PaymentFlowProperties(),
             slotEngine,
             meterRegistry,
@@ -126,6 +130,7 @@ class BookingServiceExtendedTest {
             InitiateDepositResult(UUID.randomUUID(), null)
         )
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)

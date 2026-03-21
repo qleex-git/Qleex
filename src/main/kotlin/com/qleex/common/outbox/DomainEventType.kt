@@ -46,4 +46,7 @@ enum class DomainEventType(val aggregateType: String) {
     TICKET_REPLY_ADDED("TICKET"),
     TICKET_RESOLVED("TICKET"),
     TICKET_REOPENED("TICKET"),
+
+    // Chat
+    CHAT_MESSAGE_SENT("CHAT"),
 }

@@ -68,6 +68,10 @@ data class BookingDto(
     val autopayCompleted: Boolean = false,
     val requiresReconfirmation: Boolean = false,
     val reconfirmationIntentId: UUID? = null,
+    val unreadChatCount: Int = 0,
+    val chatAvailable: Boolean = false,
+    val chatWritable: Boolean = false,
+    val chatWritableUntil: Instant? = null,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -95,6 +99,10 @@ data class BookingDto(
             reconfirmationIntentId: UUID? = null,
             masterNote: String? = null,
             services: List<BookingServiceItemDto> = emptyList(),
+            unreadChatCount: Int = 0,
+            chatAvailable: Boolean = false,
+            chatWritable: Boolean = false,
+            chatWritableUntil: Instant? = null,
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -146,6 +154,10 @@ data class BookingDto(
             autopayCompleted = autopayCompleted,
             requiresReconfirmation = requiresReconfirmation,
             reconfirmationIntentId = reconfirmationIntentId,
+            unreadChatCount = unreadChatCount,
+            chatAvailable = chatAvailable,
+            chatWritable = chatWritable,
+            chatWritableUntil = chatWritableUntil,
         )
     }
 }

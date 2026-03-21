@@ -301,6 +301,17 @@ class NotificationService(
         log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
     }
 
+    fun sendRawTelegram(chatId: Long, text: String) {
+        // Try client bot first, then master bot
+        if (clientBot.isConfigured) {
+            clientBot.sendMessage(chatId, text)
+        } else if (masterBot.isConfigured) {
+            masterBot.sendMessage(chatId, text)
+        } else {
+            log.warn("tg_notify_skipped: no bot configured for chatId={}", chatId)
+        }
+    }
+
     fun sendAccountDeletionWarning(user: User) {
         val text = "⚠️ Запрошено удаление вашего аккаунта Qleex через 30 дней. " +
             "Если это не вы — немедленно свяжитесь с поддержкой."

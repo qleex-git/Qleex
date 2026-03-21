@@ -37,6 +37,7 @@ class OutboxService(
                 is DomainEvent.FavoriteMilestone -> event.data
                 is DomainEvent.RecurringSeriesCreated -> event.data
                 is DomainEvent.RecurringSeriesCancelled -> event.data
+                is DomainEvent.ChatMessageSent -> event.data
             },
         )
         val json = objectMapper.writeValueAsString(envelope)
