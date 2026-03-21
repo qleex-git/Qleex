@@ -30,6 +30,9 @@ data class BookingNotificationData(
     val bookingId: java.util.UUID? = null,
     val initiatedBy: String? = null,
     val initiatedByUserId: java.util.UUID? = null,
+    val clientAlert: String? = null,
+    val clientName: String? = null,
+    val lastVisitNotes: String? = null,
 )
 
 /**

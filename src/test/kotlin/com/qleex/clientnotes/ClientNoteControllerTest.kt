@@ -40,6 +40,9 @@ class ClientNoteControllerTest {
         note = "Prefers short hair",
         alert = null,
         tags = emptyList(),
+        birthday = null,
+        internalRating = null,
+        referralSource = null,
         updatedAt = Instant.parse("2025-06-01T10:00:00Z"),
     )
 

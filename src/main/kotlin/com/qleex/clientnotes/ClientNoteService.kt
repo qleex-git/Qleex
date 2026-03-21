@@ -2,19 +2,27 @@ package com.qleex.clientnotes
 
 import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.clientnotes.dto.ClientNoteDto
-import com.qleex.clientnotes.dto.TagDto
-import com.qleex.clientnotes.dto.UpsertClientNoteDto
+import com.qleex.clientnotes.dto.*
 import com.qleex.clientnotes.entity.ClientNote
+import com.qleex.clientnotes.enums.ClientSegment
+import com.qleex.clientnotes.enums.ClientSort
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Service
@@ -25,6 +33,7 @@ class ClientNoteService(
     private val bookingRepository: BookingRepository,
     private val userRepository: UserRepository,
     private val auditService: AuditService,
+    private val clientCrmAssembler: ClientCrmAssembler,
     private val clock: Clock,
 ) {
     @Transactional
@@ -40,14 +49,30 @@ class ClientNoteService(
             throw BusinessRuleException("No booking history with this client")
         }
 
-        if (dto.note == null && dto.alert == null) {
-            throw BusinessRuleException("At least note or alert must be provided")
+        // Validate birthday not in future
+        if (dto.birthday != null && dto.birthday.isAfter(LocalDate.now(clock))) {
+            throw BusinessRuleException("Birthday cannot be in the future")
+        }
+
+        val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null
+                || dto.internalRating != null || dto.referralSource != null
+                || dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true || dto.clearReferralSource == true
+
+        if (!hasAnyField) {
+            throw BusinessRuleException("At least one field must be provided")
         }
 
         val existing = clientNoteRepository.findByMasterIdAndClientId(master.id!!, clientId)
         val note = if (existing != null) {
             if (dto.note != null) existing.note = dto.note
             if (dto.alert != null) existing.alert = dto.alert.ifEmpty { null }
+            if (dto.clearAlert == true) existing.alert = null
+            if (dto.birthday != null) existing.birthday = dto.birthday
+            if (dto.clearBirthday == true) existing.birthday = null
+            if (dto.internalRating != null) existing.internalRating = dto.internalRating.toShort()
+            if (dto.clearInternalRating == true) existing.internalRating = null
+            if (dto.referralSource != null) existing.referralSource = dto.referralSource.trim().ifEmpty { null }
+            if (dto.clearReferralSource == true) existing.referralSource = null
             existing.updatedAt = Instant.now(clock)
             clientNoteRepository.save(existing)
         } else {
@@ -59,6 +84,9 @@ class ClientNoteService(
                     client = client,
                     note = dto.note ?: "",
                     alert = dto.alert?.ifEmpty { null },
+                    birthday = dto.birthday,
+                    internalRating = dto.internalRating?.toShort(),
+                    referralSource = dto.referralSource?.trim()?.ifEmpty { null },
                     createdAt = Instant.now(clock),
                     updatedAt = Instant.now(clock),
                 )
@@ -75,6 +103,9 @@ class ClientNoteService(
             note = note.note,
             alert = note.alert,
             tags = tags,
+            birthday = note.birthday,
+            internalRating = note.internalRating?.toInt(),
+            referralSource = note.referralSource,
             updatedAt = note.updatedAt,
         )
     }
@@ -94,6 +125,9 @@ class ClientNoteService(
             note = note?.note ?: "",
             alert = note?.alert,
             tags = tags,
+            birthday = note?.birthday,
+            internalRating = note?.internalRating?.toInt(),
+            referralSource = note?.referralSource,
             updatedAt = note?.updatedAt ?: Instant.now(clock),
         )
     }
@@ -120,6 +154,9 @@ class ClientNoteService(
                 note = note.note,
                 alert = note.alert,
                 tags = tags,
+                birthday = note.birthday,
+                internalRating = note.internalRating?.toInt(),
+                referralSource = note.referralSource,
                 updatedAt = note.updatedAt,
             )
         }
@@ -134,5 +171,101 @@ class ClientNoteService(
         if (deleted == 0L) throw NotFoundException("Client note not found")
 
         auditService.log("CLIENT_NOTE_DELETED", user.id, "CLIENT_NOTE", clientId.toString())
+    }
+
+    fun getClientList(
+        user: User,
+        tagId: UUID?,
+        q: String?,
+        segment: ClientSegment?,
+        sort: ClientSort,
+        page: Int,
+        size: Int,
+    ): Page<MasterClientDto> {
+        val master = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found")
+
+        val jpaSort = when (sort) {
+            ClientSort.LAST_VISIT_DESC -> Sort.unsorted() // default ORDER BY in query
+            ClientSort.NAME_ASC -> Sort.by("clientName").ascending()
+            ClientSort.SPEND_DESC -> Sort.unsorted() // handled by query default
+            ClientSort.RATING_DESC -> Sort.unsorted()
+        }
+        val pageable: Pageable = PageRequest.of(page, size, jpaSort)
+
+        val projectionPage: Page<MasterClientProjection> = when {
+            tagId != null -> bookingRepository.findDistinctClientsByMasterAndTag(master.id!!, tagId, pageable)
+            !q.isNullOrBlank() -> bookingRepository.findDistinctClientsByMasterAndName(master.id!!, q.trim(), pageable)
+            else -> bookingRepository.findDistinctClientsByMaster(master.id!!, pageable)
+        }
+
+        val now = Instant.now(clock)
+        val summaries = clientCrmAssembler.assembleBatch(master.id!!, projectionPage.content, now)
+
+        var dtos = projectionPage.content.mapNotNull { proj ->
+            summaries[proj.getClientId()]?.let { summary ->
+                MasterClientDto(
+                    clientId = summary.clientId,
+                    name = summary.name,
+                    note = summary.note,
+                    noteExcerpt = summary.noteExcerpt,
+                    alert = summary.alert,
+                    tags = summary.tags,
+                    internalRating = summary.internalRating,
+                    birthday = summary.birthday,
+                    referralSource = summary.referralSource,
+                    segment = summary.segment,
+                    riskLevel = summary.riskLevel,
+                    totalVisits = summary.totalVisits,
+                    totalSpendRubles = summary.totalSpendRubles,
+                    avgSpendRubles = summary.avgSpendRubles,
+                    avgVisitIntervalDays = summary.avgVisitIntervalDays,
+                    predictedNextVisit = summary.predictedNextVisit,
+                    overdueByDays = summary.overdueByDays,
+                    lastVisitAt = summary.lastVisitAt,
+                    lastVisitNotes = summary.lastVisitNotes,
+                )
+            }
+        }
+
+        // Post-filter by segment if specified
+        if (segment != null) {
+            dtos = dtos.filter { it.segment == segment }
+        }
+
+        // Post-sort for non-default sorts that can't be done in SQL
+        dtos = when (sort) {
+            ClientSort.SPEND_DESC -> dtos.sortedByDescending { it.totalSpendRubles }
+            ClientSort.RATING_DESC -> dtos.sortedWith(compareByDescending<MasterClientDto> { it.internalRating ?: 0 })
+            else -> dtos
+        }
+
+        return PageImpl(dtos, pageable, projectionPage.totalElements)
+    }
+
+    fun getUpcomingBirthdays(user: User, days: Int): List<BirthdayDto> {
+        val master = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Master profile not found")
+
+        val notes = clientNoteRepository.findAllByMasterIdOrderByUpdatedAtDesc(master.id!!)
+            .filter { it.birthday != null }
+
+        val today = LocalDate.now(clock)
+
+        return notes.mapNotNull { note ->
+            val bd = note.birthday!!
+            val thisYearBd = bd.withYear(today.year)
+            val nextBd = if (thisYearBd.isBefore(today)) thisYearBd.plusYears(1) else thisYearBd
+            val daysUntil = ChronoUnit.DAYS.between(today, nextBd).toInt()
+
+            if (daysUntil in 0..days) {
+                BirthdayDto(
+                    clientId = note.client.id!!,
+                    name = note.client.name,
+                    birthday = bd,
+                    daysUntil = daysUntil,
+                )
+            } else null
+        }.sortedBy { it.daysUntil }
     }
 }

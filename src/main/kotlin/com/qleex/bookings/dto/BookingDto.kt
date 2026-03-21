@@ -5,6 +5,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
+import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.dto.BookingPromoDto
@@ -24,6 +25,9 @@ data class BookingClientDto(
     val note: String? = null,
     val alert: String? = null,
     val tags: List<com.qleex.clientnotes.dto.TagDto> = emptyList(),
+    val segment: ClientSegment? = null,
+    val internalRating: Int? = null,
+    val lastVisitNotes: String? = null,
 )
 
 data class BookingDto(

@@ -14,15 +14,18 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import java.time.Instant
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
+@org.mockito.junit.jupiter.MockitoSettings(strictness = org.mockito.quality.Strictness.LENIENT)
 class ReminderSchedulerTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var outboxService: OutboxService
 
     private lateinit var scheduler: ReminderScheduler
@@ -52,7 +55,9 @@ class ReminderSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        scheduler = ReminderScheduler(bookingRepository, outboxService)
+        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService)
+        lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.findLastMasterNoteByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
     }
 
     // --- send24hReminders ---

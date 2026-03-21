@@ -78,6 +78,7 @@ class BookingService(
     private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository,
     private val clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository,
+    private val clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -414,12 +415,12 @@ class BookingService(
             ?.let { it.status == PaymentStatus.CAPTURED } ?: false
 
         val clientDto = if (isMaster) {
-            val noShowSince = Instant.now(clock).minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
-            val lateCancelSince = Instant.now(clock).minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
+            val now = Instant.now(clock)
+            val noShowSince = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
+            val lateCancelSince = now.minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
             val clientId = booking.client.id!!
             val clientNote = clientNoteRepository.findByMasterIdAndClientId(booking.master.id!!, clientId)
-            val clientTags = clientTagAssignmentRepository.findAllByMasterIdAndClientId(booking.master.id!!, clientId)
-                .map { com.qleex.clientnotes.dto.TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color) }
+            val crmSlim = clientCrmAssembler.assembleSlim(booking.master.id!!, clientId, booking.client.name, now)
             buildClientDto(
                 booking.client.name,
                 bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
@@ -427,8 +428,11 @@ class BookingService(
                 bookingRepository.countNoShowsByClientSince(clientId, noShowSince),
                 bookingRepository.countLateCancellationsByClientSince(clientId, lateCancelSince),
                 note = clientNote?.note,
-                alert = clientNote?.alert,
-                tags = clientTags,
+                alert = crmSlim.alert,
+                tags = crmSlim.tags,
+                segment = crmSlim.segment,
+                internalRating = crmSlim.internalRating,
+                lastVisitNotes = crmSlim.lastVisitNotes,
             )
         } else null
 
@@ -1163,6 +1167,9 @@ class BookingService(
         note: String? = null,
         alert: String? = null,
         tags: List<com.qleex.clientnotes.dto.TagDto> = emptyList(),
+        segment: com.qleex.clientnotes.enums.ClientSegment? = null,
+        internalRating: Int? = null,
+        lastVisitNotes: String? = null,
     ): BookingClientDto {
         val hasNoShowFlag = recentNoShows >= NO_SHOW_FLAG_THRESHOLD
         val hasLateCancelFlag = lateCancellations >= LATE_CANCEL_FLAG_THRESHOLD
@@ -1194,6 +1201,9 @@ class BookingService(
             note = note,
             alert = alert,
             tags = tags,
+            segment = segment,
+            internalRating = internalRating,
+            lastVisitNotes = lastVisitNotes,
         )
     }
 
@@ -1201,8 +1211,9 @@ class BookingService(
         val clientIds = bookings.map { it.client.id!! }.distinct()
         if (clientIds.isEmpty()) return emptyMap()
 
-        val noShowSince = Instant.now(clock).minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
-        val lateCancelSince = Instant.now(clock).minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
+        val now = Instant.now(clock)
+        val noShowSince = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
+        val lateCancelSince = now.minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
 
         val noShowAllTimeMap = toCountMap(bookingRepository.countNoShowsByClientIds(clientIds))
         val recentNoShowMap = toCountMap(bookingRepository.countRecentNoShowsByClientIds(clientIds, noShowSince))
@@ -1215,6 +1226,12 @@ class BookingService(
             .associateBy { it.client.id!! }
         val tagAssignments = clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
             .groupBy { it.client.id!! }
+        val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndMaster(clientIds, masterId)
+            .associateBy { it.getClientId() }
+
+        // Compute segments batch
+        val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(clientIds, masterId)
+            .groupBy { it.getClientId() }
 
         return clientIds.associateWith { cid ->
             val clientNote = noteMap[cid]
@@ -1222,15 +1239,24 @@ class BookingService(
                 com.qleex.clientnotes.dto.TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color)
             } ?: emptyList()
 
+            val completed = completedMap[cid] ?: 0L
+            val dates = visitDates[cid]?.map { it.getStartsAt() }?.sorted() ?: emptyList()
+            val lastVisitAt = dates.lastOrNull()
+            val totalVisits = completed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val segment = clientCrmAssembler.computeSegment(totalVisits, lastVisitAt, now)
+
             buildClientDto(
                 clientNameMap[cid],
-                completedMap[cid] ?: 0L,
+                completed,
                 noShowAllTimeMap[cid] ?: 0L,
                 recentNoShowMap[cid] ?: 0L,
                 lateCancelMap[cid] ?: 0L,
                 note = clientNote?.note,
                 alert = clientNote?.alert,
                 tags = clientTags,
+                segment = segment,
+                internalRating = clientNote?.internalRating?.toInt(),
+                lastVisitNotes = lastNotes[cid]?.getMasterNote(),
             )
         }
     }

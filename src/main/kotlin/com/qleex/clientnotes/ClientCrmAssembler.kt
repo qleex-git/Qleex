@@ -1,0 +1,207 @@
+package com.qleex.clientnotes
+
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.dto.*
+import com.qleex.clientnotes.enums.ClientRiskLevel
+import com.qleex.clientnotes.enums.ClientSegment
+import org.springframework.stereotype.Component
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+data class ClientCrmSummary(
+    val clientId: UUID,
+    val name: String?,
+    val note: String?,
+    val noteExcerpt: String?,
+    val alert: String?,
+    val tags: List<TagDto>,
+    val internalRating: Int?,
+    val birthday: LocalDate?,
+    val referralSource: String?,
+    val segment: ClientSegment,
+    val riskLevel: ClientRiskLevel,
+    val totalVisits: Int,
+    val totalSpendRubles: Int,
+    val avgSpendRubles: Int,
+    val avgVisitIntervalDays: Int?,
+    val predictedNextVisit: LocalDate?,
+    val overdueByDays: Int?,
+    val lastVisitAt: Instant?,
+    val lastVisitNotes: String?,
+)
+
+@Component
+class ClientCrmAssembler(
+    private val clientNoteRepository: ClientNoteRepository,
+    private val clientTagAssignmentRepository: ClientTagAssignmentRepository,
+    private val bookingRepository: BookingRepository,
+) {
+    companion object {
+        const val NOTE_EXCERPT_MAX = 100
+        const val LAPSED_DAYS = 60L
+        const val RISK_LOW_DAYS = 45L
+        const val RISK_MEDIUM_DAYS = 60L
+        const val OVERDUE_HIGH_DAYS = 14L
+    }
+
+    fun assembleBatch(
+        masterId: UUID,
+        projections: List<MasterClientProjection>,
+        now: Instant,
+    ): Map<UUID, ClientCrmSummary> {
+        val clientIds = projections.map { it.getClientId() }
+        if (clientIds.isEmpty()) return emptyMap()
+
+        val noteMap = clientNoteRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
+            .associateBy { it.client.id!! }
+        val tagAssignments = clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
+            .groupBy { it.client.id!! }
+        val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(clientIds, masterId)
+            .groupBy { it.getClientId() }
+        val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndMaster(clientIds, masterId)
+            .associateBy { it.getClientId() }
+
+        return projections.associate { proj ->
+            val cid = proj.getClientId()
+            val note = noteMap[cid]
+            val tags = tagAssignments[cid]?.map {
+                TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color)
+            } ?: emptyList()
+            val dates = visitDates[cid]?.map { it.getStartsAt() }?.sorted() ?: emptyList()
+            val lastNote = lastNotes[cid]?.getMasterNote()
+
+            val totalVisits = proj.getTotalVisits().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val totalSpendKopecks = proj.getTotalSpendKopecks()
+            val totalSpendRubles = (totalSpendKopecks / 100).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0
+            val avgInterval = computeInterval(dates)
+            val predicted = computePrediction(proj.getLastVisitAt(), avgInterval)
+            val overdueByDays = computeOverdue(predicted, now)
+
+            val segment = computeSegment(totalVisits, proj.getLastVisitAt(), now)
+            val riskLevel = computeRiskLevel(totalVisits, proj.getLastVisitAt(), predicted, overdueByDays, now)
+
+            cid to ClientCrmSummary(
+                clientId = cid,
+                name = proj.getClientName(),
+                note = note?.note,
+                noteExcerpt = note?.note?.let { truncate(it, NOTE_EXCERPT_MAX) },
+                alert = note?.alert,
+                tags = tags,
+                internalRating = note?.internalRating?.toInt(),
+                birthday = note?.birthday,
+                referralSource = note?.referralSource,
+                segment = segment,
+                riskLevel = riskLevel,
+                totalVisits = totalVisits,
+                totalSpendRubles = totalSpendRubles,
+                avgSpendRubles = avgSpendRubles,
+                avgVisitIntervalDays = avgInterval,
+                predictedNextVisit = predicted,
+                overdueByDays = overdueByDays,
+                lastVisitAt = proj.getLastVisitAt(),
+                lastVisitNotes = lastNote,
+            )
+        }
+    }
+
+    fun assembleSlim(
+        masterId: UUID,
+        clientId: UUID,
+        clientName: String?,
+        now: Instant,
+    ): ClientCrmSlim {
+        val note = clientNoteRepository.findByMasterIdAndClientId(masterId, clientId)
+        val tags = clientTagAssignmentRepository.findAllByMasterIdAndClientId(masterId, clientId)
+            .map { TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color) }
+
+        val completed = bookingRepository.countCompletedByClientIdsAndMaster(listOf(clientId), masterId)
+        val totalVisits = completed.firstOrNull()?.getCount()?.toInt() ?: 0
+
+        val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndMaster(listOf(clientId), masterId)
+        val lastNote = lastNotes.firstOrNull()?.getMasterNote()
+
+        val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(listOf(clientId), masterId)
+            .map { it.getStartsAt() }.sorted()
+        val lastVisitAt = visitDates.lastOrNull()
+
+        val segment = computeSegment(totalVisits, lastVisitAt, now)
+
+        return ClientCrmSlim(
+            segment = segment,
+            alert = note?.alert,
+            tags = tags,
+            internalRating = note?.internalRating?.toInt(),
+            lastVisitNotes = lastNote,
+            totalVisits = totalVisits,
+        )
+    }
+
+    fun computeSegment(totalVisits: Int, lastVisitAt: Instant?, now: Instant): ClientSegment {
+        if (lastVisitAt != null && ChronoUnit.DAYS.between(lastVisitAt, now) >= LAPSED_DAYS) {
+            return ClientSegment.LAPSED
+        }
+        return when {
+            totalVisits == 0 -> ClientSegment.NEW
+            totalVisits in 1..3 -> ClientSegment.RETURNING
+            else -> ClientSegment.LOYAL
+        }
+    }
+
+    fun computeRiskLevel(
+        totalVisits: Int,
+        lastVisitAt: Instant?,
+        predictedNextVisit: LocalDate?,
+        overdueByDays: Int?,
+        now: Instant,
+    ): ClientRiskLevel {
+        if (totalVisits == 0) return ClientRiskLevel.LOW
+
+        if (overdueByDays != null && overdueByDays >= OVERDUE_HIGH_DAYS.toInt()) return ClientRiskLevel.HIGH
+        if (overdueByDays != null && overdueByDays in 1..<OVERDUE_HIGH_DAYS.toInt()) return ClientRiskLevel.MEDIUM
+
+        if (predictedNextVisit != null) return ClientRiskLevel.LOW
+
+        val daysSinceLast = lastVisitAt?.let { ChronoUnit.DAYS.between(it, now) } ?: return ClientRiskLevel.LOW
+        return when {
+            daysSinceLast <= RISK_LOW_DAYS -> ClientRiskLevel.LOW
+            daysSinceLast <= RISK_MEDIUM_DAYS -> ClientRiskLevel.MEDIUM
+            else -> ClientRiskLevel.HIGH
+        }
+    }
+
+    fun computeInterval(dates: List<Instant>): Int? {
+        if (dates.size < 2) return null
+        val sorted = dates.sorted()
+        val intervals = sorted.zipWithNext { a, b -> ChronoUnit.DAYS.between(a, b) }
+        return (intervals.sum() / intervals.size).toInt().coerceAtLeast(1)
+    }
+
+    fun computePrediction(lastVisitAt: Instant?, avgIntervalDays: Int?): LocalDate? {
+        if (lastVisitAt == null || avgIntervalDays == null) return null
+        return lastVisitAt.plus(avgIntervalDays.toLong(), ChronoUnit.DAYS)
+            .atZone(ZoneOffset.UTC).toLocalDate()
+    }
+
+    fun computeOverdue(predictedNextVisit: LocalDate?, now: Instant): Int? {
+        if (predictedNextVisit == null) return null
+        val today = now.atZone(ZoneOffset.UTC).toLocalDate()
+        val days = ChronoUnit.DAYS.between(predictedNextVisit, today).toInt()
+        return if (days > 0) days else null
+    }
+
+    private fun truncate(text: String, maxLen: Int): String =
+        if (text.length <= maxLen) text else text.take(maxLen) + "…"
+}
+
+data class ClientCrmSlim(
+    val segment: ClientSegment,
+    val alert: String?,
+    val tags: List<TagDto>,
+    val internalRating: Int?,
+    val lastVisitNotes: String?,
+    val totalVisits: Int,
+)

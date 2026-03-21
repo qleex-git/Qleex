@@ -182,16 +182,31 @@ class NotificationService(
 
     fun notifyReminder(data: BookingNotificationData, hoursAhead: Int) {
         val timeLabel = if (hoursAhead == 1) "1 час" else "$hoursAhead часов"
-        val text = """
+
+        // Client reminder — no CRM data (privacy contract)
+        val clientText = """
             <b>Напоминание!</b> Через $timeLabel у вас запись.
 
             Мастер: ${data.masterDisplayName}
             Услуга: ${data.serviceName}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
         """.trimIndent()
+        sendToClientWithLink(data.clientChatId, clientText, data.bookingId)
 
-        sendToClientWithLink(data.clientChatId, text, data.bookingId)
-        sendToMasterWithLink(data.masterChatId, text, data.bookingId)
+        // Master reminder — enriched with CRM
+        val crmLines = buildString {
+            if (!data.clientName.isNullOrBlank()) append("\nКлиент: ${data.clientName}")
+            if (!data.clientAlert.isNullOrBlank()) append("\n⚠️ ${data.clientAlert}")
+            if (!data.lastVisitNotes.isNullOrBlank()) append("\n📝 Прошлый визит: ${data.lastVisitNotes}")
+        }
+        val masterText = """
+            <b>Напоминание!</b> Через $timeLabel запись.
+
+            Услуга: ${data.serviceName}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$crmLines
+        """.trimIndent()
+        sendToMasterWithLink(data.masterChatId, masterText, data.bookingId)
+
         log.debug("Sent {}h reminder", hoursAhead)
     }
 

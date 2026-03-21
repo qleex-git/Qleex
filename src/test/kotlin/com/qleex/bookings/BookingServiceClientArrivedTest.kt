@@ -57,6 +57,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+    @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
 
     private lateinit var bookingService: BookingService
     private val meterRegistry = SimpleMeterRegistry()
@@ -133,6 +134,7 @@ class BookingServiceClientArrivedTest {
             bookingServiceItemRepository,
             clientNoteRepository,
             clientTagAssignmentRepository,
+            clientCrmAssembler,
             PaymentFlowProperties(),
             meterRegistry,
             clock,

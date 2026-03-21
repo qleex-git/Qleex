@@ -37,6 +37,7 @@ class ClientNoteServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var auditService: AuditService
+    @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
 
     private lateinit var service: ClientNoteService
 
@@ -68,7 +69,7 @@ class ClientNoteServiceTest {
         service = ClientNoteService(
             clientNoteRepository, clientTagAssignmentRepository,
             masterProfileRepository, bookingRepository, userRepository,
-            auditService, fixedClock,
+            auditService, clientCrmAssembler, fixedClock,
         )
     }
 

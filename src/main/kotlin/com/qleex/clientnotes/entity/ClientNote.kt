@@ -4,6 +4,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.users.entity.User
 import jakarta.persistence.*
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -22,6 +23,15 @@ class ClientNote(
 
     @Column
     var alert: String? = null,
+
+    @Column
+    var birthday: LocalDate? = null,
+
+    @Column(name = "internal_rating")
+    var internalRating: Short? = null,
+
+    @Column(name = "referral_source")
+    var referralSource: String? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

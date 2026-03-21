@@ -1,10 +1,15 @@
 package com.qleex.clientnotes
 
+import com.qleex.clientnotes.dto.BirthdayDto
 import com.qleex.clientnotes.dto.ClientNoteDto
+import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.dto.UpsertClientNoteDto
+import com.qleex.clientnotes.enums.ClientSegment
+import com.qleex.clientnotes.enums.ClientSort
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
+import org.springframework.data.domain.Page
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -12,12 +17,12 @@ import org.springframework.web.bind.annotation.*
 import java.util.UUID
 
 @RestController
-@RequestMapping("/api/v1/app/masters/me/client-notes")
+@RequestMapping("/api/v1/app/masters/me")
 @PreAuthorize("hasRole('MASTER')")
 class ClientNoteController(
     private val clientNoteService: ClientNoteService,
 ) {
-    @PutMapping("/{clientId}")
+    @PutMapping("/client-notes/{clientId}")
     fun upsertNote(
         @AuthenticationPrincipal user: User,
         @PathVariable clientId: UUID,
@@ -25,20 +30,20 @@ class ClientNoteController(
     ): ResponseEntity<ApiResponse<ClientNoteDto>> =
         ResponseEntity.ok(ApiResponse.success(clientNoteService.upsertNote(user, clientId, dto)))
 
-    @GetMapping("/{clientId}")
+    @GetMapping("/client-notes/{clientId}")
     fun getClientCard(
         @AuthenticationPrincipal user: User,
         @PathVariable clientId: UUID,
     ): ResponseEntity<ApiResponse<ClientNoteDto?>> =
         ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientCard(user, clientId)))
 
-    @GetMapping
+    @GetMapping("/client-notes")
     fun getAllNotes(
         @AuthenticationPrincipal user: User,
     ): ResponseEntity<ApiResponse<List<ClientNoteDto>>> =
         ResponseEntity.ok(ApiResponse.success(clientNoteService.getAllNotes(user)))
 
-    @DeleteMapping("/{clientId}")
+    @DeleteMapping("/client-notes/{clientId}")
     fun deleteNote(
         @AuthenticationPrincipal user: User,
         @PathVariable clientId: UUID,
@@ -46,4 +51,23 @@ class ClientNoteController(
         clientNoteService.deleteNote(user, clientId)
         return ResponseEntity.ok(ApiResponse(success = true, data = null, message = "Note deleted"))
     }
+
+    @GetMapping("/clients")
+    fun getClients(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) tagId: UUID?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false) segment: ClientSegment?,
+        @RequestParam(defaultValue = "LAST_VISIT_DESC") sort: ClientSort,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<Page<MasterClientDto>>> =
+        ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientList(user, tagId, q, segment, sort, page, size)))
+
+    @GetMapping("/clients/birthdays")
+    fun getBirthdays(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "7") days: Int,
+    ): ResponseEntity<ApiResponse<List<BirthdayDto>>> =
+        ResponseEntity.ok(ApiResponse.success(clientNoteService.getUpcomingBirthdays(user, days)))
 }

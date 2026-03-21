@@ -62,6 +62,7 @@ class BookingServicePromoTest {
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+    @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -137,7 +138,7 @@ class BookingServicePromoTest {
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
-            clientNoteRepository, clientTagAssignmentRepository,
+            clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
             meterRegistry, fixedClock,
         )
@@ -160,6 +161,15 @@ class BookingServicePromoTest {
         lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
         lenient().whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientId(any(), any())).thenReturn(emptyList())
         lenient().whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
+        lenient().whenever(bookingRepository.findLastMasterNoteByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
+        lenient().whenever(clientCrmAssembler.assembleSlim(any(), any(), anyOrNull(), any())).thenReturn(
+            com.qleex.clientnotes.ClientCrmSlim(
+                segment = com.qleex.clientnotes.enums.ClientSegment.NEW,
+                alert = null, tags = emptyList(), internalRating = null, lastVisitNotes = null, totalVisits = 0,
+            )
+        )
+        lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
     }
 
     private fun stubForCreateBooking(startsAt: Instant = Instant.parse("2025-06-02T10:00:00Z")) {

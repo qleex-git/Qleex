@@ -1,8 +1,13 @@
 package com.qleex.clientnotes.dto
 
+import com.qleex.clientnotes.enums.ClientRiskLevel
+import com.qleex.clientnotes.enums.ClientSegment
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class ClientNoteDto(
@@ -10,12 +15,22 @@ data class ClientNoteDto(
     val note: String,
     val alert: String?,
     val tags: List<TagDto>,
+    val birthday: LocalDate?,
+    val internalRating: Int?,
+    val referralSource: String?,
     val updatedAt: Instant,
 )
 
 data class UpsertClientNoteDto(
-    @field:Size(max = 2000) val note: String?,
-    @field:Size(max = 500) val alert: String?,
+    @field:Size(max = 2000) val note: String? = null,
+    @field:Size(max = 500) val alert: String? = null,
+    val birthday: LocalDate? = null,
+    @field:Min(1) @field:Max(5) val internalRating: Int? = null,
+    @field:Size(max = 100) val referralSource: String? = null,
+    val clearAlert: Boolean? = false,
+    val clearBirthday: Boolean? = false,
+    val clearInternalRating: Boolean? = false,
+    val clearReferralSource: Boolean? = false,
 )
 
 data class TagDto(
@@ -37,3 +52,52 @@ data class UpdateTagDto(
 data class UpdateBookingNoteDto(
     @field:Size(max = 500) val note: String?,
 )
+
+data class MasterClientDto(
+    val clientId: UUID,
+    val name: String?,
+    val note: String?,
+    val noteExcerpt: String?,
+    val alert: String?,
+    val tags: List<TagDto>,
+    val internalRating: Int?,
+    val birthday: LocalDate?,
+    val referralSource: String?,
+    val segment: ClientSegment,
+    val riskLevel: ClientRiskLevel,
+    val totalVisits: Int,
+    val totalSpendRubles: Int,
+    val avgSpendRubles: Int,
+    val avgVisitIntervalDays: Int?,
+    val predictedNextVisit: LocalDate?,
+    val overdueByDays: Int?,
+    val lastVisitAt: Instant?,
+    val lastVisitNotes: String?,
+)
+
+data class BirthdayDto(
+    val clientId: UUID,
+    val name: String?,
+    val birthday: LocalDate,
+    val daysUntil: Int,
+)
+
+// --- Projections ---
+
+interface MasterClientProjection {
+    fun getClientId(): UUID
+    fun getClientName(): String?
+    fun getTotalVisits(): Long
+    fun getTotalSpendKopecks(): Long
+    fun getLastVisitAt(): Instant?
+}
+
+interface VisitDateProjection {
+    fun getClientId(): UUID
+    fun getStartsAt(): Instant
+}
+
+interface LastVisitNoteProjection {
+    fun getClientId(): UUID
+    fun getMasterNote(): String
+}

@@ -553,4 +553,59 @@ class NotificationServiceTest {
             argThat { contains("/bookings?open=$newBookingId") },
         )
     }
+
+    // --- Reminder CRM enrichment ---
+
+    @Test
+    fun `master reminder includes clientAlert (truncated)`() {
+        val d = data().copy(bookingId = java.util.UUID.randomUUID(), clientAlert = "АЛЛЕРГИЯ НА АММИАК", clientName = "Анна")
+        notificationService.notifyReminder(d, 1)
+
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), argThat { contains("АЛЛЕРГИЯ НА АММИАК") }, any(), any(),
+        )
+    }
+
+    @Test
+    fun `master reminder includes clientName`() {
+        val d = data().copy(bookingId = java.util.UUID.randomUUID(), clientName = "Анна Иванова")
+        notificationService.notifyReminder(d, 1)
+
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), argThat { contains("Клиент: Анна Иванова") }, any(), any(),
+        )
+    }
+
+    @Test
+    fun `master reminder includes lastVisitNotes`() {
+        val d = data().copy(bookingId = java.util.UUID.randomUUID(), lastVisitNotes = "8% оксид, тон 7.1")
+        notificationService.notifyReminder(d, 1)
+
+        verify(masterBot).sendMessageWithWebAppButton(
+            eq(100L), argThat { contains("Прошлый визит: 8% оксид, тон 7.1") }, any(), any(),
+        )
+    }
+
+    @Test
+    fun `client reminder does NOT include any CRM fields`() {
+        val d = data().copy(bookingId = java.util.UUID.randomUUID(), clientAlert = "SECRET", clientName = "Анна", lastVisitNotes = "private notes")
+        notificationService.notifyReminder(d, 1)
+
+        verify(clientBot).sendMessageWithWebAppButton(
+            eq(200L),
+            argThat {
+                !contains("SECRET") && !contains("private notes") && !contains("Клиент:")
+            },
+            any(), any(),
+        )
+    }
+
+    @Test
+    fun `reminder works when no CRM data`() {
+        val d = data().copy(bookingId = java.util.UUID.randomUUID())
+        notificationService.notifyReminder(d, 24)
+
+        verify(masterBot).sendMessageWithWebAppButton(eq(100L), any(), any(), any())
+        verify(clientBot).sendMessageWithWebAppButton(eq(200L), any(), any(), any())
+    }
 }
