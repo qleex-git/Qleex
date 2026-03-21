@@ -177,6 +177,17 @@ app:
     batch-size: 50
     encryption-key: ${PAYOUT_ENCRYPTION_KEY:}
     stub-mode: IMMEDIATE_SUCCESS
+  push:
+    enabled: ${PUSH_ENABLED:false}
+    web:
+      enabled: ${PUSH_WEB_ENABLED:false}
+      public-key: ${VAPID_PUBLIC_KEY:}
+      private-key: ${VAPID_PRIVATE_KEY:}
+      subject: ${VAPID_SUBJECT:mailto:push@qleex.com}
+    max-endpoints-per-user: 10
+    ttl-seconds: 86400
+    stale-days: 90
+    max-failure-count: 5
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   media:

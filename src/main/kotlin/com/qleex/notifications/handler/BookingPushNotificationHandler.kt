@@ -1,0 +1,178 @@
+package com.qleex.notifications.handler
+
+import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.DomainEventHandler
+import com.qleex.common.outbox.DomainEventType
+import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
+import com.qleex.notifications.delivery.DeliveryResult
+import com.qleex.notifications.entity.NotificationDelivery
+import com.qleex.notifications.enums.DeliveryStatus
+import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.preferences.NotificationPreferenceService
+import com.qleex.notifications.push.PushDeliveryOrchestrator
+import com.qleex.notifications.push.WebPushProperties
+import com.qleex.notifications.push.content.PushContentBuilder
+import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
+import java.time.Instant
+import java.util.UUID
+
+@Component
+class BookingPushNotificationHandler(
+    private val deliveryRepository: NotificationDeliveryRepository,
+    private val preferenceService: NotificationPreferenceService,
+    private val pushContentBuilder: PushContentBuilder,
+    private val pushOrchestrator: PushDeliveryOrchestrator,
+    private val userRepository: UserRepository,
+    private val objectMapper: ObjectMapper,
+    private val meterRegistry: MeterRegistry,
+    private val pushProperties: WebPushProperties,
+) : DomainEventHandler {
+
+    private val log = LoggerFactory.getLogger(BookingPushNotificationHandler::class.java)
+
+    override fun supportedTypes() = setOf(
+        DomainEventType.BOOKING_CREATED,
+        DomainEventType.BOOKING_CONFIRMED,
+        DomainEventType.BOOKING_CANCELLED,
+        DomainEventType.BOOKING_COMPLETED,
+        DomainEventType.BOOKING_RESCHEDULED,
+        DomainEventType.AUTO_COMPLETED,
+        DomainEventType.REMINDER_24H,
+        DomainEventType.REMINDER_1H,
+        DomainEventType.REVIEW_CREATED,
+    )
+
+    override fun handle(type: DomainEventType, payload: String) {
+        // 3-arg variant is used
+    }
+
+    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+        if (!pushProperties.enabled) return
+
+        try {
+            if (type == DomainEventType.BOOKING_RESCHEDULED) {
+                handleReschedule(payload, aggregateId)
+                return
+            }
+            val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
+            val bookingId = data.bookingId ?: aggregateId
+            val recipients = resolveRecipients(type, data)
+
+            for ((userId, role) in recipients) {
+                deliverPush(aggregateId, userId, type.name) {
+                    pushContentBuilder.buildBookingPush(type, data, role, bookingId)
+                }
+            }
+        } catch (e: Exception) {
+            log.error("Push handler failed for {} {}: {}", type, aggregateId, e.message)
+        }
+    }
+
+    private fun handleReschedule(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
+        val recipients = listOf(
+            data.masterId to RecipientRole.MASTER,
+            data.clientId to RecipientRole.CLIENT,
+        )
+        for ((userId, role) in recipients) {
+            deliverPush(aggregateId, userId, DomainEventType.BOOKING_RESCHEDULED.name) {
+                pushContentBuilder.buildReschedulePush(data, role)
+            }
+        }
+    }
+
+    private fun deliverPush(
+        aggregateId: UUID,
+        userId: UUID,
+        eventType: String,
+        buildPayload: () -> com.qleex.notifications.push.payload.PushPayload?,
+    ) {
+        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(aggregateId, NotificationChannel.PUSH, userId)) {
+            return
+        }
+
+        val enabled = preferenceService.isChannelEnabled(userId, NotificationChannel.PUSH)
+        val user = userRepository.findById(userId).orElse(null) ?: return
+
+        if (!enabled) {
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = NotificationChannel.PUSH,
+                    eventType = eventType,
+                    recipient = "push:$userId",
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = 3,
+                )
+            )
+            meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", eventType, "status", "SKIPPED").increment()
+            return
+        }
+
+        val payload = buildPayload() ?: return
+
+        val delivery = NotificationDelivery(
+            outboxEventId = aggregateId,
+            user = user,
+            channel = NotificationChannel.PUSH,
+            eventType = eventType,
+            recipient = "push:$userId",
+            maxAttempts = 3,
+        )
+        delivery.attempts = 1
+
+        val result = pushOrchestrator.deliver(delivery, payload)
+
+        when (result) {
+            is DeliveryResult.Sent -> {
+                delivery.status = DeliveryStatus.SENT
+                delivery.providerMessageId = result.providerMessageId
+                delivery.sentAt = Instant.now()
+            }
+            is DeliveryResult.Failed -> {
+                delivery.failureClass = result.failureClass
+                delivery.errorMessage = result.message
+                if (result.failureClass == FailureClass.PERMANENT || result.failureClass == FailureClass.INVALID_RECIPIENT) {
+                    delivery.status = DeliveryStatus.FAILED
+                    delivery.failedAt = Instant.now()
+                } else {
+                    delivery.status = DeliveryStatus.PENDING
+                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(1)
+                }
+            }
+        }
+
+        deliveryRepository.save(delivery)
+        meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", eventType, "status", delivery.status.name).increment()
+    }
+
+    private fun resolveRecipients(type: DomainEventType, data: BookingNotificationData): List<Pair<UUID, RecipientRole>> {
+        return when (type) {
+            DomainEventType.BOOKING_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
+            DomainEventType.BOOKING_CONFIRMED -> listOf(data.clientId to RecipientRole.CLIENT)
+            DomainEventType.BOOKING_CANCELLED -> {
+                if (data.cancelledBy == CancelledBy.CLIENT)
+                    listOf(data.masterId to RecipientRole.MASTER)
+                else
+                    listOf(data.clientId to RecipientRole.CLIENT)
+            }
+            DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
+                listOf(data.clientId to RecipientRole.CLIENT)
+            DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
+            DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
+                data.clientId to RecipientRole.CLIENT,
+                data.masterId to RecipientRole.MASTER,
+            )
+            else -> emptyList()
+        }
+    }
+}

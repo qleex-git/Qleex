@@ -4,6 +4,7 @@ import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.dto.UpdateNotificationPreferencesDto
 import com.qleex.notifications.entity.NotificationPreference
 import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.push.PushEndpointService
 import com.qleex.notifications.repository.NotificationPreferenceRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
@@ -21,6 +22,7 @@ class NotificationPreferenceServiceTest {
 
     @Mock lateinit var repository: NotificationPreferenceRepository
     @Mock lateinit var contactResolver: UserContactResolver
+    @Mock lateinit var pushEndpointService: PushEndpointService
 
     private lateinit var service: NotificationPreferenceService
 
@@ -33,7 +35,7 @@ class NotificationPreferenceServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = NotificationPreferenceService(repository, contactResolver)
+        service = NotificationPreferenceService(repository, contactResolver, pushEndpointService)
     }
 
     @Test

@@ -60,6 +60,9 @@ dependencies {
     implementation(platform("software.amazon.awssdk:bom:2.29.52"))
     implementation("software.amazon.awssdk:s3")
 
+    // Web Push (VAPID + aes128gcm encryption)
+    implementation("com.interaso:webpush:1.2.0")
+
     // Image processing
     implementation("net.coobird:thumbnailator:0.4.20")
 

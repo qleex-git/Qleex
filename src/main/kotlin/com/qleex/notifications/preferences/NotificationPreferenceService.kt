@@ -7,6 +7,7 @@ import com.qleex.notifications.dto.NotificationPreferencesDto
 import com.qleex.notifications.dto.UpdateNotificationPreferencesDto
 import com.qleex.notifications.entity.NotificationPreference
 import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.push.PushEndpointService
 import com.qleex.notifications.repository.NotificationPreferenceRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
@@ -18,6 +19,7 @@ import java.util.UUID
 class NotificationPreferenceService(
     private val repository: NotificationPreferenceRepository,
     private val contactResolver: UserContactResolver,
+    private val pushEndpointService: PushEndpointService,
 ) {
     fun getPreferences(user: User): NotificationPreferencesDto {
         val userId = user.id!!
@@ -26,10 +28,12 @@ class NotificationPreferenceService(
 
         val emailPref = prefs.firstOrNull { it.channel == NotificationChannel.EMAIL }
         val smsPref = prefs.firstOrNull { it.channel == NotificationChannel.SMS }
+        val pushPref = prefs.firstOrNull { it.channel == NotificationChannel.PUSH }
 
         val hasEmail = contacts.email != null
         val hasPhone = contacts.phone != null
         val hasTelegram = user.telegramClientChatId != null || user.telegramMasterChatId != null
+        val hasPush = pushEndpointService.hasActiveEndpoints(userId)
 
         return NotificationPreferencesDto(
             telegram = ChannelPreferenceDto(
@@ -50,6 +54,12 @@ class NotificationPreferenceService(
                 editable = hasPhone,
                 contactMasked = contacts.phone?.let { PiiMasker.maskPhone(it) },
             ),
+            push = ChannelPreferenceDto(
+                enabled = if (hasPush) pushPref?.enabled ?: true else false,
+                available = hasPush,
+                editable = hasPush,
+                contactMasked = null,
+            ),
         )
     }
 
@@ -64,6 +74,9 @@ class NotificationPreferenceService(
         if (dto.sms != null && contacts.phone != null) {
             upsertPreference(user, NotificationChannel.SMS, dto.sms)
         }
+        if (dto.push != null && pushEndpointService.hasActiveEndpoints(userId)) {
+            upsertPreference(user, NotificationChannel.PUSH, dto.push)
+        }
 
         return getPreferences(user)
     }
@@ -74,6 +87,7 @@ class NotificationPreferenceService(
             NotificationChannel.EMAIL -> pref?.enabled ?: true   // default ON
             NotificationChannel.SMS -> pref?.enabled ?: false     // default OFF
             NotificationChannel.TELEGRAM -> true                  // always on (not stored)
+            NotificationChannel.PUSH -> pref?.enabled ?: true     // default ON
         }
     }
 

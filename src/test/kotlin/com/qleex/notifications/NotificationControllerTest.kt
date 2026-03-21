@@ -94,6 +94,7 @@ class NotificationControllerTest {
             telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
             email = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "u***@example.com"),
             sms = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "+7***4567"),
+            push = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
         )
         whenever(preferenceService.getPreferences(user)).thenReturn(prefs)
 
@@ -111,6 +112,7 @@ class NotificationControllerTest {
             telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
             email = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "u***@example.com"),
             sms = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "+7***4567"),
+            push = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
         )
         whenever(preferenceService.updatePreferences(user, dto)).thenReturn(prefs)
 
@@ -128,6 +130,7 @@ class NotificationControllerTest {
             telegram = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
             email = ChannelPreferenceDto(enabled = true, available = true, editable = true, contactMasked = "u***@example.com"),
             sms = ChannelPreferenceDto(enabled = false, available = true, editable = true, contactMasked = "+7***4567"),
+            push = ChannelPreferenceDto(enabled = false, available = false, editable = false, contactMasked = null),
         )
         whenever(preferenceService.updatePreferences(user, dto)).thenReturn(prefs)
 

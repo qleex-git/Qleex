@@ -50,6 +50,15 @@ class NotificationDeliveryRetryProcessor(
                 text = "",
                 eventType = delivery.eventType,
             )
+            NotificationChannel.PUSH -> {
+                // Push retries are handled per-endpoint by PushDeliveryOrchestrator;
+                // mark delivery-level retry as permanently failed (payload not stored)
+                delivery.status = DeliveryStatus.FAILED
+                delivery.failedAt = Instant.now()
+                delivery.nextRetryAt = null
+                deliveryRepository.save(delivery)
+                return
+            }
             else -> return
         }
 

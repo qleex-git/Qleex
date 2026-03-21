@@ -11,9 +11,11 @@ data class NotificationPreferencesDto(
     val telegram: ChannelPreferenceDto,
     val email: ChannelPreferenceDto,
     val sms: ChannelPreferenceDto,
+    val push: ChannelPreferenceDto,
 )
 
 data class UpdateNotificationPreferencesDto(
     val email: Boolean? = null,
     val sms: Boolean? = null,
+    val push: Boolean? = null,
 )
