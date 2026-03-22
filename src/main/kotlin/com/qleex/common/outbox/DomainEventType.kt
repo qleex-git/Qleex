@@ -49,4 +49,7 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Chat
     CHAT_MESSAGE_SENT("CHAT"),
+
+    // Retention
+    REBOOK_REMINDER("RETENTION"),
 }

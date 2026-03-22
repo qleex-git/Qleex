@@ -301,6 +301,15 @@ class NotificationService(
         log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
     }
 
+    fun sendRebookReminder(chatId: Long, text: String, deepLinkUrl: String) {
+        if (!clientBot.isConfigured) {
+            log.warn("tg_notify_skipped: client bot not configured for rebook reminder (chatId={})", chatId)
+            return
+        }
+        clientBot.sendMessageWithWebAppButton(chatId, text, "Записаться", deepLinkUrl)
+        log.debug("Sent rebook reminder to client (chatId={})", chatId)
+    }
+
     fun sendRawTelegram(chatId: Long, text: String) {
         // Try client bot first, then master bot
         if (clientBot.isConfigured) {

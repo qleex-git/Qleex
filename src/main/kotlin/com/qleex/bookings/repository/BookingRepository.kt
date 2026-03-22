@@ -242,6 +242,48 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd")
     fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
 
+    // --- Retention: rebook candidates ---
+
+    @Query(
+        value = """
+            SELECT DISTINCT ON (b.client_id, b.master_id)
+                b.client_id AS clientId, u.name AS clientName,
+                u.telegram_client_chat_id AS clientChatId,
+                b.master_id AS masterId, mp.id AS masterProfileId,
+                mp.display_name AS masterDisplayName,
+                mp.slug AS masterSlug, mp.timezone AS masterTimezone,
+                b.service_id AS lastServiceId,
+                ms.name AS lastServiceName,
+                ms.is_active AS lastServiceActive,
+                b.starts_at AS lastVisitAt
+            FROM bookings b
+            JOIN users u ON u.id = b.client_id
+            JOIN master_profiles mp ON mp.id = b.master_id
+            JOIN master_services ms ON ms.id = b.service_id
+            WHERE b.status = 'COMPLETED'
+              AND u.status = 'ACTIVE'
+              AND mp.is_active = true
+              AND b.starts_at < :overdueCutoff
+              AND NOT EXISTS (SELECT 1 FROM bookings fb
+                  WHERE fb.client_id = b.client_id AND fb.master_id = b.master_id
+                  AND fb.status IN ('PENDING', 'CONFIRMED'))
+              AND NOT EXISTS (SELECT 1 FROM notification_category_opt_outs nco
+                  WHERE nco.user_id = b.client_id AND nco.category = 'REBOOK_REMINDERS')
+              AND NOT EXISTS (SELECT 1 FROM retention_reminders rr
+                  WHERE rr.client_id = b.client_id AND rr.master_id = b.master_id
+                  AND rr.created_at > :cooldownCutoff)
+            ORDER BY b.client_id, b.master_id, b.starts_at DESC
+            LIMIT :limit OFFSET :offset
+        """,
+        nativeQuery = true,
+    )
+    fun findRebookCandidates(
+        @Param("overdueCutoff") overdueCutoff: Instant,
+        @Param("cooldownCutoff") cooldownCutoff: Instant,
+        @Param("limit") limit: Int,
+        @Param("offset") offset: Int,
+    ): List<com.qleex.retention.dto.RebookCandidateProjection>
+
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
 
     @Query("""

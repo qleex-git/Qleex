@@ -1,6 +1,7 @@
 package com.qleex.notifications.push.content
 
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.retention.dto.RebookReminderEventData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -144,6 +145,27 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
                 entityType = "BOOKING",
                 entityId = data.bookingId.toString(),
                 webUrl = webUrl,
+            ),
+        )
+    }
+
+    fun buildRebookPush(data: RebookReminderEventData): PushPayload {
+        val slotInfo = data.nextSlotAt?.let { formatDateTime(it, data.masterTimezone) }
+        val body = buildList {
+            if (!data.serviceName.isNullOrBlank()) add(data.serviceName)
+            if (slotInfo != null) add("Ближайшее: $slotInfo")
+            add("Записаться?")
+        }.joinToString(". ")
+
+        return PushPayload(
+            title = "Давно не были у ${data.masterDisplayName}!",
+            body = body,
+            collapseKey = "rebook-${data.masterProfileId}",
+            priority = PushPriority.NORMAL,
+            navigation = PushNavigation(
+                entityType = "MASTER",
+                entityId = data.masterProfileId.toString(),
+                webUrl = data.deepLinkUrl,
             ),
         )
     }

@@ -6,6 +6,7 @@ import com.qleex.notifications.entity.NotificationPreference
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.push.PushEndpointService
 import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -23,6 +24,7 @@ class NotificationPreferenceServiceTest {
     @Mock lateinit var repository: NotificationPreferenceRepository
     @Mock lateinit var contactResolver: UserContactResolver
     @Mock lateinit var pushEndpointService: PushEndpointService
+    @Mock lateinit var optOutRepository: NotificationCategoryOptOutRepository
 
     private lateinit var service: NotificationPreferenceService
 
@@ -35,7 +37,7 @@ class NotificationPreferenceServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = NotificationPreferenceService(repository, contactResolver, pushEndpointService)
+        service = NotificationPreferenceService(repository, contactResolver, pushEndpointService, optOutRepository)
     }
 
     @Test

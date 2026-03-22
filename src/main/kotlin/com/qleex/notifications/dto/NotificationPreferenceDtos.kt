@@ -12,10 +12,12 @@ data class NotificationPreferencesDto(
     val email: ChannelPreferenceDto,
     val sms: ChannelPreferenceDto,
     val push: ChannelPreferenceDto,
+    val rebookReminders: Boolean = true,
 )
 
 data class UpdateNotificationPreferencesDto(
     val email: Boolean? = null,
     val sms: Boolean? = null,
     val push: Boolean? = null,
+    val rebookReminders: Boolean? = null,
 )

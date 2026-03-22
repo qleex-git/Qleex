@@ -9,6 +9,9 @@ import com.qleex.notifications.entity.NotificationPreference
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.push.PushEndpointService
 import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.retention.entity.NotificationCategoryOptOut
+import com.qleex.retention.enums.SuppressionCategory
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,6 +23,7 @@ class NotificationPreferenceService(
     private val repository: NotificationPreferenceRepository,
     private val contactResolver: UserContactResolver,
     private val pushEndpointService: PushEndpointService,
+    private val optOutRepository: NotificationCategoryOptOutRepository,
 ) {
     fun getPreferences(user: User): NotificationPreferencesDto {
         val userId = user.id!!
@@ -34,6 +38,8 @@ class NotificationPreferenceService(
         val hasPhone = contacts.phone != null
         val hasTelegram = user.telegramClientChatId != null || user.telegramMasterChatId != null
         val hasPush = pushEndpointService.hasActiveEndpoints(userId)
+
+        val rebookOptedOut = optOutRepository.existsByUserIdAndCategory(userId, SuppressionCategory.REBOOK_REMINDERS)
 
         return NotificationPreferencesDto(
             telegram = ChannelPreferenceDto(
@@ -60,6 +66,7 @@ class NotificationPreferenceService(
                 editable = hasPush,
                 contactMasked = null,
             ),
+            rebookReminders = !rebookOptedOut,
         )
     }
 
@@ -78,6 +85,10 @@ class NotificationPreferenceService(
             upsertPreference(user, NotificationChannel.PUSH, dto.push)
         }
 
+        if (dto.rebookReminders != null) {
+            toggleCategoryOptOut(user, SuppressionCategory.REBOOK_REMINDERS, !dto.rebookReminders)
+        }
+
         return getPreferences(user)
     }
 
@@ -88,6 +99,15 @@ class NotificationPreferenceService(
             NotificationChannel.SMS -> pref?.enabled ?: false     // default OFF
             NotificationChannel.TELEGRAM -> true                  // always on (not stored)
             NotificationChannel.PUSH -> pref?.enabled ?: true     // default ON
+        }
+    }
+
+    private fun toggleCategoryOptOut(user: User, category: SuppressionCategory, optOut: Boolean) {
+        val existing = optOutRepository.findByUserIdAndCategory(user.id!!, category)
+        if (optOut && existing == null) {
+            optOutRepository.save(NotificationCategoryOptOut(user = user, category = category))
+        } else if (!optOut && existing != null) {
+            optOutRepository.delete(existing)
         }
     }
 

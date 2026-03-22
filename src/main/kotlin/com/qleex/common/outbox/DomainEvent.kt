@@ -3,6 +3,7 @@ package com.qleex.common.outbox
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.chat.ChatMessageEventData
+import com.qleex.retention.dto.RebookReminderEventData
 import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.payments.enums.PaymentMode
@@ -201,6 +202,14 @@ sealed class DomainEvent {
         override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.CHAT_MESSAGE_SENT
+    }
+
+    data class RebookReminder(
+        override val aggregateId: UUID,
+        val data: RebookReminderEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.REBOOK_REMINDER
     }
 }
 

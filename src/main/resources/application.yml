@@ -205,3 +205,14 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     # Prod: S3_CORS_ORIGINS=https://qleex.com,https://master.qleex.com,https://admin.qleex.com
     cors-origins: ${S3_CORS_ORIGINS:*}
+  rebook:
+    enabled: ${REBOOK_ENABLED:true}
+    overdue-threshold-days: 7
+    cooldown-days: 14
+    pre-filter-days: 30
+    batch-size: 100
+    max-per-run: 500
+    daily-per-client-cap: 1
+    quiet-hours-start: 10
+    quiet-hours-end: 20
+    slot-lookahead-days: 14
