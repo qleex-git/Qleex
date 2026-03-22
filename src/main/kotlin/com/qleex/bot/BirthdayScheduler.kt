@@ -1,0 +1,85 @@
+package com.qleex.bot
+
+import com.qleex.clientnotes.BirthdayDateResolver
+import com.qleex.clientnotes.ClientNoteRepository
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.outbox.BirthdayGreetingEventData
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.retention.enums.SuppressionCategory
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
+import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+
+@Component
+class BirthdayScheduler(
+    private val masterProfileRepository: MasterProfileRepository,
+    private val clientNoteRepository: ClientNoteRepository,
+    private val outboxService: OutboxService,
+    private val lockService: SchedulerLockService,
+    private val suppressionRepository: NotificationCategoryOptOutRepository,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "\${app.scheduler.birthday-delay:3600000}")
+    fun sendBirthdayGreetings() {
+        lockService.withLock("birthday-greeting", Duration.ofMinutes(50)) {
+            processAllMasters()
+        }
+    }
+
+    @Transactional
+    fun processAllMasters() {
+        val now = Instant.now(clock)
+        val masters = masterProfileRepository.findAllByIsActiveTrue()
+        var sent = 0
+
+        for (master in masters) {
+            val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { continue }
+            val localNow = now.atZone(zone)
+            val localTime = localNow.toLocalTime()
+
+            // Send window: 09:00 -- 09:29
+            if (localTime.hour != 9 || localTime.minute > 29) continue
+
+            val today = localNow.toLocalDate()
+            val year = today.year
+
+            val eligible = clientNoteRepository.findEligibleForGreeting(master.id!!, year)
+            for (cn in eligible) {
+                val birthday = cn.birthday ?: continue
+                if (!BirthdayDateResolver.matchesToday(birthday, today)) continue
+
+                // Check suppression
+                if (suppressionRepository.existsByUserIdAndCategory(cn.client.id!!, SuppressionCategory.BIRTHDAY_MESSAGES)) {
+                    cn.lastBirthdayGreetingYear = year // mark to avoid re-check
+                    continue
+                }
+
+                val data = BirthdayGreetingEventData(
+                    masterId = master.user.id!!,
+                    masterChatId = master.user.telegramMasterChatId,
+                    masterName = master.displayName,
+                    clientId = cn.client.id!!,
+                    clientChatId = cn.client.telegramClientChatId,
+                    clientName = cn.client.name,
+                    masterTimezone = master.timezone,
+                    date = today,
+                )
+
+                outboxService.publish(DomainEvent.BirthdayGreeting(master.id!!, data))
+                cn.lastBirthdayGreetingYear = year
+                sent++
+            }
+        }
+        if (sent > 0) log.info("birthday: sent {} greeting events", sent)
+    }
+}

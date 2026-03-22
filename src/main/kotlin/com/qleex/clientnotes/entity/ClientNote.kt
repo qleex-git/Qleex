@@ -33,6 +33,9 @@ class ClientNote(
     @Column(name = "referral_source")
     var referralSource: String? = null,
 
+    @Column(name = "last_birthday_greeting_year")
+    var lastBirthdayGreetingYear: Int? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

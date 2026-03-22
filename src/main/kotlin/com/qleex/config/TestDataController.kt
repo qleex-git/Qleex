@@ -70,7 +70,7 @@ class TestDataController(
             notification_deliveries, user_notification_preferences,
             inbox_notifications, ticket_replies, support_tickets,
             client_tag_assignments, master_tags, client_notes,
-            master_time_blocks, favorites, bookings,
+            visit_photos, master_time_blocks, favorites, bookings,
             master_portfolio_photos, master_schedules, master_services, master_profiles,
             subscriptions, salons, reviews,
             refresh_tokens, user_auth_identities, otp_codes,

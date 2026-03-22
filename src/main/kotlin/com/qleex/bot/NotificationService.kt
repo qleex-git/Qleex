@@ -4,6 +4,8 @@ import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.common.outbox.RescheduleEventData
@@ -338,6 +340,34 @@ class NotificationService(
         }
         clientBot.sendMessageWithWebAppButton(chatId, text, "Записаться", deepLinkUrl)
         log.debug("Sent rebook reminder to client (chatId={})", chatId)
+    }
+
+    fun notifyAftercare(data: AftercareEventData) {
+        val text = """
+            📋 Рекомендации после визита
+
+            ${data.aftercareContent}
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Sent aftercare to client (chatId={})", data.clientChatId)
+    }
+
+    fun notifyBirthdayToClient(data: BirthdayGreetingEventData) {
+        val text = """
+            🎂 С днём рождения!
+
+            Мастер ${data.masterName} поздравляет вас!
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Sent birthday greeting to client (chatId={})", data.clientChatId)
+    }
+
+    fun notifyBirthdayToMaster(data: BirthdayGreetingEventData) {
+        val text = """
+            🎂 Сегодня ДР у клиента ${data.clientName ?: "вашего клиента"}!
+        """.trimIndent()
+        sendToMaster(data.masterChatId, text)
+        log.debug("Sent birthday reminder to master (chatId={})", data.masterChatId)
     }
 
     fun notifyDailySummary(data: DailySummaryEventData) {

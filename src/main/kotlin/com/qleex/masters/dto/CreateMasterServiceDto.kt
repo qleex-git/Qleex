@@ -14,4 +14,5 @@ data class CreateMasterServiceDto(
     val category: ServiceCategory? = null,
     @field:Size(max = 500) val description: String? = null,
     val autoConfirm: Boolean = false,
+    @field:Size(max = 1000) val aftercareText: String? = null,
 )

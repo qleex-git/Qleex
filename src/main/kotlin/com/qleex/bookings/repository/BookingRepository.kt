@@ -287,6 +287,17 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("offset") offset: Int,
     ): List<com.qleex.retention.dto.RebookCandidateProjection>
 
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.completedAt IS NOT NULL
+          AND b.aftercareSentAt IS NULL
+          AND b.completedAt BETWEEN :windowStart AND :windowEnd
+    """)
+    fun findNeedingAftercare(
+        @Param("windowStart") windowStart: Instant,
+        @Param("windowEnd") windowEnd: Instant,
+    ): List<Booking>
+
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
 
     @Query("""

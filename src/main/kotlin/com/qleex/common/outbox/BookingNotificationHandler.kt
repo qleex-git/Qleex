@@ -3,6 +3,8 @@ package com.qleex.common.outbox
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
@@ -33,6 +35,8 @@ class BookingNotificationHandler(
         DomainEventType.TIP_RECEIVED,
         DomainEventType.RECURRING_SERIES_CANCELLED,
         DomainEventType.DAILY_SUMMARY,
+        DomainEventType.AFTERCARE_SENT,
+        DomainEventType.BIRTHDAY_GREETING,
     )
 
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
@@ -59,6 +63,17 @@ class BookingNotificationHandler(
         if (type == DomainEventType.DAILY_SUMMARY) {
             val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
             notificationService.notifyDailySummary(data)
+            return
+        }
+        if (type == DomainEventType.AFTERCARE_SENT) {
+            val data = objectMapper.readValue(payload, AftercareEventData::class.java)
+            notificationService.notifyAftercare(data)
+            return
+        }
+        if (type == DomainEventType.BIRTHDAY_GREETING) {
+            val data = objectMapper.readValue(payload, BirthdayGreetingEventData::class.java)
+            notificationService.notifyBirthdayToClient(data)
+            notificationService.notifyBirthdayToMaster(data)
             return
         }
         handle(type, payload)

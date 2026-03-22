@@ -229,6 +229,22 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.DAILY_SUMMARY
     }
+
+    data class BirthdayGreeting(
+        override val aggregateId: UUID,
+        val data: BirthdayGreetingEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BIRTHDAY_GREETING
+    }
+
+    data class AftercareSent(
+        override val aggregateId: UUID,
+        val data: AftercareEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.AFTERCARE_SENT
+    }
 }
 
 data class ImageProcessingData(
@@ -288,4 +304,27 @@ data class DailySummaryBookingItem(
     val serviceName: String,
     val clientName: String?,
     val clientRequest: String?,
+)
+
+data class BirthdayGreetingEventData(
+    val masterId: UUID,
+    val masterChatId: Long?,
+    val masterName: String,
+    val clientId: UUID,
+    val clientChatId: Long?,
+    val clientName: String?,
+    val masterTimezone: String,
+    val date: LocalDate,
+)
+
+data class AftercareEventData(
+    val bookingId: UUID,
+    val bookingNumber: String,
+    val clientId: UUID,
+    val clientChatId: Long?,
+    val clientName: String?,
+    val masterName: String,
+    val masterTimezone: String,
+    val aftercareContent: String,
+    val serviceName: String,
 )

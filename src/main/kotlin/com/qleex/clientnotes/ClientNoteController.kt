@@ -21,6 +21,7 @@ import java.util.UUID
 @PreAuthorize("hasRole('MASTER')")
 class ClientNoteController(
     private val clientNoteService: ClientNoteService,
+    private val clientExportService: ClientExportService,
 ) {
     @PutMapping("/client-notes/{clientId}")
     fun upsertNote(
@@ -70,4 +71,15 @@ class ClientNoteController(
         @RequestParam(defaultValue = "7") days: Int,
     ): ResponseEntity<ApiResponse<List<BirthdayDto>>> =
         ResponseEntity.ok(ApiResponse.success(clientNoteService.getUpcomingBirthdays(user, days)))
+
+    @GetMapping("/clients/export", produces = ["text/csv"])
+    fun exportClients(@AuthenticationPrincipal user: User): ResponseEntity<ByteArray> {
+        val csv = clientExportService.export(user)
+        val date = java.time.LocalDate.now()
+        return ResponseEntity.ok()
+            .header("Content-Type", "text/csv; charset=UTF-8")
+            .header("Content-Disposition", "attachment; filename=\"clients_$date.csv\"")
+            .header("Cache-Control", "no-store, private")
+            .body(csv)
+    }
 }

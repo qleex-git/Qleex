@@ -4,6 +4,7 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.*
 import com.qleex.clientnotes.enums.ClientRiskLevel
 import com.qleex.clientnotes.enums.ClientSegment
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.LocalDate
@@ -193,6 +194,40 @@ class ClientCrmAssembler(
         return if (days > 0) days else null
     }
 
+    fun exportClientList(masterId: UUID, cap: Int): List<ClientExportRow> {
+        val result = mutableListOf<ClientExportRow>()
+        val pageSize = cap.coerceAtMost(200)
+        var pageNum = 0
+
+        while (result.size < cap) {
+            val page = bookingRepository.findDistinctClientsByMaster(masterId, PageRequest.of(pageNum, pageSize))
+            if (page.isEmpty) break
+
+            val now = Instant.now()
+            val summaries = assembleBatch(masterId, page.content, now)
+
+            for (proj in page.content) {
+                if (result.size >= cap) break
+                val summary = summaries[proj.getClientId()] ?: continue
+                result.add(
+                    ClientExportRow(
+                        clientId = summary.clientId,
+                        clientName = summary.name,
+                        tags = summary.tags.map { it.name },
+                        segment = summary.segment,
+                        totalVisits = summary.totalVisits,
+                        lastVisitAt = summary.lastVisitAt,
+                        birthday = summary.birthday,
+                        internalRating = summary.internalRating?.toShort(),
+                        note = summary.note,
+                    )
+                )
+            }
+            pageNum++
+        }
+        return result
+    }
+
     private fun truncate(text: String, maxLen: Int): String =
         if (text.length <= maxLen) text else text.take(maxLen) + "…"
 }
@@ -204,4 +239,16 @@ data class ClientCrmSlim(
     val internalRating: Int?,
     val lastVisitNotes: String?,
     val totalVisits: Int,
+)
+
+data class ClientExportRow(
+    val clientId: UUID,
+    val clientName: String?,
+    val tags: List<String>,
+    val segment: ClientSegment?,
+    val totalVisits: Int,
+    val lastVisitAt: Instant?,
+    val birthday: LocalDate?,
+    val internalRating: Short?,
+    val note: String?,
 )

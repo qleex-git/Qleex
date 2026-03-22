@@ -15,6 +15,7 @@ data class MasterServiceDto(
     val description: String? = null,
     val sortOrder: Int = 0,
     val autoConfirm: Boolean = false,
+    val aftercareText: String? = null,
 ) {
     companion object {
         fun from(s: MasterService) = MasterServiceDto(
@@ -27,6 +28,7 @@ data class MasterServiceDto(
             description = s.description,
             sortOrder = s.sortOrder,
             autoConfirm = s.autoConfirm,
+            aftercareText = s.aftercareText,
         )
     }
 }

@@ -1,0 +1,89 @@
+package com.qleex.bot
+
+import com.qleex.bookings.BookingNumberFormatter
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.repository.BookingServiceItemRepository
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.retention.enums.SuppressionCategory
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
+import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+
+@Component
+class AftercareScheduler(
+    private val bookingRepository: BookingRepository,
+    private val bookingServiceItemRepository: BookingServiceItemRepository,
+    private val outboxService: OutboxService,
+    private val lockService: SchedulerLockService,
+    private val suppressionRepository: NotificationCategoryOptOutRepository,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "\${app.scheduler.aftercare-delay:60000}")
+    fun sendAftercare() {
+        lockService.withLock("aftercare", Duration.ofSeconds(50)) {
+            processCompletedBookings()
+        }
+    }
+
+    @Transactional
+    fun processCompletedBookings() {
+        val now = Instant.now(clock)
+        val windowEnd = now.minus(Duration.ofMinutes(30))
+        val windowStart = now.minus(Duration.ofMinutes(35))
+
+        val bookings = bookingRepository.findNeedingAftercare(windowStart, windowEnd)
+        var sent = 0
+
+        for (booking in bookings) {
+            // Collect aftercare texts from service items (or primary service)
+            val items = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
+            val aftercareEntries = if (items.isNotEmpty()) {
+                items.mapNotNull { item ->
+                    item.service?.aftercareText?.let { text -> item.serviceName to text }
+                }
+            } else {
+                booking.service.aftercareText?.let { listOf(booking.service.name to it) } ?: emptyList()
+            }
+
+            // Always mark as sent to prevent re-query
+            booking.aftercareSentAt = Instant.now(clock)
+
+            if (aftercareEntries.isEmpty()) continue
+
+            // Check suppression
+            if (suppressionRepository.existsByUserIdAndCategory(booking.client.id!!, SuppressionCategory.AFTERCARE_TIPS)) continue
+
+            val content = if (aftercareEntries.size == 1) {
+                aftercareEntries.first().second
+            } else {
+                aftercareEntries.joinToString("\n\n") { (name, text) -> "\uD83D\uDCCB $name:\n$text" }
+            }
+
+            val data = AftercareEventData(
+                bookingId = booking.id!!,
+                bookingNumber = BookingNumberFormatter.format(booking.bookingNumber),
+                clientId = booking.client.id!!,
+                clientChatId = booking.client.telegramClientChatId,
+                clientName = booking.client.name,
+                masterName = booking.master.displayName,
+                masterTimezone = booking.master.timezone,
+                aftercareContent = content,
+                serviceName = if (items.size > 1) "${items.size} услуг" else booking.service.name,
+            )
+
+            outboxService.publish(DomainEvent.AftercareSent(booking.id!!, data))
+            sent++
+        }
+        if (sent > 0) log.info("aftercare: sent {} aftercare notifications", sent)
+    }
+}

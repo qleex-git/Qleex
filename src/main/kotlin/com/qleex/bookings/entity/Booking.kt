@@ -98,6 +98,9 @@ class Booking(
     @Column(name = "master_note")
     var masterNote: String? = null,
 
+    @Column(name = "aftercare_sent_at")
+    var aftercareSentAt: Instant? = null,
+
     @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC")
     var serviceItems: MutableList<BookingServiceItem> = mutableListOf(),

@@ -34,6 +34,9 @@ class MasterService(
     @Column(name = "auto_confirm", nullable = false)
     var autoConfirm: Boolean = false,
 
+    @Column(name = "aftercare_text")
+    var aftercareText: String? = null,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

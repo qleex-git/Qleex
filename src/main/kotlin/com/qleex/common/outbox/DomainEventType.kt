@@ -58,4 +58,8 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Daily Summary
     DAILY_SUMMARY("NOTIFICATION"),
+
+    // CRM v3
+    BIRTHDAY_GREETING("NOTIFICATION"),
+    AFTERCARE_SENT("NOTIFICATION"),
 }

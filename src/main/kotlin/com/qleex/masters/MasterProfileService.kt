@@ -222,6 +222,7 @@ class MasterProfileService(
                 description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500),
                 sortOrder = nextSortOrder,
                 autoConfirm = dto.autoConfirm,
+                aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000),
             )
         )
         updateCompleteness(profile)
@@ -240,6 +241,7 @@ class MasterProfileService(
         service.category = dto.category
         service.description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500)
         service.autoConfirm = dto.autoConfirm
+        service.aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000)
         masterServiceRepository.save(service)
         updateCompleteness(profile)
         return MasterServiceDto.from(service)
