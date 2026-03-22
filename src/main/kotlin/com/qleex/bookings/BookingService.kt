@@ -91,6 +91,7 @@ class BookingService(
     private val waitlistService: WaitlistService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -986,6 +987,7 @@ class BookingService(
 
         val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
         val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
+        val blocks = timeBlockRepository.findOverlappingRange(master.id!!, dayStart, dayEnd)
 
         val ctx = SlotEngine.SlotSearchContext(
             zone = zone,
@@ -998,6 +1000,7 @@ class BookingService(
                 .mapValues { (_, v) -> v.map { com.qleex.masters.TimeWindow(it.startTime, it.endTime) } },
             exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
             bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
+            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
         )
 
         return slotEngine.findSlotsForDay(ctx, date)
@@ -1179,6 +1182,9 @@ class BookingService(
             b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt
         }
         if (overlaps) throw BusinessRuleException("The selected time slot is already taken")
+        if (timeBlockRepository.existsOverlapping(master.id!!, startsAt, endsAt)) {
+            throw BusinessRuleException("Это время заблокировано мастером")
+        }
     }
 
     private fun resolveZone(timezone: String): ZoneId =

@@ -14,6 +14,7 @@ import com.qleex.support.enums.TicketSeverity
 import com.qleex.support.enums.TicketType
 import com.qleex.users.enums.Role
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 sealed class DomainEvent {
@@ -220,6 +221,14 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.WAITLIST_SLOT_AVAILABLE
     }
+
+    data class DailySummary(
+        override val aggregateId: UUID,
+        val data: DailySummaryEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.DAILY_SUMMARY
+    }
 }
 
 data class ImageProcessingData(
@@ -259,4 +268,24 @@ data class TicketEventData(
     val category: TicketCategory,
     val severity: TicketSeverity,
     val subject: String?,
+)
+
+data class DailySummaryEventData(
+    val masterId: UUID,
+    val masterChatId: Long?,
+    val masterName: String,
+    val masterTimezone: String,
+    val date: LocalDate,
+    val bookings: List<DailySummaryBookingItem>,
+    val firstBookingStartsAt: Instant?,
+    val bookingCount: Int,
+)
+
+data class DailySummaryBookingItem(
+    val bookingId: UUID,
+    val bookingNumber: String,
+    val startsAt: Instant,
+    val serviceName: String,
+    val clientName: String?,
+    val clientRequest: String?,
 )

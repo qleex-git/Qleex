@@ -37,6 +37,7 @@ class NextSlotServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
 
     // Monday 2026-03-16T08:00:00Z
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-16T08:00:00Z"), ZoneOffset.UTC)
@@ -101,7 +102,7 @@ class NextSlotServiceTest {
         nextSlotService = NextSlotService(
             slotEngine, masterProfileRepository, masterServiceRepository,
             masterScheduleRepository, masterScheduleExceptionRepository,
-            bookingRepository, fixedClock,
+            bookingRepository, timeBlockRepository, fixedClock,
         )
     }
 

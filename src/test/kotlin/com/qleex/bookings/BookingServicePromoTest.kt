@@ -68,6 +68,7 @@ class BookingServicePromoTest {
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
     @Mock lateinit var waitlistService: WaitlistService
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -147,7 +148,7 @@ class BookingServicePromoTest {
             clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
             chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            slotEngine, meterRegistry, fixedClock,
+            timeBlockRepository, slotEngine, meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)

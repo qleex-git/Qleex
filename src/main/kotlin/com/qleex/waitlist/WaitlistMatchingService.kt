@@ -8,6 +8,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.waitlist.entity.WaitlistEntry
 import com.qleex.waitlist.enums.WaitlistEntryStatus
 import com.qleex.waitlist.repository.WaitlistEntryRepository
@@ -27,6 +28,7 @@ class WaitlistMatchingService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val bookingRepository: BookingRepository,
+    private val timeBlockRepository: MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
     private val clock: Clock,
 ) {
@@ -53,6 +55,8 @@ class WaitlistMatchingService(
             .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } }
         val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
         val exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap()
+        val blocks = timeBlockRepository.findOverlappingRange(master.id!!, dayStart, dayEnd)
+        val blockSlices = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) }
 
         val serviceCache = mutableMapOf<UUID, com.qleex.masters.entity.MasterService?>()
 
@@ -72,6 +76,7 @@ class WaitlistMatchingService(
                 schedulesByDow = schedulesByDow,
                 exceptionsByDate = exceptionsByDate,
                 bookings = bookingSlices,
+                timeBlocks = blockSlices,
             )
 
             val slots = slotEngine.findSlotsForDay(ctx, date)

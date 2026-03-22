@@ -1,0 +1,97 @@
+package com.qleex.bot
+
+import com.qleex.bookings.BookingNumberFormatter
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.outbox.DailySummaryBookingItem
+import com.qleex.common.outbox.DailySummaryEventData
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.retention.enums.SuppressionCategory
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
+import org.slf4j.LoggerFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import java.time.*
+
+@Component
+class DailySummaryScheduler(
+    private val masterProfileRepository: MasterProfileRepository,
+    private val bookingRepository: BookingRepository,
+    private val outboxService: OutboxService,
+    private val lockService: SchedulerLockService,
+    private val redisTemplate: StringRedisTemplate,
+    private val suppressionRepository: NotificationCategoryOptOutRepository,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Scheduled(fixedDelayString = "\${app.scheduler.daily-summary-delay:300000}")
+    fun sendDailySummaries() {
+        lockService.withLock("daily-summary", Duration.ofMinutes(4)) {
+            processAllMasters()
+        }
+    }
+
+    private fun processAllMasters() {
+        val masters = masterProfileRepository.findAllByIsActiveTrue()
+        var sent = 0
+        for (master in masters) {
+            val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { continue }
+            val localNow = Instant.now(clock).atZone(zone)
+            val localTime = localNow.toLocalTime()
+
+            // Send window: 07:00 — 07:04
+            if (localTime.hour != 7 || localTime.minute > 4) continue
+
+            val today = localNow.toLocalDate()
+            val idempotencyKey = "daily-summary:${master.id}:$today"
+
+            // Atomic idempotency: setIfAbsent returns false if already set
+            val isNew = redisTemplate.opsForValue().setIfAbsent(idempotencyKey, "1", Duration.ofHours(24))
+            if (isNew != true) continue
+
+            // Check suppression
+            if (suppressionRepository.existsByUserIdAndCategory(master.user.id!!, SuppressionCategory.DAILY_SUMMARY)) continue
+
+            // Load today's bookings
+            val dayStart = today.atStartOfDay(zone).toInstant()
+            val dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant()
+            val bookings = bookingRepository.findNonCancelledForMasterOnDay(
+                master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
+            ).filter { it.status in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED) }
+                .sortedBy { it.startsAt }
+
+            if (bookings.isEmpty()) continue
+
+            val items = bookings.map { b ->
+                DailySummaryBookingItem(
+                    bookingId = b.id!!,
+                    bookingNumber = BookingNumberFormatter.format(b.bookingNumber),
+                    startsAt = b.startsAt,
+                    serviceName = b.service.name,
+                    clientName = b.client.name,
+                    clientRequest = b.clientRequest,
+                )
+            }
+
+            val data = DailySummaryEventData(
+                masterId = master.user.id!!,
+                masterChatId = master.user.telegramMasterChatId,
+                masterName = master.displayName,
+                masterTimezone = master.timezone,
+                date = today,
+                bookings = items,
+                firstBookingStartsAt = bookings.first().startsAt,
+                bookingCount = bookings.size,
+            )
+
+            outboxService.publish(DomainEvent.DailySummary(master.id!!, data))
+            sent++
+        }
+        if (sent > 0) log.info("daily_summary: sent {} summaries", sent)
+    }
+}

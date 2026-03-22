@@ -4,6 +4,7 @@ import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.content.DeepLinkBuilder
@@ -17,6 +18,7 @@ import com.qleex.waitlist.dto.WaitlistNotificationData
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -336,6 +338,37 @@ class NotificationService(
         }
         clientBot.sendMessageWithWebAppButton(chatId, text, "Записаться", deepLinkUrl)
         log.debug("Sent rebook reminder to client (chatId={})", chatId)
+    }
+
+    fun notifyDailySummary(data: DailySummaryEventData) {
+        val zone = resolveZoneOrUtc(data.masterTimezone)
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+
+        val bookingLines = data.bookings.joinToString("\n") { b ->
+            val time = timeFormatter.format(b.startsAt)
+            val client = b.clientName ?: "Клиент"
+            "$time · ${b.bookingNumber} · ${b.serviceName} · $client"
+        }
+
+        val firstIn = data.firstBookingStartsAt?.let { first ->
+            val minutes = Duration.between(Instant.now(), first).toMinutes()
+            when {
+                minutes < 60 -> "через ${minutes} мин"
+                else -> "через ${minutes / 60}ч ${minutes % 60}мин"
+            }
+        }
+        val firstLine = firstIn?.let { "\nПервая $it" } ?: ""
+
+        val text = """
+            ☀️ Доброе утро, ${data.masterName}!
+
+            Сегодня ${data.bookingCount} записей:
+
+            $bookingLines$firstLine
+        """.trimIndent()
+
+        sendToMaster(data.masterChatId, text)
+        log.debug("Sent daily summary to master (chatId={}), {} bookings", data.masterChatId, data.bookingCount)
     }
 
     fun sendRawTelegram(chatId: Long, text: String) {

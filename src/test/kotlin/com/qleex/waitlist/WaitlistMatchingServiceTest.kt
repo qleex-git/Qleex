@@ -37,6 +37,7 @@ class WaitlistMatchingServiceTest {
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
     @Mock lateinit var slotEngine: SlotEngine
 
     private val clock = Clock.fixed(Instant.parse("2026-03-22T10:00:00Z"), ZoneId.of("UTC"))
@@ -95,7 +96,7 @@ class WaitlistMatchingServiceTest {
         matchingService = WaitlistMatchingService(
             waitlistRepository, masterProfileRepository, masterServiceRepository,
             masterScheduleRepository, masterScheduleExceptionRepository,
-            bookingRepository, slotEngine, clock,
+            bookingRepository, timeBlockRepository, slotEngine, clock,
         )
     }
 

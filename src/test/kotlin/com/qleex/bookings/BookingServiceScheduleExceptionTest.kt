@@ -67,6 +67,7 @@ class BookingServiceScheduleExceptionTest {
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
     @Mock lateinit var waitlistService: WaitlistService
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
     private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -123,7 +124,7 @@ class BookingServiceScheduleExceptionTest {
             serviceBundleResolver, bookingServiceItemRepository,
             clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
             chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
-            paymentFlowProperties = PaymentFlowProperties(), slotEngine, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(), timeBlockRepository, slotEngine, meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())

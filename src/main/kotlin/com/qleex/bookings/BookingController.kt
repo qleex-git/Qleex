@@ -5,7 +5,12 @@ import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.RescheduleResultDto
+import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.UpdateBookingNoteDto
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
@@ -23,6 +28,8 @@ import java.util.UUID
 class BookingController(
     private val bookingService: BookingService,
     private val iCalService: ICalService,
+    private val bookingRepository: BookingRepository,
+    private val rescheduleSuggestionService: RescheduleSuggestionService,
 ) {
     @PostMapping
     fun createBooking(
@@ -118,6 +125,20 @@ class BookingController(
         @RequestBody dto: CreateTipDto,
     ): ResponseEntity<ApiResponse<TipResultDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.tipBooking(user, bookingId, dto)))
+
+    @GetMapping("/{bookingId}/reschedule-suggestions")
+    fun getRescheduleSuggestions(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<List<SlotDto>>> {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.client.id != user.id && booking.master.user.id != user.id)
+            throw NotFoundException("Booking not found")
+        if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED))
+            throw BusinessRuleException("Suggestions available only for active bookings")
+        return ResponseEntity.ok(ApiResponse.success(rescheduleSuggestionService.getSuggestions(booking)))
+    }
 
     @GetMapping("/{bookingId}/calendar", produces = ["text/calendar"])
     fun getBookingCalendar(

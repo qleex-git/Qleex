@@ -43,6 +43,8 @@ class BookingControllerTest {
 
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var iCalService: ICalService
+    @MockitoBean lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
+    @MockitoBean lateinit var rescheduleSuggestionService: RescheduleSuggestionService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter

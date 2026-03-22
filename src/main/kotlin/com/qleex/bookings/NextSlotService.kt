@@ -10,6 +10,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.MasterTimeBlockRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -27,6 +28,7 @@ class NextSlotService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val bookingRepository: BookingRepository,
+    private val timeBlockRepository: MasterTimeBlockRepository,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -64,6 +66,7 @@ class NextSlotService(
         val bookings = bookingRepository.findNonCancelledForMastersInRange(
             listOf(masterId), now, bookingRangeEnd,
         )
+        val blocks = timeBlockRepository.findOverlappingRange(masterId, now, bookingRangeEnd)
 
         val ctx = SlotEngine.SlotSearchContext(
             zone = zone,
@@ -76,6 +79,7 @@ class NextSlotService(
                 .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
             exceptionsByDate = exceptions.associateBy { it.exceptionDate },
             bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
+            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
         )
 
         return slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)
@@ -117,6 +121,8 @@ class NextSlotService(
         val allBookings = bookingRepository.findNonCancelledForMastersInRange(masterIds, now, bookingRangeEnd)
             .groupBy { it.master.id!! }
 
+        val allTimeBlocks = timeBlockRepository.findOverlappingRange(masterIds, now, bookingRangeEnd)
+
         return masterIds.associateWith { masterId ->
             val services = servicesByMaster[masterId]
             if (services.isNullOrEmpty()) return@associateWith null
@@ -130,6 +136,7 @@ class NextSlotService(
             val schedules = allSchedules[masterId] ?: emptyList()
             val exceptions = allExceptions[masterId] ?: emptyList()
             val bookings = allBookings[masterId] ?: emptyList()
+            val blocks = allTimeBlocks.filter { it.master.id == masterId }
 
             val ctx = SlotEngine.SlotSearchContext(
                 zone = zone,
@@ -142,6 +149,7 @@ class NextSlotService(
                     .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
                 exceptionsByDate = exceptions.associateBy { it.exceptionDate },
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
+                timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
             )
 
             slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)?.startsAt

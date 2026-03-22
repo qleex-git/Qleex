@@ -33,9 +33,12 @@ class SlotEngine(private val clock: Clock) {
         val schedulesByDow: Map<DayOfWeek, List<TimeWindow>>,
         val exceptionsByDate: Map<LocalDate, MasterScheduleException>,
         val bookings: List<BookingSlice>,
+        val timeBlocks: List<TimeBlockSlice> = emptyList(),
     )
 
     data class BookingSlice(val startsAt: Instant, val endsAt: Instant)
+
+    data class TimeBlockSlice(val startsAt: Instant, val endsAt: Instant)
 
     fun findSlotsForDay(ctx: SlotSearchContext, date: LocalDate): List<SlotDto> {
         val availability = resolveDayForContext(ctx, date)
@@ -44,6 +47,7 @@ class SlotEngine(private val clock: Clock) {
         val dayStart = date.atStartOfDay(ctx.zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(ctx.zone).toInstant()
         val dayBookings = ctx.bookings.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
+        val dayBlocks = ctx.timeBlocks.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
 
         val stepSeconds = SLOT_STEP_MINUTES * 60
         val leadTimeCutoff = ctx.now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
@@ -58,6 +62,8 @@ class SlotEngine(private val clock: Clock) {
                 if (candidateStart >= leadTimeCutoff) {
                     val overlaps = dayBookings.any { b ->
                         b.startsAt < candidateEnd && b.endsAt.plusSeconds(ctx.bufferSeconds) > candidateStart
+                    } || dayBlocks.any { b ->
+                        b.startsAt < candidateEnd && b.endsAt > candidateStart
                     }
                     if (!overlaps) {
                         slots.add(SlotDto(candidateStart, candidateEnd))

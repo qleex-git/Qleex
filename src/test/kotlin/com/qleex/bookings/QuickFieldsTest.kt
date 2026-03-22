@@ -144,6 +144,7 @@ class QuickFieldsTest {
         private val chatPolicy = com.qleex.chat.BookingChatPolicy()
         @Mock lateinit var waitlistService: WaitlistService
         @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+        @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
         private lateinit var slotEngine: SlotEngine
 
         private lateinit var meterRegistry: SimpleMeterRegistry
@@ -241,6 +242,7 @@ class QuickFieldsTest {
                 waitlistService,
                 userAuthIdentityRepository,
                 paymentFlowProperties = PaymentFlowProperties(),
+                timeBlockRepository,
                 slotEngine,
                 meterRegistry,
                 fixedClock,

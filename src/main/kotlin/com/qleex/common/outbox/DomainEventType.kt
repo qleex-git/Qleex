@@ -55,4 +55,7 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Waitlist
     WAITLIST_SLOT_AVAILABLE("WAITLIST"),
+
+    // Daily Summary
+    DAILY_SUMMARY("NOTIFICATION"),
 }
