@@ -31,7 +31,9 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.resolveDayAvailability
 import com.qleex.audit.AuditService
+import com.qleex.giftcards.entity.GiftCardUsage
 import com.qleex.payments.DepositOptions
+import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.TipOptions
@@ -90,6 +92,11 @@ class BookingService(
     private val chatPolicy: com.qleex.chat.BookingChatPolicy,
     private val waitlistService: WaitlistService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val bookingFundingResolver: BookingFundingResolver,
+    private val bookingFundingReversalService: BookingFundingReversalService,
+    private val giftCardService: com.qleex.giftcards.GiftCardService,
+    private val giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository,
+    private val packageService: com.qleex.packages.PackageService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
@@ -181,6 +188,14 @@ class BookingService(
             throw BusinessRuleException("Промокод доступен только при полной оплате картой")
         }
 
+        // Package + promo/gift card mutual exclusion
+        if (dto.clientPackageId != null && dto.promoCode != null) {
+            throw BusinessRuleException("Пакет нельзя комбинировать с промокодом")
+        }
+        if (dto.clientPackageId != null && dto.giftCardCode != null) {
+            throw BusinessRuleException("Пакет нельзя комбинировать с сертификатом")
+        }
+
         // Recurring + promo guard
         if (dto.recurring != null && dto.promoCode != null) {
             throw BusinessRuleException("Promo codes not supported for recurring bookings")
@@ -231,13 +246,61 @@ class BookingService(
             bookingRepository.save(booking)
         }
 
-        val depositOptions = DepositOptions(
-            savedPaymentMethodId = dto.savedPaymentMethodId,
-            savePaymentMethod = dto.savePaymentMethod == true,
-            deviceId = dto.deviceId,
-            userId = client.id,
+        // Resolve funding source (gift card, package, or standard payment)
+        val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
+        val funding = bookingFundingResolver.resolve(
+            effectivePriceKopecks = effectivePrice,
+            giftCardCode = dto.giftCardCode,
+            clientPackageId = dto.clientPackageId,
+            user = client,
+            masterId = master.id!!,
+            serviceId = service.id!!,
+            hasPromo = dto.promoCode != null,
         )
-        val depositResult = paymentService.initiateDeposit(booking, depositOptions)
+
+        val depositResult = when (funding) {
+            is BookingFunding.StandardPayment -> {
+                val depositOptions = DepositOptions(
+                    savedPaymentMethodId = dto.savedPaymentMethodId,
+                    savePaymentMethod = dto.savePaymentMethod == true,
+                    deviceId = dto.deviceId,
+                    userId = client.id,
+                )
+                paymentService.initiateDeposit(booking, depositOptions)
+            }
+            is BookingFunding.GiftCardOnly -> {
+                giftCardService.reserveBalance(funding.giftCard.id!!, funding.amountKopecks, master.id!!)
+                giftCardUsageRepository.save(
+                    GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.amountKopecks),
+                )
+                booking.giftCard = funding.giftCard
+                booking.giftCardAmountKopecks = funding.amountKopecks
+                bookingRepository.save(booking)
+                InitiateDepositResult(UUID.randomUUID(), null)
+            }
+            is BookingFunding.GiftCardPlusCard -> {
+                giftCardService.reserveBalance(funding.giftCard.id!!, funding.giftCardAmountKopecks, master.id!!)
+                giftCardUsageRepository.save(
+                    GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.giftCardAmountKopecks),
+                )
+                booking.giftCard = funding.giftCard
+                booking.giftCardAmountKopecks = funding.giftCardAmountKopecks
+                bookingRepository.save(booking)
+                val depositOptions = DepositOptions(
+                    savedPaymentMethodId = dto.savedPaymentMethodId,
+                    savePaymentMethod = dto.savePaymentMethod == true,
+                    deviceId = dto.deviceId,
+                    userId = client.id,
+                )
+                paymentService.initiateDeposit(booking, depositOptions)
+            }
+            is BookingFunding.PackageSession -> {
+                packageService.consumeSession(funding.clientPackage.id!!, master.id!!, service.id!!)
+                booking.clientPackage = funding.clientPackage
+                bookingRepository.save(booking)
+                InitiateDepositResult(UUID.randomUUID(), null)
+            }
+        }
 
         // Create recurring series if requested
         if (dto.recurring != null) {
@@ -311,6 +374,16 @@ class BookingService(
 
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
+
+        // Gift card reversal (always restore on any cancellation)
+        if (booking.giftCard != null && booking.giftCardAmountKopecks > 0) {
+            giftCardService.restoreBalance(booking.giftCard!!.id!!, booking.giftCardAmountKopecks)
+        }
+
+        // Package session reversal (always restore on any cancellation)
+        if (booking.clientPackage != null) {
+            packageService.restoreSession(booking.clientPackage!!.id!!)
+        }
 
         // Promo usage lifecycle: return on full refund, consume on penalty
         if (booking.promoCode != null) {

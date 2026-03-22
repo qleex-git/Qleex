@@ -245,6 +245,14 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.AFTERCARE_SENT
     }
+
+    data class GiftCardActivated(
+        override val aggregateId: UUID,
+        val data: GiftCardActivatedEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.GIFT_CARD_ACTIVATED
+    }
 }
 
 data class ImageProcessingData(
@@ -327,4 +335,17 @@ data class AftercareEventData(
     val masterTimezone: String,
     val aftercareContent: String,
     val serviceName: String,
+)
+
+data class GiftCardActivatedEventData(
+    val giftCardId: UUID,
+    val code: String,
+    val amountKopecks: Int,
+    val purchaserName: String?,
+    val recipientName: String?,
+    val recipientEmail: String?,
+    val recipientPhone: String?,
+    val message: String?,
+    val masterName: String?,
+    val expiresAt: Instant,
 )

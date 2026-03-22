@@ -22,4 +22,6 @@ data class CreateBookingDto(
     val variantId: UUID? = null,
     val additionalVariantIds: List<UUID?>? = null,
     @field:Size(max = 500) val clientRequest: String? = null,
+    val giftCardCode: String? = null,
+    val clientPackageId: UUID? = null,
 )

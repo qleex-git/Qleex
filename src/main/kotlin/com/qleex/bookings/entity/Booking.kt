@@ -3,6 +3,8 @@ package com.qleex.bookings.entity
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.entity.RecurringBooking
+import com.qleex.giftcards.entity.GiftCard
+import com.qleex.packages.entity.ClientPackage
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -108,6 +110,17 @@ class Booking(
 
     @Column(name = "aftercare_sent_at")
     var aftercareSentAt: Instant? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "gift_card_id")
+    var giftCard: GiftCard? = null,
+
+    @Column(name = "gift_card_amount_kopecks")
+    var giftCardAmountKopecks: Int = 0,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_package_id")
+    var clientPackage: ClientPackage? = null,
 
     @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC")
