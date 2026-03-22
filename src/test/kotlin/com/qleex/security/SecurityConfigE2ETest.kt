@@ -1,6 +1,7 @@
 package com.qleex.security
 
 import com.qleex.config.TestDataController
+import com.qleex.masters.MasterActivityService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
@@ -53,8 +54,9 @@ class SecurityConfigE2ETest {
     @MockitoBean lateinit var masterProfileRepository: MasterProfileRepository
     @MockitoBean lateinit var masterServiceRepository: MasterServiceRepository
     @MockitoBean lateinit var cacheManager: CacheManager
-    // JwtAuthFilter dep (real filter bean) — also used by TestDataController
+    // JwtAuthFilter deps (real filter bean) — also used by TestDataController
     @MockitoBean lateinit var jwtService: JwtService
+    @MockitoBean lateinit var masterActivityService: MasterActivityService
     // RateLimitFilter deps (real filter bean); mock props.enabled returns false → passes through
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver

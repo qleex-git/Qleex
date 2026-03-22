@@ -1,6 +1,7 @@
 package com.qleex.security
 
 import com.qleex.common.exception.GlobalExceptionHandler
+import com.qleex.masters.MasterActivityService
 import com.qleex.users.AccountDeletionService
 import com.qleex.users.WhoamiController
 import com.qleex.users.entity.User
@@ -45,6 +46,7 @@ class SecurityConfigNonE2ETest {
     // JwtAuthFilter deps (real filter bean)
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var userRepository: UserRepository
+    @MockitoBean lateinit var masterActivityService: MasterActivityService
     // RateLimitFilter deps (real filter bean); mock props.enabled returns false → passes through
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver

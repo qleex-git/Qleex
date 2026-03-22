@@ -18,11 +18,12 @@ class JwtAuthFilterTest {
 
     private val jwtService: JwtService = mock()
     private val userRepository: UserRepository = mock()
+    private val masterActivityService: com.qleex.masters.MasterActivityService = mock()
     private lateinit var filter: JwtAuthFilter
 
     @BeforeEach
     fun setUp() {
-        filter = JwtAuthFilter(jwtService, userRepository)
+        filter = JwtAuthFilter(jwtService, userRepository, masterActivityService)
         SecurityContextHolder.clearContext()
         MDC.clear()
     }

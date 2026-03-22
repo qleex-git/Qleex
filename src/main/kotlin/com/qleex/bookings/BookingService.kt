@@ -45,8 +45,14 @@ import com.qleex.waitlist.WaitlistService
 import com.qleex.reviews.ReviewPolicy
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.common.TextNormalizer
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
+import com.qleex.notifications.contact.PiiMasker
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -83,6 +89,7 @@ class BookingService(
     private val chatService: com.qleex.chat.ChatService,
     private val chatPolicy: com.qleex.chat.BookingChatPolicy,
     private val waitlistService: WaitlistService,
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val slotEngine: SlotEngine,
     private val meterRegistry: MeterRegistry,
@@ -109,6 +116,19 @@ class BookingService(
         const val MAX_RESCHEDULES = 2
     }
 
+    private fun shouldAutoConfirm(service: MasterService, masterId: UUID): Boolean =
+        service.autoConfirm || subscriptionService.isPremiumMaster(masterId)
+
+    private fun validateBookingLeadTime(startsAt: Instant, master: MasterProfile) {
+        val now = Instant.now(clock)
+        val minAt = now.plus(master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
+        if (startsAt.isBefore(minAt))
+            throw BusinessRuleException("Запись доступна не менее чем за ${master.minAdvanceMinutes} мин")
+        val maxAt = now.plus(master.maxAdvanceDays.toLong(), ChronoUnit.DAYS)
+        if (startsAt.isAfter(maxAt))
+            throw BusinessRuleException("Запись доступна не более чем за ${master.maxAdvanceDays} дн. вперёд")
+    }
+
     @Transactional
     fun createBooking(client: User, dto: CreateBookingDto): BookingDto {
         val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
@@ -123,17 +143,14 @@ class BookingService(
             throw BusinessRuleException("Booking temporarily unavailable due to frequent no-shows")
         }
 
-        val minStartsAt = Instant.now(clock).plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
-        if (dto.startsAt.isBefore(minStartsAt)) {
-            throw BusinessRuleException("Booking must be at least $MIN_LEAD_TIME_MINUTES minutes in advance")
-        }
-
         val master = masterProfileRepository.findById(dto.masterId)
             .orElseThrow { NotFoundException("Master not found") }
         if (!master.isActive) throw BusinessRuleException("Master is not active")
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
         }
+
+        validateBookingLeadTime(dto.startsAt, master)
 
         // Multi-service: resolve bundle (validates all services)
         if (dto.recurring != null && !dto.additionalServiceIds.isNullOrEmpty()) {
@@ -147,7 +164,7 @@ class BookingService(
         validateWithinSchedule(master, dto.startsAt, endsAt)
         checkNoOverlap(master, dto.startsAt, endsAt)
 
-        val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
+        val autoConfirm = shouldAutoConfirm(service, master.id!!)
 
         // Resolve payment mode
         val paymentMode = dto.paymentMode ?: PaymentMode.DEPOSIT_PLUS_CASH
@@ -176,6 +193,8 @@ class BookingService(
                 paymentMode = paymentMode,
                 servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
+                bookingNumber = bookingRepository.nextBookingNumber(),
             )
         )
 
@@ -240,6 +259,13 @@ class BookingService(
         booking.status = BookingStatus.CONFIRMED
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
+
+        // Update running average response time (only manual confirmations)
+        val responseMinutes = Duration.between(booking.createdAt, Instant.now(clock)).toMinutes().toDouble()
+        val master = booking.master
+        val newCount = master.confirmCount + 1
+        master.avgResponseMinutes = ((master.avgResponseMinutes ?: 0.0) * master.confirmCount + responseMinutes) / newCount
+        master.confirmCount = newCount
 
         outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
 
@@ -430,6 +456,9 @@ class BookingService(
             val clientId = booking.client.id!!
             val clientNote = clientNoteRepository.findByMasterIdAndClientId(booking.master.id!!, clientId)
             val crmSlim = clientCrmAssembler.assembleSlim(booking.master.id!!, clientId, booking.client.name, now)
+            val identities = userAuthIdentityRepository.findAllByUserId(clientId)
+            val phone = identities.firstOrNull { it.provider == AuthProvider.PHONE }?.providerUserId
+            val email = identities.firstOrNull { it.provider == AuthProvider.EMAIL }?.providerUserId
             buildClientDto(
                 booking.client.name,
                 bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
@@ -442,6 +471,8 @@ class BookingService(
                 segment = crmSlim.segment,
                 internalRating = crmSlim.internalRating,
                 lastVisitNotes = crmSlim.lastVisitNotes,
+                maskedPhone = phone?.let { PiiMasker.maskPhone(it) },
+                maskedEmail = email?.let { PiiMasker.maskEmail(it) },
             )
         } else null
 
@@ -535,12 +566,8 @@ class BookingService(
             throw BusinessRuleException("Выберите другое время для переноса")
         }
 
-        val minStartsAt = now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
-        if (dto.startsAt.isBefore(minStartsAt)) {
-            throw BusinessRuleException("Booking must be at least $MIN_LEAD_TIME_MINUTES minutes in advance")
-        }
-
         val master = booking.master
+        validateBookingLeadTime(dto.startsAt, master)
         if (!master.isActive) throw BusinessRuleException("Master is not active")
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
@@ -579,7 +606,7 @@ class BookingService(
         checkNoOverlap(master, dto.startsAt, endsAt)
 
         // Create new booking
-        val autoConfirm = subscriptionService.isPremiumMaster(master.id!!)
+        val autoConfirm = shouldAutoConfirm(service, master.id!!)
         val newBooking = bookingRepository.save(
             Booking(
                 client = user,
@@ -592,6 +619,7 @@ class BookingService(
                 servicePriceSnapshotKopecks = totalPriceKopecks,
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
                 rescheduleCount = booking.rescheduleCount + 1,
+                bookingNumber = bookingRepository.nextBookingNumber(),
             )
         )
 
@@ -637,6 +665,7 @@ class BookingService(
             priceKopecks = newBooking.servicePriceSnapshotKopecks,
             paymentMode = newBooking.paymentMode,
             depositPercent = newBooking.depositPercentSnapshot,
+            bookingNumber = BookingNumberFormatter.format(newBooking.bookingNumber),
         )
         outboxService.publish(DomainEvent.BookingRescheduled(newBooking.id!!, rescheduleData))
         meterRegistry.counter("bookings.rescheduled").increment()
@@ -994,7 +1023,7 @@ class BookingService(
         val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
         val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
 
-        val minRescheduleAt = now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
+        val minRescheduleAt = now.plus(booking.master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
         val rescheduleBlockedReason = when {
             !isActive -> RescheduleBlockedReason.BOOKING_NOT_ACTIVE
             !now.isBefore(booking.startsAt) -> RescheduleBlockedReason.PAST_START_TIME
@@ -1008,7 +1037,7 @@ class BookingService(
         val rescheduleBlockedMessage = when (rescheduleBlockedReason) {
             RescheduleBlockedReason.BOOKING_NOT_ACTIVE -> null
             RescheduleBlockedReason.PAST_START_TIME -> null
-            RescheduleBlockedReason.TOO_SOON -> "Перенос недоступен менее чем за $MIN_LEAD_TIME_MINUTES минут до записи"
+            RescheduleBlockedReason.TOO_SOON -> "Перенос недоступен менее чем за ${booking.master.minAdvanceMinutes} минут до записи"
             RescheduleBlockedReason.MAX_RESCHEDULES -> "Достигнут лимит переносов"
             RescheduleBlockedReason.MASTER_INACTIVE -> "Мастер временно не принимает записи"
             RescheduleBlockedReason.SERVICE_INACTIVE -> "Услуга больше недоступна"
@@ -1088,6 +1117,8 @@ class BookingService(
             chatAvailable = chatPolicy.isChatAvailable(booking, now),
             chatWritable = chatPolicy.canWrite(booking.client, booking, now) || chatPolicy.canWrite(booking.master.user, booking, now),
             chatWritableUntil = chatPolicy.chatWritableUntil(booking),
+            clientRequest = booking.clientRequest,
+            bookingNumber = BookingNumberFormatter.format(booking.bookingNumber),
         )
     }
 
@@ -1169,6 +1200,8 @@ class BookingService(
         segment: com.qleex.clientnotes.enums.ClientSegment? = null,
         internalRating: Int? = null,
         lastVisitNotes: String? = null,
+        maskedPhone: String? = null,
+        maskedEmail: String? = null,
     ): BookingClientDto {
         val hasNoShowFlag = recentNoShows >= NO_SHOW_FLAG_THRESHOLD
         val hasLateCancelFlag = lateCancellations >= LATE_CANCEL_FLAG_THRESHOLD
@@ -1203,6 +1236,8 @@ class BookingService(
             segment = segment,
             internalRating = internalRating,
             lastVisitNotes = lastVisitNotes,
+            maskedPhone = maskedPhone,
+            maskedEmail = maskedEmail,
         )
     }
 
@@ -1232,6 +1267,10 @@ class BookingService(
         val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(clientIds, masterId)
             .groupBy { it.getClientId() }
 
+        // Batch-load auth identities for masked contact
+        val identitiesByUser = userAuthIdentityRepository.findAllByUserIdIn(clientIds)
+            .groupBy { it.user.id!! }
+
         return clientIds.associateWith { cid ->
             val clientNote = noteMap[cid]
             val clientTags = tagAssignments[cid]?.map {
@@ -1243,6 +1282,10 @@ class BookingService(
             val lastVisitAt = dates.lastOrNull()
             val totalVisits = completed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val segment = clientCrmAssembler.computeSegment(totalVisits, lastVisitAt, now)
+
+            val ids = identitiesByUser[cid] ?: emptyList()
+            val phone = ids.firstOrNull { it.provider == AuthProvider.PHONE }?.providerUserId
+            val email = ids.firstOrNull { it.provider == AuthProvider.EMAIL }?.providerUserId
 
             buildClientDto(
                 clientNameMap[cid],
@@ -1256,6 +1299,8 @@ class BookingService(
                 segment = segment,
                 internalRating = clientNote?.internalRating?.toInt(),
                 lastVisitNotes = lastNotes[cid]?.getMasterNote(),
+                maskedPhone = phone?.let { PiiMasker.maskPhone(it) },
+                maskedEmail = email?.let { PiiMasker.maskEmail(it) },
             )
         }
     }

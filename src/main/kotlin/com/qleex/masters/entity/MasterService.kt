@@ -25,6 +25,15 @@ class MasterService(
     @Column(name = "category")
     var category: ServiceCategory? = null,
 
+    @Column(name = "description")
+    var description: String? = null,
+
+    @Column(name = "sort_order", nullable = false)
+    var sortOrder: Int = 0,
+
+    @Column(name = "auto_confirm", nullable = false)
+    var autoConfirm: Boolean = false,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

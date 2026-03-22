@@ -19,4 +19,8 @@ data class UpsertMasterProfileDto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val geoSource: GeoSource? = null,
+    @field:Size(max = 100) val socialInstagram: String? = null,
+    @field:Size(max = 100) val socialTiktok: String? = null,
+    @field:Min(0) @field:Max(10080) val minAdvanceMinutes: Int? = null,
+    @field:Min(1) @field:Max(365) val maxAdvanceDays: Int? = null,
 )

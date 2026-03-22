@@ -89,6 +89,12 @@ class Booking(
     @JoinColumn(name = "recurring_booking_id")
     var recurringBooking: RecurringBooking? = null,
 
+    @Column(name = "client_request")
+    val clientRequest: String? = null,
+
+    @Column(name = "booking_number", nullable = false)
+    var bookingNumber: Long = 0,
+
     @Column(name = "master_note")
     var masterNote: String? = null,
 

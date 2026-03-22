@@ -19,6 +19,13 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findAllByUserIdIn(userIds: Collection<UUID>): List<MasterProfile>
 
     @Modifying
+    @Query(
+        "UPDATE master_profiles SET last_active_at = NOW() WHERE user_id = :userId AND (last_active_at IS NULL OR last_active_at < NOW() - INTERVAL '5 minutes')",
+        nativeQuery = true,
+    )
+    fun updateLastActiveIfStale(@Param("userId") userId: UUID): Int
+
+    @Modifying
     @Query("UPDATE MasterProfile m SET m.favoritesCount = m.favoritesCount + 1 WHERE m.id = :masterId")
     fun incrementFavoritesCount(@Param("masterId") masterId: UUID): Int
 
@@ -57,6 +64,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.favorites_count AS "favoritesCount",
             mp.timezone AS "timezone",
             mp.buffer_minutes AS "bufferMinutes",
+            mp.avg_response_minutes AS "avgResponseMinutes",
+            mp.last_active_at AS "lastActiveAt",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
             ELSE NULL END AS "distanceMeters"

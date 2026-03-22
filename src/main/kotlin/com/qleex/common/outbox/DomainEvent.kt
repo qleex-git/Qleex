@@ -248,6 +248,7 @@ data class RescheduleEventData(
     val priceKopecks: Int = 0,
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,
+    val bookingNumber: String? = null,
 )
 
 data class TicketEventData(

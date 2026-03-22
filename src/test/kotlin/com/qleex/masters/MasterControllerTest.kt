@@ -221,11 +221,12 @@ class MasterControllerTest {
             post("/api/v1/app/masters/me/services")
                 .with(mockUser(Role.MASTER))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"title":"Cut","price":2000,"durationMinutes":60}""")
+                .content("""{"title":"Cut","price":2000,"durationMinutes":60,"autoConfirm":false}""")
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.title").value("Cut"))
             .andExpect(jsonPath("$.data.active").value(true))
+            .andExpect(jsonPath("$.data.autoConfirm").value(false))
     }
 
     @Test

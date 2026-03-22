@@ -79,6 +79,7 @@ class TestDataController(
             users CASCADE
             """.trimIndent()
         )
+        jdbcTemplate.execute("ALTER SEQUENCE booking_number_seq RESTART WITH 1")
         cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
         return ResponseEntity.ok(ApiResponse(success = true, data = null, message = "Database reset"))
     }

@@ -8,6 +8,10 @@ import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
 interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
+
+    @Query("SELECT COALESCE(MAX(s.sortOrder), -1) FROM MasterService s WHERE s.master.id = :masterId")
+    fun findMaxSortOrderByMasterId(@org.springframework.data.repository.query.Param("masterId") masterId: UUID): Int
+
     fun findAllByMasterId(masterId: UUID): List<MasterService>
 
     fun findAllByMasterIdAndIsActiveTrue(masterId: UUID): List<MasterService>

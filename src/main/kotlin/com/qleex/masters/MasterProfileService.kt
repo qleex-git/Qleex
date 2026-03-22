@@ -102,7 +102,10 @@ class MasterProfileService(
         } else emptyMap()
 
         val serviceDtosByMaster = serviceEntitiesByMaster
-            .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+            .mapValues { (_, services) ->
+                services.sortedWith(compareBy({ it.sortOrder }, { it.name }))
+                    .map { MasterServiceDto.from(it) }
+            }
 
         // Batch next-slot enrichment
         val nextSlots = if (masterIds.isNotEmpty()) {
@@ -170,6 +173,10 @@ class MasterProfileService(
                 longitude = dto.longitude,
                 geoSource = if (dto.latitude != null) (dto.geoSource ?: GeoSource.MANUAL) else null,
                 geoUpdatedAt = if (dto.latitude != null) Instant.now() else null,
+                socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
+                socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
+                minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
+                maxAdvanceDays = dto.maxAdvanceDays ?: 90,
             )
         )
         updateCompleteness(profile)
@@ -189,6 +196,10 @@ class MasterProfileService(
         profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
         profile.timezone = dto.timezone ?: profile.timezone
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
+        profile.socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram)
+        profile.socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok)
+        if (dto.minAdvanceMinutes != null) profile.minAdvanceMinutes = dto.minAdvanceMinutes
+        if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
         applyGeoFields(profile, dto)
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
@@ -200,6 +211,7 @@ class MasterProfileService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun addService(user: User, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = getMasterProfileByUser(user)
+        val nextSortOrder = masterServiceRepository.findMaxSortOrderByMasterId(profile.id!!) + 1
         val service = masterServiceRepository.save(
             MasterService(
                 master = profile,
@@ -207,6 +219,9 @@ class MasterProfileService(
                 priceKopecks = dto.price * 100,
                 durationMinutes = dto.durationMinutes,
                 category = dto.category,
+                description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500),
+                sortOrder = nextSortOrder,
+                autoConfirm = dto.autoConfirm,
             )
         )
         updateCompleteness(profile)
@@ -223,9 +238,34 @@ class MasterProfileService(
         service.priceKopecks = dto.price * 100
         service.durationMinutes = dto.durationMinutes
         service.category = dto.category
+        service.description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500)
+        service.autoConfirm = dto.autoConfirm
         masterServiceRepository.save(service)
         updateCompleteness(profile)
         return MasterServiceDto.from(service)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun reorderServices(user: User, dto: com.qleex.masters.dto.ReorderServicesDto): List<MasterServiceDto> {
+        val profile = getMasterProfileByUser(user)
+        val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
+            .associateBy { it.id!! }
+
+        if (dto.serviceIds.toSet().size != dto.serviceIds.size) {
+            throw BusinessRuleException("Duplicate service IDs in reorder request")
+        }
+        dto.serviceIds.forEach { id ->
+            if (id !in services) throw NotFoundException("Service $id not found")
+        }
+
+        dto.serviceIds.forEachIndexed { index, id ->
+            services[id]!!.sortOrder = index
+        }
+        masterServiceRepository.saveAll(services.values)
+        return services.values
+            .sortedWith(compareBy({ it.sortOrder }, { it.name }))
+            .map { MasterServiceDto.from(it) }
     }
 
     @Transactional
@@ -629,6 +669,7 @@ class MasterProfileService(
 
     fun buildProfileDto(profile: MasterProfile, filterRejected: Boolean = false): MasterProfileDto {
         val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
+            .sortedWith(compareBy({ it.sortOrder }, { it.name }))
             .map { MasterServiceDto.from(it) }
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }

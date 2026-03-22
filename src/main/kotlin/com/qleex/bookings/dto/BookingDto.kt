@@ -1,6 +1,7 @@
 package com.qleex.bookings.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.bookings.BookingNumberFormatter
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
@@ -28,6 +29,8 @@ data class BookingClientDto(
     val segment: ClientSegment? = null,
     val internalRating: Int? = null,
     val lastVisitNotes: String? = null,
+    val maskedPhone: String? = null,
+    val maskedEmail: String? = null,
 )
 
 data class BookingDto(
@@ -72,6 +75,8 @@ data class BookingDto(
     val chatAvailable: Boolean = false,
     val chatWritable: Boolean = false,
     val chatWritableUntil: Instant? = null,
+    val clientRequest: String? = null,
+    val bookingNumber: String = "",
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -103,6 +108,8 @@ data class BookingDto(
             chatAvailable: Boolean = false,
             chatWritable: Boolean = false,
             chatWritableUntil: Instant? = null,
+            clientRequest: String? = null,
+            bookingNumber: String = "",
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -158,6 +165,8 @@ data class BookingDto(
             chatAvailable = chatAvailable,
             chatWritable = chatWritable,
             chatWritableUntil = chatWritableUntil,
+            clientRequest = clientRequest,
+            bookingNumber = bookingNumber,
         )
     }
 }

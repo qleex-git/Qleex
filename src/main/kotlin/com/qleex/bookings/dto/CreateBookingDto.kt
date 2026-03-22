@@ -4,6 +4,7 @@ import com.qleex.bookings.recurring.dto.RecurringBookingOptions
 import com.qleex.payments.enums.PaymentMode
 import jakarta.validation.constraints.Future
 import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
@@ -18,4 +19,5 @@ data class CreateBookingDto(
     val promoCode: String? = null,
     val recurring: RecurringBookingOptions? = null,
     val additionalServiceIds: List<UUID>? = null,
+    @field:Size(max = 500) val clientRequest: String? = null,
 )

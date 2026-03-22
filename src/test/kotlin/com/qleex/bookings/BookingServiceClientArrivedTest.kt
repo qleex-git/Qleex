@@ -62,6 +62,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
     @Mock lateinit var waitlistService: WaitlistService
+    @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var bookingService: BookingService
@@ -143,6 +144,7 @@ class BookingServiceClientArrivedTest {
             chatService,
             chatPolicy,
             waitlistService,
+            userAuthIdentityRepository,
             PaymentFlowProperties(),
             slotEngine,
             meterRegistry,

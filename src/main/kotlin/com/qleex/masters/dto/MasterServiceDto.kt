@@ -12,6 +12,9 @@ data class MasterServiceDto(
     val durationMinutes: Int,
     @get:JsonProperty("active") val isActive: Boolean,
     val category: ServiceCategory? = null,
+    val description: String? = null,
+    val sortOrder: Int = 0,
+    val autoConfirm: Boolean = false,
 ) {
     companion object {
         fun from(s: MasterService) = MasterServiceDto(
@@ -21,6 +24,9 @@ data class MasterServiceDto(
             durationMinutes = s.durationMinutes,
             isActive = s.isActive,
             category = s.category,
+            description = s.description,
+            sortOrder = s.sortOrder,
+            autoConfirm = s.autoConfirm,
         )
     }
 }

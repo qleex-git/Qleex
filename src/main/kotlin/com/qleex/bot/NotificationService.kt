@@ -46,12 +46,18 @@ class NotificationService(
             data.priceKopecks, data.paymentMode, data.depositPercent, context
         )?.let { "\nОплата: $it" } ?: ""
 
+    private fun serviceLine(data: BookingNotificationData): String {
+        val num = data.bookingNumber?.let { "№$it · " } ?: ""
+        return "${num}Услуга: ${data.serviceName}"
+    }
+
     fun notifyMasterNewBooking(data: BookingNotificationData) {
+        val requestLine = data.clientRequest?.let { "\n\nПожелание: $it" } ?: ""
         val text = """
             <b>Новая запись!</b>
 
-            Услуга: ${data.serviceName}
-            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
+            ${serviceLine(data)}
+            Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$requestLine
 
             Подтвердите или отмените запись в приложении.
         """.trimIndent()
@@ -64,7 +70,7 @@ class NotificationService(
             <b>Запись подтверждена!</b>
 
             Мастер: ${data.masterDisplayName}
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
 
             Ждём вас!
@@ -87,7 +93,7 @@ class NotificationService(
                 val text = """
                     <b>Запись отменена клиентом.</b>
 
-                    Услуга: ${data.serviceName}
+                    ${serviceLine(data)}
                     Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, paymentContext)}$reason$lateLabel
                 """.trimIndent()
                 sendToMasterWithLink(masterChatId, text, data.bookingId)
@@ -98,7 +104,7 @@ class NotificationService(
                     <b>Запись отменена мастером.</b>
 
                     Мастер: ${data.masterDisplayName}
-                    Услуга: ${data.serviceName}
+                    ${serviceLine(data)}
                     Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}$reason
                 """.trimIndent()
                 sendToClientWithLink(clientChatId, text, data.bookingId)
@@ -122,7 +128,7 @@ class NotificationService(
             <b>Визит завершён!</b>
 
             Мастер: ${data.masterDisplayName}
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}
 
             Откройте приложение, чтобы оценить визит
@@ -135,7 +141,7 @@ class NotificationService(
         val text = """
             <b>Неявка клиента</b>
 
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.LATE_CANCEL_OR_NO_SHOW)}
         """.trimIndent()
         sendToMasterWithLink(data.masterChatId, text, data.bookingId)
@@ -146,7 +152,7 @@ class NotificationService(
         val text = """
             <b>Клиент ещё не отмечен!</b>
 
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
 
             Отметьте приход клиента в приложении.
@@ -159,7 +165,7 @@ class NotificationService(
         val text = """
             <b>Завершите визит!</b>
 
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}
 
             Не забудьте завершить визит в приложении.
@@ -172,7 +178,7 @@ class NotificationService(
         val text = """
             <b>Неявка клиента</b>
 
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.LATE_CANCEL_OR_NO_SHOW)}
 
             Запись автоматически отмечена как неявка.
@@ -189,7 +195,7 @@ class NotificationService(
             <b>Напоминание!</b> Через $timeLabel у вас запись.
 
             Мастер: ${data.masterDisplayName}
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
         """.trimIndent()
         sendToClientWithLink(data.clientChatId, clientText, data.bookingId)
@@ -203,7 +209,7 @@ class NotificationService(
         val masterText = """
             <b>Напоминание!</b> Через $timeLabel запись.
 
-            Услуга: ${data.serviceName}
+            ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}$crmLines
         """.trimIndent()
         sendToMasterWithLink(data.masterChatId, masterText, data.bookingId)
@@ -241,10 +247,11 @@ class NotificationService(
             data.priceKopecks, data.paymentMode, data.depositPercent, PaymentLineContext.PRE_VISIT
         )?.let { "\nОплата: $it" } ?: ""
 
+        val numTag = data.bookingNumber?.let { "№$it · " } ?: ""
         val masterText = """
             <b>Запись перенесена</b>
 
-            Услуга: ${data.serviceName}
+            ${numTag}Услуга: ${data.serviceName}
             Было: $oldTime
             Стало: $newTime$payment
         """.trimIndent()
@@ -253,7 +260,7 @@ class NotificationService(
         val clientText = """
             <b>Запись перенесена ✓</b>
 
-            ${data.serviceName} у ${data.masterDisplayName}
+            ${numTag}${data.serviceName} у ${data.masterDisplayName}
             Новое время: $newTime$payment
         """.trimIndent()
         sendToClientWithLink(data.clientChatId, clientText, data.newBookingId)

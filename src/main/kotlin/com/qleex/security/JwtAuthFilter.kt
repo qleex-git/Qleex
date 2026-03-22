@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.masters.MasterActivityService
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.FilterChain
@@ -18,6 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 class JwtAuthFilter(
     private val jwtService: JwtService,
     private val userRepository: UserRepository,
+    private val masterActivityService: MasterActivityService,
 ) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -63,6 +65,10 @@ class JwtAuthFilter(
         authentication.details = WebAuthenticationDetailsSource().buildDetails(request)
         SecurityContextHolder.getContext().authentication = authentication
         MDC.put("userId", user.id.toString())
+
+        if (roleEnum == Role.MASTER) {
+            runCatching { masterActivityService.touchLastActive(user.id!!) }
+        }
 
         filterChain.doFilter(request, response)
     }

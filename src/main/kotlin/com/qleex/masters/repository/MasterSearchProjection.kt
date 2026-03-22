@@ -1,5 +1,6 @@
 package com.qleex.masters.repository
 
+import java.time.Instant
 import java.util.UUID
 
 interface MasterSearchProjection {
@@ -22,4 +23,6 @@ interface MasterSearchProjection {
     fun getTimezone(): String
     fun getBufferMinutes(): Int
     fun getDistanceMeters(): Double?
+    fun getAvgResponseMinutes(): Double?
+    fun getLastActiveAt(): Instant?
 }

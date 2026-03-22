@@ -36,6 +36,12 @@ data class MasterProfileDto(
     val address: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val socialInstagram: String? = null,
+    val socialTiktok: String? = null,
+    val minAdvanceMinutes: Int = 120,
+    val maxAdvanceDays: Int = 90,
+    val avgResponseMinutes: Double? = null,
+    val lastActiveAt: Instant? = null,
 ) {
     companion object {
         fun from(
@@ -80,6 +86,12 @@ data class MasterProfileDto(
             address = profile.address,
             latitude = profile.latitude,
             longitude = profile.longitude,
+            socialInstagram = profile.socialInstagram,
+            socialTiktok = profile.socialTiktok,
+            minAdvanceMinutes = profile.minAdvanceMinutes,
+            maxAdvanceDays = profile.maxAdvanceDays,
+            avgResponseMinutes = profile.avgResponseMinutes,
+            lastActiveAt = profile.lastActiveAt,
         )
     }
 }

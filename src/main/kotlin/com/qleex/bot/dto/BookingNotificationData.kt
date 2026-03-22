@@ -1,6 +1,7 @@
 package com.qleex.bot.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.bookings.BookingNumberFormatter
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.payments.enums.PaymentMode
@@ -33,6 +34,8 @@ data class BookingNotificationData(
     val clientAlert: String? = null,
     val clientName: String? = null,
     val lastVisitNotes: String? = null,
+    val bookingNumber: String? = null,
+    val clientRequest: String? = null,
 )
 
 /**
@@ -65,5 +68,7 @@ fun Booking.toNotificationData(): BookingNotificationData {
         paymentMode        = paymentMode,
         depositPercent     = depositPercentSnapshot,
         bookingId          = id,
+        bookingNumber      = BookingNumberFormatter.format(bookingNumber),
+        clientRequest      = clientRequest,
     )
 }

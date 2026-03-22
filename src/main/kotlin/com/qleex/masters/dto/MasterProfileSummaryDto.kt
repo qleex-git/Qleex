@@ -28,6 +28,8 @@ data class MasterProfileSummaryDto(
     val nextSlotAt: Instant? = null,
     val timezone: String? = null,
     val distanceKm: Double? = null,
+    val avgResponseMinutes: Double? = null,
+    val lastActiveAt: Instant? = null,
 ) {
     companion object {
         fun from(
@@ -94,6 +96,8 @@ data class MasterProfileSummaryDto(
                 nextSlotAt = nextSlotAt,
                 timezone = projection.getTimezone(),
                 distanceKm = distanceKm,
+                avgResponseMinutes = projection.getAvgResponseMinutes(),
+                lastActiveAt = projection.getLastActiveAt(),
             )
         }
 

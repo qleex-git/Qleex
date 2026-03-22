@@ -16,6 +16,9 @@ import java.util.UUID
 
 interface BookingRepository : JpaRepository<Booking, UUID> {
 
+    @Query("SELECT nextval('booking_number_seq')", nativeQuery = true)
+    fun nextBookingNumber(): Long
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Booking b WHERE b.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): Optional<Booking>

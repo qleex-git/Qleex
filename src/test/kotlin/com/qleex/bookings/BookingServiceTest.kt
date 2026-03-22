@@ -79,6 +79,7 @@ class BookingServiceTest {
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
     @Mock lateinit var waitlistService: WaitlistService
+    @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
     private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -158,6 +159,7 @@ class BookingServiceTest {
             chatService,
             chatPolicy,
             waitlistService,
+            userAuthIdentityRepository,
             paymentFlowProperties = PaymentFlowProperties(),
             slotEngine,
             meterRegistry,
@@ -208,6 +210,7 @@ class BookingServiceTest {
             )
         )
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
+        lenient().whenever(bookingRepository.nextBookingNumber()).thenReturn(1L)
     }
 
     // --- createBooking ---
@@ -270,7 +273,7 @@ class BookingServiceTest {
             .thenThrow(NotFoundException("Service not found for this master"))
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(7260)))
         }
     }
 
@@ -283,7 +286,7 @@ class BookingServiceTest {
             .thenThrow(BusinessRuleException("Service is not active"))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
+            bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(7260)))
         }
     }
 
@@ -893,20 +896,22 @@ class BookingServiceTest {
     // --- Min lead time (S9) ---
 
     @Test
-    fun `createBooking throws when startsAt is less than 30 minutes from now`() {
+    fun `createBooking throws when startsAt is less than minAdvanceMinutes from now`() {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        val master = testMasterProfile() // minAdvanceMinutes defaults to 120
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId,
-                fixedInstant.plus(15, ChronoUnit.MINUTES)))
+                fixedInstant.plus(60, ChronoUnit.MINUTES)))
         }
     }
 
     @Test
-    fun `createBooking succeeds when startsAt is exactly 30 minutes from now`() {
-        val master = testMasterProfile()
+    fun `createBooking succeeds when startsAt is exactly minAdvanceMinutes from now`() {
+        val master = testMasterProfile() // minAdvanceMinutes defaults to 120
         val ms = testMasterService(master)
-        val startsAt = fixedInstant.plus(30, ChronoUnit.MINUTES) // 08:30 UTC on Sunday June 1
+        val startsAt = fixedInstant.plus(120, ChronoUnit.MINUTES) // 10:00 UTC on Sunday June 1
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
@@ -928,10 +933,12 @@ class BookingServiceTest {
     @Test
     fun `createBooking rejects future-but-too-soon booking`() {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        val master = testMasterProfile() // minAdvanceMinutes defaults to 120
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId,
-                fixedInstant.plus(29, ChronoUnit.MINUTES)))
+                fixedInstant.plus(119, ChronoUnit.MINUTES)))
         }
     }
 

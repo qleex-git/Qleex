@@ -78,6 +78,27 @@ class MasterProfile(
     @Column(name = "geo_updated_at")
     var geoUpdatedAt: Instant? = null,
 
+    @Column(name = "social_instagram")
+    var socialInstagram: String? = null,
+
+    @Column(name = "social_tiktok")
+    var socialTiktok: String? = null,
+
+    @Column(name = "min_advance_minutes", nullable = false)
+    var minAdvanceMinutes: Int = 120,
+
+    @Column(name = "max_advance_days", nullable = false)
+    var maxAdvanceDays: Int = 90,
+
+    @Column(name = "avg_response_minutes")
+    var avgResponseMinutes: Double? = null,
+
+    @Column(name = "confirm_count", nullable = false)
+    var confirmCount: Int = 0,
+
+    @Column(name = "last_active_at")
+    var lastActiveAt: Instant? = null,
+
     @Column(name = "favorites_count", nullable = false)
     var favoritesCount: Int = 0,
 

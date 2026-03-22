@@ -228,6 +228,14 @@ class MasterController(
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
+    @PutMapping("/api/v1/app/masters/me/services/reorder")
+    @PreAuthorize("hasRole('MASTER')")
+    fun reorderServices(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: ReorderServicesDto,
+    ): ResponseEntity<ApiResponse<List<MasterServiceDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.reorderServices(user, dto)))
+
     @PutMapping("/api/v1/app/masters/me/schedule")
     @PreAuthorize("hasRole('MASTER')")
     fun replaceSchedule(

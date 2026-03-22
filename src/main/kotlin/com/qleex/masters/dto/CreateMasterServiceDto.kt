@@ -12,4 +12,6 @@ data class CreateMasterServiceDto(
     @field:Min(0) val price: Int,
     @field:Positive @field:Max(1440) val durationMinutes: Int,
     val category: ServiceCategory? = null,
+    @field:Size(max = 500) val description: String? = null,
+    val autoConfirm: Boolean = false,
 )
