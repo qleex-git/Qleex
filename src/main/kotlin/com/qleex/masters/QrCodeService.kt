@@ -1,0 +1,28 @@
+package com.qleex.masters
+
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.notifications.content.DeepLinkBuilder
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.MultiFormatWriter
+import com.google.zxing.client.j2se.MatrixToImageWriter
+import org.springframework.stereotype.Service
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+
+@Service
+class QrCodeService(private val deepLinkBuilder: DeepLinkBuilder) {
+
+    fun generateQrPng(profile: MasterProfile, size: Int = 300): ByteArray {
+        val url = deepLinkBuilder.masterProfileUrl(profile.id!!, profile.slug)
+        val hints = mapOf<EncodeHintType, Any>(
+            EncodeHintType.CHARACTER_SET to "UTF-8",
+            EncodeHintType.MARGIN to 1,
+        )
+        val matrix = MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, size, size, hints)
+        val image = MatrixToImageWriter.toBufferedImage(matrix)
+        val baos = ByteArrayOutputStream()
+        ImageIO.write(image, "PNG", baos)
+        return baos.toByteArray()
+    }
+}

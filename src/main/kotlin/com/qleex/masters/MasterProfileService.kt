@@ -667,6 +667,13 @@ class MasterProfileService(
         masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
 
+    fun getMasterProfileEntity(masterId: UUID): MasterProfile {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+        if (!profile.isActive) throw NotFoundException("Master not found")
+        return profile
+    }
+
     fun buildProfileDto(profile: MasterProfile, filterRejected: Boolean = false): MasterProfileDto {
         val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
             .sortedWith(compareBy({ it.sortOrder }, { it.name }))

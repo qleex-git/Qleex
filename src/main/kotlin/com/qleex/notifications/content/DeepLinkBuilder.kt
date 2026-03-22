@@ -35,6 +35,11 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=waitlist")
     }
 
+    fun masterProfileUrl(masterId: UUID, slug: String?): String {
+        val path = if (slug != null) "/masters/$slug" else "/masters/$masterId"
+        return urlProperties.clientUrl(path)
+    }
+
     fun bookingEmailCta(eventType: DomainEventType, role: RecipientRole, bookingId: UUID): EmailCta {
         val url = bookingNotificationLink(role, bookingId)
         val label = when (eventType) {

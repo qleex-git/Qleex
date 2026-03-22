@@ -22,6 +22,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/app/bookings")
 class BookingController(
     private val bookingService: BookingService,
+    private val iCalService: ICalService,
 ) {
     @PostMapping
     fun createBooking(
@@ -117,4 +118,19 @@ class BookingController(
         @RequestBody dto: CreateTipDto,
     ): ResponseEntity<ApiResponse<TipResultDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.tipBooking(user, bookingId, dto)))
+
+    @GetMapping("/{bookingId}/calendar", produces = ["text/calendar"])
+    fun getBookingCalendar(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ByteArray> {
+        val booking = bookingService.getBookingEntity(user, bookingId)
+        val ics = iCalService.generateIcs(booking)
+        val filename = "booking-${BookingNumberFormatter.format(booking.bookingNumber)}.ics"
+        return ResponseEntity.ok()
+            .header("Content-Type", "text/calendar; charset=UTF-8")
+            .header("Content-Disposition", "attachment; filename=\"$filename\"")
+            .header("Cache-Control", "no-store, private")
+            .body(ics)
+    }
 }

@@ -39,6 +39,7 @@ class MasterController(
     private val csvExportService: com.qleex.payments.CsvExportService,
     private val subscriptionService: SubscriptionService,
     private val favoriteService: FavoriteService,
+    private val qrCodeService: QrCodeService,
     private val clock: Clock,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
@@ -107,6 +108,16 @@ class MasterController(
         @RequestParam to: LocalDate,
     ): ResponseEntity<ApiResponse<List<DayAvailabilityDto>>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getPublicAvailability(masterId, from, to)))
+
+    @GetMapping("/api/v1/public/masters/{masterId}/qr", produces = ["image/png"])
+    fun getMasterQr(@PathVariable masterId: UUID): ResponseEntity<ByteArray> {
+        val profile = masterProfileService.getMasterProfileEntity(masterId)
+        val png = qrCodeService.generateQrPng(profile)
+        return ResponseEntity.ok()
+            .header("Content-Type", "image/png")
+            .header("Cache-Control", "public, max-age=86400")
+            .body(png)
+    }
 
     @GetMapping("/api/v1/public/masters/{masterId}/next-slot")
     fun getNextSlot(

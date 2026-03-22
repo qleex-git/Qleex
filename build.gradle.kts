@@ -66,6 +66,10 @@ dependencies {
     // Image processing
     implementation("net.coobird:thumbnailator:0.4.20")
 
+    // QR code generation
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:javase:3.5.3")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

@@ -489,6 +489,16 @@ class BookingService(
         )
     }
 
+    fun getBookingEntity(user: User, bookingId: UUID): Booking {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.client.id != user.id && booking.master.user.id != user.id)
+            throw NotFoundException("Booking not found")
+        if (booking.status == BookingStatus.CANCELLED)
+            throw BusinessRuleException("Calendar export unavailable for cancelled bookings")
+        return booking
+    }
+
     @Transactional
     fun updateBookingNote(user: User, bookingId: UUID, dto: com.qleex.clientnotes.dto.UpdateBookingNoteDto): BookingDto {
         val booking = bookingRepository.findById(bookingId)
