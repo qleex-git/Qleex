@@ -1,0 +1,89 @@
+package com.qleex.analytics.query
+
+import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.MetricDefinitions
+import com.qleex.analytics.nativeQueryRows
+import jakarta.persistence.EntityManager
+import org.springframework.stereotype.Component
+
+/**
+ * Finance-safe money aggregation queries.
+ * GMV = captured_amount_kopecks WHERE captured_at in period (not created_at, not amount_kopecks).
+ * Refunds attributed to period of refund (updated_at), not capture.
+ */
+@Component
+class MoneyAggregation(em: EntityManager) : AnalyticsQuerySupport(em) {
+
+    fun gmvKopecks(period: AnalyticsPeriod): Long = sumKopecksInPeriod(
+        column = MetricDefinitions.GMV_COLUMN,
+        timestampColumn = MetricDefinitions.GMV_TIMESTAMP,
+        period = period,
+        extraWhere = "status = 'CAPTURED'",
+    )
+
+    fun refundsKopecks(period: AnalyticsPeriod): Long = sumKopecksInPeriod(
+        column = "amount_kopecks",
+        timestampColumn = MetricDefinitions.REFUND_TIMESTAMP,
+        period = period,
+        extraWhere = "status = 'REFUNDED'",
+    )
+
+    fun platformFeesKopecks(period: AnalyticsPeriod): Long = sumKopecksInPeriod(
+        column = MetricDefinitions.PLATFORM_FEE_COLUMN,
+        timestampColumn = MetricDefinitions.GMV_TIMESTAMP,
+        period = period,
+        extraWhere = "status = 'CAPTURED'",
+    )
+
+    fun masterPayoutsKopecks(period: AnalyticsPeriod): Long = sumKopecksInPeriod(
+        column = MetricDefinitions.MASTER_PAYOUT_COLUMN,
+        timestampColumn = MetricDefinitions.GMV_TIMESTAMP,
+        period = period,
+        extraWhere = "status = 'CAPTURED'",
+    )
+
+    fun netRevenueKopecks(period: AnalyticsPeriod): Long =
+        platformFeesKopecks(period) - refundsKopecks(period)
+
+    fun paymentCount(period: AnalyticsPeriod): Long = queryLong(
+        "SELECT COUNT(*) FROM payments WHERE captured_at >= ?1 AND captured_at < ?2 AND status = 'CAPTURED'",
+        period.fromInstant, period.toInstant,
+    )
+
+    fun avgTransactionKopecks(period: AnalyticsPeriod): Long {
+        val count = paymentCount(period)
+        if (count == 0L) return 0L
+        return gmvKopecks(period) / count
+    }
+
+    fun revenueByDay(period: AnalyticsPeriod): List<DailyRevenue> {
+        @Suppress("UNCHECKED_CAST")
+        val rows = em.nativeQueryRows(
+            """
+            SELECT DATE(captured_at) AS d,
+                   COALESCE(SUM(captured_amount_kopecks), 0) AS gmv,
+                   COALESCE(SUM(platform_fee_kopecks), 0) AS fees,
+                   COUNT(*) AS tx_count
+            FROM payments
+            WHERE captured_at >= ?1 AND captured_at < ?2 AND status = 'CAPTURED'
+            GROUP BY DATE(captured_at) ORDER BY d
+            """.trimIndent(),
+            period.fromInstant, period.toInstant,
+        )
+        return rows.map {
+            DailyRevenue(
+                date = it[0] as java.time.LocalDate,
+                gmvKopecks = (it[1] as Number).toLong(),
+                platformFeeKopecks = (it[2] as Number).toLong(),
+                transactionCount = (it[3] as Number).toLong(),
+            )
+        }
+    }
+
+    data class DailyRevenue(
+        val date: java.time.LocalDate,
+        val gmvKopecks: Long,
+        val platformFeeKopecks: Long,
+        val transactionCount: Long,
+    )
+}
