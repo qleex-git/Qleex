@@ -10,6 +10,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.intent.BookingIntentService
 import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
@@ -103,6 +104,7 @@ class BookingService(
     private val slotEngine: SlotEngine,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository,
+    private val bookingIntentService: BookingIntentService,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -320,6 +322,11 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
+
+        // Auto-convert matching booking intent
+        runCatching {
+            bookingIntentService.convertFromBooking(client.id!!, master.id!!, service.id!!, dto.startsAt, booking.id!!)
+        }
 
         val bookingDate = dto.startsAt.atZone(resolveZone(master.timezone)).toLocalDate()
         waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)

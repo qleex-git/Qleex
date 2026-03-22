@@ -44,6 +44,7 @@ class OutboxService(
                 is DomainEvent.BirthdayGreeting -> event.data
                 is DomainEvent.AftercareSent -> event.data
                 is DomainEvent.GiftCardActivated -> event.data
+                is DomainEvent.AbandonedBookingRecovery -> event.data
             },
         )
         val json = objectMapper.writeValueAsString(envelope)

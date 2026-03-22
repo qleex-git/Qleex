@@ -75,6 +75,7 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+    @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
     private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -133,7 +134,7 @@ class BookingServiceScheduleExceptionTest {
             chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
             bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(), timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

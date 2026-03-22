@@ -73,6 +73,7 @@ class BookingServiceExtendedTest {
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+    @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -144,6 +145,7 @@ class BookingServiceExtendedTest {
             slotEngine,
             intakeFormRepository,
             intakeResponseRepository,
+            bookingIntentService,
             meterRegistry,
             fixedClock,
         )

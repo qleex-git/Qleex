@@ -144,7 +144,7 @@ class ServiceVariantTest {
             bookingFundingResolver = mock(), bookingFundingReversalService = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), timeBlockRepository, slotEngine,
-            intakeFormRepository, intakeResponseRepository,
+            intakeFormRepository, intakeResponseRepository, bookingIntentService = mock(),
             SimpleMeterRegistry(), fixedClock,
         )
 

@@ -253,6 +253,14 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.GIFT_CARD_ACTIVATED
     }
+
+    data class AbandonedBookingRecovery(
+        override val aggregateId: UUID,
+        val data: AbandonedBookingRecoveryEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.ABANDONED_BOOKING_RECOVERY
+    }
 }
 
 data class ImageProcessingData(
@@ -348,4 +356,17 @@ data class GiftCardActivatedEventData(
     val message: String?,
     val masterName: String?,
     val expiresAt: Instant,
+)
+
+data class AbandonedBookingRecoveryEventData(
+    val clientId: UUID,
+    val clientChatId: Long?,
+    val masterName: String,
+    val masterSlug: String?,
+    val serviceName: String,
+    val desiredStart: Instant,
+    val masterTimezone: String,
+    val intentId: UUID,
+    val masterId: UUID,
+    val serviceId: UUID,
 )

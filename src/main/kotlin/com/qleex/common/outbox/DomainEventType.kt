@@ -65,4 +65,7 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Gift cards
     GIFT_CARD_ACTIVATED("NOTIFICATION"),
+
+    // Abandoned booking recovery
+    ABANDONED_BOOKING_RECOVERY("NOTIFICATION"),
 }

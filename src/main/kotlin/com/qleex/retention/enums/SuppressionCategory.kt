@@ -5,4 +5,5 @@ enum class SuppressionCategory {
     DAILY_SUMMARY,
     BIRTHDAY_MESSAGES,
     AFTERCARE_TIPS,
+    ABANDONED_BOOKING,
 }

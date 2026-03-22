@@ -4,6 +4,7 @@ import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
@@ -399,6 +400,20 @@ class NotificationService(
 
         sendToMaster(data.masterChatId, text)
         log.debug("Sent daily summary to master (chatId={}), {} bookings", data.masterChatId, data.bookingCount)
+    }
+
+    fun notifyAbandonedBookingRecovery(data: AbandonedBookingRecoveryEventData) {
+        val zone = resolveZoneOrUtc(data.masterTimezone)
+        val time = dateTimeFormatter.withZone(zone).format(data.desiredStart)
+        val text = """
+            Слот у ${data.masterName} на $time ещё свободен!
+
+            Услуга: ${data.serviceName}
+
+            Завершите запись
+        """.trimIndent()
+        sendToClient(data.clientChatId, text)
+        log.debug("Sent abandoned booking recovery to client (chatId={})", data.clientChatId)
     }
 
     fun sendRawTelegram(chatId: Long, text: String) {

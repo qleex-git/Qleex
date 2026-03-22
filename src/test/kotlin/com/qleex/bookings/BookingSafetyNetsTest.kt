@@ -79,6 +79,7 @@ class BookingSafetyNetsTest {
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+    @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     // ── MasterProfileService mocks ───────────────────────────────────────────
 
@@ -187,6 +188,7 @@ class BookingSafetyNetsTest {
             slotEngine,
             intakeFormRepository,
             intakeResponseRepository,
+            bookingIntentService,
             meterRegistry,
             fixedClock,
         )
