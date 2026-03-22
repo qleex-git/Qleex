@@ -404,4 +404,15 @@ class AdminController(
         reviewService.moderateReview(reviewId, dto, actor)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    @DeleteMapping("/reviews/{reviewId}/photos/{photoId}")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_REVIEWS')")
+    fun deleteReviewPhoto(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable reviewId: UUID,
+        @PathVariable photoId: UUID,
+    ): ResponseEntity<Void> {
+        reviewService.deleteReviewPhoto(actor, reviewId, photoId)
+        return ResponseEntity.noContent().build()
+    }
 }

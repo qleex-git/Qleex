@@ -67,6 +67,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
+    @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
 
     private lateinit var service: MasterProfileService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
@@ -180,6 +181,7 @@ class MasterProfileServiceTest {
             recurringBookingService,
             userAuthIdentityRepository,
             nextSlotService,
+            intakeFormRepository,
             fixedClock,
         )
     }

@@ -5,6 +5,7 @@ import com.qleex.masters.enums.ModerationStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.UUID
@@ -14,6 +15,12 @@ interface MasterPortfolioPhotoRepository : JpaRepository<MasterPortfolioPhoto, U
     fun findByIdAndMasterId(id: UUID, masterId: UUID): MasterPortfolioPhoto?
     fun countByMasterId(masterId: UUID): Long
     fun existsByMasterId(masterId: UUID): Boolean
+
+    fun findAllByMasterIdAndServiceIdOrderBySortOrderAsc(masterId: UUID, serviceId: UUID): List<MasterPortfolioPhoto>
+
+    @Modifying
+    @Query("UPDATE MasterPortfolioPhoto p SET p.service = null WHERE p.service.id = :serviceId")
+    fun unlinkByServiceId(@Param("serviceId") serviceId: UUID): Int
 
     @Query(
         value = "SELECT p FROM MasterPortfolioPhoto p JOIN FETCH p.master ORDER BY p.createdAt DESC, p.id DESC",

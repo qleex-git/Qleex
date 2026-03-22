@@ -11,4 +11,7 @@ data class CreateReviewDto(
 
     @field:Size(max = 2000)
     val text: String? = null,
+
+    @field:Size(max = 5)
+    val photoStorageKeys: List<String>? = null,
 )

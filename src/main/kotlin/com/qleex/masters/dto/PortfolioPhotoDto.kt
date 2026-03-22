@@ -10,6 +10,8 @@ data class PortfolioPhotoDto(
     val mediumUrl: String?,
     val sortOrder: Int,
     val moderationStatus: String,
+    val serviceId: UUID? = null,
+    val serviceTitle: String? = null,
 ) {
     companion object {
         fun from(p: MasterPortfolioPhoto) = PortfolioPhotoDto(
@@ -19,6 +21,8 @@ data class PortfolioPhotoDto(
             mediumUrl = p.mediumUrl,
             sortOrder = p.sortOrder,
             moderationStatus = p.moderationStatus.name,
+            serviceId = p.service?.id,
+            serviceTitle = p.service?.name,
         )
     }
 }

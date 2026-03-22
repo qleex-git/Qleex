@@ -100,6 +100,8 @@ class BookingService(
     private val paymentFlowProperties: PaymentFlowProperties,
     private val timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
+    private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
+    private val intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -506,6 +508,15 @@ class BookingService(
             .groupBy { it.booking.id!! }
         val unreadChatCounts = chatService.getUnreadCountForBookings(user.id!!, bookingIds)
 
+        val serviceIds = bookings.map { it.service.id!! }.toSet()
+        val serviceIdsWithForm = if (serviceIds.isNotEmpty()) {
+            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
+                .map { it.service.id!! }.toSet()
+        } else emptySet()
+        val bookingIdsWithResponse = if (bookingIds.isNotEmpty()) {
+            intakeResponseRepository.findBookingIdsWithResponse(bookingIds)
+        } else emptySet()
+
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
             buildDto(
@@ -517,6 +528,8 @@ class BookingService(
                 clientDto = clientDtos[booking.client.id!!],
                 serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
                 unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
+                hasIntakeForm = booking.service.id in serviceIdsWithForm,
+                intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
             )
         }
     }
@@ -561,6 +574,8 @@ class BookingService(
         } else null
 
         val serviceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
+        val hasIntakeForm = intakeFormRepository.findByServiceIdAndIsActiveTrue(booking.service.id!!) != null
+        val intakeResponseSubmitted = intakeResponseRepository.existsByBookingId(booking.id!!)
 
         return buildDto(
             booking,
@@ -570,6 +585,8 @@ class BookingService(
             hasTip = hasTip,
             clientDto = clientDto,
             serviceItems = serviceItems,
+            hasIntakeForm = hasIntakeForm,
+            intakeResponseSubmitted = intakeResponseSubmitted,
         )
     }
 
@@ -1101,6 +1118,8 @@ class BookingService(
         reconfirmationIntentId: UUID? = null,
         serviceItems: List<BookingServiceItem> = emptyList(),
         unreadChatCount: Int = 0,
+        hasIntakeForm: Boolean = false,
+        intakeResponseSubmitted: Boolean = false,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -1217,6 +1236,8 @@ class BookingService(
             chatWritableUntil = chatPolicy.chatWritableUntil(booking),
             clientRequest = booking.clientRequest,
             bookingNumber = BookingNumberFormatter.format(booking.bookingNumber),
+            hasIntakeForm = hasIntakeForm,
+            intakeResponseSubmitted = intakeResponseSubmitted,
         )
     }
 

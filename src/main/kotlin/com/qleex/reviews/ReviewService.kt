@@ -11,9 +11,13 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.dto.*
 import com.qleex.reviews.entity.Review
+import com.qleex.reviews.entity.ReviewPhoto
 import com.qleex.reviews.entity.toReplyEventData
 import com.qleex.reviews.enums.ReviewModerationStatus
+import com.qleex.reviews.repository.ReviewPhotoRepository
 import com.qleex.reviews.repository.ReviewRepository
+import com.qleex.storage.MediaUploadPolicy
+import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -26,12 +30,18 @@ import java.util.UUID
 @Service
 class ReviewService(
     private val reviewRepository: ReviewRepository,
+    private val reviewPhotoRepository: ReviewPhotoRepository,
     private val bookingRepository: BookingRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
+    private val storageService: StorageService,
     private val clock: Clock,
 ) {
+
+    companion object {
+        const val MAX_REVIEW_PHOTOS = 5
+    }
 
     @Transactional
     fun createReview(user: User, bookingId: UUID, dto: CreateReviewDto): ReviewDto {
@@ -53,6 +63,11 @@ class ReviewService(
             )
         }
 
+        val keys = dto.photoStorageKeys.orEmpty()
+        if (keys.size > MAX_REVIEW_PHOTOS) {
+            throw BusinessRuleException("Maximum $MAX_REVIEW_PHOTOS photos per review")
+        }
+
         val review = reviewRepository.save(
             Review(
                 booking = booking,
@@ -63,9 +78,27 @@ class ReviewService(
             )
         )
 
+        val photoDtos = if (keys.isNotEmpty()) {
+            keys.forEachIndexed { index, key ->
+                MediaUploadPolicy.validateKeyOwnership(key, user.id!!)
+                if (!storageService.verifyObjectExists(key)) {
+                    throw BusinessRuleException("Photo not found in storage: $key")
+                }
+            }
+            val photos = keys.mapIndexed { index, key ->
+                ReviewPhoto(
+                    review = review,
+                    photoUrl = storageService.getPublicUrl(key),
+                    storageKey = key,
+                    sortOrder = index,
+                )
+            }
+            reviewPhotoRepository.saveAll(photos).map { ReviewPhotoDto.from(it) }
+        } else emptyList()
+
         outboxService.publish(DomainEvent.ReviewCreated(booking.id!!, booking.toNotificationData()))
 
-        return ReviewDto.from(review)
+        return ReviewDto.from(review, photos = photoDtos)
     }
 
     @Transactional
@@ -122,23 +155,29 @@ class ReviewService(
         return ReviewDto.from(review, includeModerationStatus = true)
     }
 
-    fun getReviewsForMaster(masterId: UUID): List<ReviewDto> =
-        reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
+    fun getReviewsForMaster(masterId: UUID): List<ReviewDto> {
+        val reviews = reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
             .filter { it.moderationStatus == ReviewModerationStatus.APPROVED }
-            .map { ReviewDto.from(it) }
+        return withPhotos(reviews)
+    }
 
     fun getReviewsForCurrentMaster(user: User, page: Int, size: Int): List<ReviewDto> {
         val masterProfile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
         val safePage = page.coerceAtLeast(0)
         val safeSize = size.coerceIn(1, 50)
-        return reviewRepository.findAllByMasterIdUnrepliedFirst(
+        val reviews = reviewRepository.findAllByMasterIdUnrepliedFirst(
             masterProfile.id!!, PageRequest.of(safePage, safeSize),
-        ).content.map { ReviewDto.from(it, includeModerationStatus = true) }
+        ).content
+        return withPhotos(reviews, includeModerationStatus = true)
     }
 
-    fun getReviewForBooking(bookingId: UUID): ReviewDto? =
-        reviewRepository.findByBookingId(bookingId)?.let { ReviewDto.from(it) }
+    fun getReviewForBooking(bookingId: UUID): ReviewDto? {
+        val review = reviewRepository.findByBookingId(bookingId) ?: return null
+        val photos = reviewPhotoRepository.findByReviewIdOrderBySortOrder(review.id!!)
+            .map { ReviewPhotoDto.from(it) }
+        return ReviewDto.from(review, photos = photos)
+    }
 
     // --- Paginated public reviews ---
 
@@ -162,7 +201,7 @@ class ReviewService(
         }
 
         return PagedReviewsDto(
-            reviews = reviewPage.content.map { ReviewDto.from(it) },
+            reviews = withPhotos(reviewPage.content),
             page = safePage,
             size = safeSize,
             totalCount = reviewPage.totalElements,
@@ -245,6 +284,38 @@ class ReviewService(
             reviewRepository.findByModerationStatus(status, pageable)
         } else {
             reviewRepository.findAll(pageable)
+        }
+    }
+
+    @Transactional
+    fun deleteReviewPhoto(actor: User, reviewId: UUID, photoId: UUID) {
+        val photo = reviewPhotoRepository.findByIdAndReviewId(photoId, reviewId)
+            ?: throw NotFoundException("Photo not found")
+        runCatching { storageService.deleteObject(photo.storageKey) }
+        reviewPhotoRepository.delete(photo)
+        auditService.log(
+            "REVIEW_PHOTO_DELETED", actor.id, "REVIEW", reviewId.toString(),
+            """{"photoId":"$photoId"}""",
+        )
+    }
+
+    // --- Internal helpers ---
+
+    private fun withPhotos(
+        reviews: List<Review>,
+        includeModerationStatus: Boolean = false,
+    ): List<ReviewDto> {
+        if (reviews.isEmpty()) return emptyList()
+        val reviewIds = reviews.mapNotNull { it.id }
+        val photosByReviewId = if (reviewIds.isNotEmpty()) {
+            reviewPhotoRepository.findAllByReviewIdIn(reviewIds)
+                .groupBy { it.review.id!! }
+        } else emptyMap()
+        return reviews.map { review ->
+            val photos = photosByReviewId[review.id]
+                ?.sortedBy { it.sortOrder }
+                ?.map { ReviewPhotoDto.from(it) } ?: emptyList()
+            ReviewDto.from(review, includeModerationStatus = includeModerationStatus, photos = photos)
         }
     }
 }

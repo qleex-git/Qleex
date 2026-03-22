@@ -64,6 +64,7 @@ class MasterProfileService(
     private val recurringBookingService: RecurringBookingService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val nextSlotService: NextSlotService,
+    private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -109,6 +110,11 @@ class MasterProfileService(
                 .groupBy { it.service.id!! }
         } else emptyMap()
 
+        val intakeFormServiceIds = if (allServiceIds.isNotEmpty()) {
+            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
+                .map { it.service.id!! }.toSet()
+        } else emptySet()
+
         val serviceDtosByMaster = serviceEntitiesByMaster
             .mapValues { (_, services) ->
                 services.sortedWith(compareBy({ it.sortOrder }, { it.name }))
@@ -116,7 +122,7 @@ class MasterProfileService(
                         val variants = variantEntitiesByServiceId[s.id]
                             ?.sortedBy { it.sortOrder }
                             ?.map { ServiceVariantDto.from(it) } ?: emptyList()
-                        MasterServiceDto.from(s, variants)
+                        MasterServiceDto.from(s, variants, hasIntakeForm = s.id in intakeFormServiceIds)
                     }
             }
 
@@ -292,6 +298,7 @@ class MasterProfileService(
         service.isActive = false
         masterServiceRepository.save(service)
         serviceVariantRepository.deactivateAllByServiceId(service.id!!)
+        masterPortfolioPhotoRepository.unlinkByServiceId(service.id!!)
         recurringBookingService.cancelSeriesForService(service.id!!)
         updateCompleteness(profile)
     }
@@ -387,12 +394,19 @@ class MasterProfileService(
         if (dto.storageKey != null && !storageService.verifyObjectExists(dto.storageKey)) {
             throw BusinessRuleException("File not found in storage — upload to S3 may have failed or not completed")
         }
+        val linkedService = if (dto.serviceId != null) {
+            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
+                ?: throw NotFoundException("Service not found")
+            if (!svc.isActive) throw BusinessRuleException("Cannot link to inactive service")
+            svc
+        } else null
         val photo = masterPortfolioPhotoRepository.save(
             MasterPortfolioPhoto(
                 master = profile,
                 url = dto.url,
                 storageKey = dto.storageKey,
                 sortOrder = dto.sortOrder,
+                service = linkedService,
             )
         )
         if (dto.storageKey != null) {
@@ -409,6 +423,37 @@ class MasterProfileService(
         }
         updateCompleteness(profile)
         return PortfolioPhotoDto.from(photo)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun updatePortfolioPhoto(user: User, photoId: UUID, dto: UpdatePortfolioPhotoDto): PortfolioPhotoDto {
+        val profile = getMasterProfileByUser(user)
+        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
+            ?: throw NotFoundException("Photo not found")
+        if (dto.serviceId != null) {
+            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
+                ?: throw NotFoundException("Service not found")
+            if (!svc.isActive) throw BusinessRuleException("Cannot link to inactive service")
+            photo.service = svc
+        } else {
+            photo.service = null
+        }
+        masterPortfolioPhotoRepository.save(photo)
+        return PortfolioPhotoDto.from(photo)
+    }
+
+    fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+        val photos = if (serviceId != null) {
+            masterPortfolioPhotoRepository.findAllByMasterIdAndServiceIdOrderBySortOrderAsc(profile.id!!, serviceId)
+        } else {
+            masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+        }
+        return photos
+            .filter { it.moderationStatus != ModerationStatus.REJECTED }
+            .map { PortfolioPhotoDto.from(it) }
     }
 
     @Transactional
@@ -755,11 +800,15 @@ class MasterProfileService(
             serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
                 .groupBy { it.service.id!! }
         } else emptyMap()
+        val intakeFormServiceIds = if (serviceIds.isNotEmpty()) {
+            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
+                .map { it.service.id!! }.toSet()
+        } else emptySet()
         val services = serviceEntities.map { s ->
             val variants = variantEntitiesByServiceId[s.id]
                 ?.sortedBy { it.sortOrder }
                 ?.map { ServiceVariantDto.from(it) } ?: emptyList()
-            MasterServiceDto.from(s, variants)
+            MasterServiceDto.from(s, variants, hasIntakeForm = s.id in intakeFormServiceIds)
         }
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }

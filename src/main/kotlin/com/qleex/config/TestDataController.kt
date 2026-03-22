@@ -64,7 +64,8 @@ class TestDataController(
         log.warn("[E2E] Resetting database and caches")
         jdbcTemplate.execute(
             """
-            TRUNCATE outbox_events, webhook_events,
+            TRUNCATE intake_responses, intake_forms, review_photos,
+            outbox_events, webhook_events,
             payment_reconfirmation_intents, card_binding_intents, saved_payment_methods, trusted_devices,
             payouts, refunds, payments, master_payout_settings,
             notification_deliveries, user_notification_preferences,

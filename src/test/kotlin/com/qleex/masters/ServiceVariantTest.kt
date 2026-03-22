@@ -67,6 +67,8 @@ class ServiceVariantTest {
     @Mock lateinit var auditService: com.qleex.audit.AuditService
     @Mock lateinit var waitlistService: com.qleex.waitlist.WaitlistService
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+    @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+    @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
 
     private lateinit var profileService: MasterProfileService
     private lateinit var bundleResolver: ServiceBundleResolver
@@ -121,7 +123,7 @@ class ServiceVariantTest {
             serviceVariantRepository,
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
-            userAuthIdentityRepository, nextSlotService, fixedClock,
+            userAuthIdentityRepository, nextSlotService, intakeFormRepository, fixedClock,
         )
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
@@ -139,6 +141,7 @@ class ServiceVariantTest {
             bookingFundingResolver = mock(), bookingFundingReversalService = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), timeBlockRepository, slotEngine,
+            intakeFormRepository, intakeResponseRepository,
             SimpleMeterRegistry(), fixedClock,
         )
 

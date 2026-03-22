@@ -52,6 +52,7 @@ class ScheduleExceptionServiceTest {
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
+    @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
 
     private lateinit var service: MasterProfileService
     // Fixed at 2026-03-18 12:00 UTC
@@ -84,7 +85,7 @@ class ScheduleExceptionServiceTest {
             serviceVariantRepository,
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
-            userAuthIdentityRepository, nextSlotService, fixedClock,
+            userAuthIdentityRepository, nextSlotService, intakeFormRepository, fixedClock,
         )
     }
 

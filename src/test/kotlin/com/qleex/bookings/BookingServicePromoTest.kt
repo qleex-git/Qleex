@@ -75,6 +75,8 @@ class BookingServicePromoTest {
     @Mock lateinit var packageService: com.qleex.packages.PackageService
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
+    @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+    @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
@@ -155,7 +157,7 @@ class BookingServicePromoTest {
             bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            timeBlockRepository, slotEngine, meterRegistry, fixedClock,
+            timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

@@ -17,9 +17,10 @@ data class MasterServiceDto(
     val autoConfirm: Boolean = false,
     val aftercareText: String? = null,
     val variants: List<ServiceVariantDto> = emptyList(),
+    val hasIntakeForm: Boolean = false,
 ) {
     companion object {
-        fun from(s: MasterService, variants: List<ServiceVariantDto> = emptyList()) = MasterServiceDto(
+        fun from(s: MasterService, variants: List<ServiceVariantDto> = emptyList(), hasIntakeForm: Boolean = false) = MasterServiceDto(
             id = s.id!!,
             title = s.name,
             price = s.priceKopecks / 100,
@@ -31,6 +32,7 @@ data class MasterServiceDto(
             autoConfirm = s.autoConfirm,
             aftercareText = s.aftercareText,
             variants = variants,
+            hasIntakeForm = hasIntakeForm,
         )
     }
 }

@@ -15,10 +15,15 @@ data class ReviewDto(
     val masterReplyAt: Instant?,
     val masterReplyEditedAt: Instant? = null,
     val moderationStatus: String? = null,
+    val photos: List<ReviewPhotoDto> = emptyList(),
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(review: Review, includeModerationStatus: Boolean = false) = ReviewDto(
+        fun from(
+            review: Review,
+            includeModerationStatus: Boolean = false,
+            photos: List<ReviewPhotoDto> = emptyList(),
+        ) = ReviewDto(
             id = review.id!!,
             clientId = review.client.id!!,
             clientName = review.client.name,
@@ -29,6 +34,7 @@ data class ReviewDto(
             masterReplyAt = review.masterReplyAt,
             masterReplyEditedAt = review.masterReplyEditedAt,
             moderationStatus = if (includeModerationStatus) review.moderationStatus.name else null,
+            photos = photos,
             createdAt = review.createdAt,
         )
     }

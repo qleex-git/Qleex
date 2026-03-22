@@ -309,6 +309,15 @@ class MasterController(
         ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(masterProfileService.addPortfolioPhoto(user, dto)))
 
+    @PutMapping("/api/v1/app/masters/me/portfolio/{photoId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updatePortfolioPhoto(
+        @AuthenticationPrincipal user: User,
+        @PathVariable photoId: UUID,
+        @RequestBody dto: UpdatePortfolioPhotoDto,
+    ): ResponseEntity<ApiResponse<PortfolioPhotoDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updatePortfolioPhoto(user, photoId, dto)))
+
     @DeleteMapping("/api/v1/app/masters/me/portfolio/{photoId}")
     @PreAuthorize("hasRole('MASTER')")
     fun deletePortfolioPhoto(
@@ -318,6 +327,13 @@ class MasterController(
         masterProfileService.deletePortfolioPhoto(user, photoId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    @GetMapping("/api/v1/public/masters/{masterId}/portfolio")
+    fun getPortfolio(
+        @PathVariable masterId: UUID,
+        @RequestParam(required = false) serviceId: UUID?,
+    ): ResponseEntity<ApiResponse<List<PortfolioPhotoDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getPortfolioForMaster(masterId, serviceId)))
 
     // ── Schedule Exceptions ─────────────────────────────────────────────────────
 

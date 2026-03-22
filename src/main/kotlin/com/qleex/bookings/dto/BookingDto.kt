@@ -77,6 +77,8 @@ data class BookingDto(
     val chatWritableUntil: Instant? = null,
     val clientRequest: String? = null,
     val bookingNumber: String = "",
+    val hasIntakeForm: Boolean = false,
+    val intakeResponseSubmitted: Boolean = false,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -110,6 +112,8 @@ data class BookingDto(
             chatWritableUntil: Instant? = null,
             clientRequest: String? = null,
             bookingNumber: String = "",
+            hasIntakeForm: Boolean = false,
+            intakeResponseSubmitted: Boolean = false,
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -167,6 +171,8 @@ data class BookingDto(
             chatWritableUntil = chatWritableUntil,
             clientRequest = clientRequest,
             bookingNumber = bookingNumber,
+            hasIntakeForm = hasIntakeForm,
+            intakeResponseSubmitted = intakeResponseSubmitted,
         )
     }
 }

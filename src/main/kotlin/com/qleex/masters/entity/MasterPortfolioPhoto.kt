@@ -27,6 +27,10 @@ class MasterPortfolioPhoto(
     @Column(name = "medium_url")
     var mediumUrl: String? = null,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id")
+    var service: MasterService? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "moderation_status", nullable = false)
     var moderationStatus: ModerationStatus = ModerationStatus.APPROVED,

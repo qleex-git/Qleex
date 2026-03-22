@@ -2,6 +2,8 @@ package com.qleex.reviews
 
 import com.qleex.common.response.ApiResponse
 import com.qleex.reviews.dto.*
+import com.qleex.storage.MediaUploadPolicy
+import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -14,6 +16,7 @@ import java.util.UUID
 @RestController
 class ReviewController(
     private val reviewService: ReviewService,
+    private val storageService: StorageService,
 ) {
 
     @PostMapping("/api/v1/app/bookings/{bookingId}/review")
@@ -71,4 +74,17 @@ class ReviewController(
         @RequestParam(defaultValue = "20") size: Int,
     ): ResponseEntity<ApiResponse<List<ReviewDto>>> =
         ResponseEntity.ok(ApiResponse.success(reviewService.getReviewsForCurrentMaster(user, page, size)))
+
+    @PostMapping("/api/v1/app/reviews/upload-url")
+    @PreAuthorize("hasRole('CLIENT')")
+    fun getUploadUrl(
+        @AuthenticationPrincipal user: User,
+        @RequestBody dto: ReviewPhotoUploadDto,
+    ): ResponseEntity<ApiResponse<ReviewPhotoUploadResult>> {
+        MediaUploadPolicy.validateContentType(dto.contentType)
+        val ext = MediaUploadPolicy.extensionFromContentType(dto.contentType)
+        val key = MediaUploadPolicy.generateKey("review-photos", user.id!!, ext)
+        val url = storageService.generatePresignedUploadUrl(key, dto.contentType, MediaUploadPolicy.MAX_FILE_SIZE)
+        return ResponseEntity.ok(ApiResponse.success(ReviewPhotoUploadResult(uploadUrl = url, storageKey = key)))
+    }
 }
