@@ -298,6 +298,28 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("windowEnd") windowEnd: Instant,
     ): List<Booking>
 
+    @Query("""
+        SELECT b FROM Booking b WHERE b.service.id = :serviceId
+          AND b.status IN :statuses AND b.startsAt > :now ORDER BY b.startsAt
+    """)
+    fun findFutureByServiceId(
+        @Param("serviceId") serviceId: UUID,
+        @Param("statuses") statuses: List<BookingStatus>,
+        @Param("now") now: Instant,
+    ): List<Booking>
+
+    @Query("""
+        SELECT b FROM Booking b WHERE b.master.id = :masterId
+          AND b.status IN :statuses AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd
+          ORDER BY b.startsAt
+    """)
+    fun findFutureInRange(
+        @Param("masterId") masterId: UUID,
+        @Param("statuses") statuses: List<BookingStatus>,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+    ): List<Booking>
+
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
 
     @Query("""

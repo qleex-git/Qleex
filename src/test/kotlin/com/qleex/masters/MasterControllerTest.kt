@@ -240,7 +240,7 @@ class MasterControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
 
-        verify(masterProfileService).deleteService(any(), eq(serviceId))
+        verify(masterProfileService).deleteService(any(), eq(serviceId), eq(false))
     }
 
     @Test

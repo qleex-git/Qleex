@@ -8,4 +8,5 @@ enum class SeriesCancellationReason {
     NO_SHOW_POLICY,
     NATURAL_EXPIRY,
     UNGENERATABLE,
+    SCHEDULE_CHANGED,
 }

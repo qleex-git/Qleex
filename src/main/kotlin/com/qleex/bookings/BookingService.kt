@@ -20,6 +20,7 @@ import com.qleex.payments.PaymentAction
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.exception.NotFoundException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.DayAvailability
@@ -204,23 +205,29 @@ class BookingService(
         }
 
         val primaryResolved = bundle.resolvedItems.first()
-        val booking = bookingRepository.save(
-            Booking(
-                client = client,
-                master = master,
-                service = service,
-                startsAt = dto.startsAt,
-                endsAt = endsAt,
-                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
-                paymentMode = paymentMode,
-                servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
-                depositPercentSnapshot = paymentFlowProperties.depositPercent,
-                clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
-                bookingNumber = bookingRepository.nextBookingNumber(),
-                variant = primaryResolved.variant,
-                variantNameSnapshot = primaryResolved.variant?.name,
+        val booking = try {
+            bookingRepository.saveAndFlush(
+                Booking(
+                    client = client,
+                    master = master,
+                    service = service,
+                    startsAt = dto.startsAt,
+                    endsAt = endsAt,
+                    status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    paymentMode = paymentMode,
+                    servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
+                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
+                    bookingNumber = bookingRepository.nextBookingNumber(),
+                    variant = primaryResolved.variant,
+                    variantNameSnapshot = primaryResolved.variant?.name,
+                )
             )
-        )
+        } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isOverlapViolation(ex))
+                throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
+            throw ex
+        }
 
         // Create service line items through aggregate (cascade will persist)
         bundle.resolvedItems.forEachIndexed { index, resolved ->
@@ -718,21 +725,27 @@ class BookingService(
 
         // Create new booking
         val autoConfirm = shouldAutoConfirm(service, master.id!!)
-        val newBooking = bookingRepository.save(
-            Booking(
-                client = user,
-                master = master,
-                service = service,
-                startsAt = dto.startsAt,
-                endsAt = endsAt,
-                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
-                paymentMode = booking.paymentMode,
-                servicePriceSnapshotKopecks = totalPriceKopecks,
-                depositPercentSnapshot = paymentFlowProperties.depositPercent,
-                rescheduleCount = booking.rescheduleCount + 1,
-                bookingNumber = bookingRepository.nextBookingNumber(),
+        val newBooking = try {
+            bookingRepository.saveAndFlush(
+                Booking(
+                    client = user,
+                    master = master,
+                    service = service,
+                    startsAt = dto.startsAt,
+                    endsAt = endsAt,
+                    status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    paymentMode = booking.paymentMode,
+                    servicePriceSnapshotKopecks = totalPriceKopecks,
+                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    rescheduleCount = booking.rescheduleCount + 1,
+                    bookingNumber = bookingRepository.nextBookingNumber(),
+                )
             )
-        )
+        } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isOverlapViolation(ex))
+                throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
+            throw ex
+        }
 
         // Copy line-item snapshots to new booking (snapshot-preserving!)
         oldServiceItems.forEach { item ->

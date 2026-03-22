@@ -2,9 +2,11 @@ package com.qleex.masters
 
 import com.qleex.auth.AccountContext
 import com.qleex.bookings.NextSlotService
+import com.qleex.bookings.SystemCancelReasons
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.RecurringBookingService
+import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -65,6 +67,8 @@ class MasterProfileService(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val nextSlotService: NextSlotService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
+    private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
+    private val recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -291,10 +295,22 @@ class MasterProfileService(
 
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun deleteService(user: User, serviceId: UUID) {
+    fun deleteService(user: User, serviceId: UUID, force: Boolean = false) {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
             ?: throw NotFoundException("Service not found")
+
+        // Check future bookings
+        val futureBookings = bookingRepository.findFutureByServiceId(
+            serviceId, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), Instant.now(clock)
+        )
+        if (futureBookings.isNotEmpty() && !force) {
+            throw BusinessRuleException("Невозможно скрыть услугу: есть ${futureBookings.size} предстоящих записей. Используйте force=true для отмены")
+        }
+        if (futureBookings.isNotEmpty()) {
+            systemCancellationService.cancelBookings(futureBookings, SystemCancelReasons.SERVICE_DELETED)
+        }
+
         service.isActive = false
         masterServiceRepository.save(service)
         serviceVariantRepository.deactivateAllByServiceId(service.id!!)
@@ -380,6 +396,24 @@ class MasterProfileService(
                 )
             )
         }
+
+        // Cancel recurring series that conflict with new schedule
+        val activeSeries = recurringBookingRepository.findActiveByMasterId(profile.id!!)
+        for (series in activeSeries) {
+            val matchingSlots = dto.slots.filter { it.dayOfWeek == series.dayOfWeek }
+            val fitsInSchedule = matchingSlots.any { slot ->
+                val seriesEndTime = series.preferredTime.plusMinutes(series.service.durationMinutes.toLong())
+                !series.preferredTime.isBefore(slot.startTime) && !seriesEndTime.isAfter(slot.endTime)
+            }
+            if (!fitsInSchedule) {
+                recurringBookingService.cancelSeries(
+                    series,
+                    com.qleex.bookings.recurring.enums.SeriesCancelledBy.SYSTEM,
+                    SeriesCancellationReason.SCHEDULE_CHANGED,
+                )
+            }
+        }
+
         updateCompleteness(profile)
         return saved.map { MasterScheduleDto.from(it) }
     }
@@ -699,17 +733,19 @@ class MasterProfileService(
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
 
-        // Count affected bookings (PENDING/CONFIRMED in vacation range)
-        val zone = ZoneId.of(profile.timezone)
+        // Auto-cancel affected bookings in vacation range
+        val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val rangeStart = dto.vacationStart.atStartOfDay(zone).toInstant()
         val rangeEnd = dto.vacationEnd.plusDays(1).atStartOfDay(zone).toInstant()
-        val affected = bookingRepository.countActiveBookingsForMasterInRange(
-            profile.id!!, rangeStart, rangeEnd,
+        val affected = bookingRepository.findFutureInRange(
+            profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd
         )
+        val cancelledIds = systemCancellationService.cancelBookings(affected, SystemCancelReasons.VACATION)
 
         return SetVacationResultDto(
             profile = buildProfileDto(profile),
-            affectedBookingsCount = affected.toInt(),
+            affectedBookingsCount = affected.size,
+            cancelledBookingIds = cancelledIds,
         )
     }
 

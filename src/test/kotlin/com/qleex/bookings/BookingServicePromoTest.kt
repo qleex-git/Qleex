@@ -190,6 +190,11 @@ class BookingServicePromoTest {
             )
         )
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
+        lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, bookingId)
+            b
+        }
     }
 
     private fun stubForCreateBooking(startsAt: Instant = Instant.parse("2025-06-02T10:00:00Z")) {
@@ -231,8 +236,9 @@ class BookingServicePromoTest {
         val result = bookingService.createBooking(clientUser, dto)
 
         verify(promoCodeService).applyToBooking(eq(clientId), eq("FRIEND10"), any(), eq(200_000))
-        // Booking saved three times: initial + service items cascade + after promo
-        verify(bookingRepository, times(3)).save(any<Booking>())
+        // Booking saved: saveAndFlush (initial) + save (service items cascade) + save (after promo)
+        verify(bookingRepository).saveAndFlush(any<Booking>())
+        verify(bookingRepository, times(2)).save(any<Booking>())
     }
 
     @Test
@@ -248,8 +254,9 @@ class BookingServicePromoTest {
         bookingService.createBooking(clientUser, dto)
 
         verify(promoCodeService, never()).applyToBooking(any(), any(), any(), any())
-        // Booking saved twice: initial + service items cascade
-        verify(bookingRepository, times(2)).save(any<Booking>())
+        // Booking saved: saveAndFlush (initial) + save (service items cascade)
+        verify(bookingRepository).saveAndFlush(any<Booking>())
+        verify(bookingRepository).save(any<Booking>())
     }
 
     @Test

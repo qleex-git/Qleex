@@ -40,7 +40,7 @@ class RateLimitFilter(
 
         val ip = clientIpResolver.resolve(request)
         val path = request.requestURI
-        val category = resolveCategory(path)
+        val category = resolveCategory(path, request.method)
         val key = "$ip:$category"
         val bucket = buckets.get(key) { createBucket(category) }!!
 
@@ -55,7 +55,7 @@ class RateLimitFilter(
         }
     }
 
-    private fun resolveCategory(path: String): String = when {
+    private fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
@@ -64,6 +64,7 @@ class RateLimitFilter(
         path.startsWith("/api/v1/webhooks/") -> "webhook"
         path.startsWith("/api/v1/app/cards/bind") -> "card_bind"
         path.startsWith("/api/v1/app/cards") -> "card_ops"
+        path == "/api/v1/app/bookings" && method == "POST" -> "booking_create"
         else -> "default"
     }
 
@@ -75,6 +76,7 @@ class RateLimitFilter(
             "webhook" -> Bandwidth.builder().capacity(300).refillGreedy(300, Duration.ofMinutes(1)).build()
             "card_bind" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build()
             "card_ops" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofHours(1)).build()
+            "booking_create" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
             else -> Bandwidth.builder().capacity(100).refillGreedy(100, Duration.ofMinutes(1)).build()
         }
         return Bucket.builder().addLimit(bandwidth).build()

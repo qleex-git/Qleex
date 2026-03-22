@@ -324,7 +324,7 @@ class RecurringBookingService(
         }
     }
 
-    private fun cancelSeries(
+    fun cancelSeries(
         series: RecurringBooking,
         cancelledBy: SeriesCancelledBy,
         reason: SeriesCancellationReason,

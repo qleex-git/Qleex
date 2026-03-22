@@ -53,6 +53,8 @@ class ScheduleExceptionServiceTest {
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+    @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
+    @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
 
     private lateinit var service: MasterProfileService
     // Fixed at 2026-03-18 12:00 UTC
@@ -85,7 +87,8 @@ class ScheduleExceptionServiceTest {
             serviceVariantRepository,
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
-            userAuthIdentityRepository, nextSlotService, intakeFormRepository, fixedClock,
+            userAuthIdentityRepository, nextSlotService, intakeFormRepository,
+            systemCancellationService, recurringBookingRepository, fixedClock,
         )
     }
 
@@ -196,13 +199,24 @@ class ScheduleExceptionServiceTest {
         val profile = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.countActiveBookingsForMasterInRange(eq(masterId), any(), any())).thenReturn(3L)
+        // 3 affected bookings found
+        val b1: com.qleex.bookings.entity.Booking = mock()
+        val b2: com.qleex.bookings.entity.Booking = mock()
+        val b3: com.qleex.bookings.entity.Booking = mock()
+        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any()))
+            .thenReturn(listOf(b1, b2, b3))
+        whenever(systemCancellationService.cancelBookings(any(), any()))
+            .thenReturn(listOf(
+                java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID()
+            ))
         // DTO build stubs
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(bookingRepository.countByMasterIdAndStatus(eq(masterId), any())).thenReturn(0L)
+        whenever(userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(eq(userId), any(), any())).thenReturn(false)
 
         val dto = SetVacationDto(vacationStart = LocalDate.of(2026, 4, 1), vacationEnd = LocalDate.of(2026, 4, 10))
         val result = service.setVacation(masterUser, dto)

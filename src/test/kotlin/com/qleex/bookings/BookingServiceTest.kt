@@ -229,6 +229,12 @@ class BookingServiceTest {
         )
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
         lenient().whenever(bookingRepository.nextBookingNumber()).thenReturn(1L)
+        // saveAndFlush default — used in createBooking/reschedule race-condition handling
+        lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, bookingId)
+            b
+        }
     }
 
     // --- createBooking ---
@@ -1487,6 +1493,11 @@ class BookingServiceTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
+        lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            b
+        }
         lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         lenient().whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
@@ -1822,6 +1833,12 @@ class BookingServiceTest {
 
         val savedBookings = mutableListOf<Booking>()
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            savedBookings.add(b)
+            b
+        }
+        whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             if (b.id == null) setId(b, newBookingId)
             savedBookings.add(b)

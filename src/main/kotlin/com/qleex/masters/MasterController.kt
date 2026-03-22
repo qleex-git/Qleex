@@ -246,8 +246,9 @@ class MasterController(
     fun deleteService(
         @AuthenticationPrincipal user: User,
         @PathVariable serviceId: UUID,
+        @RequestParam(defaultValue = "false") force: Boolean,
     ): ResponseEntity<ApiResponse<Unit>> {
-        masterProfileService.deleteService(user, serviceId)
+        masterProfileService.deleteService(user, serviceId, force)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 

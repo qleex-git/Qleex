@@ -181,6 +181,11 @@ class BookingServiceExtendedTest {
             )
         )
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
+        lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, bookingId)
+            b
+        }
     }
 
     /** Stubs all dependencies that createBooking touches, returns (master, service, startsAt). */

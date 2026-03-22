@@ -170,6 +170,11 @@ class BookingServiceMultiServiceTest {
             )
         )
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
+        lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, bookingId)
+            b
+        }
     }
 
     private fun stubCreateBooking(bundle: ServiceBundleResolver.ServiceBundle) {
@@ -204,7 +209,7 @@ class BookingServiceMultiServiceTest {
         assertEquals(Instant.parse("2025-06-02T11:00:00Z"), result.endsAt)
         // Verify service items were added
         val captured = argumentCaptor<Booking>()
-        verify(bookingRepository, atLeast(2)).save(captured.capture())
+        verify(bookingRepository, atLeast(1)).save(captured.capture())
         val savedBooking = captured.allValues.last()
         assertEquals(1, savedBooking.serviceItems.size)
         assertEquals("Стрижка", savedBooking.serviceItems[0].serviceName)
@@ -221,7 +226,7 @@ class BookingServiceMultiServiceTest {
 
         assertEquals(Instant.parse("2025-06-02T13:00:00Z"), result.endsAt)
         val captured = argumentCaptor<Booking>()
-        verify(bookingRepository, atLeast(2)).save(captured.capture())
+        verify(bookingRepository, atLeast(1)).save(captured.capture())
         val savedBooking = captured.allValues.last()
         assertEquals(2, savedBooking.serviceItems.size)
         assertEquals(0, savedBooking.serviceItems[0].sortOrder)
@@ -241,7 +246,7 @@ class BookingServiceMultiServiceTest {
 
         assertEquals(Instant.parse("2025-06-02T13:30:00Z"), result.endsAt)
         val captured = argumentCaptor<Booking>()
-        verify(bookingRepository, atLeast(2)).save(captured.capture())
+        verify(bookingRepository, atLeast(1)).save(captured.capture())
         assertEquals(3, captured.allValues.last().serviceItems.size)
     }
 
@@ -349,6 +354,11 @@ class BookingServiceMultiServiceTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
+        whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            b
+        }
         val newStartsAt = Instant.parse("2025-06-03T10:00:00Z") // Tuesday
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
@@ -358,8 +368,11 @@ class BookingServiceMultiServiceTest {
         val result = bookingService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
 
         val captured = argumentCaptor<Booking>()
-        verify(bookingRepository, atLeast(2)).save(captured.capture())
-        val newBooking = captured.allValues.find { it.id == newBookingId }!!
+        verify(bookingRepository, atLeast(1)).save(captured.capture())
+        val capturedFlush = argumentCaptor<Booking>()
+        verify(bookingRepository).saveAndFlush(capturedFlush.capture())
+        val allSaved = captured.allValues + capturedFlush.allValues
+        val newBooking = allSaved.find { it.id == newBookingId }!!
         assertEquals(2, newBooking.serviceItems.size)
         assertEquals("Стрижка", newBooking.serviceItems[0].serviceName)
         assertEquals("Окрашивание", newBooking.serviceItems[1].serviceName)
@@ -398,6 +411,11 @@ class BookingServiceMultiServiceTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
+        whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) setId(b, newBookingId)
+            b
+        }
         val newStartsAt = Instant.parse("2025-06-03T10:00:00Z")
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
@@ -409,8 +427,11 @@ class BookingServiceMultiServiceTest {
         // Should use snapshot duration 60 min, not live 90 min
         assertEquals(newStartsAt.plusSeconds(3600L), result.newBooking.endsAt)
         val captured = argumentCaptor<Booking>()
-        verify(bookingRepository, atLeast(2)).save(captured.capture())
-        val newBooking = captured.allValues.find { it.id == newBookingId }!!
+        verify(bookingRepository, atLeast(1)).save(captured.capture())
+        val capturedFlush = argumentCaptor<Booking>()
+        verify(bookingRepository).saveAndFlush(capturedFlush.capture())
+        val allSaved = captured.allValues + capturedFlush.allValues
+        val newBooking = allSaved.find { it.id == newBookingId }!!
         // Snapshot price preserved
         assertEquals(200000, newBooking.servicePriceSnapshotKopecks)
     }
