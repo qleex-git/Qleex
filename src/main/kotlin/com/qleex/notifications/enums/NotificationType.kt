@@ -9,4 +9,5 @@ enum class NotificationType {
     TIP_RECEIVED,
     CHAT_MESSAGE,
     REBOOK_REMINDER,
+    WAITLIST_AVAILABLE,
 }

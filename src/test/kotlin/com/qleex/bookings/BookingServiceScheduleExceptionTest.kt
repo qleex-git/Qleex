@@ -24,6 +24,7 @@ import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.waitlist.WaitlistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -64,6 +65,7 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
+    @Mock lateinit var waitlistService: WaitlistService
     private lateinit var slotEngine: SlotEngine
 
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -119,7 +121,7 @@ class BookingServiceScheduleExceptionTest {
             reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
             clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
-            chatService, chatPolicy,
+            chatService, chatPolicy, waitlistService,
             paymentFlowProperties = PaymentFlowProperties(), slotEngine, meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))

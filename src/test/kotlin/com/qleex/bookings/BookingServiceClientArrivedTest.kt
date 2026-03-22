@@ -21,6 +21,7 @@ import com.qleex.payments.enums.PaymentMode
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.waitlist.WaitlistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -60,6 +61,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
+    @Mock lateinit var waitlistService: WaitlistService
     @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
 
     private lateinit var bookingService: BookingService
@@ -140,6 +142,7 @@ class BookingServiceClientArrivedTest {
             clientCrmAssembler,
             chatService,
             chatPolicy,
+            waitlistService,
             PaymentFlowProperties(),
             slotEngine,
             meterRegistry,

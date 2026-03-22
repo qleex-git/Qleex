@@ -13,6 +13,7 @@ import com.qleex.payments.PaymentDisplayFormatter.PaymentLineContext
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.users.entity.User
+import com.qleex.waitlist.dto.WaitlistNotificationData
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
@@ -299,6 +300,26 @@ class NotificationService(
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
+    }
+
+    fun buildWaitlistDeepLink(data: WaitlistNotificationData): String =
+        deepLinkBuilder.waitlistBookingLink(data.masterProfileId, data.masterSlug, data.desiredDate, data.serviceId)
+
+    fun sendWaitlistAvailable(chatId: Long, data: WaitlistNotificationData, deepLinkUrl: String) {
+        if (!clientBot.isConfigured) {
+            log.warn("tg_notify_skipped: client bot not configured for waitlist (chatId={})", chatId)
+            return
+        }
+        val text = """
+            <b>Появился свободный слот!</b>
+
+            ${data.serviceName} у ${data.masterDisplayName}
+            Дата: ${data.desiredDate}
+
+            Запишитесь скорее — слот не зарезервирован.
+        """.trimIndent()
+        clientBot.sendMessageWithWebAppButton(chatId, text, "Записаться", deepLinkUrl)
+        log.debug("Sent waitlist available notification to client (chatId={})", chatId)
     }
 
     fun sendRebookReminder(chatId: Long, text: String, deepLinkUrl: String) {

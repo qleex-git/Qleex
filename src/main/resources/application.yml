@@ -216,3 +216,8 @@ app:
     quiet-hours-start: 10
     quiet-hours-end: 20
     slot-lookahead-days: 14
+  waitlist:
+    enabled: ${WAITLIST_ENABLED:true}
+    max-entries-per-client: 10
+    max-entries-per-master-service-date: 50
+    offer-expiry-minutes: 60

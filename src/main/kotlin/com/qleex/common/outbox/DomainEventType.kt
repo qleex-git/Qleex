@@ -52,4 +52,7 @@ enum class DomainEventType(val aggregateType: String) {
 
     // Retention
     REBOOK_REMINDER("RETENTION"),
+
+    // Waitlist
+    WAITLIST_SLOT_AVAILABLE("WAITLIST"),
 }

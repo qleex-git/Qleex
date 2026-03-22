@@ -1,0 +1,158 @@
+package com.qleex.waitlist
+
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.lock.SchedulerLockService
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.users.entity.User
+import com.qleex.waitlist.dto.AddToWaitlistDto
+import com.qleex.waitlist.dto.WaitlistEntryDto
+import com.qleex.waitlist.entity.WaitlistEntry
+import com.qleex.waitlist.enums.WaitlistEntryStatus
+import com.qleex.waitlist.repository.WaitlistEntryRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+
+@Service
+class WaitlistService(
+    private val repository: WaitlistEntryRepository,
+    private val masterProfileRepository: MasterProfileRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val matchingService: WaitlistMatchingService,
+    private val offerService: WaitlistOfferService,
+    private val lockService: SchedulerLockService,
+    private val properties: WaitlistProperties,
+    private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Transactional
+    fun addToWaitlist(user: User, dto: AddToWaitlistDto): WaitlistEntryDto {
+        if (!properties.enabled) throw BusinessRuleException("Waitlist is currently disabled")
+
+        val today = LocalDate.now(clock)
+        if (dto.desiredDate.isBefore(today)) {
+            throw BusinessRuleException("Cannot join waitlist for a past date")
+        }
+
+        val master = masterProfileRepository.findById(dto.masterId)
+            .orElseThrow { NotFoundException("Master not found") }
+        if (!master.isActive) throw BusinessRuleException("Master is not active")
+
+        val service = masterServiceRepository.findById(dto.serviceId)
+            .orElseThrow { NotFoundException("Service not found") }
+        if (!service.isActive) throw BusinessRuleException("Service is not active")
+        if (service.master.id != master.id) throw BusinessRuleException("Service does not belong to this master")
+
+        if (repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(
+                user.id!!, master.id!!, service.id!!, dto.desiredDate)) {
+            throw BusinessRuleException("You are already on the waitlist for this service and date")
+        }
+
+        val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
+        val clientCount = repository.countByClientIdAndStatusIn(user.id!!, activeStatuses)
+        if (clientCount >= properties.maxEntriesPerClient) {
+            throw BusinessRuleException("Maximum ${properties.maxEntriesPerClient} active waitlist entries allowed")
+        }
+
+        val masterServiceDateCount = repository.countByMasterIdAndServiceIdAndDesiredDateAndStatusIn(
+            master.id!!, service.id!!, dto.desiredDate, activeStatuses)
+        if (masterServiceDateCount >= properties.maxEntriesPerMasterServiceDate) {
+            throw BusinessRuleException("Waitlist is full for this service and date")
+        }
+
+        val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
+        val expiresAt = dto.desiredDate.plusDays(1).atStartOfDay(zone).toInstant()
+
+        val entry = repository.save(
+            WaitlistEntry(
+                client = user,
+                master = master,
+                service = service,
+                desiredDate = dto.desiredDate,
+                desiredTimeFrom = dto.desiredTimeFrom,
+                desiredTimeTo = dto.desiredTimeTo,
+                expiresAt = expiresAt,
+            )
+        )
+
+        meterRegistry.counter("waitlist.added").increment()
+        log.info("User {} joined waitlist for master {} service {} on {}", user.id, master.id, service.id, dto.desiredDate)
+
+        return WaitlistEntryDto.from(entry)
+    }
+
+    @Transactional
+    fun removeFromWaitlist(user: User, entryId: UUID) {
+        val entry = repository.findById(entryId)
+            .orElseThrow { NotFoundException("Waitlist entry not found") }
+
+        if (entry.client.id != user.id) throw AccessDeniedException("Not your waitlist entry")
+
+        if (entry.status != WaitlistEntryStatus.ACTIVE && entry.status != WaitlistEntryStatus.OFFERED) {
+            throw BusinessRuleException("Cannot cancel a ${entry.status} waitlist entry")
+        }
+
+        entry.status = WaitlistEntryStatus.CANCELLED
+        entry.cancelledAt = Instant.now(clock)
+        repository.save(entry)
+
+        meterRegistry.counter("waitlist.removed").increment()
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyWaitlist(user: User): List<WaitlistEntryDto> {
+        val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
+        return repository.findAllByClientIdAndStatusInOrderByDesiredDateAsc(user.id!!, activeStatuses)
+            .map { WaitlistEntryDto.from(it) }
+    }
+
+    @Transactional
+    fun markBookedIfMatching(clientId: UUID, masterId: UUID, serviceId: UUID, date: LocalDate, bookingId: UUID) {
+        val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
+        val entry = repository.findByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(
+            clientId, masterId, serviceId, date, activeStatuses,
+        ) ?: return
+
+        entry.status = WaitlistEntryStatus.BOOKED
+        entry.bookedAt = Instant.now(clock)
+        entry.convertedBookingId = bookingId
+        repository.save(entry)
+
+        meterRegistry.counter("waitlist.booked").increment()
+        log.info("Waitlist entry {} converted to booking {}", entry.id, bookingId)
+    }
+
+    fun evaluateWaitlistForDate(masterId: UUID, date: LocalDate, reason: String) {
+        if (!properties.enabled) return
+        if (date.isBefore(LocalDate.now(clock))) return
+
+        lockService.withLock("waitlist:$masterId:$date", Duration.ofMinutes(2)) {
+            meterRegistry.counter("waitlist.evaluated", "reason", reason).increment()
+
+            if (repository.existsByMasterIdAndDesiredDateAndStatus(masterId, date, WaitlistEntryStatus.OFFERED)) {
+                log.debug("Skipping waitlist evaluation for {}:{} — offer already pending", masterId, date)
+                return@withLock
+            }
+
+            val eligible = matchingService.findMatchingEntries(masterId, date)
+            if (eligible.isEmpty()) {
+                meterRegistry.counter("waitlist.no_match").increment()
+                return@withLock
+            }
+
+            offerService.issueOffer(eligible.first())
+        }
+    }
+}

@@ -2,6 +2,7 @@ package com.qleex.notifications.push.content
 
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.retention.dto.RebookReminderEventData
+import com.qleex.waitlist.dto.WaitlistNotificationData
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -166,6 +167,23 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
                 entityType = "MASTER",
                 entityId = data.masterProfileId.toString(),
                 webUrl = data.deepLinkUrl,
+            ),
+        )
+    }
+
+    fun buildWaitlistPush(data: WaitlistNotificationData): PushPayload {
+        val webUrl = deepLinkBuilder.waitlistBookingLink(
+            data.masterProfileId, data.masterSlug, data.desiredDate, data.serviceId,
+        )
+        return PushPayload(
+            title = "Появился свободный слот!",
+            body = "${data.serviceName} у ${data.masterDisplayName}, ${data.desiredDate}",
+            collapseKey = "waitlist-${data.masterProfileId}-${data.desiredDate}",
+            priority = PushPriority.HIGH,
+            navigation = PushNavigation(
+                entityType = "WAITLIST",
+                entityId = data.entryId.toString(),
+                webUrl = webUrl,
             ),
         )
     }

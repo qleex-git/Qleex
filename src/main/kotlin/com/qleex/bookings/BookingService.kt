@@ -41,6 +41,7 @@ import com.qleex.payments.dto.TipResultDto
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
 import com.qleex.promo.dto.BookingPromoDto
+import com.qleex.waitlist.WaitlistService
 import com.qleex.reviews.ReviewPolicy
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
@@ -81,6 +82,7 @@ class BookingService(
     private val clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler,
     private val chatService: com.qleex.chat.ChatService,
     private val chatPolicy: com.qleex.chat.BookingChatPolicy,
+    private val waitlistService: WaitlistService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val slotEngine: SlotEngine,
     private val meterRegistry: MeterRegistry,
@@ -216,6 +218,9 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.created").increment()
+
+        val bookingDate = dto.startsAt.atZone(resolveZone(master.timezone)).toLocalDate()
+        waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)
 
         return buildDto(
             booking,
