@@ -25,6 +25,12 @@ class BookingServiceItem(
     @Column(name = "duration_minutes", nullable = false)
     val durationMinutes: Int,
 
+    @Column(name = "variant_id")
+    val variantId: UUID? = null,
+
+    @Column(name = "variant_name")
+    val variantName: String? = null,
+
     @Column(name = "sort_order", nullable = false)
     val sortOrder: Int = 0,
 

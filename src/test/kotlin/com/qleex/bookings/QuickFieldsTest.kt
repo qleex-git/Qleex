@@ -272,13 +272,15 @@ class QuickFieldsTest {
             lenient().whenever(bookingRepository.countCompletedByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
             lenient().whenever(bookingRepository.countByClientIdAndStatus(any(), any())).thenReturn(0L)
             lenient().whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(any(), any(), any())).thenReturn(0L)
-            lenient().whenever(serviceBundleResolver.resolve(any(), anyOrNull(), any())).thenAnswer {
+            lenient().whenever(serviceBundleResolver.resolve(any(), anyOrNull(), any(), anyOrNull(), anyOrNull())).thenAnswer {
                 val ms = testMasterService(testMasterProfile())
-                ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+                val item = ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)
+                ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks, listOf(item))
             }
-            lenient().whenever(serviceBundleResolver.resolveForSlots(any(), any())).thenAnswer {
+            lenient().whenever(serviceBundleResolver.resolveForSlots(any(), any(), anyOrNull())).thenAnswer {
                 val ms = testMasterService(testMasterProfile())
-                ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+                val item = ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)
+                ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks, listOf(item))
             }
             lenient().whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(any())).thenReturn(emptyList())
             lenient().whenever(bookingServiceItemRepository.findAllByBookingIdInOrderBySortOrder(any())).thenReturn(emptyList())
@@ -305,8 +307,9 @@ class QuickFieldsTest {
             whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(any(), any())).thenReturn(null)
             whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
                 .thenReturn(emptyList())
-            whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId)))
-                .thenReturn(ServiceBundleResolver.ServiceBundle(listOf(service), service.durationMinutes * 60L, service.priceKopecks))
+            whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
+                .thenReturn(ServiceBundleResolver.ServiceBundle(listOf(service), service.durationMinutes * 60L, service.priceKopecks,
+                    listOf(ServiceBundleResolver.ResolvedItem(service, service.priceKopecks, service.durationMinutes, null))))
         }
 
         // --- 3a. createBooking with clientRequest ---

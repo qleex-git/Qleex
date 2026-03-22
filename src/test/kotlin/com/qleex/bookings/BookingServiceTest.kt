@@ -186,15 +186,15 @@ class BookingServiceTest {
         lenient().whenever(bookingRepository.countByClientIdAndStatus(any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(any(), any(), any())).thenReturn(0L)
         // Default service bundle resolver stub — returns single-service bundle for default test service
-        lenient().whenever(serviceBundleResolver.resolve(any(), anyOrNull(), any())).thenAnswer {
-            val svcId = it.arguments[0] as UUID
-            val mId = it.arguments[2] as UUID
+        lenient().whenever(serviceBundleResolver.resolve(any(), anyOrNull(), any(), anyOrNull(), anyOrNull())).thenAnswer {
             val ms = testMasterService(testMasterProfile())
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+            val item = ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks, listOf(item))
         }
-        lenient().whenever(serviceBundleResolver.resolveForSlots(any(), any())).thenAnswer {
+        lenient().whenever(serviceBundleResolver.resolveForSlots(any(), any(), anyOrNull())).thenAnswer {
             val ms = testMasterService(testMasterProfile())
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+            val item = ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks, listOf(item))
         }
         lenient().whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(any())).thenReturn(emptyList())
         lenient().whenever(bookingServiceItemRepository.findAllByBookingIdInOrderBySortOrder(any())).thenReturn(emptyList())
@@ -271,7 +271,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId)))
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
             .thenThrow(NotFoundException("Service not found for this master"))
 
         assertThrows(NotFoundException::class.java) {
@@ -284,7 +284,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId)))
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("Service is not active"))
 
         assertThrows(BusinessRuleException::class.java) {
@@ -567,7 +567,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2) // Monday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
@@ -592,7 +592,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
@@ -624,7 +624,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 1) // Sunday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
@@ -826,7 +826,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2) // Monday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
@@ -853,7 +853,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2) // Monday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
@@ -953,7 +953,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
         )
 
@@ -985,7 +985,7 @@ class BookingServiceTest {
         val date = LocalDate.of(2025, 6, 2) // Monday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId))).thenReturn(
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
             ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId))

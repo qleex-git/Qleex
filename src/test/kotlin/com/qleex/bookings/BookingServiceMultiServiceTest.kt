@@ -167,7 +167,7 @@ class BookingServiceMultiServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolve(any(), anyOrNull(), eq(masterId))).thenReturn(bundle)
+        whenever(serviceBundleResolver.resolve(any(), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull())).thenReturn(bundle)
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
@@ -183,7 +183,8 @@ class BookingServiceMultiServiceTest {
 
     @Test
     fun `single service backward compat — 1 serviceItem correct endsAt and price`() {
-        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1), 3600L, 200000)
+        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1), 3600L, 200000,
+            listOf(ServiceBundleResolver.ResolvedItem(svc1, 200000, 60, null)))
         stubCreateBooking(bundle)
 
         val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId1, startsAt = Instant.parse("2025-06-02T10:00:00Z"))
@@ -200,7 +201,8 @@ class BookingServiceMultiServiceTest {
 
     @Test
     fun `two services — endsAt is sum of durations, price is sum`() {
-        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000)
+        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000,
+            listOf(ServiceBundleResolver.ResolvedItem(svc1, 200000, 60, null), ServiceBundleResolver.ResolvedItem(svc2, 500000, 120, null)))
         stubCreateBooking(bundle)
 
         val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId1, startsAt = Instant.parse("2025-06-02T10:00:00Z"), additionalServiceIds = listOf(serviceId2))
@@ -219,7 +221,8 @@ class BookingServiceMultiServiceTest {
 
     @Test
     fun `three services — correct totals`() {
-        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2, svc3), 210 * 60L, 800000)
+        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2, svc3), 210 * 60L, 800000,
+            listOf(ServiceBundleResolver.ResolvedItem(svc1, 200000, 60, null), ServiceBundleResolver.ResolvedItem(svc2, 500000, 120, null), ServiceBundleResolver.ResolvedItem(svc3, 100000, 30, null)))
         stubCreateBooking(bundle)
 
         val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId1, startsAt = Instant.parse("2025-06-02T10:00:00Z"), additionalServiceIds = listOf(serviceId2, serviceId3))
@@ -233,7 +236,8 @@ class BookingServiceMultiServiceTest {
 
     @Test
     fun `primary invariant — booking service FK matches first item`() {
-        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000)
+        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000,
+            listOf(ServiceBundleResolver.ResolvedItem(svc1, 200000, 60, null), ServiceBundleResolver.ResolvedItem(svc2, 500000, 120, null)))
         stubCreateBooking(bundle)
 
         val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId1, startsAt = Instant.parse("2025-06-02T10:00:00Z"), additionalServiceIds = listOf(serviceId2))
@@ -273,7 +277,7 @@ class BookingServiceMultiServiceTest {
         val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1), 3600L, 200000)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1)), eq(masterId))).thenReturn(bundle)
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1)), eq(masterId), anyOrNull())).thenReturn(bundle)
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
@@ -293,7 +297,7 @@ class BookingServiceMultiServiceTest {
         val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1, serviceId2)), eq(masterId))).thenReturn(bundle)
+        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId1, serviceId2)), eq(masterId), anyOrNull())).thenReturn(bundle)
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
@@ -609,7 +613,8 @@ class BookingServiceMultiServiceTest {
 
     @Test
     fun `promo applied to total price of all services`() {
-        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000)
+        val bundle = ServiceBundleResolver.ServiceBundle(listOf(svc1, svc2), 180 * 60L, 700000,
+            listOf(ServiceBundleResolver.ResolvedItem(svc1, 200000, 60, null), ServiceBundleResolver.ResolvedItem(svc2, 500000, 120, null)))
         stubCreateBooking(bundle)
         val promoCode = com.qleex.promo.entity.PromoCode(
             code = "PROMO10",

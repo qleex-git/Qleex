@@ -6,6 +6,7 @@ import com.qleex.bookings.recurring.entity.RecurringBooking
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.entity.ServiceVariant
 import com.qleex.promo.entity.PromoCode
 import com.qleex.users.entity.User
 import jakarta.persistence.*
@@ -88,6 +89,13 @@ class Booking(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "recurring_booking_id")
     var recurringBooking: RecurringBooking? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "variant_id")
+    val variant: ServiceVariant? = null,
+
+    @Column(name = "variant_name_snapshot")
+    val variantNameSnapshot: String? = null,
 
     @Column(name = "client_request")
     val clientRequest: String? = null,

@@ -66,6 +66,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+    @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
 
     private lateinit var service: MasterProfileService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
@@ -161,12 +162,14 @@ class MasterProfileServiceTest {
     fun setUp() {
         whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
+        whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         service = MasterProfileService(
             masterProfileRepository,
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
             masterScheduleExceptionRepository,
+            serviceVariantRepository,
             reviewRepository,
             outboxService,
             storageService,

@@ -5,6 +5,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import java.util.*
@@ -21,6 +23,9 @@ class ServiceBundleResolverTest {
 
     @Mock
     lateinit var masterServiceRepository: MasterServiceRepository
+
+    @Mock
+    lateinit var serviceVariantRepository: ServiceVariantRepository
 
     private lateinit var resolver: ServiceBundleResolver
 
@@ -52,7 +57,10 @@ class ServiceBundleResolverTest {
 
     @BeforeEach
     fun setUp() {
-        resolver = ServiceBundleResolver(masterServiceRepository)
+        resolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
+        // Default: services have no variants
+        lenient().whenever(serviceVariantRepository.findByServiceIdAndIsActiveTrueOrderBySortOrder(any()))
+            .thenReturn(emptyList())
     }
 
     @Test
@@ -65,6 +73,8 @@ class ServiceBundleResolverTest {
         assertEquals(1, bundle.services.size)
         assertEquals(3600L, bundle.totalDurationSeconds)
         assertEquals(200000, bundle.totalPriceKopecks)
+        assertEquals(1, bundle.resolvedItems.size)
+        assertNull(bundle.resolvedItems[0].variant)
     }
 
     @Test

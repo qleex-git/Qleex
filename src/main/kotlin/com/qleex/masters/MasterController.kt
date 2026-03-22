@@ -1,7 +1,9 @@
 package com.qleex.masters
 
+import com.qleex.bookings.AnyMasterSlotService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.NextSlotService
+import com.qleex.bookings.dto.AnyMasterSlotDto
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
@@ -35,6 +37,7 @@ class MasterController(
     private val masterProfileService: MasterProfileService,
     private val bookingService: BookingService,
     private val nextSlotService: NextSlotService,
+    private val anyMasterSlotService: AnyMasterSlotService,
     private val paymentService: PaymentService,
     private val csvExportService: com.qleex.payments.CsvExportService,
     private val subscriptionService: SubscriptionService,
@@ -92,13 +95,14 @@ class MasterController(
         @RequestParam date: LocalDate,
         @RequestParam(required = false) serviceId: UUID?,
         @RequestParam(required = false) serviceIds: List<UUID>?,
+        @RequestParam(required = false) variantId: UUID?,
     ): ResponseEntity<ApiResponse<List<SlotDto>>> {
         if (serviceId != null && !serviceIds.isNullOrEmpty()) {
             throw BusinessRuleException("Provide serviceId or serviceIds, not both")
         }
         val resolved = serviceIds ?: listOfNotNull(serviceId)
         if (resolved.isEmpty()) throw BusinessRuleException("At least one serviceId is required")
-        return ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, resolved)))
+        return ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, resolved, variantId)))
     }
 
     @GetMapping("/api/v1/public/masters/{masterId}/availability")
@@ -125,6 +129,14 @@ class MasterController(
         @RequestParam(required = false) serviceId: UUID?,
     ): ResponseEntity<ApiResponse<SlotDto?>> =
         ResponseEntity.ok(ApiResponse.success(nextSlotService.findNextSlot(masterId, serviceId)))
+
+    @GetMapping("/api/v1/public/slots/any-master")
+    fun getAnyMasterSlots(
+        @RequestParam category: ServiceCategory,
+        @RequestParam date: LocalDate,
+        @RequestParam(required = false) city: String?,
+    ): ResponseEntity<ApiResponse<List<AnyMasterSlotDto>>> =
+        ResponseEntity.ok(ApiResponse.success(anyMasterSlotService.findSlots(category, date, city)))
 
     // ── Master self-management ────────────────────────────────────────────────
 
@@ -236,6 +248,39 @@ class MasterController(
         @PathVariable serviceId: UUID,
     ): ResponseEntity<ApiResponse<Unit>> {
         masterProfileService.deleteService(user, serviceId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // ── Service Variants ─────────────────────────────────────────────────────
+
+    @PostMapping("/api/v1/app/masters/me/services/{serviceId}/variants")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createVariant(
+        @AuthenticationPrincipal user: User,
+        @PathVariable serviceId: UUID,
+        @Valid @RequestBody dto: CreateServiceVariantDto,
+    ): ResponseEntity<ApiResponse<ServiceVariantDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(masterProfileService.createVariant(user, serviceId, dto)))
+
+    @PutMapping("/api/v1/app/masters/me/services/{serviceId}/variants/{variantId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateVariant(
+        @AuthenticationPrincipal user: User,
+        @PathVariable serviceId: UUID,
+        @PathVariable variantId: UUID,
+        @Valid @RequestBody dto: CreateServiceVariantDto,
+    ): ResponseEntity<ApiResponse<ServiceVariantDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateVariant(user, serviceId, variantId, dto)))
+
+    @DeleteMapping("/api/v1/app/masters/me/services/{serviceId}/variants/{variantId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteVariant(
+        @AuthenticationPrincipal user: User,
+        @PathVariable serviceId: UUID,
+        @PathVariable variantId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        masterProfileService.deleteVariant(user, serviceId, variantId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 

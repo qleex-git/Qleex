@@ -191,6 +191,8 @@ data class BookingServiceItemDto(
     val title: String,
     val durationMinutes: Int,
     val price: Int,
+    val variantId: UUID? = null,
+    val variantName: String? = null,
 )
 
 data class CancellationInfoDto(

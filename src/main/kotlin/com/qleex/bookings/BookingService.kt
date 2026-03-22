@@ -157,7 +157,10 @@ class BookingService(
         if (dto.recurring != null && !dto.additionalServiceIds.isNullOrEmpty()) {
             throw BusinessRuleException("Multi-service bookings are not supported for recurring series")
         }
-        val bundle = serviceBundleResolver.resolve(dto.serviceId, dto.additionalServiceIds, master.id!!)
+        val bundle = serviceBundleResolver.resolve(
+            dto.serviceId, dto.additionalServiceIds, master.id!!,
+            variantId = dto.variantId, additionalVariantIds = dto.additionalVariantIds,
+        )
         val service = bundle.services.first() // primary — for Booking.service FK
 
         val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
@@ -183,6 +186,7 @@ class BookingService(
             throw BusinessRuleException("Promo codes not supported for recurring bookings")
         }
 
+        val primaryResolved = bundle.resolvedItems.first()
         val booking = bookingRepository.save(
             Booking(
                 client = client,
@@ -196,16 +200,22 @@ class BookingService(
                 depositPercentSnapshot = paymentFlowProperties.depositPercent,
                 clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
                 bookingNumber = bookingRepository.nextBookingNumber(),
+                variant = primaryResolved.variant,
+                variantNameSnapshot = primaryResolved.variant?.name,
             )
         )
 
         // Create service line items through aggregate (cascade will persist)
-        bundle.services.forEachIndexed { index, svc ->
+        bundle.resolvedItems.forEachIndexed { index, resolved ->
             booking.serviceItems.add(
                 BookingServiceItem(
-                    booking = booking, service = svc,
-                    serviceName = svc.name, priceKopecks = svc.priceKopecks,
-                    durationMinutes = svc.durationMinutes, sortOrder = index,
+                    booking = booking, service = resolved.service,
+                    serviceName = resolved.service.name,
+                    priceKopecks = resolved.effectivePriceKopecks,
+                    durationMinutes = resolved.effectiveDurationMinutes,
+                    sortOrder = index,
+                    variantId = resolved.variant?.id,
+                    variantName = resolved.variant?.name,
                 )
             )
         }
@@ -972,11 +982,11 @@ class BookingService(
         )
     }
 
-    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceIds: List<UUID>): List<SlotDto> {
+    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceIds: List<UUID>, variantId: UUID? = null): List<SlotDto> {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
 
-        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!)
+        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!, variantId = variantId)
 
         val zone = resolveZone(master.timezone)
         val dayStart = date.atStartOfDay(zone).toInstant()
@@ -1078,6 +1088,8 @@ class BookingService(
                     title = it.serviceName,
                     durationMinutes = it.durationMinutes,
                     price = it.priceKopecks / 100,
+                    variantId = it.variantId,
+                    variantName = it.variantName,
                 )
             }
         } else {

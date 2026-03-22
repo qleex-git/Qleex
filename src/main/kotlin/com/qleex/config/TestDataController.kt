@@ -71,7 +71,7 @@ class TestDataController(
             inbox_notifications, ticket_replies, support_tickets,
             client_tag_assignments, master_tags, client_notes,
             visit_photos, master_time_blocks, favorites, bookings,
-            master_portfolio_photos, master_schedules, master_services, master_profiles,
+            service_variants, master_portfolio_photos, master_schedules, master_services, master_profiles,
             subscriptions, salons, reviews,
             refresh_tokens, user_auth_identities, otp_codes,
             telegram_login_sessions, telegram_link_tokens,

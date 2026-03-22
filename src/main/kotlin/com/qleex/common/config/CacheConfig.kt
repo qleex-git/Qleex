@@ -50,6 +50,7 @@ class CacheConfig(
             .cacheDefaults(defaultConfig)
             .withCacheConfiguration("masters-list", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("master-profile", defaultConfig.entryTtl(Duration.ofSeconds(60)))
+            .withCacheConfiguration("any-master-slots", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .build()
     }
 

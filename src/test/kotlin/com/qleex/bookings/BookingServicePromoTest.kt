@@ -186,8 +186,9 @@ class BookingServicePromoTest {
         val ms = testMasterService(master)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId))).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull())).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks,
+                listOf(ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)))
         )
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
@@ -246,8 +247,9 @@ class BookingServicePromoTest {
         val ms = testMasterService(master)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId))).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull())).thenReturn(
+            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks,
+                listOf(ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)))
         )
         lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))

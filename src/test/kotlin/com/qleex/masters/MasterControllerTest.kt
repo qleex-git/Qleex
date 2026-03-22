@@ -40,6 +40,7 @@ class MasterControllerTest {
     @MockitoBean lateinit var masterProfileService: MasterProfileService
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+    @MockitoBean lateinit var anyMasterSlotService: com.qleex.bookings.AnyMasterSlotService
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
     @MockitoBean lateinit var csvExportService: com.qleex.payments.CsvExportService
     @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
@@ -153,7 +154,7 @@ class MasterControllerTest {
         val slots = listOf(
             SlotDto(Instant.parse("2025-06-02T10:00:00Z"), Instant.parse("2025-06-02T11:00:00Z")),
         )
-        whenever(bookingService.getAvailableSlots(eq(masterId), any(), eq(listOf(serviceId)))).thenReturn(slots)
+        whenever(bookingService.getAvailableSlots(eq(masterId), any(), eq(listOf(serviceId)), anyOrNull())).thenReturn(slots)
 
         mockMvc.perform(
             get("/api/v1/public/masters/$masterId/slots")

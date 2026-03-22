@@ -27,6 +27,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
+import com.qleex.masters.entity.ServiceVariant
 import com.qleex.masters.repository.*
 import com.qleex.common.response.ErrorCode
 import com.qleex.users.enums.AuthProvider
@@ -52,6 +53,7 @@ class MasterProfileService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
+    private val serviceVariantRepository: ServiceVariantRepository,
     private val reviewRepository: ReviewRepository,
     private val outboxService: OutboxService,
     private val storageService: StorageService,
@@ -101,10 +103,21 @@ class MasterProfileService(
                 .groupBy { it.master.id!! }
         } else emptyMap()
 
+        val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
+        val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
+            serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
+                .groupBy { it.service.id!! }
+        } else emptyMap()
+
         val serviceDtosByMaster = serviceEntitiesByMaster
             .mapValues { (_, services) ->
                 services.sortedWith(compareBy({ it.sortOrder }, { it.name }))
-                    .map { MasterServiceDto.from(it) }
+                    .map { s ->
+                        val variants = variantEntitiesByServiceId[s.id]
+                            ?.sortedBy { it.sortOrder }
+                            ?.map { ServiceVariantDto.from(it) } ?: emptyList()
+                        MasterServiceDto.from(s, variants)
+                    }
             }
 
         // Batch next-slot enrichment
@@ -278,8 +291,66 @@ class MasterProfileService(
             ?: throw NotFoundException("Service not found")
         service.isActive = false
         masterServiceRepository.save(service)
+        serviceVariantRepository.deactivateAllByServiceId(service.id!!)
         recurringBookingService.cancelSeriesForService(service.id!!)
         updateCompleteness(profile)
+    }
+
+    // ── Service Variants ──────────────────────────────────────────────────────
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun createVariant(user: User, serviceId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
+            ?: throw NotFoundException("Service not found")
+        if (!service.isActive) throw BusinessRuleException("Service is not active")
+        if (serviceVariantRepository.countByServiceIdAndIsActiveTrue(service.id!!) >= 10)
+            throw BusinessRuleException("Максимум 10 вариантов на услугу")
+        val name = dto.name.trim()
+        val sortOrder = serviceVariantRepository.findByServiceIdAndIsActiveTrueOrderBySortOrder(service.id!!).size
+        val variant = try {
+            serviceVariantRepository.save(
+                ServiceVariant(
+                    service = service, name = name, priceKopecks = dto.price * 100,
+                    durationMinutes = dto.durationMinutes, sortOrder = sortOrder,
+                )
+            )
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            throw BusinessRuleException("Вариант с таким названием уже существует")
+        }
+        return ServiceVariantDto.from(variant)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun updateVariant(user: User, serviceId: UUID, variantId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
+            ?: throw NotFoundException("Service not found")
+        val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
+            ?: throw NotFoundException("Variant not found")
+        variant.name = dto.name.trim()
+        variant.priceKopecks = dto.price * 100
+        variant.durationMinutes = dto.durationMinutes
+        try {
+            serviceVariantRepository.save(variant)
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            throw BusinessRuleException("Вариант с таким названием уже существует")
+        }
+        return ServiceVariantDto.from(variant)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun deleteVariant(user: User, serviceId: UUID, variantId: UUID) {
+        val profile = getMasterProfileByUser(user)
+        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
+            ?: throw NotFoundException("Service not found")
+        val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
+            ?: throw NotFoundException("Variant not found")
+        variant.isActive = false
+        serviceVariantRepository.save(variant)
     }
 
     @Transactional
@@ -677,9 +748,19 @@ class MasterProfileService(
     }
 
     fun buildProfileDto(profile: MasterProfile, filterRejected: Boolean = false): MasterProfileDto {
-        val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
+        val serviceEntities = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
             .sortedWith(compareBy({ it.sortOrder }, { it.name }))
-            .map { MasterServiceDto.from(it) }
+        val serviceIds = serviceEntities.map { it.id!! }
+        val variantEntitiesByServiceId = if (serviceIds.isNotEmpty()) {
+            serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
+                .groupBy { it.service.id!! }
+        } else emptyMap()
+        val services = serviceEntities.map { s ->
+            val variants = variantEntitiesByServiceId[s.id]
+                ?.sortedBy { it.sortOrder }
+                ?.map { ServiceVariantDto.from(it) } ?: emptyList()
+            MasterServiceDto.from(s, variants)
+        }
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }
         val allPhotos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)

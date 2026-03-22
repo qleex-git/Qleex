@@ -19,5 +19,7 @@ data class CreateBookingDto(
     val promoCode: String? = null,
     val recurring: RecurringBookingOptions? = null,
     val additionalServiceIds: List<UUID>? = null,
+    val variantId: UUID? = null,
+    val additionalVariantIds: List<UUID?>? = null,
     @field:Size(max = 500) val clientRequest: String? = null,
 )
