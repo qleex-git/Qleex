@@ -2,6 +2,8 @@ package com.qleex.analytics
 
 import com.qleex.analytics.alerting.AlertingService
 import com.qleex.analytics.alerting.dto.AlertIncidentDto
+import com.qleex.analytics.catalog.EventQualityDto
+import com.qleex.analytics.catalog.EventQualityMetrics
 import com.qleex.analytics.dto.*
 import com.qleex.analytics.query.*
 import com.qleex.common.response.ApiResponse
@@ -29,6 +31,7 @@ class AnalyticsAdminController(
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
     private val healthQueries: HealthQueries,
     private val alertingService: AlertingService,
+    private val eventQualityMetrics: EventQualityMetrics,
     private val guardrails: QueryGuardrailProperties,
 ) {
 
@@ -176,6 +179,13 @@ class AnalyticsAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun health(): ResponseEntity<ApiResponse<OperationalHealthDto>> =
         ResponseEntity.ok(ApiResponse.success(healthQueries.getOperationalHealth()))
+
+    // --- Event quality ---
+
+    @GetMapping("/events/quality")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun eventQuality(): ResponseEntity<ApiResponse<EventQualityDto>> =
+        ResponseEntity.ok(ApiResponse.success(eventQualityMetrics.getQuality()))
 
     // --- Alerting ---
 

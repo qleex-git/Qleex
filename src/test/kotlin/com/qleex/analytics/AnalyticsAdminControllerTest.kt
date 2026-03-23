@@ -48,6 +48,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
     @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
     @MockitoBean lateinit var alertingService: AlertingService
+    @MockitoBean lateinit var eventQualityMetrics: com.qleex.analytics.catalog.EventQualityMetrics
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -214,5 +215,25 @@ class AnalyticsAdminControllerTest {
         mockMvc.perform(post("/api/v1/admin/analytics/alerts/$id/acknowledge").with(mockUser(Role.ADMIN)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.acknowledgedAt").isNotEmpty)
+    }
+
+    @Test
+    fun `GET events quality returns quality metrics`() {
+        val dto = com.qleex.analytics.catalog.EventQualityDto(
+            totalEvents = 1000,
+            globalUnknownRate = 2.5,
+            perEvent = emptyList(),
+            perCategory = emptyList(),
+            searchReadiness = com.qleex.analytics.catalog.SearchReadiness(
+                ready = false, requiredEventsPresent = false,
+                maxMissingPropRate = 0.0, searchCategoryCoverage = 0.0,
+            ),
+        )
+        whenever(eventQualityMetrics.getQuality()).thenReturn(dto)
+
+        mockMvc.perform(get("/api/v1/admin/analytics/events/quality").with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.totalEvents").value(1000))
+            .andExpect(jsonPath("$.data.searchReadiness.ready").value(false))
     }
 }
