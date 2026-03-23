@@ -91,6 +91,13 @@ class MoneyAggregation(em: EntityManager) : AnalyticsQuerySupport(em) {
         }
     }
 
+    fun gmvKopecksForMaster(masterId: java.util.UUID, period: AnalyticsPeriod): Long = queryLong(
+        """SELECT COALESCE(SUM(p.captured_amount_kopecks), 0)
+           FROM payments p JOIN bookings b ON p.booking_id = b.id
+           WHERE b.master_id = ?1 AND p.captured_at >= ?2 AND p.captured_at < ?3 AND p.status = 'CAPTURED'""".trimIndent(),
+        masterId, period.fromInstant, period.toInstant,
+    )
+
     data class DailyRevenue(
         val date: java.time.LocalDate,
         val gmvKopecks: Long,

@@ -1,0 +1,169 @@
+package com.qleex.analytics.query
+
+import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.BookingOutcomeAggregator
+import com.qleex.analytics.deltaPercent
+import com.qleex.analytics.deltaAbsolute
+import com.qleex.analytics.dto.*
+import com.qleex.analytics.nativeQueryRows
+import com.qleex.analytics.nativeQueryNullableRows
+import jakarta.persistence.EntityManager
+import org.springframework.stereotype.Component
+import java.util.UUID
+
+@Component
+class MasterSelfAnalyticsQueries(
+    em: EntityManager,
+    private val outcomeAggregator: BookingOutcomeAggregator,
+    private val moneyAggregation: MoneyAggregation,
+) : AnalyticsQuerySupport(em) {
+
+    fun getDashboard(masterId: UUID, period: AnalyticsPeriod): MasterDashboardDto {
+        val meta = AnalyticsResponseMeta.from(period)
+
+        // Booking outcomes
+        val outcome = outcomeAggregator.aggregate(period, masterIdFilter = masterId)
+        val prevOutcome = outcomeAggregator.aggregate(
+            AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)),
+            masterIdFilter = masterId,
+        )
+
+        // Revenue
+        val gmv = moneyAggregation.gmvKopecksForMaster(masterId, period)
+        val prevGmv = moneyAggregation.gmvKopecksForMaster(
+            masterId, AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)),
+        )
+
+        // Unique clients (period, by starts_at)
+        val uniqueClients = queryLong(
+            "SELECT COUNT(DISTINCT client_id) FROM bookings WHERE master_id = ?1 AND starts_at >= ?2 AND starts_at < ?3",
+            masterId, period.fromInstant, period.toInstant,
+        )
+
+        // Repeat client rate (lifetime)
+        val repeatRate = queryDoubleOrNull(
+            """SELECT COUNT(*) FILTER(WHERE cnt >= 2) * 100.0 / NULLIF(COUNT(*), 0)
+               FROM (SELECT client_id, COUNT(*) cnt FROM bookings
+                     WHERE master_id = ?1 AND status = 'COMPLETED' GROUP BY client_id) sub""".trimIndent(),
+            masterId,
+        )
+
+        // Reviews (for bookings in period by starts_at)
+        val avgRating = queryDoubleOrNull(
+            """SELECT AVG(r.rating) FROM reviews r JOIN bookings b ON r.booking_id = b.id
+               WHERE b.master_id = ?1 AND b.starts_at >= ?2 AND b.starts_at < ?3""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        )
+        val reviewCount = queryLong(
+            """SELECT COUNT(*) FROM reviews r JOIN bookings b ON r.booking_id = b.id
+               WHERE b.master_id = ?1 AND b.starts_at >= ?2 AND b.starts_at < ?3""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        )
+        val prevAvgRating = queryDoubleOrNull(
+            """SELECT AVG(r.rating) FROM reviews r JOIN bookings b ON r.booking_id = b.id
+               WHERE b.master_id = ?1 AND b.starts_at >= ?2 AND b.starts_at < ?3""".trimIndent(),
+            masterId, period.comparisonFromInstant, period.fromInstant,
+        )
+
+        // Booking timeline (by starts_at)
+        val bookingTimelineRaw = em.nativeQueryRows(
+            """SELECT DATE(starts_at AT TIME ZONE 'UTC'), COUNT(*)
+               FROM bookings WHERE master_id = ?1 AND starts_at >= ?2 AND starts_at < ?3
+               GROUP BY DATE(starts_at AT TIME ZONE 'UTC')""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        val bookingTimeline = zeroFilledTimeline(bookingTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
+
+        // Revenue timeline (by captured_at)
+        val revenueTimelineRaw = em.nativeQueryRows(
+            """SELECT DATE(p.captured_at), COALESCE(SUM(p.captured_amount_kopecks), 0)
+               FROM payments p JOIN bookings b ON p.booking_id = b.id
+               WHERE b.master_id = ?1 AND p.captured_at >= ?2 AND p.captured_at < ?3 AND p.status = 'CAPTURED'
+               GROUP BY DATE(p.captured_at)""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
+
+        return MasterDashboardDto(
+            meta = meta,
+            totalBookings = outcome.total,
+            completedBookings = outcome.completed,
+            completionRate = outcome.completionRate,
+            deltaBookings = deltaPercent(outcome.total, prevOutcome.total),
+            deltaCompletionRate = if (outcome.completionRate != null && prevOutcome.completionRate != null)
+                deltaAbsolute(outcome.completionRate!!, prevOutcome.completionRate!!) else null,
+            gmvKopecks = gmv,
+            deltaGmvPercent = deltaPercent(gmv, prevGmv),
+            uniqueClients = uniqueClients,
+            avgRating = avgRating,
+            reviewCount = reviewCount,
+            deltaAvgRating = if (avgRating != null && prevAvgRating != null)
+                deltaAbsolute(avgRating, prevAvgRating) else null,
+            bookingTimeline = bookingTimeline,
+            revenueTimeline = revenueTimeline,
+            lifetimeRepeatClientRate = repeatRate,
+        )
+    }
+
+    fun getServiceBreakdown(masterId: UUID, period: AnalyticsPeriod): MasterServiceBreakdownDto {
+        val meta = AnalyticsResponseMeta.from(period)
+
+        val rows = em.nativeQueryNullableRows(
+            """SELECT ms.id, ms.name,
+                 COUNT(b.id) AS bookings,
+                 COUNT(b.id) FILTER(WHERE b.status = 'COMPLETED') AS completed,
+                 COUNT(b.id) FILTER(WHERE b.status = 'CANCELLED') AS cancelled,
+                 COALESCE(SUM(p.captured_amount_kopecks) FILTER(WHERE p.status = 'CAPTURED'), 0) AS revenue,
+                 AVG(r.rating) AS avg_rating
+               FROM master_services ms
+               LEFT JOIN bookings b ON b.service_id = ms.id AND b.starts_at >= ?2 AND b.starts_at < ?3
+               LEFT JOIN payments p ON p.booking_id = b.id
+               LEFT JOIN reviews r ON r.booking_id = b.id
+               WHERE ms.master_id = ?1
+               GROUP BY ms.id, ms.name
+               ORDER BY revenue DESC, ms.id ASC""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        )
+
+        val services = rows.map { row ->
+            val bookings = (row[2] as Number).toLong()
+            val completed = (row[3] as Number).toLong()
+            val cancelled = (row[4] as Number).toLong()
+            ServiceBreakdownItem(
+                serviceId = row[0] as UUID,
+                name = (row[1] as? String) ?: "Unknown",
+                bookings = bookings,
+                completed = completed,
+                cancelled = cancelled,
+                revenueKopecks = (row[5] as Number).toLong(),
+                avgRating = (row[6] as? Number)?.toDouble(),
+                completionRate = safePercent(completed, completed + cancelled, minSample = 5),
+            )
+        }
+
+        return MasterServiceBreakdownDto(meta = meta, services = services)
+    }
+
+    fun getPeakTimes(masterId: UUID, period: AnalyticsPeriod): MasterPeakTimesDto {
+        val meta = AnalyticsResponseMeta.from(period)
+
+        val hours = em.nativeQueryRows(
+            """SELECT EXTRACT(HOUR FROM b.starts_at AT TIME ZONE mp.timezone)::INT AS hour, COUNT(*)
+               FROM bookings b JOIN master_profiles mp ON mp.id = b.master_id
+               WHERE b.master_id = ?1 AND b.status != 'CANCELLED' AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY hour ORDER BY count DESC""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        ).map { HourCount((it[0] as Number).toInt(), (it[1] as Number).toLong()) }
+
+        val dayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        val days = em.nativeQueryRows(
+            """SELECT EXTRACT(DOW FROM b.starts_at AT TIME ZONE mp.timezone)::INT AS dow, COUNT(*)
+               FROM bookings b JOIN master_profiles mp ON mp.id = b.master_id
+               WHERE b.master_id = ?1 AND b.status != 'CANCELLED' AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY dow ORDER BY count DESC""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        ).map { DayCount(dayNames[(it[0] as Number).toInt()], (it[1] as Number).toLong()) }
+
+        return MasterPeakTimesDto(meta = meta, peakHours = hours, peakDays = days)
+    }
+}
