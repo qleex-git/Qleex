@@ -1,9 +1,12 @@
 package com.qleex.analytics
 
+import com.qleex.analytics.alerting.AlertingService
+import com.qleex.analytics.alerting.dto.AlertIncidentDto
 import com.qleex.analytics.dto.*
 import com.qleex.TestSecurityArgumentResolver
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
@@ -18,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 
 @WebMvcTest(AnalyticsAdminController::class)
@@ -43,6 +47,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var clientInsightsQueries: com.qleex.analytics.query.ClientInsightsQueries
     @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
     @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
+    @MockitoBean lateinit var alertingService: AlertingService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -156,5 +161,58 @@ class AnalyticsAdminControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.activeUsersNow").value(5))
             .andExpect(jsonPath("$.data.topEventsLast5Min[0].eventName").value("page_view"))
+    }
+
+    // --- Alerting ---
+
+    private fun testAlertDto(
+        indicatorName: String = "test_indicator",
+        resolvedAt: Instant? = null,
+        acknowledgedAt: Instant? = null,
+    ) = AlertIncidentDto(
+        id = UUID.randomUUID(),
+        indicatorName = indicatorName,
+        severity = "warning",
+        currentValue = 10,
+        threshold = 5,
+        policyVersion = 1,
+        startedAt = Instant.now(),
+        resolvedAt = resolvedAt,
+        lastEvaluatedAt = Instant.now(),
+        notificationSentAt = null,
+        graceRemaining = 2,
+        acknowledgedAt = acknowledgedAt,
+    )
+
+    @Test
+    fun `GET alerts returns open incidents`() {
+        val dto = testAlertDto()
+        whenever(alertingService.getOpenIncidents()).thenReturn(listOf(dto))
+
+        mockMvc.perform(get("/api/v1/admin/analytics/alerts").with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].indicatorName").value("test_indicator"))
+    }
+
+    @Test
+    fun `GET alerts history returns resolved incidents`() {
+        val dto = testAlertDto(resolvedAt = Instant.now())
+        whenever(alertingService.getHistory(any())).thenReturn(listOf(dto))
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/alerts/history")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].indicatorName").value("test_indicator"))
+            .andExpect(jsonPath("$.data[0].resolvedAt").isNotEmpty)
+    }
+
+    @Test
+    fun `POST alerts acknowledge returns acknowledged incident`() {
+        val id = UUID.randomUUID()
+        val dto = testAlertDto(acknowledgedAt = Instant.now())
+        whenever(alertingService.acknowledge(any(), any())).thenReturn(dto)
+
+        mockMvc.perform(post("/api/v1/admin/analytics/alerts/$id/acknowledge").with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.acknowledgedAt").isNotEmpty)
     }
 }

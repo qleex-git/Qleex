@@ -1,13 +1,17 @@
 package com.qleex.analytics
 
+import com.qleex.analytics.alerting.AlertingService
+import com.qleex.analytics.alerting.dto.AlertIncidentDto
 import com.qleex.analytics.dto.*
 import com.qleex.analytics.query.*
 import com.qleex.common.response.ApiResponse
+import com.qleex.users.entity.User
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -24,6 +28,7 @@ class AnalyticsAdminController(
     private val clientInsightsQueries: ClientInsightsQueries,
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
     private val healthQueries: HealthQueries,
+    private val alertingService: AlertingService,
     private val guardrails: QueryGuardrailProperties,
 ) {
 
@@ -171,4 +176,29 @@ class AnalyticsAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun health(): ResponseEntity<ApiResponse<OperationalHealthDto>> =
         ResponseEntity.ok(ApiResponse.success(healthQueries.getOperationalHealth()))
+
+    // --- Alerting ---
+
+    @GetMapping("/alerts")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun alerts(): ResponseEntity<ApiResponse<List<AlertIncidentDto>>> =
+        ResponseEntity.ok(ApiResponse.success(alertingService.getOpenIncidents()))
+
+    @GetMapping("/alerts/history")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun alertHistory(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<List<AlertIncidentDto>>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(alertingService.getHistory(p)))
+    }
+
+    @PostMapping("/alerts/{id}/acknowledge")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun acknowledgeAlert(
+        @PathVariable id: UUID,
+        @org.springframework.security.core.annotation.AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<AlertIncidentDto>> =
+        ResponseEntity.ok(ApiResponse.success(alertingService.acknowledge(id, user.id!!)))
 }

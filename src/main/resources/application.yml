@@ -74,6 +74,12 @@ app:
       max-range-days: 90
       default-range-days: 30
       slow-threshold-ms: 3000
+  alerting:
+    enabled: false
+    admin-chat-ids: []
+    grace-evaluations: 2
+    max-notification-retries: 3
+    policy-version: 1
   urls:
     client-base-url: ${APP_CLIENT_BASE_URL:http://localhost:3000}
     master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}
