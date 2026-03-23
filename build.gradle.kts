@@ -76,6 +76,9 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
 
+    // Architecture tests
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.3.0")
+
     // Integration tests (Testcontainers)
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers:2.0.3")
