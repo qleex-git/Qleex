@@ -5,6 +5,9 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.testUser
@@ -27,6 +30,7 @@ class ReminderSchedulerTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
     @Mock lateinit var outboxService: OutboxService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: ReminderScheduler
 
@@ -55,7 +59,13 @@ class ReminderSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService)
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
+        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService, executor)
         lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.findLastMasterNoteByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
     }

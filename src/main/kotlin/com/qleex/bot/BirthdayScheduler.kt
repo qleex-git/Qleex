@@ -2,10 +2,13 @@ package com.qleex.bot
 
 import com.qleex.clientnotes.BirthdayDateResolver
 import com.qleex.clientnotes.ClientNoteRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
@@ -23,7 +26,7 @@ class BirthdayScheduler(
     private val masterProfileRepository: MasterProfileRepository,
     private val clientNoteRepository: ClientNoteRepository,
     private val outboxService: OutboxService,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val suppressionRepository: NotificationCategoryOptOutRepository,
     private val clock: Clock,
 ) {
@@ -31,7 +34,15 @@ class BirthdayScheduler(
 
     @Scheduled(fixedDelayString = "\${app.scheduler.birthday-delay:3600000}")
     fun sendBirthdayGreetings() {
-        lockService.withLock("birthday-greeting", Duration.ofMinutes(50)) {
+        executor.execute(
+            JobConfig(
+                name = "birthday-greeting",
+                lockLease = Duration.ofMinutes(50),
+                jobCategory = JobCategory.NOTIFICATION,
+                batchSize = 100, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
             processAllMasters()
         }
     }

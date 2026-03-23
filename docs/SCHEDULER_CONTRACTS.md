@@ -25,13 +25,13 @@
 
 | Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
 |-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
-| reminder-24h | — | none | 4min | 500 | NOTIFICATION | CONTINUE | reminder24hSentAt field | HIGH | Per-job: same candidates, idempotent rerun |
-| reminder-1h | — | none | 4min | 500 | NOTIFICATION | CONTINUE | reminder1hSentAt field | HIGH | Same |
-| aftercare | aftercare | withLock | 50s | 200 | NOTIFICATION | CONTINUE | aftercareSentAt field | HIGH | Same |
-| birthday-greeting | birthday-greeting | withLock | 50min | 100 | NOTIFICATION | CONTINUE | Redis SETNX + year field | HIGH | Same |
-| daily-summary | daily-summary | withLock | 4min | 100 | NOTIFICATION | CONTINUE | Redis SETNX per master+date | HIGH | Same |
-| rebook-reminders | rebook-reminders | withLock | 30min | 200 | NOTIFICATION | CONTINUE | reminderSentAt field | HIGH | Same |
-| notification-delivery-retry | — | none | 4min | 50 | NOTIFICATION | CONTINUE | delivery.status check | HIGH | Same |
+| reminder-24h | reminder-24h | executor | 4min | 500 | NOTIFICATION | CONTINUE | reminder24hSentAt field | HIGH | S3.1 |
+| reminder-1h | reminder-1h | executor | 4min | 500 | NOTIFICATION | CONTINUE | reminder1hSentAt field | HIGH | S3.1 |
+| aftercare | aftercare | executor | 50s | 200 | NOTIFICATION | CONTINUE | aftercareSentAt field | HIGH | S3.1 |
+| birthday-greeting | birthday-greeting | executor | 50min | 100 | NOTIFICATION | CONTINUE | Redis SETNX + year field | HIGH | S3.1 |
+| daily-summary | daily-summary | executor | 4min | 100 | NOTIFICATION | CONTINUE | Redis SETNX per master+date | HIGH | S3.1 |
+| rebook-reminders | rebook-reminders | executor | 30min | 200 | NOTIFICATION | CONTINUE | reminderSentAt field | HIGH | S3.1 |
+| notification-delivery-retry | notification-delivery-retry | executor | 4min | 50 | NOTIFICATION | CONTINUE | delivery.status check | HIGH | S3.1 |
 | abandoned-booking-notify | abandoned-booking | withLock | 4min | 100 | LIFECYCLE | CONTINUE | notifiedAt field | HIGH | Same |
 | abandoned-booking-cleanup | abandoned-booking-cleanup | withLock | 5min | 200 | RETENTION | FAIL_FAST | status=ABANDONED terminal | HIGH | Same |
 

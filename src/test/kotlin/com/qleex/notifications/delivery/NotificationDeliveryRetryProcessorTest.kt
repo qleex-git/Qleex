@@ -1,5 +1,8 @@
 package com.qleex.notifications.delivery
 
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
@@ -26,6 +29,7 @@ class NotificationDeliveryRetryProcessorTest {
     @Mock lateinit var deliveryRepository: NotificationDeliveryRepository
     @Mock lateinit var emailDeliveryService: EmailDeliveryService
     @Mock lateinit var smsDeliveryService: SmsDeliveryService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var processor: NotificationDeliveryRetryProcessor
@@ -39,8 +43,14 @@ class NotificationDeliveryRetryProcessorTest {
 
     @BeforeEach
     fun setUp() {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
         processor = NotificationDeliveryRetryProcessor(
-            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry,
+            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry, executor,
         )
     }
 

@@ -1,5 +1,9 @@
 package com.qleex.notifications.delivery
 
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
@@ -12,7 +16,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 
 @Component
@@ -21,18 +25,28 @@ class NotificationDeliveryRetryProcessor(
     private val emailDeliveryService: EmailDeliveryService,
     private val smsDeliveryService: SmsDeliveryService,
     private val meterRegistry: MeterRegistry,
+    private val executor: ScheduledJobExecutor,
 ) {
     private val log = LoggerFactory.getLogger(NotificationDeliveryRetryProcessor::class.java)
 
     @Scheduled(fixedDelayString = "\${app.scheduling.notification-retry-delay:30000}")
-    @Transactional
     fun processRetries() {
-        val retryable = deliveryRepository.findRetryable(Instant.now(), PageRequest.of(0, 50))
-        if (retryable.isEmpty()) return
+        executor.execute(
+            JobConfig(
+                name = "notification-delivery-retry",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.NOTIFICATION,
+                batchSize = 50, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
+            val retryable = deliveryRepository.findRetryable(Instant.now(), PageRequest.of(0, 50))
+            if (retryable.isEmpty()) return@execute
 
-        log.debug("Processing {} notification delivery retries", retryable.size)
-        for (delivery in retryable) {
-            retryDelivery(delivery)
+            log.debug("Processing {} notification delivery retries", retryable.size)
+            for (delivery in retryable) {
+                retryDelivery(delivery)
+            }
         }
     }
 

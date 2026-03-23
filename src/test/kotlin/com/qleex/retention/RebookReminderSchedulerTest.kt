@@ -1,6 +1,8 @@
 package com.qleex.retention
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.retention.dto.EligibilityEvaluation
@@ -18,7 +20,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -32,7 +33,7 @@ class RebookReminderSchedulerTest {
     @Mock lateinit var eligibilityService: RebookEligibilityService
     @Mock lateinit var recommendationService: RebookRecommendationService
     @Mock lateinit var dispatchService: RebookDispatchService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
@@ -60,15 +61,16 @@ class RebookReminderSchedulerTest {
     @BeforeEach
     fun setUp() {
         val properties = RebookProperties(maxPerRun = 5)
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
         scheduler = RebookReminderScheduler(
             candidateService, eligibilityService, recommendationService, dispatchService,
-            lockService, userRepository, masterProfileRepository, properties, meterRegistry,
+            executor, userRepository, masterProfileRepository, properties, meterRegistry,
         )
-        // Lock always succeeds
-        whenever(lockService.withLock<Unit>(any(), any(), any())).thenAnswer { inv ->
-            @Suppress("UNCHECKED_CAST")
-            (inv.arguments[2] as () -> Unit)()
-        }
     }
 
     @Test
@@ -123,12 +125,12 @@ class RebookReminderSchedulerTest {
     }
 
     @Test
-    fun `acquires distributed lock`() {
+    fun `executes via executor`() {
         whenever(candidateService.fetchPage(any())).thenReturn(emptyList())
 
         scheduler.run()
 
-        verify(lockService).withLock<Unit>(eq("rebook-reminders"), eq(Duration.ofMinutes(30)), any())
+        verify(executor).execute<Unit>(argThat<JobConfig> { name == "rebook-reminders" }, any())
     }
 
     @Test
@@ -136,12 +138,12 @@ class RebookReminderSchedulerTest {
         val disabledProps = RebookProperties(enabled = false)
         val disabledScheduler = RebookReminderScheduler(
             candidateService, eligibilityService, recommendationService, dispatchService,
-            lockService, userRepository, masterProfileRepository, disabledProps, meterRegistry,
+            executor, userRepository, masterProfileRepository, disabledProps, meterRegistry,
         )
 
         disabledScheduler.run()
 
-        verify(lockService, never()).withLock<Unit>(any(), any(), any())
+        verify(executor, never()).execute<Unit>(any(), any())
         verify(candidateService, never()).fetchPage(any())
     }
 

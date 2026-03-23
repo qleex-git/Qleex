@@ -2,9 +2,11 @@ package com.qleex.bot
 
 import com.qleex.clientnotes.ClientNoteRepository
 import com.qleex.clientnotes.entity.ClientNote
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.retention.enums.SuppressionCategory
@@ -28,7 +30,7 @@ class BirthdaySchedulerTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var clientNoteRepository: ClientNoteRepository
     @Mock lateinit var outboxService: OutboxService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var suppressionRepository: NotificationCategoryOptOutRepository
 
     private lateinit var scheduler: BirthdayScheduler
@@ -61,17 +63,18 @@ class BirthdaySchedulerTest {
     @BeforeEach
     fun setUp() {
         whenever(suppressionRepository.existsByUserIdAndCategory(any(), any())).thenReturn(false)
-        whenever(lockService.withLock<Unit>(any(), any(), any())).thenAnswer { invocation ->
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
-            val block = invocation.arguments[2] as () -> Unit
-            block()
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
     }
 
     private fun buildScheduler(clock: Clock): BirthdayScheduler {
         scheduler = BirthdayScheduler(
             masterProfileRepository, clientNoteRepository, outboxService,
-            lockService, suppressionRepository, clock,
+            executor, suppressionRepository, clock,
         )
         return scheduler
     }

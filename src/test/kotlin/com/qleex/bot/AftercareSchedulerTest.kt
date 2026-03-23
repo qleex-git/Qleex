@@ -5,10 +5,12 @@ import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.BookingServiceItemRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.retention.enums.SuppressionCategory
@@ -32,7 +34,7 @@ class AftercareSchedulerTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var bookingServiceItemRepository: BookingServiceItemRepository
     @Mock lateinit var outboxService: OutboxService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var suppressionRepository: NotificationCategoryOptOutRepository
 
     private lateinit var scheduler: AftercareScheduler
@@ -80,14 +82,15 @@ class AftercareSchedulerTest {
     @BeforeEach
     fun setUp() {
         whenever(suppressionRepository.existsByUserIdAndCategory(any(), any())).thenReturn(false)
-        whenever(lockService.withLock<Unit>(any(), any(), any())).thenAnswer { invocation ->
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
-            val block = invocation.arguments[2] as () -> Unit
-            block()
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         scheduler = AftercareScheduler(
             bookingRepository, bookingServiceItemRepository, outboxService,
-            lockService, suppressionRepository, clock,
+            executor, suppressionRepository, clock,
         )
     }
 

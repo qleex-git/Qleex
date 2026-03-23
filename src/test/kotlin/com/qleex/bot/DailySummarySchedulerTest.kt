@@ -3,9 +3,11 @@ package com.qleex.bot
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -32,7 +34,7 @@ class DailySummarySchedulerTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var outboxService: OutboxService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var redisTemplate: StringRedisTemplate
     @Mock lateinit var valueOps: ValueOperations<String, String>
     @Mock lateinit var suppressionRepository: NotificationCategoryOptOutRepository
@@ -78,17 +80,18 @@ class DailySummarySchedulerTest {
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any<String>(), any<String>(), any<Duration>())).thenReturn(true)
         whenever(suppressionRepository.existsByUserIdAndCategory(any(), any())).thenReturn(false)
-        whenever(lockService.withLock<Unit>(any(), any(), any())).thenAnswer { invocation ->
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
-            val block = invocation.arguments[2] as () -> Unit
-            block()
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
     }
 
     private fun buildScheduler(clock: Clock): DailySummaryScheduler {
         scheduler = DailySummaryScheduler(
             masterProfileRepository, bookingRepository, outboxService,
-            lockService, redisTemplate, suppressionRepository, clock,
+            executor, redisTemplate, suppressionRepository, clock,
         )
         return scheduler
     }

@@ -1,6 +1,9 @@
 package com.qleex.retention
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.retention.enums.EligibilityResult
 import com.qleex.users.repository.UserRepository
@@ -17,7 +20,7 @@ class RebookReminderScheduler(
     private val eligibilityService: RebookEligibilityService,
     private val recommendationService: RebookRecommendationService,
     private val dispatchService: RebookDispatchService,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val userRepository: UserRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val properties: RebookProperties,
@@ -28,7 +31,15 @@ class RebookReminderScheduler(
     @Scheduled(cron = "0 0 10 * * *", zone = "Europe/Moscow")
     fun run() {
         if (!properties.enabled) return
-        lockService.withLock("rebook-reminders", Duration.ofMinutes(30)) { processAll() }
+        executor.execute(
+            JobConfig(
+                name = "rebook-reminders",
+                lockLease = Duration.ofMinutes(30),
+                jobCategory = JobCategory.RETENTION,
+                batchSize = 200, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) { processAll() }
     }
 
     private fun processAll() {

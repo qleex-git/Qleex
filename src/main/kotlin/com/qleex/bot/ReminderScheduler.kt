@@ -8,10 +8,14 @@ import com.qleex.bot.dto.toNotificationData
 import com.qleex.clientnotes.ClientNoteRepository
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -20,6 +24,7 @@ class ReminderScheduler(
     private val bookingRepository: BookingRepository,
     private val clientNoteRepository: ClientNoteRepository,
     private val outboxService: OutboxService,
+    private val executor: ScheduledJobExecutor,
 ) {
     private val log = LoggerFactory.getLogger(ReminderScheduler::class.java)
     private val activeStatuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
@@ -31,40 +36,58 @@ class ReminderScheduler(
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-24h-delay:300000}")
-    @Transactional
     fun send24hReminders() {
-        val now = Instant.now()
-        val windowStart = now.plusSeconds(23 * 3600L + 55 * 60L)
-        val windowEnd = now.plusSeconds(24 * 3600L + 5 * 60L)
+        executor.execute(
+            JobConfig(
+                name = "reminder-24h",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.NOTIFICATION,
+                batchSize = 500, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
+            val now = Instant.now()
+            val windowStart = now.plusSeconds(23 * 3600L + 55 * 60L)
+            val windowEnd = now.plusSeconds(24 * 3600L + 5 * 60L)
 
-        val bookings = bookingRepository.findNeedingReminder24h(windowStart, windowEnd, activeStatuses)
-        if (bookings.isEmpty()) return
+            val bookings = bookingRepository.findNeedingReminder24h(windowStart, windowEnd, activeStatuses)
+            if (bookings.isEmpty()) return@execute
 
-        log.debug("Sending 24h reminders for {} bookings", bookings.size)
-        val enriched = enrichWithCrm(bookings)
-        bookings.forEach { booking ->
-            outboxService.publish(DomainEvent.Reminder24h(booking.id!!, enriched[booking.id!!]!!))
-            booking.reminder24hSentAt = Instant.now()
-            bookingRepository.save(booking)
+            log.debug("Sending 24h reminders for {} bookings", bookings.size)
+            val enriched = enrichWithCrm(bookings)
+            bookings.forEach { booking ->
+                outboxService.publish(DomainEvent.Reminder24h(booking.id!!, enriched[booking.id!!]!!))
+                booking.reminder24hSentAt = Instant.now()
+                bookingRepository.save(booking)
+            }
         }
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-1h-delay:60000}")
-    @Transactional
     fun send1hReminders() {
-        val now = Instant.now()
-        val windowStart = now.plusSeconds(55 * 60L)
-        val windowEnd = now.plusSeconds(65 * 60L)
+        executor.execute(
+            JobConfig(
+                name = "reminder-1h",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.NOTIFICATION,
+                batchSize = 500, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
+            val now = Instant.now()
+            val windowStart = now.plusSeconds(55 * 60L)
+            val windowEnd = now.plusSeconds(65 * 60L)
 
-        val bookings = bookingRepository.findNeedingReminder1h(windowStart, windowEnd, activeStatuses)
-        if (bookings.isEmpty()) return
+            val bookings = bookingRepository.findNeedingReminder1h(windowStart, windowEnd, activeStatuses)
+            if (bookings.isEmpty()) return@execute
 
-        log.debug("Sending 1h reminders for {} bookings", bookings.size)
-        val enriched = enrichWithCrm(bookings)
-        bookings.forEach { booking ->
-            outboxService.publish(DomainEvent.Reminder1h(booking.id!!, enriched[booking.id!!]!!))
-            booking.reminder1hSentAt = Instant.now()
-            bookingRepository.save(booking)
+            log.debug("Sending 1h reminders for {} bookings", bookings.size)
+            val enriched = enrichWithCrm(bookings)
+            bookings.forEach { booking ->
+                outboxService.publish(DomainEvent.Reminder1h(booking.id!!, enriched[booking.id!!]!!))
+                booking.reminder1hSentAt = Instant.now()
+                bookingRepository.save(booking)
+            }
         }
     }
 

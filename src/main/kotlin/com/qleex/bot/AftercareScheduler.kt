@@ -3,10 +3,13 @@ package com.qleex.bot
 import com.qleex.bookings.BookingNumberFormatter
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.BookingServiceItemRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import org.slf4j.LoggerFactory
@@ -22,7 +25,7 @@ class AftercareScheduler(
     private val bookingRepository: BookingRepository,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val outboxService: OutboxService,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val suppressionRepository: NotificationCategoryOptOutRepository,
     private val clock: Clock,
 ) {
@@ -30,7 +33,15 @@ class AftercareScheduler(
 
     @Scheduled(fixedDelayString = "\${app.scheduler.aftercare-delay:60000}")
     fun sendAftercare() {
-        lockService.withLock("aftercare", Duration.ofSeconds(50)) {
+        executor.execute(
+            JobConfig(
+                name = "aftercare",
+                lockLease = Duration.ofSeconds(50),
+                jobCategory = JobCategory.NOTIFICATION,
+                batchSize = 200, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
             processCompletedBookings()
         }
     }
