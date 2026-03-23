@@ -75,5 +75,5 @@ class PublicUrlValidator(
     // this is safer than trying to enumerate all reserved ranges.
     private fun isIpLiteral(host: String): Boolean =
         host.contains(":") ||
-        host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))
+            host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))
 }

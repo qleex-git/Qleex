@@ -2,7 +2,12 @@ package com.qleex.clientnotes
 
 import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.clientnotes.dto.*
+import com.qleex.clientnotes.dto.BirthdayDto
+import com.qleex.clientnotes.dto.ClientNoteDto
+import com.qleex.clientnotes.dto.MasterClientDto
+import com.qleex.clientnotes.dto.MasterClientProjection
+import com.qleex.clientnotes.dto.TagDto
+import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.entity.ClientNote
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
@@ -21,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -54,9 +58,9 @@ class ClientNoteService(
             throw BusinessRuleException("Birthday cannot be in the future")
         }
 
-        val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null
-                || dto.internalRating != null || dto.referralSource != null
-                || dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true || dto.clearReferralSource == true
+        val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null ||
+            dto.internalRating != null || dto.referralSource != null ||
+            dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true || dto.clearReferralSource == true
 
         if (!hasAnyField) {
             throw BusinessRuleException("At least one field must be provided")
@@ -265,7 +269,9 @@ class ClientNoteService(
                     birthday = bd,
                     daysUntil = daysUntil,
                 )
-            } else null
+            } else {
+                null
+            }
         }.sortedBy { it.daysUntil }
     }
 }

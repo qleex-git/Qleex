@@ -12,8 +12,10 @@ object PaymentDisplayFormatter {
     enum class PaymentLineContext {
         /** До визита: новая запись, подтверждение, напоминание */
         PRE_VISIT,
+
         /** После визита: завершена, деньги списаны */
         POST_VISIT,
+
         /**
          * Поздняя отмена или неявка: показывает УДЕРЖАННУЮ часть (deposit portion).
          * Для FULL_CARD: "💳 400₽ удержан" (не полную авторизованную сумму).

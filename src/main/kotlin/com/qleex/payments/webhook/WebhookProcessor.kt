@@ -1,7 +1,9 @@
 package com.qleex.payments.webhook
 
 import com.qleex.common.lock.SchedulerLockService
-import com.qleex.payments.*
+import com.qleex.payments.DeviceTrustService
+import com.qleex.payments.PaymentService
+import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.TBankProperties
@@ -279,12 +281,10 @@ class WebhookProcessor(
  * Parse webhook payload JSON into a Map for field extraction.
  * Package-level function used by WebhookProcessor.
  */
-internal fun parsePayloadFields(payload: String): Map<String, Any?> {
-    return try {
-        @Suppress("UNCHECKED_CAST")
-        tools.jackson.databind.json.JsonMapper.builder().build()
-            .readValue(payload, Map::class.java) as Map<String, Any?>
-    } catch (e: Exception) {
-        emptyMap()
-    }
+internal fun parsePayloadFields(payload: String): Map<String, Any?> = try {
+    @Suppress("UNCHECKED_CAST")
+    tools.jackson.databind.json.JsonMapper.builder().build()
+        .readValue(payload, Map::class.java) as Map<String, Any?>
+} catch (e: Exception) {
+    emptyMap()
 }

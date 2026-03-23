@@ -50,7 +50,9 @@ fun Booking.toNotificationData(): BookingNotificationData {
         } else {
             items.take(2).joinToString(", ") { it.serviceName } + " +${items.size - 2} ещё"
         }
-    } else service.name
+    } else {
+        service.name
+    }
 
     return BookingNotificationData(
         masterChatId       = master.user.telegramMasterChatId,

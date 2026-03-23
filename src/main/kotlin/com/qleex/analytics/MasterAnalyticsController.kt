@@ -1,6 +1,8 @@
 package com.qleex.analytics
 
-import com.qleex.analytics.dto.*
+import com.qleex.analytics.dto.MasterDashboardDto
+import com.qleex.analytics.dto.MasterPeakTimesDto
+import com.qleex.analytics.dto.MasterServiceBreakdownDto
 import com.qleex.analytics.query.MasterSelfAnalyticsQueries
 import com.qleex.common.response.ApiResponse
 import com.qleex.masters.MasterProfileService
@@ -9,7 +11,10 @@ import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.web.bind.annotation.*
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDate
 import java.util.UUID
 

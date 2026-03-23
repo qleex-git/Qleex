@@ -9,7 +9,12 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.TicketEventData
-import com.qleex.support.dto.*
+import com.qleex.support.dto.CreateReplyDto
+import com.qleex.support.dto.CreateTicketDto
+import com.qleex.support.dto.SupportTicketDto
+import com.qleex.support.dto.TicketBookingSummaryDto
+import com.qleex.support.dto.TicketDetailDto
+import com.qleex.support.dto.TicketReplyDto
 import com.qleex.support.entity.SupportTicket
 import com.qleex.support.entity.TicketReply
 import com.qleex.support.enums.TicketStatus
@@ -228,7 +233,9 @@ class SupportTicketService(
                 "Assignee must be staff"
             }
             user
-        } else null
+        } else {
+            null
+        }
         ticket.updatedAt = Instant.now()
         ticketRepository.save(ticket)
         return SupportTicketDto.from(ticket)

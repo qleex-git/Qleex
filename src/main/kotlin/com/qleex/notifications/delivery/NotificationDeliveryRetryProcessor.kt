@@ -79,12 +79,12 @@ class NotificationDeliveryRetryProcessor(
                 delivery.failureClass = result.failureClass
                 delivery.errorMessage = result.message
 
-                val isPermanent = result.failureClass == FailureClass.PERMANENT
-                        || result.failureClass == FailureClass.INVALID_RECIPIENT
+                val isPermanent = result.failureClass == FailureClass.PERMANENT ||
+                    result.failureClass == FailureClass.INVALID_RECIPIENT
                 val maxReached = delivery.attempts >= delivery.maxAttempts
-                val rateLimitedMaxReached = result.failureClass == FailureClass.RATE_LIMITED
-                        && delivery.channel == NotificationChannel.SMS
-                        && delivery.attempts >= 3
+                val rateLimitedMaxReached = result.failureClass == FailureClass.RATE_LIMITED &&
+                    delivery.channel == NotificationChannel.SMS &&
+                    delivery.attempts >= 3
 
                 if (isPermanent || maxReached || rateLimitedMaxReached) {
                     delivery.status = DeliveryStatus.FAILED

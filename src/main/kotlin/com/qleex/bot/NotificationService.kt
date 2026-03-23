@@ -1,15 +1,15 @@
 package com.qleex.bot
 
+import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
-import com.qleex.bookings.enums.CancelledBy
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
-import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.payments.PaymentDisplayFormatter
@@ -384,7 +384,7 @@ class NotificationService(
         val firstIn = data.firstBookingStartsAt?.let { first ->
             val minutes = Duration.between(Instant.now(), first).toMinutes()
             when {
-                minutes < 60 -> "через ${minutes} мин"
+                minutes < 60 -> "через $minutes мин"
                 else -> "через ${minutes / 60}ч ${minutes % 60}мин"
             }
         }

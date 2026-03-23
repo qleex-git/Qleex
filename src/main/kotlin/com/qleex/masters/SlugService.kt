@@ -42,14 +42,12 @@ class SlugService(
         return ensureUnique(base)
     }
 
-    fun normalize(input: String): String {
-        return transliterate(input.trim().lowercase())
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .replace(Regex("-{2,}"), "-")
-            .trim('-')
-            .take(MAX_BASE_LENGTH)
-            .trimEnd('-')
-    }
+    fun normalize(input: String): String = transliterate(input.trim().lowercase())
+        .replace(Regex("[^a-z0-9]+"), "-")
+        .replace(Regex("-{2,}"), "-")
+        .trim('-')
+        .take(MAX_BASE_LENGTH)
+        .trimEnd('-')
 
     data class SlugValidationResult(
         val normalized: String,

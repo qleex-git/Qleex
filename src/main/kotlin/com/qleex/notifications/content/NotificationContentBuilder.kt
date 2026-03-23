@@ -1,7 +1,7 @@
 package com.qleex.notifications.content
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentDisplayFormatter
@@ -153,7 +153,8 @@ class NotificationContentBuilder {
         val bodyHtml: String
         val bodyPlain: String
         if (role == RecipientRole.CLIENT) {
-            bodyHtml = "Запись на <b>${escapeHtml(data.serviceName)}</b> перенесена<br>Было: $oldTime<br>Стало: $newTime<br>Мастер: ${escapeHtml(data.masterDisplayName)}"
+            bodyHtml =
+                "Запись на <b>${escapeHtml(data.serviceName)}</b> перенесена<br>Было: $oldTime<br>Стало: $newTime<br>Мастер: ${escapeHtml(data.masterDisplayName)}"
             bodyPlain = "Запись на ${data.serviceName} перенесена\nБыло: $oldTime\nСтало: $newTime\nМастер: ${data.masterDisplayName}"
         } else {
             bodyHtml = "Запись на <b>${escapeHtml(data.serviceName)}</b> перенесена<br>Было: $oldTime<br>Стало: $newTime"
@@ -211,7 +212,7 @@ class NotificationContentBuilder {
             Вы получаете это письмо, потому что зарегистрированы на Qleex.
           </div>
         </body></html>
-    """.trimIndent()
+            """.trimIndent()
     }
 
     private fun buildPlainText(subject: String, bodyText: String, cta: DeepLinkBuilder.EmailCta? = null): String {

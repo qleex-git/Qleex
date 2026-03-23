@@ -4,7 +4,6 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.giftcards.GiftCardService
 import com.qleex.packages.PackageService
-import com.qleex.payments.PaymentAction
 import com.qleex.payments.PaymentService
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional

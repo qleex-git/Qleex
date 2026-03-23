@@ -1,12 +1,12 @@
 package com.qleex.auth.sender
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import com.fasterxml.jackson.annotation.JsonProperty
 import java.net.http.HttpClient
 import java.time.Duration
 

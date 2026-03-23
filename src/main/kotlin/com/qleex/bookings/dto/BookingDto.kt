@@ -1,7 +1,6 @@
 package com.qleex.bookings.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.qleex.bookings.BookingNumberFormatter
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
@@ -151,9 +150,9 @@ data class BookingDto(
             canCancel = canCancel,
             canBookAgain = canBookAgain,
             hasTip = hasTip,
-            canTip = b.status == BookingStatus.COMPLETED
-                && !hasTip
-                && now.isBefore(b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)),
+            canTip = b.status == BookingStatus.COMPLETED &&
+                !hasTip &&
+                now.isBefore(b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)),
             tipWindowEndsAt = if (b.status == BookingStatus.COMPLETED) b.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS) else null,
             canReschedule = canReschedule,
             reschedule = reschedule,

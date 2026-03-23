@@ -7,7 +7,6 @@ import com.qleex.clientnotes.dto.UploadUrlResponse
 import com.qleex.clientnotes.dto.VisitPhotoDto
 import com.qleex.clientnotes.entity.VisitPhoto
 import com.qleex.clientnotes.enums.VisitPhotoStatus
-import com.qleex.clientnotes.enums.VisitPhotoType
 import com.qleex.clientnotes.repository.VisitPhotoRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException

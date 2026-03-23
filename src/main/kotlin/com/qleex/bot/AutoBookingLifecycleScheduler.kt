@@ -7,7 +7,6 @@ import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
-import com.qleex.payments.PaymentAction
 import com.qleex.payments.PaymentService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory

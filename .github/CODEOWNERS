@@ -1,0 +1,4 @@
+# Repository-wide temporary ownership.
+# Intent: all PRs require review from backend team.
+# Fine-grained stewardship (per-module owners) planned after decomposition (Track D).
+* @qleex-git/backend

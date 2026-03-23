@@ -1,13 +1,16 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
-import com.qleex.analytics.dto.*
-import com.qleex.analytics.nativeQueryRows
+import com.qleex.analytics.dto.AgentWorkloadDto
+import com.qleex.analytics.dto.AnalyticsResponseMeta
+import com.qleex.analytics.dto.SupportAnalyticsDto
+import com.qleex.analytics.dto.SupportBacklogDto
+import com.qleex.analytics.dto.TimelinePoint
 import com.qleex.analytics.nativeQueryNullableRows
+import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 /**

@@ -1,7 +1,19 @@
 package com.qleex.analytics
 
-import com.qleex.analytics.dto.*
-import com.qleex.analytics.query.*
+import com.qleex.analytics.dto.BookingAnalyticsDto
+import com.qleex.analytics.dto.FunnelDto
+import com.qleex.analytics.dto.MasterAnalyticsDto
+import com.qleex.analytics.dto.OverviewDto
+import com.qleex.analytics.dto.RealtimeDto
+import com.qleex.analytics.dto.ServiceAnalyticsDto
+import com.qleex.analytics.dto.UserAnalyticsDto
+import com.qleex.analytics.query.BookingQueries
+import com.qleex.analytics.query.FunnelQueries
+import com.qleex.analytics.query.MasterQueries
+import com.qleex.analytics.query.OverviewQueries
+import com.qleex.analytics.query.RealtimeQueries
+import com.qleex.analytics.query.ServiceQueries
+import com.qleex.analytics.query.UserQueries
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 

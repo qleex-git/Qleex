@@ -1,7 +1,13 @@
 package com.qleex.payments.policy
 
 import com.qleex.payments.enums.PaymentStatus
-import com.qleex.payments.enums.PaymentStatus.*
+import com.qleex.payments.enums.PaymentStatus.AUTHORIZED
+import com.qleex.payments.enums.PaymentStatus.CANCELED
+import com.qleex.payments.enums.PaymentStatus.CAPTURED
+import com.qleex.payments.enums.PaymentStatus.CREATING
+import com.qleex.payments.enums.PaymentStatus.FAILED
+import com.qleex.payments.enums.PaymentStatus.PENDING
+import com.qleex.payments.enums.PaymentStatus.REFUNDED
 
 /**
  * Pure domain rules for payment state transitions.

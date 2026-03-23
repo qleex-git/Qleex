@@ -1,7 +1,11 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
-import com.qleex.analytics.dto.*
+import com.qleex.analytics.dto.AnalyticsResponseMeta
+import com.qleex.analytics.dto.ChannelBreakdown
+import com.qleex.analytics.dto.EventTypeBreakdown
+import com.qleex.analytics.dto.NotificationAnalyticsDto
+import com.qleex.analytics.dto.NotificationTimelinePoint
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component

@@ -25,7 +25,8 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
         )
 
         // Outbox age is a special case: only critical (no warning level)
-        val outboxAgeSeverity = if (facts.outboxOldestMinutes != null && facts.outboxOldestMinutes >= props.outboxAgeMinutesCritical) "critical" else "healthy"
+        val outboxAgeSeverity = if (facts.outboxOldestMinutes != null &&
+            facts.outboxOldestMinutes >= props.outboxAgeMinutesCritical) "critical" else "healthy"
 
         val allSeverities = indicators.map { it.severity } + outboxAgeSeverity
 

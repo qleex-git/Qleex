@@ -1,7 +1,8 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
-import com.qleex.analytics.dto.*
+import com.qleex.analytics.dto.AnalyticsResponseMeta
+import com.qleex.analytics.dto.SubscriptionAnalyticsDto
 import com.qleex.analytics.nativeQueryNullableRows
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager

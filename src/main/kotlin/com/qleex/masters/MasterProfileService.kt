@@ -4,7 +4,6 @@ import com.qleex.auth.AccountContext
 import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.SystemCancelReasons
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bookings.repository.BookingRepository
@@ -13,32 +12,54 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.ImageProcessingData
 import com.qleex.common.outbox.OutboxService
-import com.qleex.masters.dto.*
-import com.qleex.masters.entity.MasterScheduleException
-import com.qleex.masters.enums.ClosedReason
-import com.qleex.masters.enums.GeoSource
-import com.qleex.masters.enums.MasterSort
-import com.qleex.masters.enums.ModerationStatus
-import com.qleex.masters.enums.ServiceCategory
-import com.qleex.masters.enums.ScheduleExceptionType
-import com.qleex.masters.repository.MasterScheduleExceptionRepository
-import org.springframework.cache.annotation.CacheEvict
-import org.springframework.cache.annotation.Cacheable
+import com.qleex.common.response.ErrorCode
+import com.qleex.masters.dto.AddPortfolioPhotoDto
+import com.qleex.masters.dto.CreateMasterServiceDto
+import com.qleex.masters.dto.CreateScheduleExceptionDto
+import com.qleex.masters.dto.CreateServiceVariantDto
+import com.qleex.masters.dto.DayAvailabilityDto
+import com.qleex.masters.dto.MasterCatalogFilters
+import com.qleex.masters.dto.MasterProfileDto
+import com.qleex.masters.dto.MasterProfileSummaryDto
+import com.qleex.masters.dto.MasterScheduleDto
+import com.qleex.masters.dto.MasterServiceDto
+import com.qleex.masters.dto.MasterStatsDto
+import com.qleex.masters.dto.MasterTrustDto
+import com.qleex.masters.dto.PortfolioPhotoDto
+import com.qleex.masters.dto.ScheduleExceptionDto
+import com.qleex.masters.dto.ServiceVariantDto
+import com.qleex.masters.dto.SetVacationDto
+import com.qleex.masters.dto.SetVacationResultDto
+import com.qleex.masters.dto.SlugCheckDto
+import com.qleex.masters.dto.UpdatePortfolioPhotoDto
+import com.qleex.masters.dto.UpsertMasterProfileDto
+import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
+import com.qleex.masters.entity.MasterScheduleException
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.entity.ServiceVariant
-import com.qleex.masters.repository.*
-import com.qleex.common.response.ErrorCode
-import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.UserStatus
-import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.masters.enums.GeoSource
+import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.enums.ScheduleExceptionType
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterScheduleExceptionRepository
+import com.qleex.masters.repository.MasterScheduleRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.MasterSlugHistoryRepository
+import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.UserStatus
+import com.qleex.users.repository.UserAuthIdentityRepository
+import org.springframework.cache.annotation.CacheEvict
+import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -107,18 +128,24 @@ class MasterProfileService(
         val serviceEntitiesByMaster = if (masterIds.isNotEmpty()) {
             masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
                 .groupBy { it.master.id!! }
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
 
         val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
         val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
             serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
                 .groupBy { it.service.id!! }
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
 
         val intakeFormServiceIds = if (allServiceIds.isNotEmpty()) {
             intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
                 .map { it.service.id!! }.toSet()
-        } else emptySet()
+        } else {
+            emptySet()
+        }
 
         val serviceDtosByMaster = serviceEntitiesByMaster
             .mapValues { (_, services) ->
@@ -142,7 +169,9 @@ class MasterProfileService(
                 },
                 buffers = projections.associate { it.getId() to it.getBufferMinutes() },
             )
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
 
         val today = LocalDate.now(clock)
         return projections.map { projection ->
@@ -434,7 +463,9 @@ class MasterProfileService(
                 ?: throw NotFoundException("Service not found")
             if (!svc.isActive) throw BusinessRuleException("Cannot link to inactive service")
             svc
-        } else null
+        } else {
+            null
+        }
         val photo = masterPortfolioPhotoRepository.save(
             MasterPortfolioPhoto(
                 master = profile,
@@ -568,9 +599,7 @@ class MasterProfileService(
         throw NotFoundException("Master not found")
     }
 
-    private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean {
-        return profile.isActive && profile.user.status == UserStatus.ACTIVE
-    }
+    private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean = profile.isActive && profile.user.status == UserStatus.ACTIVE
 
     // Completeness scoring: product heuristic. Weights may evolve.
     // Any mutation affecting master public profile must call updateCompleteness().
@@ -831,11 +860,15 @@ class MasterProfileService(
         val variantEntitiesByServiceId = if (serviceIds.isNotEmpty()) {
             serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
                 .groupBy { it.service.id!! }
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
         val intakeFormServiceIds = if (serviceIds.isNotEmpty()) {
             intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
                 .map { it.service.id!! }.toSet()
-        } else emptySet()
+        } else {
+            emptySet()
+        }
         val services = serviceEntities.map { s ->
             val variants = variantEntitiesByServiceId[s.id]
                 ?.sortedBy { it.sortOrder }

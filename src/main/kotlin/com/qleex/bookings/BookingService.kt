@@ -2,29 +2,40 @@ package com.qleex.bookings
 
 import com.qleex.admin.dto.AdminBookingActionResult
 import com.qleex.admin.dto.AdminBookingDetailDto
-import com.qleex.bookings.dto.*
+import com.qleex.audit.AuditService
+import com.qleex.bookings.dto.BookingClientDto
+import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.BookingServiceItemDto
+import com.qleex.bookings.dto.CancelBookingDto
+import com.qleex.bookings.dto.CancellationInfoDto
+import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bookings.dto.RescheduleBookingDto
+import com.qleex.bookings.dto.RescheduleInfoDto
+import com.qleex.bookings.dto.ReschedulePaymentAction
+import com.qleex.bookings.dto.RescheduleResultDto
+import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
+import com.qleex.bookings.intent.BookingIntentService
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.bookings.intent.BookingIntentService
 import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
+import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
-import com.qleex.common.response.ErrorCode
-import com.qleex.payments.PaymentAction
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
-import com.qleex.common.exception.NotFoundException
-import org.springframework.dao.DataIntegrityViolationException
-import org.springframework.security.access.AccessDeniedException
+import com.qleex.common.response.ErrorCode
+import com.qleex.giftcards.entity.GiftCardUsage
 import com.qleex.masters.MasterBadgeService
-import com.qleex.masters.DayAvailability
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ClosedReason
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
@@ -32,33 +43,31 @@ import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.resolveDayAvailability
-import com.qleex.audit.AuditService
-import com.qleex.giftcards.entity.GiftCardUsage
+import com.qleex.notifications.contact.PiiMasker
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentAction
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.TipOptions
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
 import com.qleex.promo.dto.BookingPromoDto
-import com.qleex.waitlist.WaitlistService
 import com.qleex.reviews.ReviewPolicy
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
-import com.qleex.common.TextNormalizer
-import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterService
-import com.qleex.notifications.contact.PiiMasker
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.waitlist.WaitlistService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -526,10 +535,14 @@ class BookingService(
         val serviceIdsWithForm = if (serviceIds.isNotEmpty()) {
             intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
                 .map { it.service.id!! }.toSet()
-        } else emptySet()
+        } else {
+            emptySet()
+        }
         val bookingIdsWithResponse = if (bookingIds.isNotEmpty()) {
             intakeResponseRepository.findBookingIdsWithResponse(bookingIds)
-        } else emptySet()
+        } else {
+            emptySet()
+        }
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -585,7 +598,9 @@ class BookingService(
                 maskedPhone = phone?.let { PiiMasker.maskPhone(it) },
                 maskedEmail = email?.let { PiiMasker.maskEmail(it) },
             )
-        } else null
+        } else {
+            null
+        }
 
         val serviceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
         val hasIntakeForm = intakeFormRepository.findByServiceIdAndIsActiveTrue(booking.service.id!!) != null
@@ -705,10 +720,14 @@ class BookingService(
         val oldServiceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
         val totalDurationSeconds = if (oldServiceItems.isNotEmpty()) {
             oldServiceItems.sumOf { it.durationMinutes } * 60L
-        } else service.durationMinutes * 60L
+        } else {
+            service.durationMinutes * 60L
+        }
         val totalPriceKopecks = if (oldServiceItems.isNotEmpty()) {
             oldServiceItems.sumOf { it.priceKopecks }
-        } else service.priceKopecks
+        } else {
+            service.priceKopecks
+        }
 
         // Cancel old booking
         val isLate = Duration.between(now, booking.startsAt).toHours() < master.cancellationWindowHours
@@ -775,7 +794,9 @@ class BookingService(
         // Publish event — serviceName from snapshots
         val serviceName = if (oldServiceItems.size > 1) {
             oldServiceItems.joinToString(", ") { it.serviceName }
-        } else service.name
+        } else {
+            service.name
+        }
         val rescheduleData = RescheduleEventData(
             oldBookingId = booking.id!!,
             newBookingId = newBooking.id!!,
@@ -841,7 +862,8 @@ class BookingService(
             throw BusinessRuleException(
                 "Cannot cancel a booking with status $oldStatus",
                 ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
-                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_CANCEL", "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_CANCEL",
+                    "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
             )
         }
 
@@ -961,7 +983,8 @@ class BookingService(
             throw BusinessRuleException(
                 "Cannot complete a booking with status $oldStatus",
                 ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
-                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_COMPLETE", "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
+                mapOf("currentStatus" to oldStatus.name, "action" to "ADMIN_COMPLETE",
+                    "allowedFrom" to allowedFrom.joinToString(",") { it.name }),
             )
         }
 
@@ -1221,7 +1244,9 @@ class BookingService(
                 discountRubles = booking.discountAmountKopecks / 100,
                 promoCodeId = booking.promoCode!!.id!!,
             )
-        } else null
+        } else {
+            null
+        }
 
         return BookingDto.from(
             b = booking,
@@ -1454,4 +1479,3 @@ class BookingService(
         return booking
     }
 }
-

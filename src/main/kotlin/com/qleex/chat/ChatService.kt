@@ -1,7 +1,12 @@
 package com.qleex.chat
 
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.chat.dto.*
+import com.qleex.chat.dto.ChatMessageDto
+import com.qleex.chat.dto.ChatMessagesResponseDto
+import com.qleex.chat.dto.ChatThreadInfoDto
+import com.qleex.chat.dto.MarkReadResultDto
+import com.qleex.chat.dto.SendChatMessageDto
+import com.qleex.chat.dto.UnreadCountDto
 import com.qleex.chat.entity.BookingChatThread
 import com.qleex.chat.entity.ChatMessage
 import com.qleex.chat.entity.ChatReadCursor
@@ -300,10 +305,9 @@ class ChatService(
         )
     }
 
-    private fun getOrCreateThread(booking: com.qleex.bookings.entity.Booking): BookingChatThread {
-        return threadRepository.findByBookingId(booking.id!!)
+    private fun getOrCreateThread(booking: com.qleex.bookings.entity.Booking): BookingChatThread =
+        threadRepository.findByBookingId(booking.id!!)
             ?: threadRepository.save(BookingChatThread(booking = booking, openedAt = Instant.now(clock), createdAt = Instant.now(clock)))
-    }
 
     private fun getUnreadCountForThread(threadId: UUID, userId: UUID): Int {
         val cursor = cursorRepository.findByThreadIdAndUserId(threadId, userId)
@@ -342,12 +346,10 @@ class ChatService(
         )
     }
 
-    private fun buildReportSnapshot(message: ChatMessage, booking: com.qleex.bookings.entity.Booking): String {
-        return """[Жалоба на сообщение в чате]
+    private fun buildReportSnapshot(message: ChatMessage, booking: com.qleex.bookings.entity.Booking): String = """[Жалоба на сообщение в чате]
 Бронирование: ${booking.id}
 Услуга: ${booking.service.name}
 Отправитель: ${message.sender.name ?: "ID ${message.sender.id}"}
 Сообщение: "${message.message}"
 Отправлено: ${message.createdAt}"""
-    }
 }

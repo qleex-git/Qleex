@@ -11,12 +11,12 @@ class StubPaymentProviderPort : PaymentProviderPort {
         return CreatePaymentResponse(
             externalId = "stub-${UUID.randomUUID()}",
             status = if (isTwoStage) ProviderPaymentStatus.WAITING_FOR_CAPTURE
-                else ProviderPaymentStatus.SUCCEEDED,
+            else ProviderPaymentStatus.SUCCEEDED,
             confirmationUrl = null,
             paymentMethodSaved = request.savePaymentMethod,
             paymentMethodId = if (request.paymentMethodId != null) request.paymentMethodId
-                else if (request.savePaymentMethod) "stub-pm-${UUID.randomUUID()}"
-                else null,
+            else if (request.savePaymentMethod) "stub-pm-${UUID.randomUUID()}"
+            else null,
             expiresAt = if (isTwoStage) Instant.now().plus(7, ChronoUnit.DAYS) else null,
         )
     }

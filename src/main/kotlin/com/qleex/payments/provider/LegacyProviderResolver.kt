@@ -24,12 +24,10 @@ class LegacyProviderResolver(
      * Get provider port for a specific payment's provider.
      * Used for lifecycle operations (capture, cancel, refund, reconcile, webhook).
      */
-    fun resolve(provider: PaymentProvider): PaymentProviderPort {
-        return providerPorts[provider]
-            ?: run {
-                log.warn("No provider port configured for {}, falling back to STUB", provider)
-                providerPorts[PaymentProvider.STUB]
-                    ?: throw IllegalStateException("No STUB provider port available")
-            }
-    }
+    fun resolve(provider: PaymentProvider): PaymentProviderPort = providerPorts[provider]
+        ?: run {
+            log.warn("No provider port configured for {}, falling back to STUB", provider)
+            providerPorts[PaymentProvider.STUB]
+                ?: throw IllegalStateException("No STUB provider port available")
+        }
 }

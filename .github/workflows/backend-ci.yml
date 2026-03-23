@@ -94,8 +94,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Lint (ktlint)
+        run: chmod +x gradlew && ./gradlew ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
+
       - name: Build
-        run: chmod +x gradlew && ./gradlew build -x test -Dorg.gradle.java.home=$JAVA_HOME
+        run: ./gradlew build -x test -Dorg.gradle.java.home=$JAVA_HOME
         env:
           DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
           DATABASE_USERNAME: qleex

@@ -1,6 +1,32 @@
 package com.qleex.security
 
-import com.qleex.security.Permission.*
+import com.qleex.security.Permission.CHANGE_PLATFORM_FEE
+import com.qleex.security.Permission.CHANGE_TICKET_STATUS
+import com.qleex.security.Permission.CHANGE_USER_ROLE
+import com.qleex.security.Permission.CHANGE_USER_STATUS
+import com.qleex.security.Permission.FORCE_CANCEL
+import com.qleex.security.Permission.FORCE_CAPTURE
+import com.qleex.security.Permission.MANAGE_BOOKINGS
+import com.qleex.security.Permission.MANAGE_SERVICE_CATEGORIES
+import com.qleex.security.Permission.MODERATE_PORTFOLIO
+import com.qleex.security.Permission.MODERATE_REVIEWS
+import com.qleex.security.Permission.REJECT_PAYOUT_SETTINGS
+import com.qleex.security.Permission.REPLY_TICKET
+import com.qleex.security.Permission.RETRY_PAYOUT
+import com.qleex.security.Permission.TOGGLE_FEATURED
+import com.qleex.security.Permission.VERIFY_PAYOUT_SETTINGS
+import com.qleex.security.Permission.VIEW_ACTUATOR
+import com.qleex.security.Permission.VIEW_ANALYTICS
+import com.qleex.security.Permission.VIEW_AUDIT_LOG
+import com.qleex.security.Permission.VIEW_BOOKINGS_ADMIN
+import com.qleex.security.Permission.VIEW_MASTERS_ADMIN
+import com.qleex.security.Permission.VIEW_PAYMENTS
+import com.qleex.security.Permission.VIEW_PAYOUTS
+import com.qleex.security.Permission.VIEW_PAYOUT_STATS
+import com.qleex.security.Permission.VIEW_PLATFORM_STATS
+import com.qleex.security.Permission.VIEW_STUCK_PAYMENTS
+import com.qleex.security.Permission.VIEW_TICKETS
+import com.qleex.security.Permission.VIEW_USERS
 import com.qleex.users.enums.Role
 
 object RolePermissions {

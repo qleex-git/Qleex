@@ -5,10 +5,11 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.payments.entity.MasterPayoutSettings
-import com.qleex.payments.enums.PaymentRole
-import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.enums.PayoutMethod
-import com.qleex.payments.payout.dto.*
+import com.qleex.payments.payout.dto.PayoutDto
+import com.qleex.payments.payout.dto.PayoutSettingsDto
+import com.qleex.payments.payout.dto.PayoutSummaryDto
+import com.qleex.payments.payout.dto.UpdatePayoutSettingsDto
 import com.qleex.payments.payout.entity.Payout
 import com.qleex.payments.payout.enums.PayoutFlowType
 import com.qleex.payments.payout.enums.PayoutStatus
@@ -442,9 +443,7 @@ class PayoutService(
         from: Instant?,
         to: Instant?,
         pageable: Pageable,
-    ): Page<PayoutDto> {
-        return payoutRepository.findFiltered(status, masterId, from, to, pageable).map { it.toDto() }
-    }
+    ): Page<PayoutDto> = payoutRepository.findFiltered(status, masterId, from, to, pageable).map { it.toDto() }
 
     @Transactional(readOnly = true)
     fun getPayoutById(payoutId: UUID): PayoutDto {
@@ -474,8 +473,8 @@ class PayoutService(
     // ─── Support reads ──────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    fun getPayoutsForSupport(masterId: UUID?, bookingId: UUID?, pageable: Pageable): Page<PayoutDto> {
-        return payoutRepository.findForSupport(masterId, bookingId, pageable).map { it.toDto() }
+    fun getPayoutsForSupport(masterId: UUID?, bookingId: UUID?, pageable: Pageable): Page<PayoutDto> = payoutRepository.findForSupport(masterId, bookingId, pageable).map {
+        it.toDto()
     }
 
     // ─── Mapping ────────────────────────────────────────────────────────

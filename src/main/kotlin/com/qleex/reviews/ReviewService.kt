@@ -9,7 +9,16 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.reviews.dto.*
+import com.qleex.reviews.dto.CreateReviewDto
+import com.qleex.reviews.dto.CreateReviewReplyDto
+import com.qleex.reviews.dto.ModerateReviewDto
+import com.qleex.reviews.dto.PagedReviewsDto
+import com.qleex.reviews.dto.RatingCount
+import com.qleex.reviews.dto.ReviewDto
+import com.qleex.reviews.dto.ReviewFiltersDto
+import com.qleex.reviews.dto.ReviewPhotoDto
+import com.qleex.reviews.dto.ReviewSort
+import com.qleex.reviews.dto.ReviewSummaryDto
 import com.qleex.reviews.entity.Review
 import com.qleex.reviews.entity.ReviewPhoto
 import com.qleex.reviews.entity.toReplyEventData
@@ -94,7 +103,9 @@ class ReviewService(
                 )
             }
             reviewPhotoRepository.saveAll(photos).map { ReviewPhotoDto.from(it) }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         outboxService.publish(DomainEvent.ReviewCreated(booking.id!!, booking.toNotificationData()))
 
@@ -310,7 +321,9 @@ class ReviewService(
         val photosByReviewId = if (reviewIds.isNotEmpty()) {
             reviewPhotoRepository.findAllByReviewIdIn(reviewIds)
                 .groupBy { it.review.id!! }
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
         return reviews.map { review ->
             val photos = photosByReviewId[review.id]
                 ?.sortedBy { it.sortOrder }

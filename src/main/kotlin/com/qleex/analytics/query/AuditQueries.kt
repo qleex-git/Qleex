@@ -2,9 +2,7 @@ package com.qleex.analytics.query
 
 import com.qleex.audit.AuditEvent
 import jakarta.persistence.EntityManager
-import jakarta.persistence.TypedQuery
 import org.springframework.stereotype.Component
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID

@@ -47,8 +47,8 @@ class ServiceBundleResolver(
         if (!additionalVariantIds.isNullOrEmpty() && additionalServiceIds.isNullOrEmpty()) {
             throw BusinessRuleException("additionalVariantIds provided without additionalServiceIds")
         }
-        if (!additionalVariantIds.isNullOrEmpty() && !additionalServiceIds.isNullOrEmpty()
-            && additionalVariantIds.size != additionalServiceIds.size) {
+        if (!additionalVariantIds.isNullOrEmpty() && !additionalServiceIds.isNullOrEmpty() &&
+            additionalVariantIds.size != additionalServiceIds.size) {
             throw BusinessRuleException("additionalVariantIds must match additionalServiceIds length")
         }
 

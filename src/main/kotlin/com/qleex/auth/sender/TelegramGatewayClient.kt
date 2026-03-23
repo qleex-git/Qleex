@@ -1,5 +1,6 @@
 package com.qleex.auth.sender
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -7,7 +8,6 @@ import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import com.fasterxml.jackson.annotation.JsonProperty
 import java.net.http.HttpClient
 import java.time.Duration
 
@@ -61,19 +61,17 @@ class TelegramGatewayClient(
         }
     }
 
-    fun checkDeliveryStatus(requestId: String): String {
-        return try {
-            val response = restClient.post()
-                .uri("/checkVerificationStatus")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(mapOf("request_id" to requestId))
-                .retrieve()
-                .body(GatewayApiResponse::class.java)
-            response?.result?.deliveryStatus?.status ?: "unknown"
-        } catch (e: Exception) {
-            log.warn("Failed to check delivery status for requestId={}: {}", requestId, e.message)
-            "unknown"
-        }
+    fun checkDeliveryStatus(requestId: String): String = try {
+        val response = restClient.post()
+            .uri("/checkVerificationStatus")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("request_id" to requestId))
+            .retrieve()
+            .body(GatewayApiResponse::class.java)
+        response?.result?.deliveryStatus?.status ?: "unknown"
+    } catch (e: Exception) {
+        log.warn("Failed to check delivery status for requestId={}: {}", requestId, e.message)
+        "unknown"
     }
 }
 

@@ -48,13 +48,19 @@ class AnalyticsAggregationScheduler(
             objectMapper.writeValueAsString(
                 providerRaw.associate { (it[0] as String) to (it[1] as Number).toLong() }
             )
-        } else null
+        } else {
+            null
+        }
 
         stat.bookingsCreated = queryInt("SELECT COUNT(*) FROM bookings WHERE created_at >= ?1 AND created_at < ?2", dayStart, dayEnd)
-        stat.bookingsConfirmed = queryInt("SELECT COUNT(*) FROM bookings WHERE status IN ('CONFIRMED','COMPLETED','NO_SHOW') AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
-        stat.bookingsCompleted = queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'COMPLETED' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
-        stat.bookingsCancelled = queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'CANCELLED' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
-        stat.bookingsNoShow = queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'NO_SHOW' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
+        stat.bookingsConfirmed =
+            queryInt("SELECT COUNT(*) FROM bookings WHERE status IN ('CONFIRMED','COMPLETED','NO_SHOW') AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
+        stat.bookingsCompleted =
+            queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'COMPLETED' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
+        stat.bookingsCancelled =
+            queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'CANCELLED' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
+        stat.bookingsNoShow =
+            queryInt("SELECT COUNT(*) FROM bookings WHERE status = 'NO_SHOW' AND updated_at >= ?1 AND updated_at < ?2", dayStart, dayEnd)
 
         stat.avgLeadTimeMinutes = queryDoubleOrNull("""
             SELECT AVG(EXTRACT(EPOCH FROM (starts_at - created_at)) / 60)

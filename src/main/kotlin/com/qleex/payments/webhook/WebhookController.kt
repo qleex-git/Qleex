@@ -1,9 +1,7 @@
 package com.qleex.payments.webhook
 
-import tools.jackson.databind.ObjectMapper
 import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.provider.TBankSigner
-import org.springframework.beans.factory.annotation.Autowired
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.security.ClientIpResolver
@@ -17,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.ObjectMapper
 
 @RestController
 @RequestMapping("/api/v1/webhooks")
@@ -81,8 +80,8 @@ class WebhookController(
         }
 
         // Secondary: IP allowlist (if configured)
-        if (tBankProperties.webhookAllowedIps.isNotEmpty()
-            && !clientIpResolver.isInAnyCidr(clientIp, tBankProperties.webhookAllowedIps)) {
+        if (tBankProperties.webhookAllowedIps.isNotEmpty() &&
+            !clientIpResolver.isInAnyCidr(clientIp, tBankProperties.webhookAllowedIps)) {
             log.warn("T-Bank webhook: IP {} not in allowlist (non-blocking, logged only)", clientIp)
             // Non-blocking: Token is primary, IP is secondary. Just log.
         }
@@ -101,8 +100,8 @@ class WebhookController(
         val knownPayment = paymentRepository.findByExternalId(externalId) != null
         if (!knownPayment) {
             // Try lookup by OrderId → idempotencyKey fallback
-            val knownByOrderId = notification.orderId.isNotBlank()
-                && paymentRepository.findByIdempotencyKey(
+            val knownByOrderId = notification.orderId.isNotBlank() &&
+                paymentRepository.findByIdempotencyKey(
                     runCatching { java.util.UUID.fromString(notification.orderId) }.getOrNull()
                 ) != null
             if (!knownByOrderId) {

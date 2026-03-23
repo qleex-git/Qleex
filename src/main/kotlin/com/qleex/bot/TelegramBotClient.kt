@@ -86,11 +86,9 @@ class TelegramBotClient(
         }
     }
 
-    fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse {
-        return client.get()
-            .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
-            .retrieve()
-            .body(TelegramUpdatesResponse::class.java)
-            ?: TelegramUpdatesResponse(ok = false)
-    }
+    fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse = client.get()
+        .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
+        .retrieve()
+        .body(TelegramUpdatesResponse::class.java)
+        ?: TelegramUpdatesResponse(ok = false)
 }

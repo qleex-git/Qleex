@@ -62,12 +62,10 @@ class S3StorageServiceImpl(
         s3Client.deleteObject(request)
     }
 
-    override fun verifyObjectExists(key: String): Boolean {
-        return try {
-            s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
-            true
-        } catch (e: S3Exception) {
-            if (e.statusCode() == 404) false else throw e
-        }
+    override fun verifyObjectExists(key: String): Boolean = try {
+        s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
+        true
+    } catch (e: S3Exception) {
+        if (e.statusCode() == 404) false else throw e
     }
 }

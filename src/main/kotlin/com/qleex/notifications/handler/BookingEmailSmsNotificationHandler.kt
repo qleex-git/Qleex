@@ -1,7 +1,7 @@
 package com.qleex.notifications.handler
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -234,25 +234,23 @@ class BookingEmailSmsNotificationHandler(
         meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", delivery.status.name).increment()
     }
 
-    private fun resolveRecipients(type: DomainEventType, data: BookingNotificationData): List<Pair<UUID, RecipientRole>> {
-        return when (type) {
-            DomainEventType.BOOKING_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
-            DomainEventType.BOOKING_CONFIRMED -> listOf(data.clientId to RecipientRole.CLIENT)
-            DomainEventType.BOOKING_CANCELLED -> {
-                if (data.cancelledBy == CancelledBy.CLIENT)
-                    listOf(data.masterId to RecipientRole.MASTER)
-                else
-                    listOf(data.clientId to RecipientRole.CLIENT)
-            }
-            DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
+    private fun resolveRecipients(type: DomainEventType, data: BookingNotificationData): List<Pair<UUID, RecipientRole>> = when (type) {
+        DomainEventType.BOOKING_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
+        DomainEventType.BOOKING_CONFIRMED -> listOf(data.clientId to RecipientRole.CLIENT)
+        DomainEventType.BOOKING_CANCELLED -> {
+            if (data.cancelledBy == CancelledBy.CLIENT)
+                listOf(data.masterId to RecipientRole.MASTER)
+            else
                 listOf(data.clientId to RecipientRole.CLIENT)
-            DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
-            DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
-                data.clientId to RecipientRole.CLIENT,
-                data.masterId to RecipientRole.MASTER,
-            )
-            else -> emptyList()
         }
+        DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
+            listOf(data.clientId to RecipientRole.CLIENT)
+        DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
+        DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
+            data.clientId to RecipientRole.CLIENT,
+            data.masterId to RecipientRole.MASTER,
+        )
+        else -> emptyList()
     }
 
     companion object {

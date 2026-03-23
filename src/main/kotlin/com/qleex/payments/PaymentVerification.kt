@@ -52,8 +52,8 @@ object PaymentVerification {
                 "booking_id mismatch: expected ${payment.booking.id}, got $metaBookingId")
         }
         // Recipient account — skip if not returned or not configured
-        if (details.recipientAccountId != null && expectedAccountId != null && expectedAccountId.isNotBlank()
-            && details.recipientAccountId != expectedAccountId) {
+        if (details.recipientAccountId != null && expectedAccountId != null && expectedAccountId.isNotBlank() &&
+            details.recipientAccountId != expectedAccountId) {
             return PaymentVerificationResult(false, PaymentMismatchReason.RECIPIENT_MISMATCH,
                 "Recipient account mismatch: expected $expectedAccountId, got ${details.recipientAccountId}")
         }

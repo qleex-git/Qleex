@@ -29,7 +29,8 @@ class BookingOutcomeAggregator(em: EntityManager) : AnalyticsQuerySupport(em) {
         val noShow: Long,
         val clientArrived: Long,
     ) {
-        val total: Long get() = pending + confirmed + completed + cancelledByClient + cancelledByMaster + cancelledBySystem + noShow + clientArrived
+        val total: Long get() = pending + confirmed + completed + cancelledByClient + cancelledByMaster + cancelledBySystem + noShow +
+            clientArrived
 
         /**
          * Per MetricDefinitions.COMPLETION_EXCLUDES_CLIENT_CANCEL:

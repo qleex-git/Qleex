@@ -3,7 +3,9 @@ package com.qleex.analytics.query
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.MetricDefinitions
 import com.qleex.analytics.deltaPercent
-import com.qleex.analytics.dto.*
+import com.qleex.analytics.dto.AnalyticsResponseMeta
+import com.qleex.analytics.dto.ClientInsightsDto
+import com.qleex.analytics.dto.TimelinePoint
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component

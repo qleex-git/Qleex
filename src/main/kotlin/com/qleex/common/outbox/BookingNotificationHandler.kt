@@ -7,9 +7,9 @@ import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
+import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
-import com.qleex.common.outbox.RescheduleEventData
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.util.UUID

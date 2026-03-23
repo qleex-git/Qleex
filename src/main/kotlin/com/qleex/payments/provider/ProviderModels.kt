@@ -23,14 +23,19 @@ data class CreatePaymentRequest(
 enum class OperationContext {
     /** Обычный платёж без сохранения карты → T-Bank "0" */
     STANDARD,
+
     /** Первый платёж + сохранение карты (CIT CC) → T-Bank "1" */
     FIRST_CARD_SAVE,
+
     /** Повторный платёж saved card, клиент инициировал (CIT COF) → T-Bank "2" */
     RETURNING_CUSTOMER,
+
     /** Автоплатёж подписки (MIT Recurring) → T-Bank "R" */
     RECURRING,
+
     /** Чаевые post-service (MIT Delayed) → T-Bank "D" */
     DELAYED_CHARGE,
+
     /** No-show штраф (MIT No-Show) → T-Bank "N" */
     NO_SHOW,
 }

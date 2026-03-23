@@ -7,9 +7,9 @@ import com.qleex.analytics.repository.AnalyticsEventRepository
 import com.qleex.analytics.telemetry.MetricNames
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
-import tools.jackson.databind.ObjectMapper
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

@@ -298,7 +298,9 @@ class TBankPaymentProviderPort(
                 expiresAt = if (rawStatus == "AUTHORIZED") {
                     // T-Bank doesn't return exact expires_at; use configurable default
                     Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS)
-                } else null,
+                } else {
+                    null
+                },
             )
         }
 
@@ -488,7 +490,7 @@ class TBankPaymentProviderPort(
 data class TBankCardInfo(
     val cardId: String,
     val pan: String,
-    val expDate: String,  // MMYY
+    val expDate: String, // MMYY
     val rebillId: String?,
     val status: String,
 ) {

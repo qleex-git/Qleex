@@ -76,6 +76,6 @@ class SmtpEmailSender(
             <p style="color: #666; font-size: 14px;">Код действителен 5 минут.<br>Если вы не запрашивали код, проигнорируйте это письмо.</p>
         </div>
         </body></html>
-        """.trimIndent()
+            """.trimIndent()
     }
 }

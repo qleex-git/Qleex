@@ -25,11 +25,9 @@ class PhoneCodeDeliveryService(
         propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
     }
 
-    fun send(phone: String, code: String, channel: DeliveryChannel, otpId: UUID): DeliveryResult {
-        return when (channel) {
-            DeliveryChannel.TELEGRAM -> sendViaTelegram(phone, code, otpId)
-            DeliveryChannel.SMS -> sendViaSms(phone, code)
-        }
+    fun send(phone: String, code: String, channel: DeliveryChannel, otpId: UUID): DeliveryResult = when (channel) {
+        DeliveryChannel.TELEGRAM -> sendViaTelegram(phone, code, otpId)
+        DeliveryChannel.SMS -> sendViaSms(phone, code)
     }
 
     private fun sendViaTelegram(phone: String, code: String, otpId: UUID): DeliveryResult {

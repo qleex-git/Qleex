@@ -317,9 +317,9 @@ class PaymentService(
     private fun resolveDepositFlow(options: DepositOptions): DepositFlow {
         if (options.savedPaymentMethodId != null && options.userId != null) {
             val method = savedPaymentMethodService.getActiveForUser(options.userId, options.savedPaymentMethodId)
-            if (autopayProperties.enabled
-                && options.deviceId != null
-                && deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
+            if (autopayProperties.enabled &&
+                options.deviceId != null &&
+                deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
             ) {
                 return DepositFlow.AutopaySavedMethod(method)
             }
@@ -639,9 +639,9 @@ class PaymentService(
     private fun resolveTipFlow(options: TipOptions): DepositFlow {
         if (options.savedPaymentMethodId != null && options.userId != null) {
             val method = savedPaymentMethodService.getActiveForUser(options.userId, options.savedPaymentMethodId)
-            if (autopayProperties.enabled
-                && options.deviceId != null
-                && deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
+            if (autopayProperties.enabled &&
+                options.deviceId != null &&
+                deviceTrustService.isTrustedForSavedPayments(options.userId, options.deviceId, options.clientIp, options.userAgent)
             ) {
                 return DepositFlow.AutopaySavedMethod(method)
             }
@@ -923,18 +923,23 @@ class PaymentService(
             // Master cancel or client non-late cancel: full refund/void
             cancelledBy == CancelledBy.MASTER || !isLate -> when (effectiveCaptureMode) {
                 CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) PaymentAction.VoidAuth else PaymentAction.NoAction
-                CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED) PaymentAction.RefundFull(payment.amountKopecks) else PaymentAction.NoAction
+                CaptureMode.IMMEDIATE -> if (payment.status ==
+                    PaymentStatus.CAPTURED) PaymentAction.RefundFull(payment.amountKopecks) else PaymentAction.NoAction
             }
             // Client late cancel
             isLate -> when (booking.paymentMode) {
                 PaymentMode.FULL_CARD -> when (effectiveCaptureMode) {
                     CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
                         PaymentAction.CaptureDeposit(payment.depositAmountKopecks ?: payment.amountKopecks)
-                    } else PaymentAction.NoAction
+                    } else {
+                        PaymentAction.NoAction
+                    }
                     CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED && payment.depositAmountKopecks != null) {
                         val refundAmount = payment.amountKopecks - payment.depositAmountKopecks!!
                         if (refundAmount > 0) PaymentAction.RefundPartial(refundAmount) else PaymentAction.NoAction
-                    } else PaymentAction.NoAction
+                    } else {
+                        PaymentAction.NoAction
+                    }
                 }
                 PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
             }
@@ -950,11 +955,15 @@ class PaymentService(
             PaymentMode.FULL_CARD -> when (effectiveCaptureMode) {
                 CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
                     PaymentAction.CaptureDeposit(payment.depositAmountKopecks ?: payment.amountKopecks)
-                } else PaymentAction.NoAction
+                } else {
+                    PaymentAction.NoAction
+                }
                 CaptureMode.IMMEDIATE -> if (payment.status == PaymentStatus.CAPTURED && payment.depositAmountKopecks != null) {
                     val refundAmount = payment.amountKopecks - payment.depositAmountKopecks!!
                     if (refundAmount > 0) PaymentAction.RefundPartial(refundAmount) else PaymentAction.NoAction
-                } else PaymentAction.NoAction
+                } else {
+                    PaymentAction.NoAction
+                }
             }
             PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
         }
@@ -993,7 +1002,9 @@ class PaymentService(
             if (!allowed) {
                 log.warn("[payment] rejected confirmationUrl from disallowed host: {}", host)
                 null
-            } else url
+            } else {
+                url
+            }
         } catch (e: Exception) {
             log.warn("[payment] rejected malformed confirmationUrl: {}", e.message)
             null

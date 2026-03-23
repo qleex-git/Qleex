@@ -9,10 +9,30 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.favorites.FavoriteService
 import com.qleex.favorites.ViewerContextDto
-import com.qleex.masters.dto.*
+import com.qleex.masters.dto.AddPortfolioPhotoDto
+import com.qleex.masters.dto.CreateMasterServiceDto
+import com.qleex.masters.dto.CreateScheduleExceptionDto
+import com.qleex.masters.dto.CreateServiceVariantDto
+import com.qleex.masters.dto.DayAvailabilityDto
+import com.qleex.masters.dto.MasterCatalogFilters
+import com.qleex.masters.dto.MasterProfileDto
+import com.qleex.masters.dto.MasterProfileSummaryDto
+import com.qleex.masters.dto.MasterScheduleDto
+import com.qleex.masters.dto.MasterServiceDto
+import com.qleex.masters.dto.MasterStatsDto
+import com.qleex.masters.dto.PortfolioPhotoDto
+import com.qleex.masters.dto.ReorderServicesDto
+import com.qleex.masters.dto.ScheduleExceptionDto
+import com.qleex.masters.dto.ServiceVariantDto
+import com.qleex.masters.dto.SetVacationDto
+import com.qleex.masters.dto.SetVacationResultDto
+import com.qleex.masters.dto.SlugCheckDto
+import com.qleex.masters.dto.UpdatePortfolioPhotoDto
+import com.qleex.masters.dto.UpdateSlugDto
+import com.qleex.masters.dto.UpsertMasterProfileDto
+import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
-import java.time.Clock
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.RevenueByDayDto
@@ -25,11 +45,17 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.web.bind.annotation.*
-import java.time.Instant
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.UUID
 
 @RestController
@@ -78,15 +104,13 @@ class MasterController(
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getMasterProfile(masterId)))
 
     @GetMapping("/api/v1/public/masters/by-slug/{slug}")
-    fun getMasterBySlug(@PathVariable slug: String): ResponseEntity<*> {
-        return when (val result = masterProfileService.getBySlug(slug)) {
-            is MasterProfileService.SlugLookupResult.Found ->
-                ResponseEntity.ok(ApiResponse.success(result.dto))
-            is MasterProfileService.SlugLookupResult.Redirect ->
-                ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
-                    .header("Location", "/api/v1/public/masters/by-slug/${result.newSlug}")
-                    .body(ApiResponse.success(mapOf("slug" to result.newSlug)))
-        }
+    fun getMasterBySlug(@PathVariable slug: String): ResponseEntity<*> = when (val result = masterProfileService.getBySlug(slug)) {
+        is MasterProfileService.SlugLookupResult.Found ->
+            ResponseEntity.ok(ApiResponse.success(result.dto))
+        is MasterProfileService.SlugLookupResult.Redirect ->
+            ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+                .header("Location", "/api/v1/public/masters/by-slug/${result.newSlug}")
+                .body(ApiResponse.success(mapOf("slug" to result.newSlug)))
     }
 
     @GetMapping("/api/v1/public/masters/{masterId}/slots")
@@ -187,7 +211,7 @@ class MasterController(
         val csv = csvExportService.export(user, master.id!!, fromInstant, toInstant, master.timezone)
         return ResponseEntity.ok()
             .header("Content-Type", "text/csv; charset=UTF-8")
-            .header("Content-Disposition", "attachment; filename=\"earnings_${from}_${to}.csv\"")
+            .header("Content-Disposition", "attachment; filename=\"earnings_${from}_$to.csv\"")
             .header("Cache-Control", "no-store, private")
             .body(csv)
     }

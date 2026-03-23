@@ -63,8 +63,8 @@ class PaymentProviderConfig {
         }
 
         // Register T-Bank legacy port (if credentials configured but not active)
-        if (tbankSigner != null && tbankCustomerService != null
-            && activePort !is TBankPaymentProviderPort) {
+        if (tbankSigner != null && tbankCustomerService != null &&
+            activePort !is TBankPaymentProviderPort) {
             ports.putIfAbsent(PaymentProvider.TBANK, TBankPaymentProviderPort(tbankProperties, tbankSigner, tbankCustomerService, apiMetrics))
         }
 

@@ -1,7 +1,7 @@
 package com.qleex.common.outbox
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType

@@ -14,21 +14,19 @@ class EmailDeliveryService(
 ) {
     private val log = LoggerFactory.getLogger(EmailDeliveryService::class.java)
 
-    fun send(to: String, subject: String, htmlBody: String, plainBody: String, eventType: String): DeliveryResult {
-        return try {
-            emailSender.sendEmail(to, subject, htmlBody, plainBody)
-            meterRegistry.counter("notification.email", "eventType", eventType, "status", "sent").increment()
-            DeliveryResult.Sent()
-        } catch (e: SenderException) {
-            val fc = classifyError(e)
-            log.warn("Email delivery failed: to={}, eventType={}, class={}, error={}", to, eventType, fc, e.message)
-            meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
-            DeliveryResult.Failed(fc, e.message ?: "Unknown error")
-        } catch (e: Exception) {
-            log.warn("Email delivery failed (unexpected): to={}, eventType={}, error={}", to, eventType, e.message)
-            meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
-            DeliveryResult.Failed(FailureClass.TRANSIENT, e.message ?: "Unknown error")
-        }
+    fun send(to: String, subject: String, htmlBody: String, plainBody: String, eventType: String): DeliveryResult = try {
+        emailSender.sendEmail(to, subject, htmlBody, plainBody)
+        meterRegistry.counter("notification.email", "eventType", eventType, "status", "sent").increment()
+        DeliveryResult.Sent()
+    } catch (e: SenderException) {
+        val fc = classifyError(e)
+        log.warn("Email delivery failed: to={}, eventType={}, class={}, error={}", to, eventType, fc, e.message)
+        meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+        DeliveryResult.Failed(fc, e.message ?: "Unknown error")
+    } catch (e: Exception) {
+        log.warn("Email delivery failed (unexpected): to={}, eventType={}, error={}", to, eventType, e.message)
+        meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+        DeliveryResult.Failed(FailureClass.TRANSIENT, e.message ?: "Unknown error")
     }
 
     private fun classifyError(e: SenderException): FailureClass = when {

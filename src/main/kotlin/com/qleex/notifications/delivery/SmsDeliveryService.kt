@@ -14,21 +14,19 @@ class SmsDeliveryService(
 ) {
     private val log = LoggerFactory.getLogger(SmsDeliveryService::class.java)
 
-    fun send(to: String, text: String, eventType: String): DeliveryResult {
-        return try {
-            smsSender.sendSms(to, text)
-            meterRegistry.counter("notification.sms", "eventType", eventType, "status", "sent").increment()
-            DeliveryResult.Sent()
-        } catch (e: SenderException) {
-            val fc = classifyError(e)
-            log.warn("SMS delivery failed: to={}, eventType={}, class={}, error={}", to, eventType, fc, e.message)
-            meterRegistry.counter("notification.sms", "eventType", eventType, "status", "failed").increment()
-            DeliveryResult.Failed(fc, e.message ?: "Unknown error")
-        } catch (e: Exception) {
-            log.warn("SMS delivery failed (unexpected): to={}, eventType={}, error={}", to, eventType, e.message)
-            meterRegistry.counter("notification.sms", "eventType", eventType, "status", "failed").increment()
-            DeliveryResult.Failed(FailureClass.TRANSIENT, e.message ?: "Unknown error")
-        }
+    fun send(to: String, text: String, eventType: String): DeliveryResult = try {
+        smsSender.sendSms(to, text)
+        meterRegistry.counter("notification.sms", "eventType", eventType, "status", "sent").increment()
+        DeliveryResult.Sent()
+    } catch (e: SenderException) {
+        val fc = classifyError(e)
+        log.warn("SMS delivery failed: to={}, eventType={}, class={}, error={}", to, eventType, fc, e.message)
+        meterRegistry.counter("notification.sms", "eventType", eventType, "status", "failed").increment()
+        DeliveryResult.Failed(fc, e.message ?: "Unknown error")
+    } catch (e: Exception) {
+        log.warn("SMS delivery failed (unexpected): to={}, eventType={}, error={}", to, eventType, e.message)
+        meterRegistry.counter("notification.sms", "eventType", eventType, "status", "failed").increment()
+        DeliveryResult.Failed(FailureClass.TRANSIENT, e.message ?: "Unknown error")
     }
 
     private fun classifyError(e: SenderException): FailureClass = when {

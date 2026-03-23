@@ -1,7 +1,12 @@
 package com.qleex.bookings.policy
 
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.enums.BookingStatus.*
+import com.qleex.bookings.enums.BookingStatus.CANCELLED
+import com.qleex.bookings.enums.BookingStatus.CLIENT_ARRIVED
+import com.qleex.bookings.enums.BookingStatus.COMPLETED
+import com.qleex.bookings.enums.BookingStatus.CONFIRMED
+import com.qleex.bookings.enums.BookingStatus.NO_SHOW
+import com.qleex.bookings.enums.BookingStatus.PENDING
 
 /**
  * Pure domain rules for booking state transitions.

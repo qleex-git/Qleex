@@ -5,7 +5,6 @@ import com.qleex.masters.DayAvailability
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterScheduleException
 import com.qleex.masters.enums.DayOfWeek
-import com.qleex.masters.resolveDayAvailability
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Clock

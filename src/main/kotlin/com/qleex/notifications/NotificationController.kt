@@ -1,12 +1,22 @@
 package com.qleex.notifications
 
 import com.qleex.common.response.ApiResponse
-import com.qleex.notifications.dto.*
+import com.qleex.notifications.dto.InboxNotificationDto
+import com.qleex.notifications.dto.MarkReadRequestDto
+import com.qleex.notifications.dto.NotificationPreferencesDto
+import com.qleex.notifications.dto.UnreadCountDto
+import com.qleex.notifications.dto.UpdateNotificationPreferencesDto
 import com.qleex.notifications.preferences.NotificationPreferenceService
 import com.qleex.users.entity.User
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.web.bind.annotation.*
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
 
 @RestController
 @RequestMapping("/api/v1/app/notifications")

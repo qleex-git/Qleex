@@ -1,7 +1,5 @@
 package com.qleex.auth
 
-import tools.jackson.core.JacksonException
-import tools.jackson.databind.ObjectMapper
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.bot.TelegramBotProperties
@@ -12,6 +10,8 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration

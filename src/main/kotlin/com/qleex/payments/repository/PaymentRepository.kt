@@ -2,7 +2,6 @@ package com.qleex.payments.repository
 
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentRole
-import com.qleex.payments.enums.PaymentStatus
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock

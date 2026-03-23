@@ -1,6 +1,6 @@
 package com.qleex.auth
 
-import tools.jackson.databind.ObjectMapper
+import com.qleex.audit.AuditService
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
@@ -13,7 +13,6 @@ import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
-import com.qleex.audit.AuditService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
@@ -27,6 +26,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
@@ -149,8 +149,8 @@ class AuthService(
         // (b) requests without deviceId skip this check (client didn't opt into binding).
         // Strict binding applies only when the token was originally bound AND the request also
         // presents a deviceId — prevents token theft when attacker doesn't know the deviceId.
-        if (refreshToken.deviceId != null && dto.deviceId != null
-            && refreshToken.deviceId != dto.deviceId
+        if (refreshToken.deviceId != null && dto.deviceId != null &&
+            refreshToken.deviceId != dto.deviceId
         ) {
             refreshTokenRepository.delete(refreshToken)
             auditService.log(

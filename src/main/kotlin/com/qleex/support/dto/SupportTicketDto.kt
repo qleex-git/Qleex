@@ -1,7 +1,12 @@
 package com.qleex.support.dto
 
 import com.qleex.support.entity.SupportTicket
-import com.qleex.support.enums.*
+import com.qleex.support.enums.TicketCategory
+import com.qleex.support.enums.TicketSeverity
+import com.qleex.support.enums.TicketSource
+import com.qleex.support.enums.TicketStatus
+import com.qleex.support.enums.TicketType
+import com.qleex.support.enums.WaitingFor
 import com.qleex.users.enums.Role
 import java.time.Instant
 import java.util.UUID

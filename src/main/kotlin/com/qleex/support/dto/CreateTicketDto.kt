@@ -1,6 +1,9 @@
 package com.qleex.support.dto
 
-import com.qleex.support.enums.*
+import com.qleex.support.enums.TicketCategory
+import com.qleex.support.enums.TicketSeverity
+import com.qleex.support.enums.TicketSource
+import com.qleex.support.enums.TicketType
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.util.UUID

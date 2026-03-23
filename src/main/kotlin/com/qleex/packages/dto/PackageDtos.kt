@@ -3,7 +3,11 @@ package com.qleex.packages.dto
 import com.qleex.packages.entity.ClientPackage
 import com.qleex.packages.entity.ServicePackage
 import com.qleex.packages.enums.ClientPackageStatus
-import jakarta.validation.constraints.*
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 

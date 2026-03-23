@@ -3,9 +3,7 @@ package com.qleex.analytics.query
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.MetricDefinitions
 import com.qleex.analytics.nativeQueryRows
-import com.qleex.analytics.nativeQueryNullableRows
 import jakarta.persistence.EntityManager
-import java.time.Instant
 import java.time.LocalDate
 
 /**

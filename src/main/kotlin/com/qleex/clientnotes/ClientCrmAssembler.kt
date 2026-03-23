@@ -1,7 +1,8 @@
 package com.qleex.clientnotes
 
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.clientnotes.dto.*
+import com.qleex.clientnotes.dto.MasterClientProjection
+import com.qleex.clientnotes.dto.TagDto
 import com.qleex.clientnotes.enums.ClientRiskLevel
 import com.qleex.clientnotes.enums.ClientSegment
 import org.springframework.data.domain.PageRequest

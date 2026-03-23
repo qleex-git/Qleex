@@ -72,8 +72,8 @@ class PushDeliveryOrchestrator(
                     meterRegistry.counter("push.delivery", "platform", ep.platform.name, "result", "success").increment()
                 }
                 is PushTransportResult.Failed -> {
-                    val permanent = result.failureClass == FailureClass.INVALID_RECIPIENT
-                            || result.failureClass == FailureClass.PERMANENT
+                    val permanent = result.failureClass == FailureClass.INVALID_RECIPIENT ||
+                        result.failureClass == FailureClass.PERMANENT
                     endpointService.markFailure(ep.id!!, permanent)
                     if (result.failureClass == FailureClass.TRANSIENT || result.failureClass == FailureClass.RATE_LIMITED) {
                         allPermanent = false

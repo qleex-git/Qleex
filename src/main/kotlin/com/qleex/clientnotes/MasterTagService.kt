@@ -1,5 +1,6 @@
 package com.qleex.clientnotes
 
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.CreateTagDto
 import com.qleex.clientnotes.dto.TagDto
 import com.qleex.clientnotes.dto.UpdateTagDto
@@ -10,7 +11,6 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
-import com.qleex.bookings.repository.BookingRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID

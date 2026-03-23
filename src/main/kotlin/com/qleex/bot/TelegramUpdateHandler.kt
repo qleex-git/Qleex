@@ -2,8 +2,8 @@ package com.qleex.bot
 
 import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.bot.dto.TelegramUpdate
-import com.qleex.users.enums.AuthProvider
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
@@ -25,6 +25,7 @@ class TelegramUpdateHandler(
         // login_ tokens: UUID.randomUUID().toString().replace("-", "") = 32 lowercase hex chars.
         // Intentionally lowercase-only — generation always produces lowercase.
         private val LOGIN_TOKEN_REGEX = Regex("^[0-9a-f]{32}$")
+
         // link_ tokens: safe charset, reasonable length
         private val LINK_TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,100}$")
     }

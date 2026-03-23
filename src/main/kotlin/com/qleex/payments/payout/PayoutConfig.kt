@@ -23,11 +23,9 @@ class PayoutConfig(
     }
 
     @Bean
-    fun payoutProviderPort(): PayoutProviderPort {
-        return when (properties.provider.uppercase()) {
-            "STUB" -> StubPayoutProvider(properties.stubMode)
-            // "TBANK" → TBankPayoutProvider will be added when credentials are available
-            else -> StubPayoutProvider(properties.stubMode)
-        }
+    fun payoutProviderPort(): PayoutProviderPort = when (properties.provider.uppercase()) {
+        "STUB" -> StubPayoutProvider(properties.stubMode)
+        // "TBANK" → TBankPayoutProvider will be added when credentials are available
+        else -> StubPayoutProvider(properties.stubMode)
     }
 }

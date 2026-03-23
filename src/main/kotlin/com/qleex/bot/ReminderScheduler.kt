@@ -6,7 +6,6 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.clientnotes.ClientNoteRepository
-import com.qleex.clientnotes.dto.LastVisitNoteProjection
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import org.slf4j.LoggerFactory

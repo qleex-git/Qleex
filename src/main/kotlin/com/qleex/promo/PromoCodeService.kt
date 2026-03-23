@@ -9,7 +9,11 @@ import com.qleex.promo.dto.PromoValidationResultDto
 import com.qleex.promo.dto.UserPromoCodeDto
 import com.qleex.promo.entity.PromoCode
 import com.qleex.promo.entity.PromoUsage
-import com.qleex.promo.enums.*
+import com.qleex.promo.enums.DiscountType
+import com.qleex.promo.enums.PromoCodeStatus
+import com.qleex.promo.enums.PromoCodeType
+import com.qleex.promo.enums.PromoUsageStatus
+import com.qleex.promo.enums.PromoValidationFailure
 import com.qleex.promo.repository.PromoCodeRepository
 import com.qleex.promo.repository.PromoUsageRepository
 import org.slf4j.LoggerFactory

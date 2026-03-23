@@ -1,9 +1,9 @@
 package com.qleex.promo.dto
 
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.promo.enums.DiscountType
 import com.qleex.promo.enums.PromoCodeType
 import com.qleex.promo.enums.PromoValidationFailure
-import com.qleex.payments.enums.PaymentMode
 import jakarta.validation.constraints.NotBlank
 import java.time.Instant
 import java.util.UUID

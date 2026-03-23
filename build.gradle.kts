@@ -3,6 +3,7 @@ plugins {
     id("io.spring.dependency-management") version "1.1.7"
     id("org.owasp.dependencycheck") version "12.1.1"
     id("com.github.jk1.dependency-license-report") version "2.9"
+    id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
     kotlin("plugin.jpa") version "2.1.10"
@@ -108,6 +109,31 @@ tasks.named<Test>("test") {
     }
 }
 
+// --- Lint: ktlint ---
+// Detekt 1.23.8 cannot run on JDK 25 + Kotlin 2.1.10 (CoreJrtFileSystem incompatibility).
+// Using ktlint for formatting enforcement. No compiler dependency — works on any JDK.
+// Complexity rules (LongMethod, LargeClass) deferred to B7.1 when detekt supports this stack.
+// ArchUnit (already in place) covers architecture boundary enforcement.
+ktlint {
+    version.set("1.5.0")
+    android.set(false)
+    outputToConsole.set(true)
+    // Any violation = build failure (non-regression)
+    ignoreFailures.set(false)
+    filter {
+        exclude("**/build/**")
+        exclude("**/generated/**")
+    }
+}
+
+// Scope: main sources only. Test formatting is lower priority (MockMvc chains, mock injection).
+// Kotlin scripts (build.gradle.kts) excluded — build scripts are not production code.
+// Test source ktlint can be enabled later after cleanup (B7.1).
+tasks.named("ktlintTestSourceSetCheck") { enabled = false }
+tasks.named("ktlintTestSourceSetFormat") { enabled = false }
+tasks.named("ktlintKotlinScriptCheck") { enabled = false }
+tasks.named("ktlintKotlinScriptFormat") { enabled = false }
+
 dependencyCheck {
     failBuildOnCVSS = 7.0f
     analyzers.assemblyEnabled = false
@@ -116,9 +142,11 @@ dependencyCheck {
 licenseReport {
     configurations = arrayOf("runtimeClasspath")
     allowedLicensesFile = file("$projectDir/config/allowed-licenses.json")
-    renderers = arrayOf(
-        com.github.jk1.license.render.JsonReportRenderer("licenses.json"),
-    )
+    renderers =
+        arrayOf(
+            com.github.jk1.license.render
+                .JsonReportRenderer("licenses.json"),
+        )
     excludeOwnGroup = true
 }
 

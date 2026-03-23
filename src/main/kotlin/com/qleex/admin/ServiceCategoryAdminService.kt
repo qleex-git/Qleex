@@ -1,6 +1,9 @@
 package com.qleex.admin
 
-import com.qleex.admin.dto.*
+import com.qleex.admin.dto.BulkCategoryResultDto
+import com.qleex.admin.dto.SetCategoryResultDto
+import com.qleex.admin.dto.UncategorizedReportDto
+import com.qleex.admin.dto.UncategorizedServiceDto
 import com.qleex.audit.AdminAuditService
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.MasterServiceDto

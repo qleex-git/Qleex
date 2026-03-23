@@ -16,7 +16,5 @@ class RefreshTokenReuseService(
         redisTemplate.opsForValue().set("$prefix$tokenHash", userId.toString(), ttl)
     }
 
-    fun checkReuse(tokenHash: String): UUID? {
-        return redisTemplate.opsForValue().get("$prefix$tokenHash")?.let { UUID.fromString(it) }
-    }
+    fun checkReuse(tokenHash: String): UUID? = redisTemplate.opsForValue().get("$prefix$tokenHash")?.let { UUID.fromString(it) }
 }

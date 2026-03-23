@@ -3,7 +3,9 @@ package com.qleex.analytics.query
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.MetricDefinitions
 import com.qleex.analytics.catalog.EventQualityMetrics
-import com.qleex.analytics.dto.*
+import com.qleex.analytics.dto.AnalyticsResponseMeta
+import com.qleex.analytics.dto.SearchAnalyticsDto
+import com.qleex.analytics.dto.SearchQueryItem
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 

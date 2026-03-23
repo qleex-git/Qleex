@@ -1,11 +1,5 @@
 package com.qleex.auth.oauth
 
-import com.qleex.audit.AuditService
-import com.qleex.auth.AccountContext
-import com.qleex.auth.AuthService
-import com.qleex.auth.dto.OAuthLoginDto
-import com.qleex.auth.dto.TokenResponseDto
-import com.qleex.users.enums.AuthProvider
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier
@@ -14,6 +8,12 @@ import com.nimbusds.jose.proc.SecurityContext
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier
 import com.nimbusds.jwt.proc.DefaultJWTProcessor
+import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
+import com.qleex.auth.AuthService
+import com.qleex.auth.dto.OAuthLoginDto
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.users.enums.AuthProvider
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional

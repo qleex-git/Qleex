@@ -24,13 +24,9 @@ class BookingChatPolicy {
         )
     }
 
-    fun isParticipant(user: User, booking: Booking): Boolean {
-        return booking.client.id == user.id || booking.master.user.id == user.id
-    }
+    fun isParticipant(user: User, booking: Booking): Boolean = booking.client.id == user.id || booking.master.user.id == user.id
 
-    fun canRead(user: User, booking: Booking): Boolean {
-        return isParticipant(user, booking)
-    }
+    fun canRead(user: User, booking: Booking): Boolean = isParticipant(user, booking)
 
     fun canWrite(user: User, booking: Booking, now: Instant): Boolean {
         if (!isParticipant(user, booking)) return false
@@ -62,7 +58,5 @@ class BookingChatPolicy {
         return true
     }
 
-    fun senderRole(user: User, booking: Booking): String {
-        return if (booking.client.id == user.id) "CLIENT" else "MASTER"
-    }
+    fun senderRole(user: User, booking: Booking): String = if (booking.client.id == user.id) "CLIENT" else "MASTER"
 }

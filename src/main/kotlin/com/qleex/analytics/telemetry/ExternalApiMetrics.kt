@@ -66,10 +66,10 @@ class ExternalApiMetrics(private val meterRegistry: MeterRegistry) {
 
     private fun isTimeout(e: Exception): Boolean {
         val cause = e.cause ?: e
-        return cause is java.net.SocketTimeoutException
-            || cause is java.net.http.HttpTimeoutException
-            || cause is java.net.http.HttpConnectTimeoutException
-            || (cause is org.springframework.web.client.ResourceAccessException
-                && cause.cause is java.net.SocketTimeoutException)
+        return cause is java.net.SocketTimeoutException ||
+            cause is java.net.http.HttpTimeoutException ||
+            cause is java.net.http.HttpConnectTimeoutException ||
+            (cause is org.springframework.web.client.ResourceAccessException &&
+                cause.cause is java.net.SocketTimeoutException)
     }
 }

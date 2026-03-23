@@ -143,7 +143,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         GROUP BY b.client.id, b.client.name
         ORDER BY MAX(b.startsAt) DESC
     """,
-    countQuery = """
+        countQuery = """
         SELECT COUNT(DISTINCT b.client.id)
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
@@ -167,7 +167,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         GROUP BY b.client.id, b.client.name
         ORDER BY MAX(b.startsAt) DESC
     """,
-    countQuery = """
+        countQuery = """
         SELECT COUNT(DISTINCT b.client.id)
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
@@ -193,7 +193,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         GROUP BY b.client.id, b.client.name
         ORDER BY MAX(b.startsAt) DESC
     """,
-    countQuery = """
+        countQuery = """
         SELECT COUNT(DISTINCT b.client.id)
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'

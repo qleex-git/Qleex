@@ -1,20 +1,25 @@
 package com.qleex.payments
 
 import com.qleex.audit.AuditService
-import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.NotFoundException
 import com.qleex.payments.dto.BindCardResponseDto
 import com.qleex.payments.dto.BindingStatusDto
 import com.qleex.payments.dto.SavedPaymentMethodDto
 import com.qleex.payments.entity.CardBindingIntent
 import com.qleex.payments.entity.SavedPaymentMethod
-import com.qleex.payments.enums.*
+import com.qleex.payments.enums.BindingSource
+import com.qleex.payments.enums.ConsentSource
+import com.qleex.payments.enums.PaymentMethodDeactivationReason
+import com.qleex.payments.enums.PaymentMethodType
+import com.qleex.payments.enums.PaymentProvider
+import com.qleex.payments.enums.SavedPaymentMethodStatus
+import com.qleex.payments.enums.UsageType
 import com.qleex.payments.provider.BindCardRequest
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentMethodDetails
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.SavedPaymentMethodRepository
-import com.qleex.common.config.AppUrlProperties
 import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -320,7 +325,9 @@ class SavedPaymentMethodService(
 
         val savedMethodId = if (intent.status == "COMPLETED" && intent.externalPaymentId != null) {
             savedPaymentMethodRepository.findByProviderPaymentMethodId(intent.externalPaymentId!!)?.id
-        } else null
+        } else {
+            null
+        }
 
         return BindingStatusDto(
             intentId = intent.id!!,

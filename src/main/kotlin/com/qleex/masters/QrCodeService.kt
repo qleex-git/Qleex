@@ -1,11 +1,11 @@
 package com.qleex.masters
 
-import com.qleex.masters.entity.MasterProfile
-import com.qleex.notifications.content.DeepLinkBuilder
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.client.j2se.MatrixToImageWriter
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.notifications.content.DeepLinkBuilder
 import org.springframework.stereotype.Service
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO

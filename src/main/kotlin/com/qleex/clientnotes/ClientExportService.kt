@@ -46,7 +46,9 @@ class ClientExportService(
         val clientIds = clients.map { it.clientId }
         val identitiesByUser = if (clientIds.isNotEmpty()) {
             userAuthIdentityRepository.findAllByUserIdIn(clientIds).groupBy { it.user.id!! }
-        } else emptyMap()
+        } else {
+            emptyMap()
+        }
 
         // Build CSV
         val sb = StringBuilder()
