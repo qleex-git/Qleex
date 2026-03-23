@@ -5,7 +5,7 @@ plugins {
     id("com.github.jk1.dependency-license-report") version "2.9"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     kotlin("jvm") version "2.1.10"
-    kotlin("plugin.spring") version "2.1.10"
+    kotlin("plugin.spring") version "2.3.20"
     kotlin("plugin.jpa") version "2.1.10"
 }
 
