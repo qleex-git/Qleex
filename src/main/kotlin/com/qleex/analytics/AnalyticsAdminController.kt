@@ -30,6 +30,7 @@ class AnalyticsAdminController(
     private val clientInsightsQueries: ClientInsightsQueries,
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
     private val healthQueries: HealthQueries,
+    private val supportAnalyticsQueries: SupportAnalyticsQueries,
     private val alertingService: AlertingService,
     private val eventQualityMetrics: EventQualityMetrics,
     private val guardrails: QueryGuardrailProperties,
@@ -179,6 +180,18 @@ class AnalyticsAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun health(): ResponseEntity<ApiResponse<OperationalHealthDto>> =
         ResponseEntity.ok(ApiResponse.success(healthQueries.getOperationalHealth()))
+
+    // --- Support analytics ---
+
+    @GetMapping("/support")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun supportAnalytics(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SupportAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(supportAnalyticsQueries.getSupportAnalytics(p)))
+    }
 
     // --- Event quality ---
 

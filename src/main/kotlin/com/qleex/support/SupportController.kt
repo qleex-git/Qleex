@@ -99,6 +99,14 @@ class SupportController(
         ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(supportTicketService.addReply(user, id, dto)))
 
+    @PostMapping("/tickets/{id}/assign")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_TICKET_STATUS')")
+    fun assignTicket(
+        @PathVariable id: UUID,
+        @RequestBody body: AssignTicketDto,
+    ): ResponseEntity<ApiResponse<SupportTicketDto>> =
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.assignTicket(id, body.assigneeId)))
+
     @PatchMapping("/tickets/{id}/status")
     @PreAuthorize("hasAuthority('PERM_CHANGE_TICKET_STATUS')")
     fun changeTicketStatus(

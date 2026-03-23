@@ -19,6 +19,7 @@ import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.support.repository.TicketReplyRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -37,6 +38,7 @@ class SupportTicketServiceTest {
     @Mock lateinit var ticketRepository: SupportTicketRepository
     @Mock lateinit var replyRepository: TicketReplyRepository
     @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var auditService: AuditService
 
@@ -105,7 +107,7 @@ class SupportTicketServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SupportTicketService(ticketRepository, replyRepository, bookingRepository, outboxService, auditService)
+        service = SupportTicketService(ticketRepository, replyRepository, bookingRepository, userRepository, outboxService, auditService)
     }
 
     // --- createTicket ---
@@ -503,6 +505,71 @@ class SupportTicketServiceTest {
         assertNotNull(ticket.lastReplyAt)
     }
 
+    // --- firstReplyAt ---
+
+    @Test
+    fun `firstReplyAt set on first staff non-internal reply`() {
+        val ticket = sampleTicket(status = TicketStatus.OPEN)
+        assertNull(ticket.firstReplyAt)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(replyRepository.save(any<TicketReply>())).thenAnswer { inv ->
+            (inv.arguments[0] as TicketReply).also { setId(it, replyId) }
+        }
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        val result = service.addReply(supportUser, ticketId, CreateReplyDto(message = "We are looking into it"))
+
+        assertNotNull(ticket.firstReplyAt)
+        assertEquals(ticket.firstReplyAt, result.createdAt)
+    }
+
+    @Test
+    fun `firstReplyAt immutable on second staff reply`() {
+        val originalTime = Instant.parse("2025-01-01T00:00:00Z")
+        val ticket = sampleTicket(status = TicketStatus.IN_PROGRESS)
+        ticket.firstReplyAt = originalTime
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(replyRepository.save(any<TicketReply>())).thenAnswer { inv ->
+            (inv.arguments[0] as TicketReply).also { setId(it, replyId) }
+        }
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.addReply(supportUser, ticketId, CreateReplyDto(message = "Follow-up"))
+
+        assertEquals(originalTime, ticket.firstReplyAt)
+    }
+
+    @Test
+    fun `firstReplyAt not set on internal reply`() {
+        val ticket = sampleTicket(status = TicketStatus.OPEN)
+        assertNull(ticket.firstReplyAt)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(replyRepository.save(any<TicketReply>())).thenAnswer { inv ->
+            (inv.arguments[0] as TicketReply).also { setId(it, replyId) }
+        }
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.addReply(supportUser, ticketId, CreateReplyDto(message = "Internal note", isInternal = true))
+
+        assertNull(ticket.firstReplyAt)
+    }
+
+    @Test
+    fun `firstReplyAt not set when author replies to own ticket`() {
+        val supportAuthor = testUser(id = supportUserId, role = Role.SUPPORT, name = "Support Author")
+        val ticket = sampleTicket(author = supportAuthor, status = TicketStatus.OPEN)
+        assertNull(ticket.firstReplyAt)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(replyRepository.save(any<TicketReply>())).thenAnswer { inv ->
+            (inv.arguments[0] as TicketReply).also { setId(it, replyId) }
+        }
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.addReply(supportAuthor, ticketId, CreateReplyDto(message = "Self-reply"))
+
+        assertNull(ticket.firstReplyAt)
+    }
+
     @Test
     fun `addReply rate limit blocks after 20 replies`() {
         val ticket = sampleTicket()
@@ -546,6 +613,86 @@ class SupportTicketServiceTest {
         service.changeStatus(supportUser, ticketId, TicketStatus.RESOLVED)
 
         verify(outboxService).publish(argThat { this is DomainEvent.TicketResolved })
+    }
+
+    // --- resolvedAt ---
+
+    @Test
+    fun `resolvedAt set on status change to RESOLVED`() {
+        val ticket = sampleTicket(status = TicketStatus.IN_PROGRESS)
+        assertNull(ticket.resolvedAt)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.changeStatus(supportUser, ticketId, TicketStatus.RESOLVED)
+
+        assertNotNull(ticket.resolvedAt)
+    }
+
+    @Test
+    fun `resolvedAt set on status change to CLOSED`() {
+        val ticket = sampleTicket(status = TicketStatus.RESOLVED)
+        assertNull(ticket.resolvedAt)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.changeStatus(supportUser, ticketId, TicketStatus.CLOSED)
+
+        assertNotNull(ticket.resolvedAt)
+    }
+
+    @Test
+    fun `resolvedAt cleared on reopen via user reply`() {
+        val ticket = sampleTicket(status = TicketStatus.RESOLVED)
+        ticket.resolvedAt = Instant.now()
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(replyRepository.save(any<TicketReply>())).thenAnswer { inv ->
+            (inv.arguments[0] as TicketReply).also { setId(it, replyId) }
+        }
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.addReply(clientUser, ticketId, CreateReplyDto(message = "Still broken"))
+
+        assertEquals(TicketStatus.OPEN, ticket.status)
+        assertNull(ticket.resolvedAt)
+    }
+
+    @Test
+    fun `resolvedAt cleared on reopen via staff changeStatus to OPEN`() {
+        val ticket = sampleTicket(status = TicketStatus.RESOLVED)
+        ticket.resolvedAt = Instant.now()
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        service.changeStatus(supportUser, ticketId, TicketStatus.OPEN)
+
+        assertNull(ticket.resolvedAt)
+    }
+
+    // --- assignTicket ---
+
+    @Test
+    fun `assignTicket sets assignee for staff user`() {
+        val ticket = sampleTicket()
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(userRepository.findById(supportUserId)).thenReturn(Optional.of(supportUser))
+        whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
+
+        val result = service.assignTicket(ticketId, supportUserId)
+
+        assertEquals(supportUserId, ticket.assignedTo?.id)
+        assertNotNull(result)
+    }
+
+    @Test
+    fun `assignTicket rejects non-staff assignee`() {
+        val ticket = sampleTicket()
+        whenever(ticketRepository.findById(ticketId)).thenReturn(Optional.of(ticket))
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(clientUser))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            service.assignTicket(ticketId, clientId)
+        }
     }
 
     // --- listAllTickets ---

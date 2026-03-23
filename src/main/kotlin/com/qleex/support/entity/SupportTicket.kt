@@ -57,6 +57,16 @@ class SupportTicket(
     @Column(name = "has_unread_staff_reply", nullable = false)
     var hasUnreadStaffReply: Boolean = false,
 
+    @Column(name = "first_reply_at")
+    var firstReplyAt: Instant? = null,
+
+    @Column(name = "resolved_at")
+    var resolvedAt: Instant? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_to")
+    var assignedTo: User? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

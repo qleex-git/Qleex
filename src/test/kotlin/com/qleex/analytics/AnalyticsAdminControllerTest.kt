@@ -47,6 +47,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var clientInsightsQueries: com.qleex.analytics.query.ClientInsightsQueries
     @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
     @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
+    @MockitoBean lateinit var supportAnalyticsQueries: com.qleex.analytics.query.SupportAnalyticsQueries
     @MockitoBean lateinit var alertingService: AlertingService
     @MockitoBean lateinit var eventQualityMetrics: com.qleex.analytics.catalog.EventQualityMetrics
     @MockitoBean lateinit var jwtService: JwtService
@@ -235,5 +236,34 @@ class AnalyticsAdminControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.totalEvents").value(1000))
             .andExpect(jsonPath("$.data.searchReadiness.ready").value(false))
+    }
+
+    @Test
+    fun `GET support returns support analytics`() {
+        val dto = com.qleex.analytics.dto.SupportAnalyticsDto(
+            meta = TEST_META,
+            totalTickets = 50,
+            openTickets = 10,
+            avgFirstReplyMinutes = 120.0,
+            medianFirstReplyMinutes = 90.0,
+            p95FirstReplyMinutes = 300.0,
+            avgResolutionMinutes = 1440.0,
+            medianResolutionMinutes = 720.0,
+            byStatus = mapOf("OPEN" to 10L, "RESOLVED" to 30L),
+            byType = mapOf("GENERAL" to 40L, "COMPLAINT" to 10L),
+            byCategory = mapOf("TECHNICAL" to 20L, "PAYMENT" to 15L),
+            bySeverity = mapOf("STANDARD" to 45L, "URGENT" to 5L),
+            timeline = emptyList(),
+            backlog = com.qleex.analytics.dto.SupportBacklogDto(5, 3, 1, 1, 4),
+            agentWorkload = emptyList(),
+            isBackfilledDataIncluded = false,
+        )
+        whenever(supportAnalyticsQueries.getSupportAnalytics(any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/support")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.totalTickets").value(50))
+            .andExpect(jsonPath("$.data.openTickets").value(10))
+            .andExpect(jsonPath("$.data.avgFirstReplyMinutes").value(120.0))
     }
 }

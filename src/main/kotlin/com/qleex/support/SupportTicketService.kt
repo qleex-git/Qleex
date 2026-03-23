@@ -34,6 +34,7 @@ class SupportTicketService(
     private val ticketRepository: SupportTicketRepository,
     private val replyRepository: TicketReplyRepository,
     private val bookingRepository: BookingRepository,
+    private val userRepository: com.qleex.users.repository.UserRepository,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
 ) {
@@ -153,11 +154,17 @@ class SupportTicketService(
             ticket.lastReplyByRole = user.role
         }
 
+        // Set firstReplyAt on first non-internal staff reply (immutable once set)
+        if (isStaff && !isInternal && ticket.firstReplyAt == null && user.id != ticket.author.id) {
+            ticket.firstReplyAt = reply.createdAt
+        }
+
         // Auto-transitions
         if (isStaff && !isInternal && ticket.status == TicketStatus.OPEN) {
             ticket.status = TicketStatus.IN_PROGRESS
         } else if (!isStaff && ticket.status == TicketStatus.RESOLVED) {
             ticket.status = TicketStatus.OPEN
+            ticket.resolvedAt = null
             publishTicketEvent(DomainEvent.TicketReopened(ticket.id!!, buildEventData(ticket)))
         }
 
@@ -190,6 +197,14 @@ class SupportTicketService(
         val oldStatus = ticket.status
         ticket.status = newStatus
         ticket.updatedAt = Instant.now()
+
+        // Lifecycle timestamps
+        when (newStatus) {
+            TicketStatus.RESOLVED, TicketStatus.CLOSED -> ticket.resolvedAt = Instant.now()
+            TicketStatus.OPEN -> if (oldStatus == TicketStatus.RESOLVED) ticket.resolvedAt = null
+            else -> {}
+        }
+
         ticketRepository.save(ticket)
 
         auditService.log(
@@ -201,6 +216,21 @@ class SupportTicketService(
             publishTicketEvent(DomainEvent.TicketResolved(ticket.id!!, buildEventData(ticket)))
         }
 
+        return SupportTicketDto.from(ticket)
+    }
+
+    fun assignTicket(ticketId: UUID, assigneeId: UUID?): SupportTicketDto {
+        val ticket = findTicketOrThrow(ticketId)
+        ticket.assignedTo = if (assigneeId != null) {
+            val user = userRepository.findById(assigneeId)
+                .orElseThrow { NotFoundException("User not found: $assigneeId") }
+            require(user.role in listOf(Role.SUPPORT, Role.ADMIN, Role.SUPER_ADMIN)) {
+                "Assignee must be staff"
+            }
+            user
+        } else null
+        ticket.updatedAt = Instant.now()
+        ticketRepository.save(ticket)
         return SupportTicketDto.from(ticket)
     }
 
