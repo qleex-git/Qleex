@@ -6,7 +6,7 @@ data class OverviewDto(
     val activeUsersToday: Long,
     val totalBookings: Long,
     val bookingsInPeriod: Long,
-    val completionRate: Double,
+    val completionRate: Double?,
     val activeMasters: Long,
     val avgConfirmMinutes: Double?,
     val deltaUsers: Double?,

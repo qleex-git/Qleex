@@ -1,11 +1,13 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.dto.MasterAnalyticsDto
 import com.qleex.analytics.dto.MasterRankingDto
 import com.qleex.analytics.nativeQueryNullableRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
+import java.util.UUID
 
 @Component
 class MasterQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
@@ -27,9 +29,11 @@ class MasterQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
         val topRaw = em.nativeQueryNullableRows(
             """
-            SELECT mp.display_name, mp.city,
+            SELECT mp.id, mp.display_name, mp.city,
                    COUNT(b.id) AS total,
                    COUNT(b.id) FILTER (WHERE b.status = 'COMPLETED') AS completed,
+                   COUNT(b.id) FILTER (WHERE b.status = 'CANCELLED' AND b.cancelled_by = 'MASTER') AS cancelled_master,
+                   COUNT(b.id) FILTER (WHERE b.status = 'NO_SHOW') AS no_show,
                    AVG(EXTRACT(EPOCH FROM (b.updated_at - b.created_at)) / 60)
                        FILTER (WHERE b.status IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')) AS avg_resp
             FROM master_profiles mp
@@ -44,15 +48,19 @@ class MasterQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         )
 
         val topMasters = topRaw.map { row ->
-            val totalB = (row[2] as Number).toLong()
-            val completedB = (row[3] as Number).toLong()
+            val masterId = row[0] as UUID
+            val completedB = (row[4] as Number).toLong()
+            val cancelledMaster = (row[5] as Number).toLong()
+            val noShowB = (row[6] as Number).toLong()
+            val denominator = completedB + cancelledMaster + noShowB
             MasterRankingDto(
-                displayName = row[0] as String,
-                city = row[1] as String,
-                totalBookings = totalB,
+                masterId = masterId,
+                displayName = row[1] as String,
+                city = row[2] as String,
+                totalBookings = (row[3] as Number).toLong(),
                 completedBookings = completedB,
-                completionRate = if (totalB > 0) completedB.toDouble() / totalB * 100 else 0.0,
-                avgResponseMinutes = (row[4] as? Number)?.toDouble(),
+                completionRate = safePercent(completedB, denominator, BookingOutcomeAggregator.BookingOutcome.COMPLETION_RATE_MIN_SAMPLE),
+                avgResponseMinutes = (row[7] as? Number)?.toDouble(),
             )
         }
 

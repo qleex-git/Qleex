@@ -8,8 +8,19 @@ import org.springframework.stereotype.Component
 
 /**
  * Finance-safe money aggregation queries.
- * GMV = captured_amount_kopecks WHERE captured_at in period (not created_at, not amount_kopecks).
- * Refunds attributed to period of refund (updated_at), not capture.
+ *
+ * CONTRACT:
+ * - GMV = SUM(captured_amount_kopecks) WHERE status='CAPTURED', period by captured_at.
+ *   NOT created_at (intent time), NOT amount_kopecks (intended amount, may differ from captured).
+ * - REFUNDS = SUM(amount_kopecks) WHERE status='REFUNDED', period by updated_at.
+ *   Refund attributed to period of refund, NOT capture period. Cross-period refunds are valid.
+ * - PLATFORM_FEES = SUM(platform_fee_kopecks) WHERE status='CAPTURED', period by captured_at.
+ * - NET_CAPTURED = GMV - REFUNDS (same period). May be negative if refunds exceed captures.
+ * - NET_REVENUE = PLATFORM_FEES - REFUNDS.
+ * - AVG_TRANSACTION = GMV / COUNT(CAPTURED) in period. Zero if no transactions.
+ * - PAYOUTS = SUM(master_payout_kopecks) WHERE status='CAPTURED', period by captured_at.
+ *
+ * All money in kopecks (Int). Display layer converts ÷100 to rubles.
  */
 @Component
 class MoneyAggregation(em: EntityManager) : AnalyticsQuerySupport(em) {

@@ -73,6 +73,30 @@ class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             period,
         ).map { TimelinePoint(date = it.first, value = it.second) }
 
+        // Churn: active in comparison period, inactive in current
+        val churnedClients: Long? = run {
+            val compFrom = period.comparisonFromInstant
+            val compTo = period.fromInstant
+            queryLong(
+                """
+                SELECT COUNT(DISTINCT prev.client_id) FROM (
+                    SELECT DISTINCT client_id FROM bookings WHERE created_at >= ?1 AND created_at < ?2
+                ) prev
+                LEFT JOIN (
+                    SELECT DISTINCT client_id FROM bookings WHERE created_at >= ?3 AND created_at < ?4
+                ) curr ON prev.client_id = curr.client_id
+                WHERE curr.client_id IS NULL
+                """.trimIndent(),
+                compFrom, compTo, period.fromInstant, period.toInstant,
+            )
+        }
+
+        val activeInPrev = queryLong(
+            "SELECT COUNT(DISTINCT client_id) FROM bookings WHERE created_at >= ?1 AND created_at < ?2",
+            period.comparisonFromInstant, period.fromInstant,
+        )
+        val churnRate = safePercent(churnedClients ?: 0L, activeInPrev)
+
         // Client source breakdown (auth provider)
         val sourceRaw = em.nativeQueryRows(
             """
@@ -93,6 +117,8 @@ class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             bookingClients = bookingClients,
             repeatClientRate = repeatRate,
             avgBookingsPerClient = avgBookingsPerClient,
+            churnedClients = churnedClients,
+            churnRate = churnRate,
             registrationTimeline = timeline,
             clientsBySource = clientsBySource,
         )

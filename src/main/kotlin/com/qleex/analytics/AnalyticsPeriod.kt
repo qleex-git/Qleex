@@ -15,6 +15,7 @@ data class AnalyticsPeriod(
 ) {
     init {
         require(!to.isBefore(from)) { "to ($to) must not be before from ($from)" }
+        require(!to.isAfter(LocalDate.now(ZoneOffset.UTC).plusDays(1))) { "to ($to) must not be in the future" }
     }
 
     val fromInstant: Instant = from.atStartOfDay().toInstant(ZoneOffset.UTC)

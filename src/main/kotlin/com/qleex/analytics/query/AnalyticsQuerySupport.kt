@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.MetricDefinitions
 import com.qleex.analytics.nativeQueryRows
 import com.qleex.analytics.nativeQueryNullableRows
 import jakarta.persistence.EntityManager
@@ -97,4 +98,27 @@ open class AnalyticsQuerySupport(
         @Suppress("UNCHECKED_CAST")
         return q.resultList as List<Array<Any?>>
     }
+
+    /**
+     * Top-N query with enforced stable tie-breaking.
+     * Appends ORDER BY [orderByMetric] DESC, [tiebreakerId] ASC, LIMIT n.
+     */
+    protected fun topNStable(
+        selectAndFrom: String,
+        orderByMetric: String,
+        tiebreakerId: String,
+        n: Int = MetricDefinitions.DEFAULT_TOP_N,
+        vararg params: Any,
+    ): List<Array<Any?>> {
+        val sql = "$selectAndFrom ORDER BY $orderByMetric DESC, $tiebreakerId ASC"
+        return topN(sql, n, *params)
+    }
+
+    /** Safe percentage: null if denominator < minSample. */
+    protected fun safePercent(numerator: Long, denominator: Long, minSample: Long = 1): Double? =
+        if (denominator < minSample) null else numerator.toDouble() / denominator * 100
+
+    /** Safe average: null if count = 0. */
+    protected fun safeAvg(sum: Long, count: Long): Double? =
+        if (count == 0L) null else sum.toDouble() / count
 }

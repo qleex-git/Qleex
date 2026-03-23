@@ -9,9 +9,9 @@ data class BookingAnalyticsDto(
     val avgConfirmTimeMinutes: Double?,
     val peakHours: List<HourCount>,
     val peakDays: List<DayCount>,
-    val completionRate: Double,
-    val cancellationRate: Double,
-    val noShowRate: Double,
+    val completionRate: Double?,
+    val cancellationRate: Double?,
+    val noShowRate: Double?,
 )
 
 data class BookingTimelinePoint(

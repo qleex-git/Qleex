@@ -7,6 +7,8 @@ data class ClientInsightsDto(
     val bookingClients: Long,
     val repeatClientRate: Double,
     val avgBookingsPerClient: Double,
+    val churnedClients: Long?,
+    val churnRate: Double?,
     val registrationTimeline: List<TimelinePoint>,
     val clientsBySource: Map<String, Long>,
 )

@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.dto.*
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
@@ -8,14 +9,14 @@ import org.springframework.stereotype.Component
 import java.time.LocalDate
 
 @Component
-class BookingQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
+class BookingQueries(
+    em: EntityManager,
+    private val outcomeAggregator: BookingOutcomeAggregator,
+) : AnalyticsQuerySupport(em) {
 
     fun getBookingAnalytics(period: AnalyticsPeriod): BookingAnalyticsDto {
+        val outcome = outcomeAggregator.aggregate(period)
         val breakdown = statusBreakdown("bookings", period)
-        val total = breakdown.values.sum().coerceAtLeast(1)
-        val completed = breakdown.getOrDefault("COMPLETED", 0L)
-        val cancelled = breakdown.getOrDefault("CANCELLED", 0L)
-        val noShow = breakdown.getOrDefault("NO_SHOW", 0L)
 
         val timelineRaw = em.nativeQueryRows(
             """
@@ -93,9 +94,9 @@ class BookingQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             avgConfirmTimeMinutes = avgConfirm,
             peakHours = peakHours,
             peakDays = peakDays,
-            completionRate = completed.toDouble() / total * 100,
-            cancellationRate = cancelled.toDouble() / total * 100,
-            noShowRate = noShow.toDouble() / total * 100,
+            completionRate = outcome.completionRate,
+            cancellationRate = outcome.cancellationRate,
+            noShowRate = outcome.noShowRate,
         )
     }
 }

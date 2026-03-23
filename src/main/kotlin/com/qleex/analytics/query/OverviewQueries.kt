@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.deltaPercent
 import com.qleex.analytics.deltaAbsolute
 import com.qleex.analytics.dto.OverviewDto
@@ -16,6 +17,7 @@ class OverviewQueries(
     em: EntityManager,
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val funnelQueries: FunnelQueries,
+    private val outcomeAggregator: BookingOutcomeAggregator,
 ) : AnalyticsQuerySupport(em) {
 
     fun getOverview(period: AnalyticsPeriod): OverviewDto {
@@ -31,10 +33,10 @@ class OverviewQueries(
         val bookingsInPeriod = countInPeriod("bookings", period)
         val prevBookings = countInComparison("bookings", period)
 
-        val completedInPeriod = countInPeriod("bookings", period, "status = 'COMPLETED'")
-        val completionRate = if (bookingsInPeriod > 0) completedInPeriod.toDouble() / bookingsInPeriod * 100 else 0.0
-        val prevCompleted = countInComparison("bookings", period, "status = 'COMPLETED'")
-        val prevCompletionRate = if (prevBookings > 0) prevCompleted.toDouble() / prevBookings * 100 else 0.0
+        val outcome = outcomeAggregator.aggregate(period)
+        val completionRate = outcome.completionRate
+        val prevOutcome = outcomeAggregator.aggregate(AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)))
+        val prevCompletionRate = prevOutcome.completionRate
 
         val activeMasters = queryLong("SELECT COUNT(*) FROM master_profiles WHERE is_active = true")
         val prevActiveMasters = queryLong(
@@ -65,7 +67,8 @@ class OverviewQueries(
             avgConfirmMinutes = avgConfirm,
             deltaUsers = deltaPercent(newUsers, prevNewUsers),
             deltaBookings = deltaPercent(bookingsInPeriod, prevBookings),
-            deltaCompletionRate = deltaAbsolute(completionRate, prevCompletionRate),
+            deltaCompletionRate = if (completionRate != null && prevCompletionRate != null)
+                deltaAbsolute(completionRate, prevCompletionRate) else null,
             deltaMasters = deltaPercent(activeMasters, prevActiveMasters),
             funnelSummary = funnel,
         )

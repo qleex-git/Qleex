@@ -35,15 +35,28 @@ object MetricDefinitions {
     // Not period-scoped — a client who completed once in 2024 and once in 2025 is repeat
     const val REPEAT_CLIENT_MIN_BOOKINGS = 2
 
-    // Churn = active in previous period, inactive in current (equal-length periods required)
+    // CHURN: clients active in previous equal-length period, inactive in current.
+    //   Active = ≥1 booking with created_at in period (any status, including cancelled).
+    //   Cancelled-only activity still counts as "active" (client engaged with platform).
+    //   Comparison period must be equal length. Churn is null/undefined when no comparison.
+    //   Same client with bookings in BOTH periods → NOT churned.
+    //   Churn rate = churned / activeInPrevious × 100. Null if activeInPrevious = 0.
 
     // --- Onboarding Funnel ---
     // Cohort-based: only masters registered in period, monotonically decreasing stages
     // Stages: registered → profile_created → first_service → first_booking_received → first_completed
 
     // --- Notification Analytics ---
-    // Source: notification_deliveries table (V52), NOT Micrometer counters
+    // Source: notification_deliveries table (V52), NOT Micrometer counters.
     // Channel: EMAIL, SMS, PUSH, CHAT
+    //   One row = one logical delivery (unique on outbox_event_id + channel + user_id).
+    //   SENT: final outcome delivered. Period by sent_at.
+    //   FAILED: final outcome failed. Period by failed_at.
+    //   PENDING: awaiting delivery (no period filter — real-time count).
+    //   Retries: notification_deliveries tracks final outcome only. Retry count via attempts column.
+    //   Fan-out: one event → multiple channels → multiple rows (each counted independently).
+    //   Delivery rate = SENT / (SENT + FAILED) × 100. Excludes PENDING and SKIPPED.
+    //   Telegram/Push: NOT in notification_deliveries — Micrometer only, not historical.
 
     // --- Top-N Queries ---
     // Stable tie-breaking: ORDER BY metric DESC, id ASC

@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.deltaPercent
 import com.qleex.analytics.dto.*
 import com.qleex.analytics.nativeQueryRows
@@ -15,6 +16,7 @@ import java.util.UUID
 class PerMasterQueries(
     em: EntityManager,
     private val moneyAggregation: MoneyAggregation,
+    private val outcomeAggregator: BookingOutcomeAggregator,
 ) : AnalyticsQuerySupport(em) {
 
     fun getPerMasterAnalytics(masterId: UUID, period: AnalyticsPeriod): PerMasterAnalyticsDto {
@@ -33,31 +35,11 @@ class PerMasterQueries(
         val phone = (profile[3] as? String)?.let { PiiMasker.maskPhone(it) }
         val email = (profile[4] as? String)?.let { PiiMasker.maskEmail(it) }
 
-        val totalBookings = queryLong(
-            "SELECT COUNT(*) FROM bookings WHERE master_id = ?1 AND created_at >= ?2 AND created_at < ?3",
-            masterId, period.fromInstant, period.toInstant,
+        val outcome = outcomeAggregator.aggregate(period, masterId)
+        val prevOutcome = outcomeAggregator.aggregate(
+            AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)),
+            masterId,
         )
-        val prevBookings = queryLong(
-            "SELECT COUNT(*) FROM bookings WHERE master_id = ?1 AND created_at >= ?2 AND created_at < ?3",
-            masterId, period.comparisonFromInstant, period.fromInstant,
-        )
-
-        val completedBookings = queryLong(
-            "SELECT COUNT(*) FROM bookings WHERE master_id = ?1 AND status = 'COMPLETED' AND created_at >= ?2 AND created_at < ?3",
-            masterId, period.fromInstant, period.toInstant,
-        )
-
-        val cancelledBookings = queryLong(
-            "SELECT COUNT(*) FROM bookings WHERE master_id = ?1 AND status = 'CANCELLED' AND created_at >= ?2 AND created_at < ?3",
-            masterId, period.fromInstant, period.toInstant,
-        )
-
-        val noShowBookings = queryLong(
-            "SELECT COUNT(*) FROM bookings WHERE master_id = ?1 AND status = 'NO_SHOW' AND created_at >= ?2 AND created_at < ?3",
-            masterId, period.fromInstant, period.toInstant,
-        )
-
-        val completionRate = if (totalBookings > 0) completedBookings.toDouble() / totalBookings * 100 else 0.0
 
         val avgResponseMinutes = queryDoubleOrNull(
             """
@@ -110,16 +92,19 @@ class PerMasterQueries(
             isActive = isActive,
             phoneMasked = phone,
             emailMasked = email,
-            totalBookings = totalBookings,
-            completedBookings = completedBookings,
-            cancelledBookings = cancelledBookings,
-            noShowBookings = noShowBookings,
-            completionRate = completionRate,
+            totalBookings = outcome.total,
+            pendingBookings = outcome.pending,
+            confirmedBookings = outcome.confirmed,
+            completedBookings = outcome.completed,
+            cancelledByClient = outcome.cancelledByClient,
+            cancelledByMaster = outcome.cancelledByMaster,
+            noShowBookings = outcome.noShow,
+            completionRate = outcome.completionRate,
             avgResponseMinutes = avgResponseMinutes,
             uniqueClients = uniqueClients,
             gmvKopecks = gmvKopecks,
             bookingTimeline = timeline,
-            deltaBookings = deltaPercent(totalBookings, prevBookings),
+            deltaBookings = deltaPercent(outcome.total, prevOutcome.total),
             avgRating = avgRating,
             reviewCount = reviewCount,
         )
