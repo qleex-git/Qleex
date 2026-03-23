@@ -6,7 +6,9 @@ import io.jsonwebtoken.Claims
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.io.Decoders
 import io.jsonwebtoken.security.Keys
+import jakarta.annotation.PostConstruct
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.core.env.Environment
 import org.springframework.stereotype.Service
 import java.util.Date
 import java.util.UUID
@@ -17,9 +19,36 @@ class JwtService(
     @Value("\${app.jwt.secret}") private val secret: String,
     @Value("\${app.jwt.access-token-expiration}") private val accessTokenExpiration: Long,
     @Value("\${app.jwt.staff-access-token-expiration:300000}") private val staffAccessTokenExpiration: Long,
+    private val environment: Environment,
 ) {
+    companion object {
+        /** HMAC-SHA256 requires 32 bytes → 43 Base64 characters minimum. */
+        const val MIN_SECRET_LENGTH = 43
+        private val INSECURE_PROFILES = setOf("local", "test", "e2e")
+    }
+
     private val signingKey: SecretKey by lazy {
         Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret))
+    }
+
+    @PostConstruct
+    fun validateSecret() {
+        val isInsecureProfile = environment.activeProfiles.any { it in INSECURE_PROFILES }
+
+        // Validate Base64 is decodable (all profiles)
+        try {
+            Decoders.BASE64.decode(secret)
+        } catch (e: Exception) {
+            throw IllegalStateException("JWT_SECRET is not valid Base64: ${e.message}", e)
+        }
+
+        if (!isInsecureProfile) {
+            // Prod/staging: enforce length + eagerly init to catch WeakKeyException
+            require(secret.length >= MIN_SECRET_LENGTH) {
+                "JWT_SECRET must be at least $MIN_SECRET_LENGTH characters for HMAC-SHA256 (current: ${secret.length})"
+            }
+            signingKey // Eager init — triggers WeakKeyException if key too short
+        }
     }
 
     fun generateAccessToken(user: User): String {

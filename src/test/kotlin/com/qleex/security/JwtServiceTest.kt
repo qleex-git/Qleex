@@ -3,9 +3,15 @@ package com.qleex.security
 import com.qleex.auth.AccountContext
 import com.qleex.testUser
 import com.qleex.users.enums.Role
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.core.env.Environment
+import org.springframework.mock.env.MockEnvironment
 import java.util.Base64
 
 class JwtServiceTest {
@@ -15,9 +21,13 @@ class JwtServiceTest {
     private val secret = Base64.getEncoder().encodeToString("super-secret-key-for-tests-32chars!!".toByteArray())
     private val accessTokenExpiration = 900_000L // 15 min
 
+    private fun testEnvironment(vararg profiles: String): Environment =
+        MockEnvironment().apply { setActiveProfiles(*profiles) }
+
     @BeforeEach
     fun setUp() {
-        jwtService = JwtService(secret, accessTokenExpiration, 300_000L)
+        jwtService = JwtService(secret, accessTokenExpiration, 300_000L, testEnvironment("test"))
+        jwtService.validateSecret()
     }
 
     @Test
@@ -55,7 +65,8 @@ class JwtServiceTest {
 
     @Test
     fun `isTokenValid returns false for expired token`() {
-        val shortLivedService = JwtService(secret, -1000L, -1000L) // already expired
+        val shortLivedService = JwtService(secret, -1000L, -1000L, testEnvironment("test"))
+        shortLivedService.validateSecret()
         val user = testUser()
         val token = shortLivedService.generateAccessToken(user)
 
@@ -101,5 +112,46 @@ class JwtServiceTest {
 
         val ctx = jwtService.extractContext(token)
         assertEquals(AccountContext.CLIENT, ctx)
+    }
+
+    // --- Startup validation ---
+
+    @Test
+    fun `short secret allowed in test profile`() {
+        // 20-char Base64 = 15 bytes — below HMAC-SHA256 minimum but allowed in test
+        val shortSecret = Base64.getEncoder().encodeToString("fifteen-byte-k!".toByteArray())
+        val svc = JwtService(shortSecret, accessTokenExpiration, 300_000L, testEnvironment("test"))
+        svc.validateSecret() // Should not throw — insecure profile
+    }
+
+    @Test
+    fun `short secret allowed in local profile`() {
+        val shortSecret = Base64.getEncoder().encodeToString("fifteen-byte-k!".toByteArray())
+        val svc = JwtService(shortSecret, accessTokenExpiration, 300_000L, testEnvironment("local"))
+        svc.validateSecret() // Should not throw — insecure profile
+    }
+
+    @Test
+    fun `short secret rejected in prod profile`() {
+        val shortSecret = Base64.getEncoder().encodeToString("fifteen-byte-k!".toByteArray())
+        val svc = JwtService(shortSecret, accessTokenExpiration, 300_000L, testEnvironment("prod"))
+
+        assertThrows(IllegalArgumentException::class.java) { svc.validateSecret() }
+    }
+
+    @Test
+    fun `valid long secret accepted in prod profile`() {
+        // 48-char Base64 = 36 bytes — exceeds HMAC-SHA256 32-byte minimum
+        val longSecret = Base64.getEncoder()
+            .encodeToString("this-is-a-long-enough-secret-for-prod-usage!!!".toByteArray())
+        val svc = JwtService(longSecret, accessTokenExpiration, 300_000L, testEnvironment("prod"))
+        svc.validateSecret() // Should not throw
+    }
+
+    @Test
+    fun `invalid Base64 secret rejected regardless of profile`() {
+        val svc = JwtService("not-valid-base64!!!", accessTokenExpiration, 300_000L, testEnvironment("test"))
+
+        assertThrows(IllegalStateException::class.java) { svc.validateSecret() }
     }
 }
