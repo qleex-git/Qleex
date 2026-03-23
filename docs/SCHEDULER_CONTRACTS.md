@@ -1,0 +1,79 @@
+# Scheduler Contracts — Migration Control Document
+
+> **Document type**: Execution control (binding for migration batches B2.1–B2.4)
+
+## Governance rules
+
+1. Migration batch **MUST** use contract values from this table, not ad-hoc configuration.
+2. After migration, update **Current path** to `executor` and add evidence commit hash.
+3. New schedulers **MUST** add an entry before merging.
+4. Contract values (batchSize, lockLease, failureMode) may be adjusted during migration if justified — update this table in the same PR.
+
+## Legend
+
+| Column | Meaning |
+|--------|---------|
+| Current path | `executor` = ScheduledJobExecutor, `withLock` = lockService.withLock, `none` = no distributed lock |
+| Target path | All jobs target `executor` |
+| Migration batch | B2.1 (notification), B2.2 (retention), B2.3 (payment), B2.4 (lifecycle) |
+| Confidence | HIGH = simple lock→executor swap, MEDIUM = batch logic restructure, LOW = payment/lifecycle risk |
+| Evidence | Test required to certify correct migration |
+
+---
+
+## Notification / Reminder jobs (B2.1)
+
+| Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
+|-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
+| reminder-24h | — | none | 4min | 500 | NOTIFICATION | CONTINUE | reminder24hSentAt field | HIGH | Per-job: same candidates, idempotent rerun |
+| reminder-1h | — | none | 4min | 500 | NOTIFICATION | CONTINUE | reminder1hSentAt field | HIGH | Same |
+| aftercare | aftercare | withLock | 50s | 200 | NOTIFICATION | CONTINUE | aftercareSentAt field | HIGH | Same |
+| birthday-greeting | birthday-greeting | withLock | 50min | 100 | NOTIFICATION | CONTINUE | Redis SETNX + year field | HIGH | Same |
+| daily-summary | daily-summary | withLock | 4min | 100 | NOTIFICATION | CONTINUE | Redis SETNX per master+date | HIGH | Same |
+| rebook-reminders | rebook-reminders | withLock | 30min | 200 | NOTIFICATION | CONTINUE | reminderSentAt field | HIGH | Same |
+| notification-delivery-retry | — | none | 4min | 50 | NOTIFICATION | CONTINUE | delivery.status check | HIGH | Same |
+| abandoned-booking-notify | abandoned-booking | withLock | 4min | 100 | LIFECYCLE | CONTINUE | notifiedAt field | HIGH | Same |
+| abandoned-booking-cleanup | abandoned-booking-cleanup | withLock | 5min | 200 | RETENTION | FAIL_FAST | status=ABANDONED terminal | HIGH | Same |
+
+## Retention / Cleanup jobs (B2.2)
+
+| Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
+|-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
+| analytics-aggregation | — | none | 30min | — | ANALYTICS | FAIL_FAST | date-based cron idempotent | HIGH | Verify same aggregation output |
+| account-deletion | — | none | 30min | 50 | RETENTION | CONTINUE | status=DELETED terminal | HIGH | Per-job test |
+| chat-retention | chat-retention | withLock | 1h | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| inbox-notification-expiry | — | none | 5min | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| push-endpoint-expiry | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| gift-card-expiry | gift-card-expiry | withLock | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | Same |
+| package-expiry | package-expiry | withLock | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | Same |
+| data-retention | data-retention | withLock | 1h | 1000 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| device-trust-expiration | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| binding-expiration | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+
+## Payment / Reconciliation jobs (B2.3)
+
+| Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
+|-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
+| create-payment-retry | create-payment-retry | withLock | 4min | 50 | PAYMENT | CONTINUE | status check (CREATING) | MEDIUM | Verify retry + expiry paths |
+| hold-expiry | hold-expiry | withLock | 14min | 200 | PAYMENT | CONTINUE | status check (AUTHORIZED) | LOW | Verify capture/void correct |
+| reconcile | reconcile | withLock | 55min | 100 | PAYMENT | CONTINUE | status check vs provider | LOW | Verify no state corruption |
+| refund-reconcile | refund-reconcile | withLock | 4min | 50 | PAYMENT | CONTINUE | status check | MEDIUM | Same |
+| reconfirmation-expiration | — | none | 5min | 100 | PAYMENT | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| payout-process | payout-process | withLock | 28min | 50 | PAYMENT | CONTINUE | status check | LOW | Verify payout state correct |
+| payout-reconcile | payout-reconcile | withLock | 4min | 50 | PAYMENT | CONTINUE | status check | MEDIUM | Same |
+| webhook-processor | webhook-processor | withLock | 25s | 50 | PAYMENT | CONTINUE | processedAt field | MEDIUM | Same |
+
+## Lifecycle jobs (B2.4)
+
+| Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
+|-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
+| booking-lifecycle | booking-lifecycle | withLock | 4min | 200 | LIFECYCLE | CONTINUE | per-status checks | LOW | Golden test before/after |
+| recurring-booking-gen | recurring-booking-gen | withLock | 9min | 100 | LIFECYCLE | CONTINUE | existsByRecurringBookingIdAndStartsAt | LOW | Golden test + GIST catch |
+| waitlist-lifecycle | waitlist-lifecycle | withLock | 10min | 100 | LIFECYCLE | CONTINUE | status + distributed lock | LOW | Concurrent offer test |
+| outbox-processor | — | none | 2min | 100 | GENERAL | CONTINUE | processedAt field | MEDIUM | Verify event delivery |
+
+## Already migrated
+
+| Job | Lock Key | Current | Lease | Category | Evidence |
+|-----|----------|---------|-------|----------|----------|
+| health-alert-evaluation | health-alert-evaluation | executor | 2min | ANALYTICS | AlertEvaluationSchedulerTest |
