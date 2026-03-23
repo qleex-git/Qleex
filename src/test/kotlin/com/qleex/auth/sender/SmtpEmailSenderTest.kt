@@ -29,7 +29,8 @@ class SmtpEmailSenderTest {
                 fromName = "Qleex",
             ),
         )
-        sender = SmtpEmailSender(mailSender, props, meterRegistry)
+        val apiMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(meterRegistry)
+        sender = SmtpEmailSender(mailSender, props, meterRegistry, apiMetrics)
     }
 
     @Test
@@ -68,7 +69,7 @@ class SmtpEmailSenderTest {
                 fromName = "Custom Qleex",
             ),
         )
-        val customSender = SmtpEmailSender(mailSender, props, meterRegistry)
+        val customSender = SmtpEmailSender(mailSender, props, meterRegistry, com.qleex.analytics.telemetry.ExternalApiMetrics(meterRegistry))
 
         customSender.sendEmail("user@example.com", "Subject", "Ваш код: 111111")
 

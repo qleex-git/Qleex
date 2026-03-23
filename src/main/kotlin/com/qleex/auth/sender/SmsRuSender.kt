@@ -15,6 +15,7 @@ import java.time.Duration
 class SmsRuSender(
     private val props: SenderProperties,
     private val meterRegistry: MeterRegistry,
+    private val apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
 ) : SmsSender {
     private val log = LoggerFactory.getLogger(SmsRuSender::class.java)
 
@@ -29,18 +30,22 @@ class SmsRuSender(
 
     override fun sendSms(phone: String, message: String) {
         try {
-            val response = restClient.get()
-                .uri("/sms/send?api_id={apiId}&to={to}&msg={msg}&json=1",
-                    props.smsRu.apiId, phone, message)
-                .retrieve()
-                .body(SmsRuResponse::class.java)
-                ?: throw SenderException("sms_ru", null, "Empty response")
+            apiMetrics.record(
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.SMS,
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Operations.SEND_SMS,
+            ) {
+                val response = restClient.get()
+                    .uri("/sms/send?api_id={apiId}&to={to}&msg={msg}&json=1",
+                        props.smsRu.apiId, phone, message)
+                    .retrieve()
+                    .body(SmsRuResponse::class.java)
+                    ?: throw SenderException("sms_ru", null, "Empty response")
 
-            if (response.status != 100) {
-                throw SenderException("sms_ru", response.status.toString(),
-                    "SMS.ru error: status=${response.status}")
+                if (response.status != 100) {
+                    throw SenderException("sms_ru", response.status.toString(),
+                        "SMS.ru error: status=${response.status}")
+                }
             }
-
             meterRegistry.counter("otp.delivery", "provider", "sms_ru", "status", "sent").increment()
         } catch (e: SenderException) {
             meterRegistry.counter("otp.delivery", "provider", "sms_ru", "status", "failed").increment()

@@ -32,7 +32,8 @@ class SmsRuSenderTest {
         val builder = RestClient.builder().baseUrl("https://sms.ru")
         server = MockRestServiceServer.bindTo(builder).build()
 
-        sender = SmsRuSender(props, meterRegistry)
+        val apiMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(meterRegistry)
+        sender = SmsRuSender(props, meterRegistry, apiMetrics)
         val field = SmsRuSender::class.java.getDeclaredField("restClient")
         field.isAccessible = true
         field.set(sender, builder.build())

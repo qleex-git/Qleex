@@ -16,19 +16,25 @@ class SmtpEmailSender(
     private val mailSender: JavaMailSender,
     private val props: SenderProperties,
     private val meterRegistry: MeterRegistry,
+    private val apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
 ) : EmailSender {
     private val log = LoggerFactory.getLogger(SmtpEmailSender::class.java)
 
     override fun sendEmail(to: String, subject: String, body: String) {
         try {
-            val message = mailSender.createMimeMessage()
-            val helper = MimeMessageHelper(message, true, "UTF-8")
-            helper.setFrom(InternetAddress(props.smtp.fromAddress, props.smtp.fromName))
-            helper.setTo(to)
-            helper.setSubject(subject)
-            helper.setText(body, buildHtml(body))
-            helper.setReplyTo(props.smtp.replyTo)
-            mailSender.send(message)
+            apiMetrics.record(
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.EMAIL,
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Operations.SEND_EMAIL,
+            ) {
+                val message = mailSender.createMimeMessage()
+                val helper = MimeMessageHelper(message, true, "UTF-8")
+                helper.setFrom(InternetAddress(props.smtp.fromAddress, props.smtp.fromName))
+                helper.setTo(to)
+                helper.setSubject(subject)
+                helper.setText(body, buildHtml(body))
+                helper.setReplyTo(props.smtp.replyTo)
+                mailSender.send(message)
+            }
             meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "sent").increment()
         } catch (e: Exception) {
             meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "failed").increment()
@@ -38,14 +44,19 @@ class SmtpEmailSender(
 
     override fun sendEmail(to: String, subject: String, htmlBody: String, plainBody: String) {
         try {
-            val message = mailSender.createMimeMessage()
-            val helper = MimeMessageHelper(message, true, "UTF-8")
-            helper.setFrom(InternetAddress(props.smtp.fromAddress, props.smtp.fromName))
-            helper.setTo(to)
-            helper.setSubject(subject)
-            helper.setText(plainBody, htmlBody)
-            helper.setReplyTo(props.smtp.replyTo)
-            mailSender.send(message)
+            apiMetrics.record(
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.EMAIL,
+                com.qleex.analytics.telemetry.ExternalApiMetrics.Operations.SEND_EMAIL,
+            ) {
+                val message = mailSender.createMimeMessage()
+                val helper = MimeMessageHelper(message, true, "UTF-8")
+                helper.setFrom(InternetAddress(props.smtp.fromAddress, props.smtp.fromName))
+                helper.setTo(to)
+                helper.setSubject(subject)
+                helper.setText(plainBody, htmlBody)
+                helper.setReplyTo(props.smtp.replyTo)
+                mailSender.send(message)
+            }
             meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "sent").increment()
         } catch (e: Exception) {
             meterRegistry.counter("otp.delivery", "provider", "smtp", "status", "failed").increment()

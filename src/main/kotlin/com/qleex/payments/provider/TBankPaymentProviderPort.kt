@@ -26,6 +26,7 @@ class TBankPaymentProviderPort(
     private val props: TBankProperties,
     private val signer: TBankSigner,
     private val customerService: TBankCustomerService,
+    private val apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
 ) : PaymentProviderPort {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -468,7 +469,7 @@ class TBankPaymentProviderPort(
         var lastEx: Exception? = null
         repeat(maxAttempts) { attempt ->
             try {
-                return block()
+                return apiMetrics.record(com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.TBANK, operation) { block() }
             } catch (e: Exception) {
                 lastEx = e
                 if (attempt < maxAttempts - 1) {

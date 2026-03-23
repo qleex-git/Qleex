@@ -17,14 +17,16 @@ import java.util.UUID
 class AnalyticsEventServiceTest {
 
     @Mock lateinit var analyticsEventRepository: AnalyticsEventRepository
+    @Mock lateinit var eventValidator: com.qleex.analytics.catalog.EventValidator
 
     private val objectMapper = ObjectMapper()
+    private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
 
     private lateinit var service: AnalyticsEventService
 
     @BeforeEach
     fun setUp() {
-        service = AnalyticsEventService(analyticsEventRepository, objectMapper)
+        service = AnalyticsEventService(analyticsEventRepository, objectMapper, eventValidator, meterRegistry)
     }
 
     @Test

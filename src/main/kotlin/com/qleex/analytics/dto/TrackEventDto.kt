@@ -14,6 +14,7 @@ data class TrackEventDto(
     val deviceType: String? = null,
     val platform: String? = null,
     val timestamp: Long? = null,
+    val eventVersion: Int? = null,
 )
 
 data class TrackEventsDto(

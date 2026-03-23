@@ -38,6 +38,9 @@ class AnalyticsEvent(
     @Column(name = "user_agent")
     val userAgent: String? = null,
 
+    @Column(name = "event_version", nullable = false)
+    val eventVersion: Int = 1,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

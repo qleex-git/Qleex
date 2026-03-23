@@ -1,8 +1,11 @@
 package com.qleex.analytics
 
+import com.qleex.analytics.catalog.EventValidator
 import com.qleex.analytics.dto.TrackEventDto
 import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
+import com.qleex.analytics.telemetry.MetricNames
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.ObjectMapper
 import org.springframework.scheduling.annotation.Async
@@ -14,6 +17,8 @@ import java.util.UUID
 class AnalyticsEventService(
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val objectMapper: ObjectMapper,
+    private val eventValidator: EventValidator,
+    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -28,6 +33,8 @@ class AnalyticsEventService(
         ipAddress: String?,
         userAgent: String?,
     ) {
+        events.forEach { eventValidator.validate(it) }
+        meterRegistry.counter(MetricNames.ANALYTICS_EVENT_INGESTED).increment(events.size.toDouble())
         val entities = events.map { dto ->
             AnalyticsEvent(
                 eventName = dto.eventName,
@@ -40,6 +47,7 @@ class AnalyticsEventService(
                 platform = dto.platform,
                 ipAddress = ipAddress,
                 userAgent = userAgent,
+                eventVersion = dto.eventVersion ?: 1,
                 createdAt = dto.timestamp?.let { Instant.ofEpochMilli(it) } ?: Instant.now(),
             )
         }

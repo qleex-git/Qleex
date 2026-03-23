@@ -172,6 +172,7 @@ class TBankPaymentProviderPortTest {
             .baseUrl("http://localhost:1") // Won't be used in mapStatus tests
             .build()
         val customerService = TBankCustomerService(props, signer, restClient)
-        return TBankPaymentProviderPort(props, signer, customerService)
+        val apiMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(io.micrometer.core.instrument.simple.SimpleMeterRegistry())
+        return TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
     }
 }

@@ -19,8 +19,8 @@ class PaymentProviderConfig {
 
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
-    fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService): PaymentProviderPort =
-        TBankPaymentProviderPort(props, signer, customerService)
+    fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService, apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics): PaymentProviderPort =
+        TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
 
     @Bean
     @ConditionalOnProperty("app.payments.tbank.terminal-key")
@@ -52,6 +52,7 @@ class PaymentProviderConfig {
         tbankSigner: TBankSigner?,
         tbankCustomerService: TBankCustomerService?,
         tbankProperties: TBankProperties,
+        apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
     ): LegacyProviderResolver {
         val ports = mutableMapOf<PaymentProvider, PaymentProviderPort>()
         ports[PaymentProvider.STUB] = StubPaymentProviderPort()
@@ -64,7 +65,7 @@ class PaymentProviderConfig {
         // Register T-Bank legacy port (if credentials configured but not active)
         if (tbankSigner != null && tbankCustomerService != null
             && activePort !is TBankPaymentProviderPort) {
-            ports.putIfAbsent(PaymentProvider.TBANK, TBankPaymentProviderPort(tbankProperties, tbankSigner, tbankCustomerService))
+            ports.putIfAbsent(PaymentProvider.TBANK, TBankPaymentProviderPort(tbankProperties, tbankSigner, tbankCustomerService, apiMetrics))
         }
 
         return LegacyProviderResolver(ports)
