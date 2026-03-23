@@ -219,4 +219,23 @@ class RateLimitFilterTest {
         assertNotNull(blocked)
         assertEquals(1.0, blocked!!.count(), 0.001)
     }
+
+    // --- Gift card rate limit (PW-09 certification) ---
+
+    @Test
+    fun `gift card check endpoint returns 429 after 5 requests`() {
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/app/gift-cards/check")
+            req.remoteAddr = "10.0.0.50"
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Gift card check request ${it + 1} should succeed")
+        }
+
+        val req = MockHttpServletRequest("POST", "/api/v1/app/gift-cards/check")
+        req.remoteAddr = "10.0.0.50"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status, "6th gift card check request should be rate-limited")
+    }
 }

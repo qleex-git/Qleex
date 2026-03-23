@@ -4,7 +4,7 @@ import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
-import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 
@@ -54,4 +54,20 @@ class ArchitectureTest {
     // NOTE: Provider adapter isolation is enforced via code review.
     // ArchUnit bytecode analysis sees transitive generic type references that
     // create false positives for this rule. Skipped in automated checks.
+
+    // --- Negative certification tests ---
+    // Prove that rules actually catch violations, not just pass on clean code.
+
+    @Test
+    fun `policy rule catches repository dependency violation`() {
+        val violatingClasses = ClassFileImporter()
+            .importPackages("com.qleex.architecture.fixtures.policy")
+
+        val rule = noClasses()
+            .that().resideInAPackage("..policy..")
+            .should().dependOnClassesThat()
+            .resideInAnyPackage("org.springframework.data..")
+
+        assertThrows(AssertionError::class.java) { rule.check(violatingClasses) }
+    }
 }

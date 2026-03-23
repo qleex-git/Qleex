@@ -33,6 +33,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.mockito.Mockito.lenient
+import org.springframework.dao.DataIntegrityViolationException
 import java.time.*
 import java.util.*
 
@@ -506,6 +507,42 @@ class RecurringBookingServiceTest {
         // Skip March 2 (vacation) → consecutiveSkips=1, then created March 16 → reset to 0
         assertEquals(0, series.consecutiveSkips)
         verify(bookingRepository, times(2)).save(any<Booking>())
+    }
+
+    // --- GIST catch-path certification (PW-11: partial — unit catch-path only, not DB integration) ---
+
+    @Test
+    fun `generateSingleOccurrence catches DataIntegrityViolationException and skips`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val series = testSeries(master = master, service = ms)
+
+        val dow = DayOfWeek.valueOf(series.nextOccurrenceDate.dayOfWeek.name)
+        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, dow))
+            .thenReturn(
+                listOf(
+                    MasterSchedule(
+                        master = master,
+                        dayOfWeek = dow,
+                        startTime = LocalTime.of(9, 0),
+                        endTime = LocalTime.of(18, 0),
+                    ),
+                ),
+            )
+        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any()))
+            .thenReturn(null)
+        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+            .thenReturn(emptyList())
+        whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
+            .thenReturn(false)
+        whenever(bookingRepository.save(any<Booking>()))
+            .thenThrow(DataIntegrityViolationException("GIST exclude constraint violation"))
+
+        // Should NOT throw — catches DataIntegrityViolationException and skips
+        service.generateSingleOccurrence(series)
+
+        // Series should advance to next occurrence (skipAndAdvance)
+        assertNotEquals(LocalDate.of(2026, 3, 17), series.nextOccurrenceDate)
     }
 
     // --- cancelSeriesForService ---
