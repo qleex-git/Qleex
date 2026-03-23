@@ -31,6 +31,9 @@ class AnalyticsAdminController(
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
     private val healthQueries: HealthQueries,
     private val supportAnalyticsQueries: SupportAnalyticsQueries,
+    private val geographicQueries: GeographicQueries,
+    private val subscriptionQueries: SubscriptionQueries,
+    private val searchAnalyticsQueries: SearchAnalyticsQueries,
     private val alertingService: AlertingService,
     private val eventQualityMetrics: EventQualityMetrics,
     private val guardrails: QueryGuardrailProperties,
@@ -191,6 +194,38 @@ class AnalyticsAdminController(
     ): ResponseEntity<ApiResponse<SupportAnalyticsDto>> {
         val p = period(from, to)
         return ResponseEntity.ok(ApiResponse.success(supportAnalyticsQueries.getSupportAnalytics(p)))
+    }
+
+    // --- Admin gaps ---
+
+    @GetMapping("/geographic")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun geographic(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<GeographicAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(geographicQueries.getGeographicAnalytics(p)))
+    }
+
+    @GetMapping("/subscriptions")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun subscriptions(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SubscriptionAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(subscriptionQueries.getSubscriptionAnalytics(p)))
+    }
+
+    @GetMapping("/search")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun search(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SearchAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(searchAnalyticsQueries.getSearchAnalytics(p)))
     }
 
     // --- Event quality ---

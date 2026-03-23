@@ -26,6 +26,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import com.qleex.analytics.dto.ClientSelfStatsDto
+import com.qleex.analytics.query.ClientSelfStatsQueries
 import com.qleex.users.AccountDeletionService
 import com.qleex.users.enums.UserStatus
 
@@ -39,6 +41,7 @@ class WhoamiControllerTest {
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @MockitoBean lateinit var userRepository: UserRepository
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
+    @MockitoBean lateinit var clientSelfStatsQueries: ClientSelfStatsQueries
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -129,5 +132,29 @@ class WhoamiControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.id").exists())
+    }
+
+    @Test
+    fun `GET me stats returns client self stats`() {
+        val stats = ClientSelfStatsDto(
+            totalBookings = 12,
+            completedBookings = 10,
+            totalSpentKopecks = 500000,
+            uniqueMasters = 3,
+            reviewsWritten = 5,
+            favoriteCount = 2,
+            memberSinceDays = 90,
+            topServiceName = "Маникюр",
+        )
+        whenever(clientSelfStatsQueries.getMyStats(any())).thenReturn(stats)
+
+        mockMvc.perform(get("/api/v1/app/me/stats").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.totalBookings").value(12))
+            .andExpect(jsonPath("$.data.completedBookings").value(10))
+            .andExpect(jsonPath("$.data.totalSpentKopecks").value(500000))
+            .andExpect(jsonPath("$.data.uniqueMasters").value(3))
+            .andExpect(jsonPath("$.data.topServiceName").value("Маникюр"))
     }
 }

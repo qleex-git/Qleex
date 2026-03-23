@@ -54,6 +54,7 @@ class SecurityConfigNonE2ETest {
     // WhoamiController deps
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
+    @MockitoBean lateinit var clientSelfStatsQueries: com.qleex.analytics.query.ClientSelfStatsQueries
 
     @BeforeEach
     fun setUp() {

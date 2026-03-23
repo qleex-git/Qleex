@@ -48,6 +48,9 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
     @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
     @MockitoBean lateinit var supportAnalyticsQueries: com.qleex.analytics.query.SupportAnalyticsQueries
+    @MockitoBean lateinit var geographicQueries: com.qleex.analytics.query.GeographicQueries
+    @MockitoBean lateinit var subscriptionQueries: com.qleex.analytics.query.SubscriptionQueries
+    @MockitoBean lateinit var searchAnalyticsQueries: com.qleex.analytics.query.SearchAnalyticsQueries
     @MockitoBean lateinit var alertingService: AlertingService
     @MockitoBean lateinit var eventQualityMetrics: com.qleex.analytics.catalog.EventQualityMetrics
     @MockitoBean lateinit var jwtService: JwtService
@@ -236,6 +239,58 @@ class AnalyticsAdminControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.totalEvents").value(1000))
             .andExpect(jsonPath("$.data.searchReadiness.ready").value(false))
+    }
+
+    @Test
+    fun `GET geographic returns geographic analytics`() {
+        val dto = GeographicAnalyticsDto(
+            meta = TEST_META,
+            cities = listOf(CityMetrics(city = "екатеринбург", bookings = 50, revenueKopecks = 100000, masters = 5, growthPercent = 10.0)),
+        )
+        whenever(geographicQueries.getGeographicAnalytics(any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/geographic")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.cities[0].city").value("екатеринбург"))
+            .andExpect(jsonPath("$.data.cities[0].bookings").value(50))
+    }
+
+    @Test
+    fun `GET subscriptions returns subscription analytics`() {
+        val dto = SubscriptionAnalyticsDto(
+            meta = TEST_META,
+            planDistribution = mapOf("FREE" to 40L, "PREMIUM" to 10L),
+            commissionRevenueKopecks = 200000,
+            avgRevenuePerPlanKopecks = mapOf("FREE" to 3000L, "PREMIUM" to 12000L),
+        )
+        whenever(subscriptionQueries.getSubscriptionAnalytics(any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/subscriptions")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.commissionRevenueKopecks").value(200000))
+            .andExpect(jsonPath("$.data.planDistribution.FREE").value(40))
+    }
+
+    @Test
+    fun `GET search returns search analytics`() {
+        val dto = SearchAnalyticsDto(
+            meta = TEST_META,
+            topQueries = listOf(SearchQueryItem("маникюр", 100)),
+            noResultQueries = emptyList(),
+            totalSearches = 500,
+            ready = true,
+            readinessDetail = com.qleex.analytics.catalog.SearchReadiness(
+                ready = true, requiredEventsPresent = true,
+                maxMissingPropRate = 0.0, searchCategoryCoverage = 100.0,
+            ),
+        )
+        whenever(searchAnalyticsQueries.getSearchAnalytics(any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/search")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.totalSearches").value(500))
+            .andExpect(jsonPath("$.data.ready").value(true))
+            .andExpect(jsonPath("$.data.topQueries[0].query").value("маникюр"))
     }
 
     @Test

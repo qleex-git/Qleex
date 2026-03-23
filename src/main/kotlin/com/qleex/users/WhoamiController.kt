@@ -1,5 +1,7 @@
 package com.qleex.users
 
+import com.qleex.analytics.dto.ClientSelfStatsDto
+import com.qleex.analytics.query.ClientSelfStatsQueries
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.dto.UpdateUserDto
 import com.qleex.users.dto.UserDto
@@ -17,6 +19,7 @@ class WhoamiController(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val userRepository: UserRepository,
     private val accountDeletionService: AccountDeletionService,
+    private val clientSelfStatsQueries: ClientSelfStatsQueries,
 ) {
 
     @GetMapping("/me")
@@ -49,4 +52,10 @@ class WhoamiController(
         val identities = userAuthIdentityRepository.findAllByUserId(user.id!!)
         return ResponseEntity.ok(ApiResponse.success(UserDto.from(user, identities)))
     }
+
+    @GetMapping("/me/stats")
+    fun getMyStats(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<ClientSelfStatsDto>> =
+        ResponseEntity.ok(ApiResponse.success(clientSelfStatsQueries.getMyStats(user.id!!)))
 }
