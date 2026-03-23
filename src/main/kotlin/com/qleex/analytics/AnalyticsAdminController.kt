@@ -24,55 +24,80 @@ class AnalyticsAdminController(
     private val clientInsightsQueries: ClientInsightsQueries,
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
     private val healthQueries: HealthQueries,
+    private val guardrails: QueryGuardrailProperties,
 ) {
+
+    private fun period(from: LocalDate?, to: LocalDate?): AnalyticsPeriod {
+        if ((from == null) != (to == null)) {
+            throw IllegalArgumentException("Both 'from' and 'to' must be provided, or both omitted")
+        }
+        val resolved = if (from != null && to != null) {
+            AnalyticsPeriod(from, to)
+        } else {
+            AnalyticsPeriod.lastNDays(guardrails.defaultRangeDays.toLong())
+        }
+        return resolved.validated(guardrails)
+    }
 
     @GetMapping("/overview")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun overview(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<OverviewDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getOverview(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<OverviewDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getOverview(p.from, p.to)))
+    }
 
     @GetMapping("/users")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun users(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<UserAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getUserAnalytics(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<UserAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getUserAnalytics(p.from, p.to)))
+    }
 
     @GetMapping("/bookings")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun bookings(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<BookingAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getBookingAnalytics(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<BookingAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getBookingAnalytics(p.from, p.to)))
+    }
 
     @GetMapping("/masters")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun masters(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<MasterAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getMasterAnalytics(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<MasterAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getMasterAnalytics(p.from, p.to)))
+    }
 
     @GetMapping("/funnel")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun funnel(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<FunnelDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getFunnel(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<FunnelDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getFunnel(p.from, p.to)))
+    }
 
     @GetMapping("/services")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun services(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<ServiceAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(analyticsService.getServiceAnalytics(from, to)))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<ServiceAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.getServiceAnalytics(p.from, p.to)))
+    }
 
     @GetMapping("/realtime")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
@@ -85,50 +110,60 @@ class AnalyticsAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun perMaster(
         @PathVariable masterId: UUID,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<PerMasterAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(perMasterQueries.getPerMasterAnalytics(masterId, AnalyticsPeriod(from, to))))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<PerMasterAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(perMasterQueries.getPerMasterAnalytics(masterId, p)))
+    }
 
     // --- Batch 3: Revenue dashboard ---
 
     @GetMapping("/revenue")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun revenue(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<RevenueDashboardDto>> =
-        ResponseEntity.ok(ApiResponse.success(revenueQueries.getRevenueDashboard(AnalyticsPeriod(from, to))))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<RevenueDashboardDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(revenueQueries.getRevenueDashboard(p)))
+    }
 
     // --- Batch 4: Master onboarding funnel ---
 
     @GetMapping("/onboarding")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun onboarding(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<OnboardingFunnelDto>> =
-        ResponseEntity.ok(ApiResponse.success(onboardingQueries.getOnboardingFunnel(AnalyticsPeriod(from, to))))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<OnboardingFunnelDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(onboardingQueries.getOnboardingFunnel(p)))
+    }
 
     // --- Batch 5: Client insights ---
 
     @GetMapping("/clients")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun clients(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<ClientInsightsDto>> =
-        ResponseEntity.ok(ApiResponse.success(clientInsightsQueries.getClientInsights(AnalyticsPeriod(from, to))))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<ClientInsightsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(clientInsightsQueries.getClientInsights(p)))
+    }
 
     // --- Batch 7: Notification analytics ---
 
     @GetMapping("/notifications")
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun notifications(
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate,
-    ): ResponseEntity<ApiResponse<NotificationAnalyticsDto>> =
-        ResponseEntity.ok(ApiResponse.success(notificationAnalyticsQueries.getNotificationAnalytics(AnalyticsPeriod(from, to))))
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<NotificationAnalyticsDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(notificationAnalyticsQueries.getNotificationAnalytics(p)))
+    }
 
     // --- Batch 8: Operational health ---
 

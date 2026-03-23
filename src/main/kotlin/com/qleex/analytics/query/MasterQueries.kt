@@ -2,6 +2,7 @@ package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.BookingOutcomeAggregator
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.MasterAnalyticsDto
 import com.qleex.analytics.dto.MasterRankingDto
 import com.qleex.analytics.nativeQueryNullableRows
@@ -65,6 +66,7 @@ class MasterQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         }
 
         return MasterAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             totalActive = totalActive,
             newInPeriod = newInPeriod,
             avgBookingsPerMaster = avgBookings,

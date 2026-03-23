@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.FunnelDto
 import com.qleex.analytics.dto.FunnelStep
 import com.qleex.analytics.nativeQueryRowsWithParams
@@ -43,6 +44,6 @@ class FunnelQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             )
         }
 
-        return FunnelDto(steps = steps)
+        return FunnelDto(meta = AnalyticsResponseMeta.from(period), steps = steps)
     }
 }

@@ -74,6 +74,7 @@ class RevenueQueries(
         }
 
         return RevenueDashboardDto(
+            meta = AnalyticsResponseMeta.from(period),
             gmvKopecks = gmv,
             platformFeesKopecks = fees,
             refundsKopecks = refunds,

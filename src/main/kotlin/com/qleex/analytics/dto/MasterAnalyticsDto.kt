@@ -1,13 +1,15 @@
 package com.qleex.analytics.dto
 
+import com.qleex.analytics.PeriodScopedAnalytics
 import java.util.UUID
 
 data class MasterAnalyticsDto(
+    override val meta: AnalyticsResponseMeta,
     val totalActive: Long,
     val newInPeriod: Long,
     val avgBookingsPerMaster: Double,
     val topMasters: List<MasterRankingDto>,
-)
+) : PeriodScopedAnalytics
 
 data class MasterRankingDto(
     val masterId: UUID,

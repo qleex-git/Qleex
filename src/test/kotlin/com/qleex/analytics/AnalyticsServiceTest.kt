@@ -6,9 +6,18 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
+import java.time.Instant
 import java.time.LocalDate
 
 class AnalyticsServiceTest {
+
+    private val TEST_META = AnalyticsResponseMeta(
+        generatedAt = Instant.now(),
+        periodFrom = LocalDate.of(2025, 6, 1),
+        periodTo = LocalDate.of(2025, 6, 30),
+        comparisonPeriodFrom = LocalDate.of(2025, 5, 2),
+        comparisonPeriodTo = LocalDate.of(2025, 5, 31),
+    )
 
     private val overviewQueries: OverviewQueries = mock()
     private val userQueries: UserQueries = mock()
@@ -33,6 +42,7 @@ class AnalyticsServiceTest {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
         val expected = OverviewDto(
+            meta = TEST_META,
             totalUsers = 0, newUsersInPeriod = 0, activeUsersToday = 0,
             totalBookings = 0, bookingsInPeriod = 0, completionRate = 0.0,
             activeMasters = 0, avgConfirmMinutes = null,
@@ -51,7 +61,7 @@ class AnalyticsServiceTest {
     fun `getFunnel delegates to FunnelQueries`() {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
-        val expected = FunnelDto(steps = listOf(
+        val expected = FunnelDto(meta = TEST_META, steps = listOf(
             FunnelStep("page_view", 100, null, 100.0),
             FunnelStep("booking_success", 10, 10.0, 10.0),
         ))
@@ -85,6 +95,7 @@ class AnalyticsServiceTest {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
         val expected = BookingAnalyticsDto(
+            meta = TEST_META,
             statusBreakdown = mapOf("COMPLETED" to 10L),
             timeline = emptyList(), avgLeadTimeMinutes = null, avgConfirmTimeMinutes = null,
             peakHours = emptyList(), peakDays = emptyList(),
@@ -102,6 +113,7 @@ class AnalyticsServiceTest {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
         val expected = UserAnalyticsDto(
+            meta = TEST_META,
             dau = 5, wau = 20, mau = 100,
             newUsersTimeline = emptyList(), activeUsersTimeline = emptyList(),
             usersByProvider = emptyMap(), usersByRole = emptyMap(),
@@ -120,6 +132,7 @@ class AnalyticsServiceTest {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
         val expected = MasterAnalyticsDto(
+            meta = TEST_META,
             totalActive = 15, newInPeriod = 3, avgBookingsPerMaster = 5.0, topMasters = emptyList(),
         )
         whenever(masterQueries.getMasterAnalytics(any())).thenReturn(expected)
@@ -134,6 +147,7 @@ class AnalyticsServiceTest {
         val from = LocalDate.of(2026, 1, 1)
         val to = LocalDate.of(2026, 1, 31)
         val expected = ServiceAnalyticsDto(
+            meta = TEST_META,
             topServices = emptyList(), avgPrice = 2000, avgDurationMinutes = 60,
         )
         whenever(serviceQueries.getServiceAnalytics(any())).thenReturn(expected)

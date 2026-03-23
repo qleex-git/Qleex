@@ -70,6 +70,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+    @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
@@ -186,6 +187,7 @@ class MasterProfileServiceTest {
             intakeFormRepository,
             systemCancellationService,
             recurringBookingRepository,
+            bookingOutcomeAggregator,
             fixedClock,
         )
     }
@@ -960,16 +962,23 @@ class MasterProfileServiceTest {
 
     // --- getMasterStats ---
 
+    private fun mockOutcome(
+        completed: Long = 0, cancelledByClient: Long = 0, cancelledByMaster: Long = 0,
+        noShow: Long = 0, pending: Long = 0, confirmed: Long = 0,
+        cancelledBySystem: Long = 0, clientArrived: Long = 0,
+    ) = com.qleex.analytics.BookingOutcomeAggregator.BookingOutcome(
+        pending = pending, confirmed = confirmed, completed = completed,
+        cancelledByClient = cancelledByClient, cancelledByMaster = cancelledByMaster,
+        cancelledBySystem = cancelledBySystem, noShow = noShow, clientArrived = clientArrived,
+    )
+
     @Test
-    fun `getMasterStats returns correct booking counts`() {
+    fun `getMasterStats delegates to BookingOutcomeAggregator`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(25L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(18L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(2L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(3L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(2L)
+        val outcome = mockOutcome(completed = 18, cancelledByClient = 3, cancelledByMaster = 2, noShow = 2)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.5)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(10L)
 
@@ -982,18 +991,17 @@ class MasterProfileServiceTest {
         assertEquals(2L, result.noShowCount)
         assertEquals(4.5, result.averageRating)
         assertEquals(10L, result.reviewCount)
+        verify(bookingOutcomeAggregator).aggregate(any(), eq(masterId))
     }
 
     @Test
-    fun `getMasterStats returns null completionRate when fewer than 10 bookings`() {
+    fun `getMasterStats returns null completionRate when denominator below threshold`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(5L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(3L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(0L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(1L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(0L)
+        // denominator = completed(3) + cancelledByMaster(0) + noShow(0) = 3 < 10
+        val outcome = mockOutcome(completed = 3, cancelledByClient = 1)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
@@ -1003,22 +1011,35 @@ class MasterProfileServiceTest {
     }
 
     @Test
-    fun `getMasterStats returns correct completionRate when 10+ bookings`() {
+    fun `getMasterStats returns correct completionRate when denominator at least 10`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(20L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)).thenReturn(15L)
-        whenever(bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)).thenReturn(1L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)).thenReturn(3L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)).thenReturn(1L)
+        // denominator = 15 + 1 + 1 = 17 >= 10, rate = 15/17*100 = 88.23 → toInt = 88
+        val outcome = mockOutcome(completed = 15, cancelledByClient = 3, cancelledByMaster = 1, noShow = 1)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterStats(user)
 
-        // relevantTotal = 20 - 3 = 17, completionRate = (15/17)*100 = 88
         assertEquals(88, result.completionRate)
+    }
+
+    @Test
+    fun `getMasterStats client-cancel-heavy case returns null completionRate`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        // 15 total but 12 client cancels → denominator = 2 + 0 + 1 = 3 < 10 → null
+        val outcome = mockOutcome(completed = 2, cancelledByClient = 12, noShow = 1)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        assertNull(result.completionRate)
     }
 
     @Test
@@ -1031,15 +1052,13 @@ class MasterProfileServiceTest {
             city = "Moscow",
         )
         setId(profile, masterId)
-        // Profile created 100 days before the fixed clock
         val createdField = MasterProfile::class.java.getDeclaredField("createdAt")
         createdField.isAccessible = true
         createdField.set(profile, Instant.parse("2025-11-29T12:00:00Z"))
 
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        whenever(bookingRepository.countByMasterId(masterId)).thenReturn(0L)
-        whenever(bookingRepository.countByMasterIdAndStatus(eq(masterId), any())).thenReturn(0L)
-        whenever(bookingRepository.countByMasterIdAndCancelledBy(eq(masterId), any())).thenReturn(0L)
+        val outcome = mockOutcome()
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 

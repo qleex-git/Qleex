@@ -57,6 +57,7 @@ class PortfolioServiceTest {
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+    @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
@@ -119,6 +120,7 @@ class PortfolioServiceTest {
             intakeFormRepository,
             systemCancellationService,
             recurringBookingRepository,
+            bookingOutcomeAggregator,
             fixedClock,
         )
     }

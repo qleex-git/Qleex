@@ -88,6 +88,7 @@ class BookingQueries(
         val peakDays = daysRaw.map { DayCount(day = it[0] as String, count = (it[1] as Number).toLong()) }
 
         return BookingAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             statusBreakdown = breakdown,
             timeline = timeline,
             avgLeadTimeMinutes = avgLead,

@@ -1,8 +1,10 @@
 package com.qleex.analytics.dto
 
+import com.qleex.analytics.PeriodScopedAnalytics
 import java.time.LocalDate
 
 data class NotificationAnalyticsDto(
+    override val meta: AnalyticsResponseMeta,
     val totalSent: Long,
     val totalFailed: Long,
     val totalPending: Long,
@@ -11,7 +13,7 @@ data class NotificationAnalyticsDto(
     val byEventType: List<EventTypeBreakdown>,
     val failureBreakdown: Map<String, Long>,
     val timeline: List<NotificationTimelinePoint>,
-)
+) : PeriodScopedAnalytics
 
 data class ChannelBreakdown(
     val channel: String,

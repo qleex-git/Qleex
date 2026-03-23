@@ -4,6 +4,7 @@ import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.deltaPercent
 import com.qleex.analytics.deltaAbsolute
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.OverviewDto
 import com.qleex.analytics.repository.AnalyticsEventRepository
 import jakarta.persistence.EntityManager
@@ -57,6 +58,7 @@ class OverviewQueries(
         val funnel = funnelQueries.getFunnel(period)
 
         return OverviewDto(
+            meta = AnalyticsResponseMeta.from(period),
             totalUsers = totalUsers,
             newUsersInPeriod = newUsers,
             activeUsersToday = activeUsersToday,

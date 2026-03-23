@@ -26,11 +26,24 @@ data class AnalyticsPeriod(
     val comparisonFromInstant: Instant = comparisonFrom.atStartOfDay().toInstant(ZoneOffset.UTC)
 
     companion object {
+        /** Earliest date with reliable analytics data. */
+        val ANALYTICS_EPOCH: LocalDate = LocalDate.of(2024, 1, 1)
+
         fun lastNDays(n: Long): AnalyticsPeriod {
             val to = LocalDate.now(ZoneOffset.UTC)
             val from = to.minusDays(n)
             return AnalyticsPeriod(from, to)
         }
+
+        fun allTime(): AnalyticsPeriod = AnalyticsPeriod(ANALYTICS_EPOCH, LocalDate.now(ZoneOffset.UTC))
+    }
+
+    /** Validate against guardrails. Throws IllegalArgumentException if range exceeds max. */
+    fun validated(props: QueryGuardrailProperties): AnalyticsPeriod {
+        require(days <= props.maxRangeDays) {
+            "Period of $days days exceeds maximum allowed range of ${props.maxRangeDays} days"
+        }
+        return this
     }
 }
 

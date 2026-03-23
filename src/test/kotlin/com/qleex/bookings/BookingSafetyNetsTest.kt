@@ -93,6 +93,7 @@ class BookingSafetyNetsTest {
     @Mock lateinit var recurringBookingRepository: RecurringBookingRepository
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @Mock lateinit var masterIntakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+    @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private val fixedInstant = Instant.parse("2026-03-23T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -217,6 +218,7 @@ class BookingSafetyNetsTest {
             masterIntakeFormRepository,
             systemCancellationService,
             recurringBookingRepository,
+            bookingOutcomeAggregator,
             fixedClock,
         )
 

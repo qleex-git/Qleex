@@ -1,8 +1,10 @@
 package com.qleex.analytics.dto
 
+import com.qleex.analytics.PeriodScopedAnalytics
 import java.time.LocalDate
 
 data class BookingAnalyticsDto(
+    override val meta: AnalyticsResponseMeta,
     val statusBreakdown: Map<String, Long>,
     val timeline: List<BookingTimelinePoint>,
     val avgLeadTimeMinutes: Double?,
@@ -12,7 +14,7 @@ data class BookingAnalyticsDto(
     val completionRate: Double?,
     val cancellationRate: Double?,
     val noShowRate: Double?,
-)
+) : PeriodScopedAnalytics
 
 data class BookingTimelinePoint(
     val date: LocalDate,

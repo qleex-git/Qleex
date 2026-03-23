@@ -71,6 +71,7 @@ class ServiceVariantTest {
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+    @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var profileService: MasterProfileService
     private lateinit var bundleResolver: ServiceBundleResolver
@@ -126,7 +127,7 @@ class ServiceVariantTest {
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
             userAuthIdentityRepository, nextSlotService, intakeFormRepository,
-            systemCancellationService, recurringBookingRepository, fixedClock,
+            systemCancellationService, recurringBookingRepository, bookingOutcomeAggregator, fixedClock,
         )
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)

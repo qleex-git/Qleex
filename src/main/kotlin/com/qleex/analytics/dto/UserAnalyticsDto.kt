@@ -1,8 +1,10 @@
 package com.qleex.analytics.dto
 
+import com.qleex.analytics.PeriodScopedAnalytics
 import java.time.LocalDate
 
 data class UserAnalyticsDto(
+    override val meta: AnalyticsResponseMeta,
     val dau: Long,
     val wau: Long,
     val mau: Long,
@@ -11,7 +13,7 @@ data class UserAnalyticsDto(
     val usersByProvider: Map<String, Long>,
     val usersByRole: Map<String, Long>,
     val retentionCohorts: List<RetentionCohort>,
-)
+) : PeriodScopedAnalytics
 
 data class TimelinePoint(
     val date: LocalDate,

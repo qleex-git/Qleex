@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.ServiceAnalyticsDto
 import com.qleex.analytics.dto.ServiceRankingDto
 import com.qleex.analytics.nativeQueryNullableRows
@@ -59,6 +60,7 @@ class ServiceQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         )?.toInt() ?: 0
 
         return ServiceAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             topServices = topServices,
             avgPrice = avgPrice,
             avgDurationMinutes = avgDuration,

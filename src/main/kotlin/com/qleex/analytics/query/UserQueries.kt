@@ -63,6 +63,7 @@ class UserQueries(
         val retentionCohorts = getRetentionCohorts(period)
 
         return UserAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             dau = dau, wau = wau, mau = mau,
             newUsersTimeline = newUsersTimeline,
             activeUsersTimeline = activeUsersTimeline,

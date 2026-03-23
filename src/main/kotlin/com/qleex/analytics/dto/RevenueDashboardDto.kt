@@ -1,9 +1,11 @@
 package com.qleex.analytics.dto
 
+import com.qleex.analytics.PeriodScopedAnalytics
 import java.time.LocalDate
 import java.util.UUID
 
 data class RevenueDashboardDto(
+    override val meta: AnalyticsResponseMeta,
     val gmvKopecks: Long,
     val platformFeesKopecks: Long,
     val refundsKopecks: Long,
@@ -14,7 +16,7 @@ data class RevenueDashboardDto(
     val revenueTimeline: List<RevenueTimelinePoint>,
     val paymentMethodBreakdown: List<PaymentMethodBreakdown>,
     val topMastersByRevenue: List<MasterRevenueDto>,
-)
+) : PeriodScopedAnalytics
 
 data class RevenueTimelinePoint(
     val date: LocalDate,

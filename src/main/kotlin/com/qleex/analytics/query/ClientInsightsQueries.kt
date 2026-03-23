@@ -111,6 +111,7 @@ class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         val clientsBySource = sourceRaw.associate { it[0] as String to (it[1] as Number).toLong() }
 
         return ClientInsightsDto(
+            meta = AnalyticsResponseMeta.from(period),
             totalClients = totalClients,
             newClients = newClients,
             deltaNewClients = deltaPercent(newClients, prevNewClients),

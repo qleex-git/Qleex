@@ -69,6 +69,7 @@ class MasterProfileService(
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
     private val recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository,
+    private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val clock: Clock,
 ) {
     companion object {
@@ -593,28 +594,23 @@ class MasterProfileService(
     fun getMasterStats(user: User): MasterStatsDto {
         val profile = getMasterProfileByUser(user)
         val masterId = profile.id!!
-        val total = bookingRepository.countByMasterId(masterId)
-        val completed = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)
-        val noShow = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.NO_SHOW)
-        val cancelledByClient = bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.CLIENT)
-        val cancelledByMaster = bookingRepository.countByMasterIdAndCancelledBy(masterId, CancelledBy.MASTER)
+        val outcome = bookingOutcomeAggregator.aggregate(
+            com.qleex.analytics.AnalyticsPeriod.allTime(), masterIdFilter = masterId,
+        )
         val avgRating = reviewRepository.averageRatingByMasterId(masterId)
         val reviewCount = reviewRepository.countByMasterId(masterId)
-        val relevantTotal = total - cancelledByClient
-        val completionRate = if (total >= 10 && relevantTotal > 0)
-            ((completed.toDouble() / relevantTotal) * 100).toInt() else null
         val now = Instant.now(clock)
         val memberDays = Duration.between(profile.createdAt, now).toDays()
 
         return MasterStatsDto(
-            totalBookings = total,
-            completedBookings = completed,
-            cancelledByClient = cancelledByClient,
-            cancelledByMaster = cancelledByMaster,
-            noShowCount = noShow,
+            totalBookings = outcome.total,
+            completedBookings = outcome.completed,
+            cancelledByClient = outcome.cancelledByClient,
+            cancelledByMaster = outcome.cancelledByMaster,
+            noShowCount = outcome.noShow,
             averageRating = avgRating,
             reviewCount = reviewCount,
-            completionRate = completionRate,
+            completionRate = outcome.completionRate?.toInt(),
             memberSinceDays = memberDays,
             profileCompleteness = profile.profileCompletenessPercent,
             favoritesCount = profile.favoritesCount,

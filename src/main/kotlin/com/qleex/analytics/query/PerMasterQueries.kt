@@ -86,6 +86,7 @@ class PerMasterQueries(
         )
 
         return PerMasterAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             masterId = masterId,
             displayName = displayName,
             city = city,

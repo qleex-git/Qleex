@@ -2,6 +2,8 @@ package com.qleex.analytics
 
 import com.qleex.analytics.dto.*
 import com.qleex.TestSecurityArgumentResolver
+import java.time.Instant
+import java.time.LocalDate
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
@@ -21,7 +23,16 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 @WebMvcTest(AnalyticsAdminController::class)
 @AutoConfigureMockMvc(addFilters = false)
 @Import(TestSecurityArgumentResolver::class)
+@org.springframework.boot.context.properties.EnableConfigurationProperties(QueryGuardrailProperties::class)
 class AnalyticsAdminControllerTest {
+
+    private val TEST_META = AnalyticsResponseMeta(
+        generatedAt = Instant.now(),
+        periodFrom = LocalDate.of(2025, 6, 1),
+        periodTo = LocalDate.of(2025, 6, 30),
+        comparisonPeriodFrom = LocalDate.of(2025, 5, 2),
+        comparisonPeriodTo = LocalDate.of(2025, 5, 31),
+    )
 
     @Autowired lateinit var mockMvc: MockMvc
 
@@ -35,6 +46,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @Autowired lateinit var guardrails: QueryGuardrailProperties
 
     private fun withDates(builder: org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder) =
         builder.param("from", "2025-06-01").param("to", "2025-06-30")
@@ -42,6 +54,7 @@ class AnalyticsAdminControllerTest {
     @Test
     fun `GET overview returns overview data`() {
         val overview = OverviewDto(
+            meta = TEST_META,
             totalUsers = 100, newUsersInPeriod = 10, activeUsersToday = 5,
             totalBookings = 50, bookingsInPeriod = 20, completionRate = 80.0,
             activeMasters = 15, avgConfirmMinutes = 30.0,
@@ -59,6 +72,7 @@ class AnalyticsAdminControllerTest {
     @Test
     fun `GET users returns user analytics`() {
         val dto = UserAnalyticsDto(
+            meta = TEST_META,
             dau = 10, wau = 50, mau = 200,
             newUsersTimeline = emptyList(), activeUsersTimeline = emptyList(),
             usersByProvider = mapOf("PHONE" to 100L, "TELEGRAM" to 50L),
@@ -76,6 +90,7 @@ class AnalyticsAdminControllerTest {
     @Test
     fun `GET bookings returns booking analytics`() {
         val dto = BookingAnalyticsDto(
+            meta = TEST_META,
             statusBreakdown = mapOf("COMPLETED" to 10L, "CANCELLED" to 2L),
             timeline = emptyList(), avgLeadTimeMinutes = 120.0, avgConfirmTimeMinutes = 30.0,
             peakHours = emptyList(), peakDays = emptyList(),
@@ -91,6 +106,7 @@ class AnalyticsAdminControllerTest {
     @Test
     fun `GET masters returns master analytics`() {
         val dto = MasterAnalyticsDto(
+            meta = TEST_META,
             totalActive = 15, newInPeriod = 3, avgBookingsPerMaster = 5.0, topMasters = emptyList(),
         )
         whenever(analyticsService.getMasterAnalytics(any(), any())).thenReturn(dto)
@@ -102,7 +118,7 @@ class AnalyticsAdminControllerTest {
 
     @Test
     fun `GET funnel returns funnel data`() {
-        val dto = FunnelDto(steps = listOf(
+        val dto = FunnelDto(meta = TEST_META, steps = listOf(
             FunnelStep("page_view", 1000, null, 100.0),
             FunnelStep("booking_started", 200, 20.0, 20.0),
         ))
@@ -117,6 +133,7 @@ class AnalyticsAdminControllerTest {
     @Test
     fun `GET services returns service analytics`() {
         val dto = ServiceAnalyticsDto(
+            meta = TEST_META,
             topServices = emptyList(), avgPrice = 2000, avgDurationMinutes = 60,
         )
         whenever(analyticsService.getServiceAnalytics(any(), any())).thenReturn(dto)

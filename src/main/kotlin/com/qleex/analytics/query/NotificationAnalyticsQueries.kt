@@ -111,6 +111,7 @@ class NotificationAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em
         }
 
         return NotificationAnalyticsDto(
+            meta = AnalyticsResponseMeta.from(period),
             totalSent = totalSent,
             totalFailed = totalFailed,
             totalPending = totalPending,

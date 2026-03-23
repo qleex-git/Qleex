@@ -1,6 +1,7 @@
 package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.OnboardingFunnelDto
 import com.qleex.analytics.dto.OnboardingStage
 import jakarta.persistence.EntityManager
@@ -70,6 +71,7 @@ class OnboardingQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         )
 
         return OnboardingFunnelDto(
+            meta = AnalyticsResponseMeta.from(period),
             cohortSize = registered,
             stages = stages,
         )
