@@ -26,6 +26,12 @@ class AnalyticsAdminControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var analyticsService: AnalyticsService
+    @MockitoBean lateinit var perMasterQueries: com.qleex.analytics.query.PerMasterQueries
+    @MockitoBean lateinit var revenueQueries: com.qleex.analytics.query.RevenueQueries
+    @MockitoBean lateinit var onboardingQueries: com.qleex.analytics.query.OnboardingQueries
+    @MockitoBean lateinit var clientInsightsQueries: com.qleex.analytics.query.ClientInsightsQueries
+    @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
+    @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter

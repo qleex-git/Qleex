@@ -1,0 +1,12 @@
+package com.qleex.analytics.dto
+
+data class ClientInsightsDto(
+    val totalClients: Long,
+    val newClients: Long,
+    val deltaNewClients: Double?,
+    val bookingClients: Long,
+    val repeatClientRate: Double,
+    val avgBookingsPerClient: Double,
+    val registrationTimeline: List<TimelinePoint>,
+    val clientsBySource: Map<String, Long>,
+)

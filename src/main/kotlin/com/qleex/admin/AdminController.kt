@@ -1,6 +1,7 @@
 package com.qleex.admin
 
 import com.qleex.admin.dto.*
+import com.qleex.analytics.query.AuditQueries
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditRepository
 import com.qleex.bookings.BookingService
@@ -24,6 +25,9 @@ import jakarta.validation.Valid
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
+import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -31,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @RestController
@@ -47,6 +52,7 @@ class AdminController(
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
     private val bookingService: BookingService,
     private val reviewService: ReviewService,
+    private val auditQueries: AuditQueries,
 ) {
 
     @GetMapping("/stats")
@@ -365,18 +371,74 @@ class AdminController(
     fun listAudit(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "100") size: Int,
+        @RequestParam(required = false) action: String?,
+        @RequestParam(required = false) actorId: UUID?,
+        @RequestParam(required = false) entityType: String?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<List<AuditEventDto>>> {
+    ): ResponseEntity<ApiResponse<AuditPageDto>> {
         adminAuditService.logSensitiveRead(
             action = "VIEW_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "list",
         )
-        val events = auditRepository
-            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
-            .map { AuditEventDto.from(it) }
-            .toList()
-        return ResponseEntity.ok(ApiResponse.success(events))
+        val result = auditQueries.findFiltered(action, actorId, entityType, from, to, page, size)
+        val dto = AuditPageDto(
+            items = result.events.map { AuditEventDto.from(it) },
+            totalElements = result.totalElements,
+            page = result.page,
+            size = result.size,
+        )
+        return ResponseEntity.ok(ApiResponse.success(dto))
+    }
+
+    @GetMapping("/audit/export")
+    @PreAuthorize("hasAuthority('PERM_VIEW_AUDIT_LOG')")
+    fun exportAudit(
+        @RequestParam(required = false) action: String?,
+        @RequestParam(required = false) actorId: UUID?,
+        @RequestParam(required = false) entityType: String?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ByteArray> {
+        adminAuditService.logSensitiveRead(
+            action = "EXPORT_AUDIT_LOG", actor = actor, request = request,
+            entityType = "AUDIT_LOG", entityId = "export",
+        )
+        val events = auditQueries.findForExport(action, actorId, entityType, from, to)
+        val csv = buildString {
+            appendLine("id,created_at,action,actor_id,entity_type,entity_id,ip_address,reason,request_id")
+            events.forEach { e ->
+                appendLine(listOf(
+                    csvSafe(e.id.toString()),
+                    csvSafe(e.createdAt.toString()),
+                    csvSafe(e.action),
+                    csvSafe(e.actorId?.toString() ?: ""),
+                    csvSafe(e.entityType ?: ""),
+                    csvSafe(e.entityId ?: ""),
+                    csvSafe(e.ipAddress ?: ""),
+                    csvSafe(e.reason ?: ""),
+                    csvSafe(e.requestId ?: ""),
+                ).joinToString(","))
+            }
+        }
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=audit_log.csv")
+            .contentType(MediaType.parseMediaType("text/csv"))
+            .body(csv.toByteArray())
+    }
+
+    private fun csvSafe(value: String): String {
+        // CSV injection protection: prefix =+-@ with '
+        val sanitized = if (value.isNotEmpty() && value[0] in setOf('=', '+', '-', '@')) "'$value" else value
+        return if (sanitized.contains(',') || sanitized.contains('"') || sanitized.contains('\n')) {
+            "\"${sanitized.replace("\"", "\"\"")}\""
+        } else {
+            sanitized
+        }
     }
 
     // --- Review Moderation ---

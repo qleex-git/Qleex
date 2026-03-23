@@ -97,7 +97,21 @@
       "WebFetch(domain:www.tbank.ru)",
       "WebFetch(domain:developer.tbank.ru)",
       "WebFetch(domain:securepay.tinkoff.ru)",
-      "Bash(docker-compose down:*)"
+      "Bash(docker-compose down:*)",
+      "Bash(sort -t: -k2 -rn)",
+      "Bash(for service:*)",
+      "Read(//c/Users/accfo/IdeaProjects/Qleex/src/main/kotlin/com/qleex/*/**)",
+      "Bash(for domain:*)",
+      "Read(//c/Users/accfo/IdeaProjects/Qleex/src/main/kotlin/com/qleex/**)",
+      "Bash(cat \"C:/Users/accfo/IdeaProjects/Qleex/build/reports/tests/test/com.qleex.bookings.BookingSafetyNetsTest/replaceSchedule-—-cancels-series-on-conflicting-day\\(\\).html\")",
+      "Bash(while read:*)",
+      "Bash(do basename:*)",
+      "Bash(sed 's/.*counter\\(//')",
+      "Bash(sed 's/.*gauge\\(//')",
+      "Bash(sed 's/\"\"\"\"\\).*//')",
+      "Bash(sed 's/.*class //')",
+      "Bash(sed 's/\\(.*//')",
+      "Bash(2)"
     ]
   }
 }

@@ -67,6 +67,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var reviewService: com.qleex.reviews.ReviewService
+    @MockitoBean lateinit var auditQueries: com.qleex.analytics.query.AuditQueries
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -344,13 +345,18 @@ class AdminControllerTest {
 
     @Test
     fun `GET audit returns paginated list`() {
-        whenever(auditRepository.findAll(any<Pageable>()))
-            .thenReturn(PageImpl(listOf(sampleAuditEvent())))
+        whenever(auditQueries.findFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
+            .thenReturn(com.qleex.analytics.query.AuditQueries.AuditPageResult(
+                events = listOf(sampleAuditEvent()),
+                totalElements = 1,
+                page = 0,
+                size = 50,
+            ))
 
         mockMvc.perform(get("/api/v1/admin/audit").param("page", "0").param("size", "50")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data[0].action").value("LOGIN"))
+            .andExpect(jsonPath("$.data.items[0].action").value("LOGIN"))
     }
 
     // --- Portfolio ---
