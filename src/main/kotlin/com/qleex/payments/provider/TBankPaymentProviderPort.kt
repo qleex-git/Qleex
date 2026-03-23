@@ -83,7 +83,7 @@ class TBankPaymentProviderPort(
                     put("DATA", request.metadata)
                 }
 
-                // TODO: add Receipt for online cash register (54-ФЗ) when fiscalization is connected
+                // TODO(ops, 2026-06-01): add Receipt for online cash register (54-ФЗ) — remove when fiscalization is connected
 
                 // Notification URL
                 if (props.notificationUrl.isNotBlank()) {
