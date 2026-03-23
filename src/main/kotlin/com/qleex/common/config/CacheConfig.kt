@@ -2,6 +2,7 @@ package com.qleex.common.config
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.KotlinModule
 import org.slf4j.LoggerFactory
@@ -33,10 +34,13 @@ class CacheConfig(
             .registerModule(JavaTimeModule())
             .registerModule(KotlinModule.Builder().build())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        mapper.activateDefaultTyping(
-            mapper.polymorphicTypeValidator,
-            ObjectMapper.DefaultTyping.NON_FINAL,
-        )
+        val ptv = BasicPolymorphicTypeValidator.builder()
+            .allowIfBaseType("com.qleex.")
+            .allowIfBaseType("java.util.")
+            .allowIfBaseType("java.time.")
+            .allowIfBaseType("kotlin.")
+            .build()
+        mapper.activateDefaultTyping(ptv, ObjectMapper.DefaultTyping.NON_FINAL)
 
         val defaultConfig = RedisCacheConfiguration.defaultCacheConfig()
             .entryTtl(Duration.ofSeconds(60))

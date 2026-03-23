@@ -19,6 +19,7 @@ replay_pid*.log
 ### Spring Boot ###
 application-local.yml
 application-local.properties
+**/application-local.yml
 
 ### Environment ###
 .env

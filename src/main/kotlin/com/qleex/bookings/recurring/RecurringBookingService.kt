@@ -257,23 +257,28 @@ class RecurringBookingService(
             return GenerationResult.SKIPPED
         }
 
-        // Create booking
+        // Create booking (wrap in try-catch for GIST constraint violations — concurrent overlap)
         val autoConfirm = subscriptionService.isPremiumMaster(series.master.id!!)
 
-        val booking = bookingRepository.save(
-            Booking(
-                client = series.client,
-                master = series.master,
-                service = series.service,
-                startsAt = startsAt,
-                endsAt = endsAt,
-                status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
-                paymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
-                servicePriceSnapshotKopecks = series.service.priceKopecks,
-                depositPercentSnapshot = paymentFlowProperties.depositPercent,
-                recurringBooking = series,
+        val booking = try {
+            bookingRepository.save(
+                Booking(
+                    client = series.client,
+                    master = series.master,
+                    service = series.service,
+                    startsAt = startsAt,
+                    endsAt = endsAt,
+                    status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    paymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
+                    servicePriceSnapshotKopecks = series.service.priceKopecks,
+                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    recurringBooking = series,
+                )
             )
-        )
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            log.warn("Recurring booking GIST overlap for series {} on {}: {}", series.id, date, e.message)
+            return skipAndAdvance(series)
+        }
 
         // Add single service line item for consistency with multi-service model
         booking.serviceItems.add(

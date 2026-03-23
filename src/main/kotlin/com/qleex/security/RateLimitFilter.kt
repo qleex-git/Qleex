@@ -65,6 +65,8 @@ class RateLimitFilter(
         path.startsWith("/api/v1/app/cards/bind") -> "card_bind"
         path.startsWith("/api/v1/app/cards") -> "card_ops"
         path == "/api/v1/app/bookings" && method == "POST" -> "booking_create"
+        path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
+        path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
         else -> "default"
     }
 
@@ -77,6 +79,8 @@ class RateLimitFilter(
             "card_bind" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build()
             "card_ops" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofHours(1)).build()
             "booking_create" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
+            "gift_card_check" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
+            "csv_export" -> Bandwidth.builder().capacity(1).refillGreedy(1, Duration.ofHours(1)).build()
             else -> Bandwidth.builder().capacity(100).refillGreedy(100, Duration.ofMinutes(1)).build()
         }
         return Bucket.builder().addLimit(bandwidth).build()

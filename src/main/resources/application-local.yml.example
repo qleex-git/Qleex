@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/qleex
+    username: qleex
+    password: qleex
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  jwt:
+    secret: GENERATE_A_RANDOM_32_BYTE_BASE64_SECRET_HERE
+  cors:
+    allowed-origins: http://localhost:3000,http://localhost:5173
+  telegram:
+    client-bot:
+      token: YOUR_CLIENT_BOT_TOKEN_HERE
+    master-bot:
+      token: YOUR_MASTER_BOT_TOKEN_HERE
