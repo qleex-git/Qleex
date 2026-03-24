@@ -238,4 +238,38 @@ class RateLimitFilterTest {
         filter.doFilter(req, res, MockFilterChain())
         assertEquals(429, res.status, "6th gift card check request should be rate-limited")
     }
+
+    // --- Taxonomy stability (Y4: verify category→bandwidth mapping) ---
+
+    @Test
+    fun `booking create endpoint uses booking_create category with 5 per minute`() {
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/app/bookings")
+            req.remoteAddr = "10.0.0.60"
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Booking create request ${it + 1} should succeed")
+        }
+
+        val req = MockHttpServletRequest("POST", "/api/v1/app/bookings")
+        req.remoteAddr = "10.0.0.60"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status, "6th booking create should be rate-limited")
+    }
+
+    @Test
+    fun `csv export endpoint uses csv_export category with 1 per hour`() {
+        val req1 = MockHttpServletRequest("GET", "/api/v1/admin/audit/export")
+        req1.remoteAddr = "10.0.0.70"
+        val res1 = MockHttpServletResponse()
+        filter.doFilter(req1, res1, MockFilterChain())
+        assertEquals(200, res1.status)
+
+        val req2 = MockHttpServletRequest("GET", "/api/v1/admin/audit/export")
+        req2.remoteAddr = "10.0.0.70"
+        val res2 = MockHttpServletResponse()
+        filter.doFilter(req2, res2, MockFilterChain())
+        assertEquals(429, res2.status, "2nd csv export should be rate-limited (1/hr)")
+    }
 }

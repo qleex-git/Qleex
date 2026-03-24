@@ -55,6 +55,19 @@ class RateLimitFilter(
         }
     }
 
+    // Rate-limit category taxonomy. Each category maps to a Bucket4j bandwidth.
+    // Key = IP + category. Categories are mutually exclusive (first match wins).
+    //
+    // otp             | /auth/phone/request, /email/request, /telegram/intent | 5/min   | OTP generation abuse
+    // verify          | any path containing /verify                           | 10/min  | OTP brute-force prevention
+    // auth            | /auth/ (catch-all)                                    | 20/min  | General auth rate limit
+    // webhook         | /webhooks/                                            | 300/min | Payment webhook throughput
+    // card_bind       | /app/cards/bind                                       | 5/hr    | Sensitive card binding
+    // card_ops        | /app/cards/ (catch-all)                               | 10/hr   | Card operations
+    // booking_create  | POST /app/bookings                                    | 5/min   | Booking spam prevention
+    // gift_card_check | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
+    // csv_export      | /admin/audit/export                                   | 1/hr    | Resource-intensive export
+    // default         | everything else                                       | 100/min | Default
     private fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
