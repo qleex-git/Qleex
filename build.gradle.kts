@@ -51,6 +51,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")
 
+    // Resilience (circuit breaker for T-Bank payment provider)
+    implementation("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")
+
     // Structured logging (JSON)
     implementation("net.logstash.logback:logstash-logback-encoder:8.0")
 

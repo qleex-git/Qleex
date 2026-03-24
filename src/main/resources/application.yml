@@ -232,3 +232,23 @@ app:
     max-entries-per-client: 10
     max-entries-per-master-service-date: 50
     offer-expiry-minutes: 60
+
+# Circuit breaker for T-Bank payment provider.
+# Counts ResourceAccessException (timeout/network) and HttpServerErrorException (5xx proxy).
+# Ignores BusinessRuleException (T-Bank responded correctly with business error).
+resilience4j:
+  circuitbreaker:
+    instances:
+      tbank:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+        ignore-exceptions:
+          - com.qleex.common.exception.BusinessRuleException
+          - org.springframework.web.client.HttpClientErrorException

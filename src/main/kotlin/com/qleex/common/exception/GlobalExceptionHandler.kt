@@ -72,6 +72,16 @@ class GlobalExceptionHandler {
             .status(HttpStatus.FORBIDDEN)
             .body(ApiResponse.error(ex.message ?: "OAuth provider disabled", ex.errorCode))
 
+    @ExceptionHandler(io.github.resilience4j.circuitbreaker.CallNotPermittedException::class)
+    fun handleCircuitBreakerOpen(
+        ex: io.github.resilience4j.circuitbreaker.CallNotPermittedException,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        log.warn("Circuit breaker open: {}", ex.message)
+        return ResponseEntity
+            .status(HttpStatus.SERVICE_UNAVAILABLE)
+            .body(ApiResponse.error("Payment service temporarily unavailable", ErrorCode.PROVIDER_UNAVAILABLE))
+    }
+
     @ExceptionHandler(Exception::class)
     fun handleGeneral(ex: Exception): ResponseEntity<ApiResponse<Nothing>> {
         log.error("Unhandled exception", ex)
