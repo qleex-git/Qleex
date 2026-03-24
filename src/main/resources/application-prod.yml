@@ -12,6 +12,7 @@ spring:
       minimum-idle: 3
       data-source-properties:
         prepareThreshold: 0   # PgBouncer: отключить prepared statements
+        options: "-c statement_timeout=30000"  # 30s — prevents runaway queries in prod
   data:
     redis:
       ssl:
