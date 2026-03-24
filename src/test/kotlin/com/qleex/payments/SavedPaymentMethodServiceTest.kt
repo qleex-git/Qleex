@@ -55,7 +55,7 @@ class SavedPaymentMethodServiceTest {
             AppUrlProperties(clientBaseUrl = "https://qleex.com"),
             DeviceTrustProperties(),
             auditService,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(provider = "STUB"),
         )
     }
 

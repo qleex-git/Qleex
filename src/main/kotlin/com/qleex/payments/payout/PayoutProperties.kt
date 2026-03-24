@@ -1,7 +1,9 @@
 package com.qleex.payments.payout
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.payouts")
 data class PayoutProperties(
     val enabled: Boolean = false,

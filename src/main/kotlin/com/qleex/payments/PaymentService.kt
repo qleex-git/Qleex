@@ -25,7 +25,6 @@ import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.RefundRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
@@ -99,19 +98,15 @@ class PaymentService(
     private val reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository,
     private val auditService: com.qleex.audit.AuditService,
     private val meterRegistry: MeterRegistry,
-    @Value("\${app.payments.deposit-percent:20}") private val depositPercent: Int,
-    @Value("\${app.payments.provider:STUB}") private val providerName: String,
+    private val paymentFlowProperties: PaymentFlowProperties,
     private val tBankProperties: TBankProperties,
     transactionManager: PlatformTransactionManager,
 ) {
     companion object {
         const val PAYMENT_RETURN_PATH = "/bookings/payment-return"
     }
-    init {
-        require(depositPercent in 1..100) {
-            "app.payments.deposit-percent must be between 1 and 100, got: $depositPercent"
-        }
-    }
+    private val depositPercent get() = paymentFlowProperties.depositPercent
+    private val providerName get() = paymentFlowProperties.provider
 
     private val log = LoggerFactory.getLogger(javaClass)
 

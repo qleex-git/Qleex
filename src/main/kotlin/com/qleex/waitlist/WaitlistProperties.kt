@@ -1,11 +1,14 @@
 package com.qleex.waitlist
 
+import jakarta.validation.constraints.Positive
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.waitlist")
 data class WaitlistProperties(
     val enabled: Boolean = true,
-    val maxEntriesPerClient: Int = 10,
+    @field:Positive val maxEntriesPerClient: Int = 10,
     val maxEntriesPerMasterServiceDate: Int = 50,
-    val offerExpiryMinutes: Int = 60,
+    @field:Positive val offerExpiryMinutes: Int = 60,
 )

@@ -135,8 +135,7 @@ class PaymentServiceDepositFlowTest {
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
-            depositPercent = 20,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )
@@ -444,8 +443,7 @@ class PaymentServiceDepositFlowTest {
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
-            depositPercent = 20,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )

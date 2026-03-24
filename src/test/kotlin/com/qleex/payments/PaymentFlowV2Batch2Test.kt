@@ -139,8 +139,7 @@ class PaymentFlowV2Batch2Test {
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
             meterRegistry = meterRegistry,
-            depositPercent = 20,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             transactionManager = noOpTM,
         )

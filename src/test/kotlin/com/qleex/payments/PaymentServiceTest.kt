@@ -150,8 +150,7 @@ class PaymentServiceTest {
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
-            depositPercent = 20,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
             transactionManager = noOpTM,
         )
@@ -234,8 +233,7 @@ class PaymentServiceTest {
             reconfirmationIntentRepository = reconfirmationIntentRepository,
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
-            depositPercent = 20,
-            providerName = "STUB",
+            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
             transactionManager = noOpTM,
         )
@@ -684,78 +682,27 @@ class PaymentServiceTest {
     // --- Security: depositPercent init validation ---
 
     @Test
-    fun `PaymentService init throws when depositPercent is 0`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            PaymentService(
-                paymentRepository = paymentRepository,
-                refundRepository = refundRepository,
-                providerPort = providerPort,
-    
-                appUrlProperties = appUrlProperties,
-                outboxService = outboxService,
-                savedPaymentMethodService = savedPaymentMethodService,
-                deviceTrustService = deviceTrustService,
-                autopayProperties = autopayProperties,
-                deviceTrustProperties = deviceTrustProperties,
-                reconfirmationIntentRepository = reconfirmationIntentRepository,
-                auditService = auditService,
-                meterRegistry = SimpleMeterRegistry(),
-                depositPercent = 0,
-                providerName = "STUB",
-                tBankProperties = TBankProperties(),
-                transactionManager = noOpTM,
-            )
-        }
+    fun `PaymentFlowProperties rejects depositPercent 0 via Min constraint`() {
+        val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+        val props = PaymentFlowProperties(depositPercent = 0)
+        val violations = validator.validate(props)
+        assertTrue(violations.isNotEmpty(), "Expected Min constraint violation for depositPercent=0")
     }
 
     @Test
-    fun `PaymentService init throws when depositPercent is 101`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            PaymentService(
-                paymentRepository = paymentRepository,
-                refundRepository = refundRepository,
-                providerPort = providerPort,
-    
-                appUrlProperties = appUrlProperties,
-                outboxService = outboxService,
-                savedPaymentMethodService = savedPaymentMethodService,
-                deviceTrustService = deviceTrustService,
-                autopayProperties = autopayProperties,
-                deviceTrustProperties = deviceTrustProperties,
-                reconfirmationIntentRepository = reconfirmationIntentRepository,
-                auditService = auditService,
-                meterRegistry = SimpleMeterRegistry(),
-                depositPercent = 101,
-                providerName = "STUB",
-                tBankProperties = TBankProperties(),
-                transactionManager = noOpTM,
-            )
-        }
+    fun `PaymentFlowProperties rejects depositPercent 101 via Max constraint`() {
+        val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+        val props = PaymentFlowProperties(depositPercent = 101)
+        val violations = validator.validate(props)
+        assertTrue(violations.isNotEmpty(), "Expected Max constraint violation for depositPercent=101")
     }
 
     @Test
-    fun `PaymentService init succeeds when depositPercent is 1`() {
-        assertDoesNotThrow {
-            PaymentService(
-                paymentRepository = paymentRepository,
-                refundRepository = refundRepository,
-                providerPort = providerPort,
-    
-                appUrlProperties = appUrlProperties,
-                outboxService = outboxService,
-                savedPaymentMethodService = savedPaymentMethodService,
-                deviceTrustService = deviceTrustService,
-                autopayProperties = autopayProperties,
-                deviceTrustProperties = deviceTrustProperties,
-                reconfirmationIntentRepository = reconfirmationIntentRepository,
-                auditService = auditService,
-                meterRegistry = SimpleMeterRegistry(),
-                depositPercent = 1,
-                providerName = "STUB",
-                tBankProperties = TBankProperties(),
-                transactionManager = noOpTM,
-            )
-        }
+    fun `PaymentFlowProperties accepts depositPercent 1`() {
+        val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+        val props = PaymentFlowProperties(depositPercent = 1)
+        val violations = validator.validate(props)
+        assertTrue(violations.isEmpty(), "Expected no violations for depositPercent=1")
     }
 
     // --- Security: calculateAndSaveFee bounds check ---
