@@ -4,12 +4,20 @@ import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 
 /**
  * Architecture rules for the Qleex codebase.
+ *
+ * Rules use two enforcement strategies:
+ * - **Global**: applies to all classes matching a naming convention (e.g. *Controller).
+ *   Known legacy violations are excluded by name and tracked for incremental cleanup.
+ * - **Allowlist**: only explicitly listed clean classes are checked (used when
+ *   the majority of a class category still violates).
+ *
  * Known violations are documented with ARCH-VIOLATION comments.
  * These will be fixed incrementally in Track C/D.
  */
@@ -25,7 +33,45 @@ class ArchitectureTest {
                 .withImportOption(ImportOption.DoNotIncludeTests())
                 .importPackages("com.qleex")
         }
+
+        // --- Known violations: controllers that still access repositories directly ---
+        // ARCH-VIOLATION: Track C/D will extract these into services.
+        private val controllersWithRepoAccess = setOf(
+            "TestDataController",        // test-only, seeds data directly
+            "WhoamiController",          // reads identities, saves user profile
+            "SupportController",         // support dashboard queries
+            "AdminPromoCodeController",  // admin CRUD on promo codes
+            "WebhookController",         // payment webhook idempotency check
+            "BookingController",         // tip lookup via repo
+            "PaymentOpsController",      // admin payment ops
+        )
+
+        // --- Known violations: schedulers that still access repositories directly ---
+        // ARCH-VIOLATION: most schedulers pre-date the ScheduledJobExecutor service pattern.
+        // Clean schedulers are checked individually via allowlist.
+        private val cleanSchedulers = listOf(
+            // payment schedulers (service-delegated)
+            "ReconcileScheduler",
+            "RefundReconcileScheduler",
+            "ReconfirmationExpirationScheduler",
+            "DeviceTrustExpirationScheduler",
+            "BindingExpirationScheduler",
+            "DataRetentionScheduler",
+            "PayoutScheduler",
+            "PayoutReconcileScheduler",
+            // notifications (service-delegated)
+            "AlertEvaluationScheduler",
+            "PushEndpointExpiryScheduler",
+            "InboxNotificationExpiryScheduler",
+            // gift cards & packages (service-delegated)
+            "GiftCardExpiryScheduler",
+            "PackageExpiryScheduler",
+        )
     }
+
+    // =====================================================================
+    // Rule 1: Policy classes must remain pure domain logic
+    // =====================================================================
 
     @Test
     fun `policy packages have no dependency on web, security, infrastructure`() {
@@ -43,43 +89,83 @@ class ArchitectureTest {
     }
 
     @Test
-    fun `no @Transactional on controllers`() {
+    fun `policy classes must not depend on repositories or outbox`() {
         noClasses()
-            .that().resideInAnyPackage("..admin..", "..bookings..", "..masters..", "..giftcards..", "..support..")
-            .and().haveSimpleNameEndingWith("Controller")
+            .that().resideInAnyPackage("..policy..")
+            .should().dependOnClassesThat()
+            .resideInAnyPackage("..repository..", "..outbox..")
+            .check(importedClasses)
+    }
+
+    // =====================================================================
+    // Rule 2: Controllers must not depend on repositories (global, with exclusions)
+    // =====================================================================
+
+    @Test
+    fun `controllers must not depend on repositories`() {
+        noClasses()
+            .that().haveSimpleNameEndingWith("Controller")
+            .and().haveSimpleNameNotStartingWith("TestData")    // test-only
+            // exclude known legacy violations tracked for Track C/D
+            .and().doNotHaveSimpleName("WhoamiController")
+            .and().doNotHaveSimpleName("SupportController")
+            .and().doNotHaveSimpleName("AdminPromoCodeController")
+            .and().doNotHaveSimpleName("WebhookController")
+            .and().doNotHaveSimpleName("BookingController")
+            .and().doNotHaveSimpleName("PaymentOpsController")
+            .should().dependOnClassesThat().resideInAnyPackage("..repository..")
+            .check(importedClasses)
+    }
+
+    // =====================================================================
+    // Rule 3: No @Transactional on controllers (global)
+    // =====================================================================
+
+    @Test
+    fun `no class-level @Transactional on controllers`() {
+        noClasses()
+            .that().haveSimpleNameEndingWith("Controller")
             .should().beAnnotatedWith("org.springframework.transaction.annotation.Transactional")
             .check(importedClasses)
     }
 
     @Test
-    fun `schedulers must not depend on repositories`() {
-        // Scope: packages where scheduler-service separation is enforced.
-        // Expand the package list as other schedulers are refactored.
-        noClasses()
-            .that().resideInAnyPackage(
-                "..giftcards..", "..packages..", "..notifications..",
-            )
-            .and().haveSimpleNameEndingWith("Scheduler")
-            .should().dependOnClassesThat().resideInAnyPackage("..repository..")
+    fun `no method-level @Transactional on controllers`() {
+        // ARCH-VIOLATION: AdminPromoCodeController has @Transactional on create/updateStatus.
+        // Will be fixed when CRUD is extracted to a service in Track C/D.
+        noMethods()
+            .that().areDeclaredInClassesThat().haveSimpleNameEndingWith("Controller")
+            .and().areDeclaredInClassesThat().doNotHaveSimpleName("AdminPromoCodeController")
+            .should().beAnnotatedWith("org.springframework.transaction.annotation.Transactional")
             .check(importedClasses)
+    }
 
-        // Payment schedulers — checked individually because HoldExpiryScheduler and
-        // CreatePaymentRetryScheduler still have repository access (out of scope).
-        listOf(
-            "ReconcileScheduler",
-            "RefundReconcileScheduler",
-            "ReconfirmationExpirationScheduler",
-            "DeviceTrustExpirationScheduler",
-            "BindingExpirationScheduler",
-            "DataRetentionScheduler",
-            "PayoutScheduler",
-            "PayoutReconcileScheduler",
-        ).forEach { name ->
+    // =====================================================================
+    // Rule 4: Clean schedulers must not depend on repositories (allowlist)
+    // =====================================================================
+
+    @Test
+    fun `schedulers must not depend on repositories`() {
+        // Allowlist approach: only schedulers known to be clean are checked.
+        // As legacy schedulers are refactored, add them to cleanSchedulers.
+        cleanSchedulers.forEach { name ->
             noClasses()
                 .that().haveSimpleName(name)
                 .should().dependOnClassesThat().resideInAnyPackage("..repository..")
                 .check(importedClasses)
         }
+    }
+
+    // =====================================================================
+    // Rule 5: Query services must not depend on outbox
+    // =====================================================================
+
+    @Test
+    fun `query services must not depend on outbox`() {
+        noClasses()
+            .that().haveSimpleNameContaining("QueryService")
+            .should().dependOnClassesThat().resideInAnyPackage("..outbox..")
+            .check(importedClasses)
     }
 
     // NOTE: Provider adapter isolation is enforced via code review.

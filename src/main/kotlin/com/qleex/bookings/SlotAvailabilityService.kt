@@ -23,10 +23,16 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Canonical single source of truth for slot availability.
+ * Canonical bookable slot truth -- single source for slot availability.
  *
- * Both slot listing (public API) and booking-time validation share
- * the same schedule/overlap/buffer logic through this service.
+ * **Owns**: Slot listing (getAvailableSlots) and slot validation (assertBookable).
+ * Both paths share the same internal context: schedule, exceptions, bookings,
+ * time blocks, buffer rules, service bundle resolution.
+ *
+ * **Invariant**: A slot returned by getAvailableSlots() MUST be accepted by
+ * assertBookable() absent concurrent booking race conditions.
+ *
+ * **Never**: Booking creation, lifecycle transitions, payment.
  */
 @Service
 class SlotAvailabilityService(

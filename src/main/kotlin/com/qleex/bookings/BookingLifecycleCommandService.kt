@@ -33,6 +33,20 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/**
+ * Application boundary for booking lifecycle transitions.
+ *
+ * **Owns**: All booking status transitions (confirm, cancel, complete, noShow, arrive)
+ * for both user and admin actors. Uses [BookingLifecyclePolicy] as canonical transition engine.
+ *
+ * **Never**: Booking creation, read/query composition, reschedule, tip, slot validation.
+ *
+ * **Caller contract**: Controllers delegate lifecycle endpoints here. Schedulers that
+ * auto-complete or auto-no-show should also use this service.
+ *
+ * **Idempotency**: AlreadyInState returns current DTO with zero side effects.
+ * **Rejection**: Illegal transitions throw [BusinessRuleException] with zero side effects.
+ */
 @Service
 class BookingLifecycleCommandService(
     private val bookingRepository: BookingRepository,

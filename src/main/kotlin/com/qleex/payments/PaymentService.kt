@@ -84,6 +84,17 @@ sealed class DepositFlow {
     data class ReconfirmationRequired(val method: com.qleex.payments.entity.SavedPaymentMethod) : DepositFlow()
 }
 
+/**
+ * Payment lifecycle owner: capture, void, refund, reconciliation, webhook integration.
+ *
+ * **Owns**: Payment state machine (CREATING->AUTHORIZED->CAPTURED/CANCELED/REFUNDED),
+ * deposit initiation, tip initiation, provider interaction, fee calculation.
+ *
+ * **Never**: Booking state transitions, booking read composition.
+ *
+ * **Idempotency**: capturePayment/voidPayment use FOR UPDATE + status check.
+ * T-Bank idempotency via stored idempotencyKey/captureIdempotencyKey.
+ */
 @Service
 class PaymentService(
     private val paymentRepository: PaymentRepository,

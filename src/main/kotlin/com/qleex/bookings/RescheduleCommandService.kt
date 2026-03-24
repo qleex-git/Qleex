@@ -30,6 +30,17 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/**
+ * Compound workflow: atomic cancel-old + create-new booking.
+ *
+ * **Owns**: Reschedule orchestration including slot revalidation, service item
+ * snapshot preservation, payment delta reconciliation, event/audit emission.
+ *
+ * **Never**: General lifecycle transitions (confirm/complete/noShow).
+ * Uses own cancel-for-reschedule semantics (not BookingLifecycleCommandService).
+ *
+ * **Invariant**: After success, exactly one cancelled original + one valid successor.
+ */
 @Service
 class RescheduleCommandService(
     private val bookingRepository: BookingRepository,

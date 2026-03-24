@@ -24,6 +24,16 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/**
+ * Read-only application service for booking queries.
+ *
+ * **Owns**: Actor-scoped booking retrieval, pagination, detail composition.
+ * All methods are @Transactional(readOnly = true).
+ *
+ * **Never**: Mutations, outbox events, audit logging, payment writes.
+ *
+ * **Returns**: DTOs only -- never JPA entities as public API.
+ */
 @Service
 class BookingQueryService(
     private val bookingRepository: BookingRepository,
