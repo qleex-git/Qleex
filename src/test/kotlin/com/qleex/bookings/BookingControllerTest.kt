@@ -14,6 +14,7 @@ import com.qleex.payments.enums.PaymentStatus
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.PagedResponse
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
@@ -306,5 +307,48 @@ class BookingControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].client.riskLevel").value("HIGH"))
             .andExpect(jsonPath("$.data[0].client.actionHint").value("Рекомендуем предоплату"))
+    }
+
+    @Test
+    fun `GET my bookings without paginated param returns legacy list`() {
+        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+
+        mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data").isArray)
+            .andExpect(jsonPath("$.data[0].id").value(bookingId.toString()))
+
+        verify(bookingService).getMyBookings(any())
+        verify(bookingService, never()).getMyBookingsPaged(any(), any(), any())
+    }
+
+    @Test
+    fun `GET my bookings with paginated=true returns PagedResponse shape`() {
+        val paged = PagedResponse(
+            items = listOf(sampleBookingDto()),
+            page = 0,
+            size = 50,
+            totalElements = 1,
+            totalPages = 1,
+            hasNext = false,
+        )
+        whenever(bookingService.getMyBookingsPaged(any(), eq(0), eq(50))).thenReturn(paged)
+
+        mockMvc.perform(
+            get("/api/v1/app/bookings")
+                .param("paginated", "true")
+                .with(mockUser(Role.CLIENT))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.items").isArray)
+            .andExpect(jsonPath("$.data.items[0].id").value(bookingId.toString()))
+            .andExpect(jsonPath("$.data.page").value(0))
+            .andExpect(jsonPath("$.data.size").value(50))
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.totalPages").value(1))
+            .andExpect(jsonPath("$.data.hasNext").value(false))
+
+        verify(bookingService, never()).getMyBookings(any())
+        verify(bookingService).getMyBookingsPaged(any(), eq(0), eq(50))
     }
 }

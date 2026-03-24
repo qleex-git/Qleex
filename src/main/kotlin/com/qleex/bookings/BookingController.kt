@@ -12,6 +12,7 @@ import com.qleex.clientnotes.dto.UpdateBookingNoteDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
+import com.qleex.common.response.PaginationDefaults
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
 import com.qleex.users.entity.User
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
@@ -49,8 +51,17 @@ class BookingController(
     @GetMapping
     fun getMyBookings(
         @AuthenticationPrincipal user: User,
-    ): ResponseEntity<ApiResponse<List<BookingDto>>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookings(user)))
+        @RequestParam(defaultValue = "false") paginated: Boolean,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<*>> {
+        if (!paginated) {
+            return ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookings(user)))
+        }
+        val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
+        val clampedPage = page.coerceAtLeast(0)
+        return ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookingsPaged(user, clampedPage, clampedSize)))
+    }
 
     @GetMapping("/{bookingId}")
     fun getBooking(

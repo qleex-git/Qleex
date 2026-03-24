@@ -43,7 +43,11 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     fun findAllByClientIdOrderByStartsAtDesc(clientId: UUID): List<Booking>
 
+    fun findAllByClientIdOrderByStartsAtDescIdDesc(clientId: UUID, pageable: Pageable): Page<Booking>
+
     fun findAllByMasterIdOrderByStartsAtDesc(masterId: UUID): List<Booking>
+
+    fun findAllByMasterIdOrderByStartsAtDescIdDesc(masterId: UUID, pageable: Pageable): Page<Booking>
 
     @Query("""
         SELECT b FROM Booking b

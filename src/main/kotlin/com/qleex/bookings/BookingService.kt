@@ -32,6 +32,7 @@ import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.response.ErrorCode
+import com.qleex.common.response.PagedResponse
 import com.qleex.giftcards.entity.GiftCardUsage
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
@@ -67,6 +68,8 @@ import com.qleex.waitlist.WaitlistService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageRequest
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -559,6 +562,69 @@ class BookingService(
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
             )
         }
+    }
+
+    fun getMyBookingsPaged(user: User, page: Int, size: Int): PagedResponse<BookingDto> {
+        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
+        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
+        val pageable = PageRequest.of(page, size)
+        val bookingsPage: Page<Booking> = when {
+            isMaster -> {
+                master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
+                bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(master.id!!, pageable)
+            }
+            else -> bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(user.id!!, pageable)
+        }
+        val bookings = bookingsPage.content
+        if (bookings.isEmpty()) return PagedResponse(emptyList(), page, size, bookingsPage.totalElements, bookingsPage.totalPages, bookingsPage.hasNext())
+
+        val bookingIds = bookings.map { it.id!! }
+        val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
+        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
+        val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
+        val clientDtos = if (isMaster && master != null) batchClientDtos(bookings, master.id!!) else emptyMap()
+        val serviceItemsByBookingId = bookingServiceItemRepository
+            .findAllByBookingIdInOrderBySortOrder(bookingIds)
+            .groupBy { it.booking.id!! }
+        val unreadChatCounts = chatService.getUnreadCountForBookings(user.id!!, bookingIds)
+
+        val serviceIds = bookings.map { it.service.id!! }.toSet()
+        val serviceIdsWithForm = if (serviceIds.isNotEmpty()) {
+            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
+                .map { it.service.id!! }.toSet()
+        } else {
+            emptySet()
+        }
+        val bookingIdsWithResponse = if (bookingIds.isNotEmpty()) {
+            intakeResponseRepository.findBookingIdsWithResponse(bookingIds)
+        } else {
+            emptySet()
+        }
+
+        val items = bookings.map { booking ->
+            val payment = paymentsByBookingId[booking.id!!]
+            buildDto(
+                booking,
+                paymentStatus = payment?.status,
+                depositConfirmationUrl = payment?.confirmationUrl,
+                hasReview = booking.id in reviewedIds,
+                hasTip = booking.id in tippedIds,
+                clientDto = clientDtos[booking.client.id!!],
+                serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
+                unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
+                hasIntakeForm = booking.service.id in serviceIdsWithForm,
+                intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
+            )
+        }
+
+        return PagedResponse(
+            items = items,
+            page = bookingsPage.number,
+            size = bookingsPage.size,
+            totalElements = bookingsPage.totalElements,
+            totalPages = bookingsPage.totalPages,
+            hasNext = bookingsPage.hasNext(),
+        )
     }
 
     fun getBooking(user: User, bookingId: UUID): BookingDto {
