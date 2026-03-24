@@ -51,6 +51,48 @@ class ArchitectureTest {
             .check(importedClasses)
     }
 
+    @Test
+    fun `controllers must not depend on repositories`() {
+        // Scope: packages where controller-service separation is enforced.
+        // Expand the package list as other controllers are refactored.
+        noClasses()
+            .that().resideInAnyPackage("..admin..")
+            .and().haveSimpleNameEndingWith("Controller")
+            .should().dependOnClassesThat().resideInAnyPackage("..repository..")
+            .check(importedClasses)
+    }
+
+    @Test
+    fun `schedulers must not depend on repositories`() {
+        // Scope: packages where scheduler-service separation is enforced.
+        // Expand the package list as other schedulers are refactored.
+        noClasses()
+            .that().resideInAnyPackage(
+                "..giftcards..", "..packages..", "..notifications..",
+            )
+            .and().haveSimpleNameEndingWith("Scheduler")
+            .should().dependOnClassesThat().resideInAnyPackage("..repository..")
+            .check(importedClasses)
+
+        // Payment schedulers — checked individually because HoldExpiryScheduler and
+        // CreatePaymentRetryScheduler still have repository access (out of scope).
+        listOf(
+            "ReconcileScheduler",
+            "RefundReconcileScheduler",
+            "ReconfirmationExpirationScheduler",
+            "DeviceTrustExpirationScheduler",
+            "BindingExpirationScheduler",
+            "DataRetentionScheduler",
+            "PayoutScheduler",
+            "PayoutReconcileScheduler",
+        ).forEach { name ->
+            noClasses()
+                .that().haveSimpleName(name)
+                .should().dependOnClassesThat().resideInAnyPackage("..repository..")
+                .check(importedClasses)
+        }
+    }
+
     // NOTE: Provider adapter isolation is enforced via code review.
     // ArchUnit bytecode analysis sees transitive generic type references that
     // create false positives for this rule. Skipped in automated checks.

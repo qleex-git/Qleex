@@ -3,12 +3,10 @@ package com.qleex.admin
 import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
-import com.qleex.audit.AuditRepository
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
@@ -18,8 +16,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.enums.ServiceCategory
-import com.qleex.masters.repository.MasterPortfolioPhotoRepository
-import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.payments.enums.PaymentMode
@@ -31,16 +27,12 @@ import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
-import com.qleex.users.repository.UserAuthIdentityRepository
-import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
-import org.springframework.data.domain.PageImpl
-import org.springframework.data.domain.Pageable
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -56,18 +48,15 @@ class AdminControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
 
-    @MockitoBean lateinit var userRepository: UserRepository
-    @MockitoBean lateinit var identityRepository: UserAuthIdentityRepository
-    @MockitoBean lateinit var masterRepository: MasterProfileRepository
-    @MockitoBean lateinit var bookingRepository: BookingRepository
-    @MockitoBean lateinit var auditRepository: AuditRepository
-    @MockitoBean lateinit var portfolioPhotoRepository: MasterPortfolioPhotoRepository
-    @MockitoBean lateinit var assembler: AdminUserDtoAssembler
-    @MockitoBean lateinit var adminAuditService: AdminAuditService
-    @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
+    @MockitoBean lateinit var adminUserCommandService: AdminUserCommandService
+    @MockitoBean lateinit var adminUserQueryService: AdminUserQueryService
+    @MockitoBean lateinit var adminMasterModerationService: AdminMasterModerationService
+    @MockitoBean lateinit var adminMasterQueryService: AdminMasterQueryService
+    @MockitoBean lateinit var adminBookingQueryService: AdminBookingQueryService
+    @MockitoBean lateinit var adminAuditQueryService: AdminAuditQueryService
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var reviewService: com.qleex.reviews.ReviewService
-    @MockitoBean lateinit var auditQueries: com.qleex.analytics.query.AuditQueries
+    @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
@@ -113,10 +102,9 @@ class AdminControllerTest {
 
     @Test
     fun `GET stats returns counts`() {
-        whenever(userRepository.count()).thenReturn(100)
-        whenever(masterRepository.count()).thenReturn(15)
-        whenever(bookingRepository.count()).thenReturn(50)
-        whenever(bookingRepository.countByStatus(BookingStatus.PENDING)).thenReturn(1)
+        whenever(adminUserQueryService.getStats()).thenReturn(
+            StatsDto(totalUsers = 100, totalMasters = 15, totalBookings = 50, pendingBookings = 1),
+        )
 
         mockMvc.perform(get("/api/v1/admin/stats").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
@@ -129,10 +117,9 @@ class AdminControllerTest {
     // --- Users ---
 
     @Test
-    fun `GET users returns list via assembler`() {
+    fun `GET users returns list via service`() {
         val user = sampleUser()
-        whenever(userRepository.findAll(any<Pageable>())).thenReturn(PageImpl(listOf(user)))
-        whenever(assembler.assemble(listOf(user))).thenReturn(listOf(
+        whenever(adminUserQueryService.listUsers(0, 50)).thenReturn(listOf(
             AdminUserDto.from(user, listOf(sampleIdentity(user))),
         ))
 
@@ -158,8 +145,9 @@ class AdminControllerTest {
     @Test
     fun `GET user by id returns user`() {
         val user = sampleUser()
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(listOf(sampleIdentity(user)))
+        whenever(adminUserQueryService.getUser(userId)).thenReturn(
+            AdminUserDto.from(user, listOf(sampleIdentity(user))),
+        )
 
         mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
@@ -175,9 +163,9 @@ class AdminControllerTest {
         val master = MasterProfile(user = user, displayName = "Master", city = "Moscow")
         setId(master, masterId)
         master.isFeatured = true
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
-        whenever(masterRepository.findByUserId(userId)).thenReturn(master)
+        whenever(adminUserQueryService.getUser(userId)).thenReturn(
+            AdminUserDto.from(user, emptyList(), master),
+        )
 
         mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
@@ -187,7 +175,7 @@ class AdminControllerTest {
 
     @Test
     fun `GET user by id returns 404 when not found`() {
-        whenever(userRepository.findById(userId)).thenReturn(Optional.empty())
+        whenever(adminUserQueryService.getUser(userId)).thenThrow(NotFoundException("User not found"))
 
         mockMvc.perform(get("/api/v1/admin/users/$userId").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isNotFound)
@@ -195,10 +183,10 @@ class AdminControllerTest {
 
     @Test
     fun `PATCH change role returns updated user`() {
-        val user = sampleUser()
         val updatedUser = testUser(id = userId, role = Role.MASTER)
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(updatedUser))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        whenever(adminUserCommandService.changeRole(eq(userId), any(), any(), any())).thenReturn(
+            AdminUserDto.from(updatedUser, emptyList()),
+        )
 
         mockMvc.perform(
             patch("/api/v1/admin/users/$userId/role")
@@ -209,7 +197,7 @@ class AdminControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.role").value("MASTER"))
 
-        verify(userRepository).updateRole(userId, Role.MASTER)
+        verify(adminUserCommandService).changeRole(eq(userId), any(), any(), any())
     }
 
     @Test
@@ -225,8 +213,8 @@ class AdminControllerTest {
 
     @Test
     fun `PATCH change role - cannot change own role`() {
-        val actor = testUser(id = actorId, role = Role.SUPER_ADMIN)
-        whenever(userRepository.findById(actorId)).thenReturn(Optional.of(actor))
+        whenever(adminUserCommandService.changeRole(eq(actorId), any(), any(), any()))
+            .thenThrow(BusinessRuleException("Cannot change own role"))
 
         mockMvc.perform(
             patch("/api/v1/admin/users/$actorId/role")
@@ -239,9 +227,8 @@ class AdminControllerTest {
 
     @Test
     fun `PATCH change role - cannot demote last SUPER_ADMIN`() {
-        val target = testUser(id = userId, role = Role.SUPER_ADMIN)
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(target))
-        whenever(userRepository.countByRole(Role.SUPER_ADMIN)).thenReturn(1)
+        whenever(adminUserCommandService.changeRole(eq(userId), any(), any(), any()))
+            .thenThrow(BusinessRuleException("Cannot demote the last SUPER_ADMIN"))
 
         mockMvc.perform(
             patch("/api/v1/admin/users/$userId/role")
@@ -255,8 +242,9 @@ class AdminControllerTest {
     @Test
     fun `PATCH change status returns updated user`() {
         val user = sampleUser()
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user), Optional.of(user))
-        whenever(identityRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        whenever(adminUserCommandService.changeStatus(eq(userId), any(), any(), any())).thenReturn(
+            AdminUserDto.from(user, emptyList()),
+        )
 
         mockMvc.perform(
             patch("/api/v1/admin/users/$userId/status")
@@ -266,7 +254,7 @@ class AdminControllerTest {
         )
             .andExpect(status().isOk)
 
-        verify(userRepository).updateStatus(eq(userId), any())
+        verify(adminUserCommandService).changeStatus(eq(userId), any(), any(), any())
     }
 
     @Test
@@ -297,8 +285,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET bookings returns paginated list`() {
-        whenever(bookingRepository.findAllFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any()))
-            .thenReturn(PageImpl(listOf(sampleBooking())))
+        whenever(adminBookingQueryService.listBookings(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
+            .thenReturn(listOf(BookingDto.from(sampleBooking())))
 
         mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
@@ -311,10 +299,9 @@ class AdminControllerTest {
     @Test
     fun `PATCH toggle featured returns updated master`() {
         val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
-        val master = MasterProfile(user = testUser(role = Role.MASTER), displayName = "Master", city = "Moscow")
-        setId(master, masterId)
-        whenever(masterRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(adminMasterModerationService.toggleFeatured(eq(masterId), any(), any(), any())).thenReturn(
+            FeaturedMasterDto(masterId, true),
+        )
 
         mockMvc.perform(
             patch("/api/v1/admin/masters/$masterId/featured")
@@ -330,7 +317,8 @@ class AdminControllerTest {
     @Test
     fun `PATCH toggle featured returns 404 when master not found`() {
         val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
-        whenever(masterRepository.findById(masterId)).thenReturn(Optional.empty())
+        whenever(adminMasterModerationService.toggleFeatured(eq(masterId), any(), any(), any()))
+            .thenThrow(NotFoundException("Master profile not found"))
 
         mockMvc.perform(
             patch("/api/v1/admin/masters/$masterId/featured")
@@ -345,9 +333,9 @@ class AdminControllerTest {
 
     @Test
     fun `GET audit returns paginated list`() {
-        whenever(auditQueries.findFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
-            .thenReturn(com.qleex.analytics.query.AuditQueries.AuditPageResult(
-                events = listOf(sampleAuditEvent()),
+        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
+            .thenReturn(AuditPageDto(
+                items = listOf(AuditEventDto.from(sampleAuditEvent())),
                 totalElements = 1,
                 page = 0,
                 size = 50,
@@ -375,8 +363,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET portfolio returns paginated list with master info`() {
-        whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
-            .thenReturn(PageImpl(listOf(samplePhoto())))
+        whenever(adminMasterQueryService.listPortfolio(isNull(), eq(0), eq(50)))
+            .thenReturn(listOf(AdminPortfolioPhotoDto.from(samplePhoto())))
 
         mockMvc.perform(get("/api/v1/admin/portfolio").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
@@ -387,8 +375,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET portfolio with status filter returns filtered list`() {
-        whenever(portfolioPhotoRepository.findAllWithMasterByModerationStatus(eq(ModerationStatus.APPROVED), any<Pageable>()))
-            .thenReturn(PageImpl(listOf(samplePhoto())))
+        whenever(adminMasterQueryService.listPortfolio(eq(ModerationStatus.APPROVED), eq(0), eq(50)))
+            .thenReturn(listOf(AdminPortfolioPhotoDto.from(samplePhoto())))
 
         mockMvc.perform(get("/api/v1/admin/portfolio").param("status", "APPROVED")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
@@ -398,8 +386,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET portfolio empty page returns empty list`() {
-        whenever(portfolioPhotoRepository.findAllWithMaster(any<Pageable>()))
-            .thenReturn(PageImpl(emptyList()))
+        whenever(adminMasterQueryService.listPortfolio(isNull(), eq(0), eq(50)))
+            .thenReturn(emptyList())
 
         mockMvc.perform(get("/api/v1/admin/portfolio").with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
@@ -416,23 +404,22 @@ class AdminControllerTest {
 
     @Test
     fun `PATCH moderate photo changes status`() {
-        val photo = samplePhoto()
-        whenever(portfolioPhotoRepository.findById(photo.id!!)).thenReturn(Optional.of(photo))
-        whenever(portfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer { it.arguments[0] }
+        whenever(adminMasterModerationService.moderatePortfolioPhoto(any(), any(), any(), any())).then { }
 
-        mockMvc.perform(patch("/api/v1/admin/portfolio/${photo.id}/moderate")
+        mockMvc.perform(patch("/api/v1/admin/portfolio/${UUID.fromString("00000000-0000-0000-0000-000000000050")}/moderate")
             .contentType(MediaType.APPLICATION_JSON)
             .content("""{"status":"REJECTED","reason":"Contains inappropriate content"}""")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
             .andExpect(status().isOk)
 
-        verify(portfolioPhotoRepository).save(argThat<MasterPortfolioPhoto> { moderationStatus == ModerationStatus.REJECTED })
+        verify(adminMasterModerationService).moderatePortfolioPhoto(any(), any(), any(), any())
     }
 
     @Test
     fun `PATCH moderate photo not found returns 404`() {
         val unknownId = UUID.fromString("00000000-0000-0000-0000-000000000099")
-        whenever(portfolioPhotoRepository.findById(unknownId)).thenReturn(Optional.empty())
+        whenever(adminMasterModerationService.moderatePortfolioPhoto(eq(unknownId), any(), any(), any()))
+            .thenThrow(NotFoundException("Photo not found"))
 
         mockMvc.perform(patch("/api/v1/admin/portfolio/$unknownId/moderate")
             .contentType(MediaType.APPLICATION_JSON)
@@ -764,8 +751,8 @@ class AdminControllerTest {
 
     @Test
     fun `GET bookings with filters works`() {
-        whenever(bookingRepository.findAllFiltered(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any()))
-            .thenReturn(PageImpl(listOf(sampleBooking())))
+        whenever(adminBookingQueryService.listBookings(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
+            .thenReturn(listOf(BookingDto.from(sampleBooking())))
 
         mockMvc.perform(
             get("/api/v1/admin/bookings")
