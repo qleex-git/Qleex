@@ -6,6 +6,7 @@ import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bot.NotificationService
 import com.qleex.masters.MasterProfileService
+import com.qleex.masters.MasterScheduleCommandService
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
@@ -81,6 +82,9 @@ abstract class AbstractIntegrationTest {
     lateinit var masterProfileService: MasterProfileService
 
     @Autowired
+    lateinit var masterScheduleCommandService: MasterScheduleCommandService
+
+    @Autowired
     lateinit var masterServiceRepository: MasterServiceRepository
 
     @Autowired
@@ -135,7 +139,7 @@ abstract class AbstractIntegrationTest {
             CreateMasterServiceDto(title = "Haircut", price = 1000, durationMinutes = serviceDurationMinutes),
         )
 
-        masterProfileService.replaceSchedule(
+        masterScheduleCommandService.replaceSchedule(
             masterUser,
             UpsertScheduleDto(
                 slots = listOf(ScheduleSlotDto(dayOfWeek = dayOfWeek, startTime = startTime, endTime = endTime)),

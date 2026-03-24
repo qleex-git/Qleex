@@ -393,7 +393,6 @@ class MasterProfileService(
         serviceVariantRepository.save(variant)
     }
 
-
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
@@ -608,7 +607,6 @@ class MasterProfileService(
             hasVerifiedPhone = hasVerifiedPhone,
         )
     }
-
 
     // ── onVacation helper ───────────────────────────────────────────────────
 

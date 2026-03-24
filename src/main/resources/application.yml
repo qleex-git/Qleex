@@ -81,6 +81,11 @@ app:
     grace-evaluations: 2
     max-notification-retries: 3
     policy-version: 1
+  admin:
+    seed:
+      enabled: ${ADMIN_SEED_ENABLED:false}
+      phone: ${ADMIN_PHONE:}
+      email: ${ADMIN_EMAIL:}
   urls:
     client-base-url: ${APP_CLIENT_BASE_URL:http://localhost:3000}
     master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}

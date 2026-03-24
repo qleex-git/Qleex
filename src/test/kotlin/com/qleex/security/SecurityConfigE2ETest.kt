@@ -3,6 +3,7 @@ package com.qleex.security
 import com.qleex.config.TestDataController
 import com.qleex.masters.MasterActivityService
 import com.qleex.masters.MasterProfileService
+import com.qleex.masters.MasterScheduleCommandService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -51,6 +52,7 @@ class SecurityConfigE2ETest {
     @MockitoBean lateinit var userRepository: UserRepository
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+    @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
     @MockitoBean lateinit var masterProfileRepository: MasterProfileRepository
     @MockitoBean lateinit var masterServiceRepository: MasterServiceRepository
     @MockitoBean lateinit var cacheManager: CacheManager
