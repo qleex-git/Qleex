@@ -32,8 +32,8 @@
 | daily-summary | daily-summary | executor | 4min | 100 | NOTIFICATION | CONTINUE | Redis SETNX per master+date | HIGH | S3.1 |
 | rebook-reminders | rebook-reminders | executor | 30min | 200 | NOTIFICATION | CONTINUE | reminderSentAt field | HIGH | S3.1 |
 | notification-delivery-retry | notification-delivery-retry | executor | 4min | 50 | NOTIFICATION | CONTINUE | delivery.status check | HIGH | S3.1 |
-| abandoned-booking-notify | abandoned-booking | withLock | 4min | 100 | LIFECYCLE | CONTINUE | notifiedAt field | HIGH | Same |
-| abandoned-booking-cleanup | abandoned-booking-cleanup | withLock | 5min | 200 | RETENTION | FAIL_FAST | status=ABANDONED terminal | HIGH | Same |
+| abandoned-booking-notify | abandoned-booking | executor | 4min | 100 | LIFECYCLE | CONTINUE | notifiedAt field | HIGH | S3.2 |
+| abandoned-booking-cleanup | abandoned-booking-cleanup | executor | 5min | 200 | RETENTION | FAIL_FAST | status=ABANDONED terminal | HIGH | S3.2 |
 
 ## Retention / Cleanup jobs (B2.2)
 
@@ -44,11 +44,11 @@
 | chat-retention | chat-retention | withLock | 1h | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
 | inbox-notification-expiry | — | none | 5min | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
 | push-endpoint-expiry | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| gift-card-expiry | gift-card-expiry | withLock | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | Same |
-| package-expiry | package-expiry | withLock | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | Same |
+| gift-card-expiry | gift-card-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
+| package-expiry | package-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
 | data-retention | data-retention | withLock | 1h | 1000 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| device-trust-expiration | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| binding-expiration | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| device-trust-expiration | device-trust-expiration | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.2 |
+| binding-expiration | binding-expiration | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.2 |
 
 ## Payment / Reconciliation jobs (B2.3)
 

@@ -4,10 +4,13 @@ import com.qleex.bookings.intent.entity.BookingIntent
 import com.qleex.bookings.intent.enums.BookingIntentStatus
 import com.qleex.bookings.intent.repository.BookingIntentRepository
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
@@ -28,7 +31,7 @@ class AbandonedBookingScheduler(
     private val bookingRepository: BookingRepository,
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val outboxService: OutboxService,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val redisTemplate: StringRedisTemplate,
     private val suppressionRepository: NotificationCategoryOptOutRepository,
     private val clock: Clock,
@@ -37,7 +40,15 @@ class AbandonedBookingScheduler(
 
     @Scheduled(fixedDelayString = "\${app.scheduler.abandoned-booking-delay:300000}")
     fun processAbandoned() {
-        lockService.withLock("abandoned-booking", Duration.ofMinutes(4)) {
+        executor.execute(
+            JobConfig(
+                name = "abandoned-booking",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.LIFECYCLE,
+                batchSize = 100,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            ),
+        ) {
             val cutoff = Instant.now(clock).minus(Duration.ofMinutes(30))
             val candidates = intentRepository.findByStatusAndCreatedAtBefore(
                 BookingIntentStatus.ACTIVE, cutoff, PageRequest.of(0, 100)
@@ -102,7 +113,15 @@ class AbandonedBookingScheduler(
 
     @Scheduled(cron = "0 0 5 * * *")
     fun cleanupStale() {
-        lockService.withLock("abandoned-booking-cleanup", Duration.ofMinutes(5)) {
+        executor.execute(
+            JobConfig(
+                name = "abandoned-booking-cleanup",
+                lockLease = Duration.ofMinutes(5),
+                jobCategory = JobCategory.RETENTION,
+                batchSize = 200,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
             val cutoff = Instant.now(clock).minus(Duration.ofHours(24))
             val stale = intentRepository.findStaleOpen(
                 listOf(BookingIntentStatus.ACTIVE, BookingIntentStatus.NOTIFIED), cutoff

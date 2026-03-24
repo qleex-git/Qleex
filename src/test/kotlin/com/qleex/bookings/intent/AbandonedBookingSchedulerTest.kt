@@ -4,9 +4,11 @@ import com.qleex.bookings.intent.entity.BookingIntent
 import com.qleex.bookings.intent.enums.BookingIntentStatus
 import com.qleex.bookings.intent.repository.BookingIntentRepository
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterTimeBlockRepository
@@ -35,7 +37,7 @@ class AbandonedBookingSchedulerTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
     @Mock lateinit var outboxService: OutboxService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var redisTemplate: StringRedisTemplate
     @Mock lateinit var suppressionRepository: NotificationCategoryOptOutRepository
     @Mock lateinit var valueOps: ValueOperations<String, String>
@@ -83,10 +85,11 @@ class AbandonedBookingSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(lockService.withLock<Unit>(any(), any(), any())).thenAnswer { invocation ->
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
-            val block = invocation.arguments[2] as () -> Unit
-            block()
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.get(any())).thenReturn(null) // no daily cap by default
@@ -94,7 +97,7 @@ class AbandonedBookingSchedulerTest {
 
         scheduler = AbandonedBookingScheduler(
             intentRepository, intentService, bookingRepository, timeBlockRepository,
-            outboxService, lockService, redisTemplate, suppressionRepository, clock,
+            outboxService, executor, redisTemplate, suppressionRepository, clock,
         )
     }
 

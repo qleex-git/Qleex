@@ -1,24 +1,30 @@
 package com.qleex.payments
 
-import io.micrometer.core.instrument.MeterRegistry
-import org.slf4j.LoggerFactory
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.Duration
 
 @Component
 class BindingExpirationScheduler(
     private val savedPaymentMethodService: SavedPaymentMethodService,
-    private val meterRegistry: MeterRegistry,
+    private val executor: ScheduledJobExecutor,
 ) {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     @Scheduled(fixedDelay = 60_000)
     fun expireBindingIntents() {
-        try {
+        executor.execute(
+            JobConfig(
+                name = "binding-expiration",
+                lockLease = Duration.ofMinutes(5),
+                jobCategory = JobCategory.RETENTION,
+                batchSize = 200,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
             savedPaymentMethodService.expireBindingIntents()
-        } catch (e: Exception) {
-            log.error("Error expiring binding intents: {}", e.message, e)
-            meterRegistry.counter("binding_intents.expired.error").increment()
         }
     }
 }

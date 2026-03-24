@@ -1,6 +1,8 @@
 package com.qleex.giftcards
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.giftcards.entity.GiftCard
 import com.qleex.giftcards.enums.GiftCardStatus
 import com.qleex.giftcards.repository.GiftCardRepository
@@ -26,7 +28,7 @@ import java.util.*
 class GiftCardExpirySchedulerTest {
 
     @Mock lateinit var giftCardRepository: GiftCardRepository
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val fixedNow = Instant.parse("2026-03-22T03:00:00Z")
     private val clock = Clock.fixed(fixedNow, ZoneId.of("UTC"))
@@ -45,11 +47,13 @@ class GiftCardExpirySchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        @Suppress("UNCHECKED_CAST")
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
-            (invocation.arguments[2] as () -> Any?)()
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
-        scheduler = GiftCardExpiryScheduler(giftCardRepository, schedulerLockService, clock)
+        scheduler = GiftCardExpiryScheduler(giftCardRepository, executor, clock)
     }
 
     @Test
@@ -104,7 +108,7 @@ class GiftCardExpirySchedulerTest {
 
     @Test
     fun `expireCards skips when lock not acquired`() {
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
         scheduler.expireCards()
 

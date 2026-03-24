@@ -1,5 +1,8 @@
 package com.qleex.payments
 
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.entity.PaymentReconfirmationIntent
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -16,14 +19,25 @@ class SchedulerTests {
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
     @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
     @Mock lateinit var deviceTrustService: DeviceTrustService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
 
     // --- BindingExpirationScheduler ---
 
+    private fun stubExecutor() {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
+    }
+
     @Test
     fun `BindingExpirationScheduler calls expireBindingIntents`() {
-        val scheduler = BindingExpirationScheduler(savedPaymentMethodService, meterRegistry)
+        stubExecutor()
+        val scheduler = BindingExpirationScheduler(savedPaymentMethodService, executor)
 
         scheduler.expireBindingIntents()
 
@@ -31,11 +45,17 @@ class SchedulerTests {
     }
 
     @Test
-    fun `BindingExpirationScheduler handles exception gracefully`() {
+    fun `BindingExpirationScheduler delegates exception handling to executor`() {
         whenever(savedPaymentMethodService.expireBindingIntents()).thenThrow(RuntimeException("DB down"))
-        val scheduler = BindingExpirationScheduler(savedPaymentMethodService, meterRegistry)
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            try { work.invoke() } catch (_: Exception) { }
+            JobResult.Failed(RuntimeException("DB down"))
+        }
+        val scheduler = BindingExpirationScheduler(savedPaymentMethodService, executor)
 
-        scheduler.expireBindingIntents() // should not propagate
+        scheduler.expireBindingIntents() // executor handles exceptions
     }
 
     // --- ReconfirmationExpirationScheduler ---
@@ -68,7 +88,8 @@ class SchedulerTests {
 
     @Test
     fun `DeviceTrustExpirationScheduler calls expireDevices`() {
-        val scheduler = DeviceTrustExpirationScheduler(deviceTrustService, meterRegistry)
+        stubExecutor()
+        val scheduler = DeviceTrustExpirationScheduler(deviceTrustService, executor)
 
         scheduler.expireDevices()
 
@@ -76,10 +97,16 @@ class SchedulerTests {
     }
 
     @Test
-    fun `DeviceTrustExpirationScheduler handles exception gracefully`() {
+    fun `DeviceTrustExpirationScheduler delegates exception handling to executor`() {
         whenever(deviceTrustService.expireDevices()).thenThrow(RuntimeException("DB down"))
-        val scheduler = DeviceTrustExpirationScheduler(deviceTrustService, meterRegistry)
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            try { work.invoke() } catch (_: Exception) { }
+            JobResult.Failed(RuntimeException("DB down"))
+        }
+        val scheduler = DeviceTrustExpirationScheduler(deviceTrustService, executor)
 
-        scheduler.expireDevices() // should not propagate
+        scheduler.expireDevices() // executor handles exceptions
     }
 }
