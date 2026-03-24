@@ -8,6 +8,7 @@ import com.qleex.waitlist.enums.WaitlistEntryStatus
 import com.qleex.waitlist.repository.WaitlistEntryRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -30,11 +31,29 @@ class WaitlistOfferService(
             return
         }
 
+        // B2.5: validate master/service still active before offering
+        if (!entry.master.isActive) {
+            log.info("Skipping offer for entry {} — master {} inactive", entry.id, entry.master.id)
+            return // Entry remains ACTIVE — scheduler will re-evaluate or expire
+        }
+        if (!entry.service.isActive) {
+            log.info("Skipping offer for entry {} — service {} inactive", entry.id, entry.service.id)
+            return // Entry remains ACTIVE — scheduler will re-evaluate or expire
+        }
+
         val now = Instant.now(clock)
         entry.status = WaitlistEntryStatus.OFFERED
         entry.offeredAt = now
         entry.offerExpiresAt = now.plusSeconds(properties.offerExpiryMinutes * 60L)
-        repository.save(entry)
+
+        // B2.5: @Version optimistic lock — catch concurrent modification
+        try {
+            repository.save(entry)
+        } catch (e: ObjectOptimisticLockingFailureException) {
+            log.info("Concurrent modification on entry {} — skipping offer", entry.id)
+            meterRegistry.counter("waitlist.offer_conflict").increment()
+            return
+        }
 
         val master = entry.master
         outboxService.publish(

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import java.time.*
 import java.util.*
 
@@ -92,5 +93,46 @@ class WaitlistOfferServiceTest {
 
         verify(repository, never()).save(any())
         verify(outboxService, never()).publish(any())
+    }
+
+    // --- B2.5: isActive validation ---
+
+    @Test
+    fun `issueOffer skips when master inactive`() {
+        val entry = testEntry()
+        entry.master.isActive = false
+
+        offerService.issueOffer(entry)
+
+        assertEquals(WaitlistEntryStatus.ACTIVE, entry.status)
+        verify(repository, never()).save(any())
+        verify(outboxService, never()).publish(any())
+    }
+
+    @Test
+    fun `issueOffer skips when service inactive`() {
+        val entry = testEntry()
+        entry.service.isActive = false
+
+        offerService.issueOffer(entry)
+
+        assertEquals(WaitlistEntryStatus.ACTIVE, entry.status)
+        verify(repository, never()).save(any())
+        verify(outboxService, never()).publish(any())
+    }
+
+    // --- B2.5: Optimistic lock ---
+
+    @Test
+    fun `issueOffer catches OptimisticLockingFailureException and skips`() {
+        val entry = testEntry()
+        whenever(repository.save(any<WaitlistEntry>()))
+            .thenThrow(ObjectOptimisticLockingFailureException(WaitlistEntry::class.java, "concurrent"))
+
+        offerService.issueOffer(entry)
+
+        // Entry status was set to OFFERED before save, but save failed — caller should not propagate
+        verify(outboxService, never()).publish(any())
+        assertEquals(1.0, meterRegistry.counter("waitlist.offer_conflict").count())
     }
 }
