@@ -11,6 +11,7 @@ data class UpsertMasterProfileDto(
     @field:NotBlank @field:Size(max = 100) val displayName: String,
     @field:Size(max = 2048) @field:ValidPublicUrl val avatarUrl: String? = null,
     @field:Size(max = 2000) val bio: String? = null,
+    val cityId: String? = null,
     @field:NotBlank @field:Size(max = 100) val city: String,
     @field:Min(0) @field:Max(168) val cancellationWindowHours: Int? = null,
     @field:Size(max = 50) val timezone: String? = null,

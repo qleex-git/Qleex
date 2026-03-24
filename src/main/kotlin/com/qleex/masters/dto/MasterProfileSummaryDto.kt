@@ -14,6 +14,7 @@ data class MasterProfileSummaryDto(
     val avatarUrl: String?,
     val bio: String?,
     val city: String,
+    val cityId: String? = null,
     val services: List<MasterServiceDto>,
     val averageRating: Double?,
     val reviewCount: Long,

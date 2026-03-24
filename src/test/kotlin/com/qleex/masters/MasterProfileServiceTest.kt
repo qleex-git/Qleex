@@ -199,11 +199,11 @@ class MasterProfileServiceTest {
     @Test
     fun `listMasters passes city and salonId to repository`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
-        whenever(masterProfileRepository.searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull())).thenReturn(emptyList())
+        whenever(masterProfileRepository.searchMasters(isNull(), eq("Москва"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull())).thenReturn(emptyList())
 
-        service.listMasters(filters(city = "Moscow", salonId = salonId))
+        service.listMasters(filters(city = "Москва", salonId = salonId))
 
-        verify(masterProfileRepository).searchMasters(isNull(), eq("Moscow"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull())
+        verify(masterProfileRepository).searchMasters(isNull(), eq("Москва"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull())
     }
 
     @Test
@@ -350,7 +350,7 @@ class MasterProfileServiceTest {
     @Test
     fun `createProfile saves new profile`() {
         val user = testUser(id = userId, role = Role.MASTER)
-        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "SPB", bio = "Bio")
+        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "Санкт-Петербург", bio = "Bio")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
@@ -369,7 +369,7 @@ class MasterProfileServiceTest {
         val result = service.createProfile(user, dto)
 
         assertEquals("New Master", result.displayName)
-        assertEquals("SPB", result.city)
+        assertEquals("Санкт-Петербург", result.city)
         // save called for initial create + updateCompleteness
         verify(masterProfileRepository, atLeast(1)).save(any<MasterProfile>())
     }
@@ -377,7 +377,7 @@ class MasterProfileServiceTest {
     @Test
     fun `createProfile throws when profile already exists`() {
         val user = testUser(id = userId, role = Role.MASTER)
-        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "SPB")
+        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "Санкт-Петербург")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(testMasterProfile(user))
 
         assertThrows(BusinessRuleException::class.java) { service.createProfile(user, dto) }
@@ -389,7 +389,7 @@ class MasterProfileServiceTest {
     fun `updateProfile updates existing profile`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
-        val dto = UpsertMasterProfileDto(displayName = "Updated", city = "SPB", bio = "New bio")
+        val dto = UpsertMasterProfileDto(displayName = "Updated", city = "Санкт-Петербург", bio = "New bio")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -401,7 +401,7 @@ class MasterProfileServiceTest {
         val result = service.updateProfile(user, dto)
 
         assertEquals("Updated", result.displayName)
-        assertEquals("SPB", result.city)
+        assertEquals("Санкт-Петербург", result.city)
     }
 
     @Test
@@ -410,7 +410,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
 
         assertThrows(NotFoundException::class.java) {
-            service.updateProfile(user, UpsertMasterProfileDto(displayName = "X", city = "Y"))
+            service.updateProfile(user, UpsertMasterProfileDto(displayName = "X", city = "Москва"))
         }
     }
 
@@ -564,7 +564,7 @@ class MasterProfileServiceTest {
     @Test
     fun `createProfile with CLIENT accountContext throws`() {
         val user = testUser(id = userId, role = Role.CLIENT, accountContext = AccountContext.CLIENT)
-        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Moscow")
+        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Москва")
 
         assertThrows(IllegalArgumentException::class.java) { service.createProfile(user, dto) }
     }
@@ -572,7 +572,7 @@ class MasterProfileServiceTest {
     @Test
     fun `createProfile auto-generates slug`() {
         val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
-        val dto = UpsertMasterProfileDto(displayName = "Anna Nails", city = "Moscow")
+        val dto = UpsertMasterProfileDto(displayName = "Anna Nails", city = "Москва")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(slugService.generateSlug("Anna Nails")).thenReturn("anna-nails")
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
@@ -751,7 +751,7 @@ class MasterProfileServiceTest {
     @Test
     fun `createProfile with MASTER accountContext succeeds`() {
         val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
-        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Moscow")
+        val dto = UpsertMasterProfileDto(displayName = "Master", city = "Москва")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
@@ -776,7 +776,7 @@ class MasterProfileServiceTest {
         val profile = MasterProfile(
             user = testUser(id = userId, role = Role.MASTER),
             displayName = "Test",
-            city = "Moscow",
+            city = "Москва",
         )
         TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
@@ -795,7 +795,7 @@ class MasterProfileServiceTest {
             displayName = "Test",
             bio = "Bio text",
             avatarUrl = "https://example.com/avatar.jpg",
-            city = "Moscow",
+            city = "Москва",
         )
         TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
@@ -813,7 +813,7 @@ class MasterProfileServiceTest {
             user = testUser(id = userId, role = Role.MASTER),
             displayName = "Test",
             bio = "Bio",
-            city = "Moscow",
+            city = "Москва",
         )
         TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
@@ -830,7 +830,7 @@ class MasterProfileServiceTest {
     fun `updateProfile recalculates completeness`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
-        val dto = UpsertMasterProfileDto(displayName = "Updated", city = "SPB", bio = "New bio")
+        val dto = UpsertMasterProfileDto(displayName = "Updated", city = "Санкт-Петербург", bio = "New bio")
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -977,7 +977,7 @@ class MasterProfileServiceTest {
             user = user,
             displayName = "Test",
             bio = "Bio",
-            city = "Moscow",
+            city = "Москва",
         )
         TestIdHelper.setId(profile, masterId)
         val createdField = MasterProfile::class.java.getDeclaredField("createdAt")
@@ -1264,7 +1264,7 @@ class MasterProfileServiceTest {
     @Test
     fun `updateProfile with lat without lng throws IllegalArgumentException`() {
         val user = testUser(id = userId, role = Role.MASTER)
-        val dto = UpsertMasterProfileDto(displayName = "X", city = "Y", latitude = 55.75)
+        val dto = UpsertMasterProfileDto(displayName = "X", city = "Москва", latitude = 55.75)
 
         assertThrows(IllegalArgumentException::class.java) {
             service.updateProfile(user, dto)
@@ -1276,7 +1276,7 @@ class MasterProfileServiceTest {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         val dto = UpsertMasterProfileDto(
-            displayName = "X", city = "Y",
+            displayName = "X", city = "Москва",
             latitude = 55.751, longitude = 37.617,
         )
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
@@ -1304,7 +1304,7 @@ class MasterProfileServiceTest {
         profile.geoSource = com.qleex.masters.enums.GeoSource.MANUAL
         profile.geoUpdatedAt = Instant.parse("2026-01-01T00:00:00Z")
         val dto = UpsertMasterProfileDto(
-            displayName = "X", city = "Y",
+            displayName = "X", city = "Москва",
             latitude = null, longitude = null, address = null,
         )
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
@@ -1333,7 +1333,7 @@ class MasterProfileServiceTest {
         profile.geoSource = com.qleex.masters.enums.GeoSource.BROWSER
         profile.geoUpdatedAt = Instant.parse("2026-01-01T00:00:00Z")
         val dto = UpsertMasterProfileDto(
-            displayName = "X", city = "Y",
+            displayName = "X", city = "Москва",
             address = "ул. Тверская 1",
             latitude = null, longitude = null,
         )
@@ -1357,7 +1357,7 @@ class MasterProfileServiceTest {
     fun `createProfile with lat lng and geoSource BROWSER saves correctly`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val dto = UpsertMasterProfileDto(
-            displayName = "Geo Master", city = "Moscow",
+            displayName = "Geo Master", city = "Москва",
             latitude = 55.751, longitude = 37.617,
             geoSource = com.qleex.masters.enums.GeoSource.BROWSER,
         )

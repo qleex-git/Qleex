@@ -39,6 +39,9 @@ class MasterProfile(
     @Column(nullable = false)
     var city: String,
 
+    @Column(name = "city_id")
+    var cityId: String? = null,
+
     @Column(name = "cancellation_window_hours", nullable = false)
     var cancellationWindowHours: Int = 24,
 

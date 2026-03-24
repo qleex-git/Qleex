@@ -5,11 +5,13 @@ import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.AnyMasterSlotDto
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.common.config.CityRegistry
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.favorites.FavoriteService
 import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
+import com.qleex.masters.dto.CityDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
@@ -74,6 +76,14 @@ class MasterController(
     private val clock: Clock,
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/cities")
+    fun getCities(): ResponseEntity<ApiResponse<List<CityDto>>> {
+        val dtos = CityRegistry.cities
+            .sortedBy { it.priority }
+            .map { CityDto(it.id, it.name, it.slug, it.timezone, it.region, it.priority <= 15) }
+        return ResponseEntity.ok(ApiResponse.success(dtos))
+    }
 
     @GetMapping("/api/v1/public/masters")
     fun listMasters(

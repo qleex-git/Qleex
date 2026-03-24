@@ -6,6 +6,9 @@ import com.qleex.bookings.SystemCancelReasons
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.config.CityRecord
+import com.qleex.common.config.CityRegistry
+import com.qleex.common.config.CityResolution
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
@@ -82,6 +85,21 @@ class MasterProfileService(
 ) {
     companion object {
         val SLUG_CHANGE_COOLDOWN: java.time.Duration = java.time.Duration.ofDays(7)
+    }
+
+    fun resolveCity(dto: UpsertMasterProfileDto): CityRecord {
+        if (dto.cityId != null) {
+            return CityRegistry.findById(dto.cityId)
+                ?: throw BusinessRuleException("Город с id '${dto.cityId}' не найден")
+        }
+        return when (val result = CityRegistry.resolve(dto.city)) {
+            is CityResolution.Exact -> result.city
+            is CityResolution.AliasMatch -> result.city
+            is CityResolution.Ambiguous ->
+                throw BusinessRuleException("Неоднозначный город '${dto.city}'. Укажите cityId")
+            is CityResolution.NotFound ->
+                throw BusinessRuleException("Город '${dto.city}' не поддерживается")
+        }
     }
 
     sealed class SlugLookupResult {
@@ -197,6 +215,7 @@ class MasterProfileService(
             throw BusinessRuleException("Master profile already exists")
         }
         validateGeoFields(dto)
+        val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val profile = masterProfileRepository.save(
             MasterProfile(
@@ -204,9 +223,10 @@ class MasterProfileService(
                 displayName = dto.displayName,
                 avatarUrl = dto.avatarUrl,
                 bio = dto.bio,
-                city = dto.city,
+                city = resolved.name,
+                cityId = resolved.id,
                 cancellationWindowHours = dto.cancellationWindowHours ?: 24,
-                timezone = dto.timezone ?: "Europe/Moscow",
+                timezone = resolved.timezone,
                 slug = slug,
                 address = dto.address,
                 latitude = dto.latitude,
@@ -227,14 +247,16 @@ class MasterProfileService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
+        val resolved = resolveCity(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Master profile not found")
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
-        profile.city = dto.city
+        profile.city = resolved.name
+        profile.cityId = resolved.id
         profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
-        profile.timezone = dto.timezone ?: profile.timezone
+        profile.timezone = resolved.timezone
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
         profile.socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram)
         profile.socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok)
