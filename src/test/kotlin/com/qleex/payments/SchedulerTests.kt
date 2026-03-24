@@ -62,11 +62,12 @@ class SchedulerTests {
 
     @Test
     fun `ReconfirmationExpirationScheduler expires pending intents`() {
+        stubExecutor()
         val intent = mock<PaymentReconfirmationIntent>()
         whenever(intent.id).thenReturn(UUID.randomUUID())
         whenever(reconfirmationIntentRepository.findExpiredPendingIntents(any())).thenReturn(listOf(intent))
 
-        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry)
+        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry, executor)
 
         scheduler.expireReconfirmationIntents()
 
@@ -75,13 +76,19 @@ class SchedulerTests {
     }
 
     @Test
-    fun `ReconfirmationExpirationScheduler handles exception gracefully`() {
+    fun `ReconfirmationExpirationScheduler delegates exception handling to executor`() {
         whenever(reconfirmationIntentRepository.findExpiredPendingIntents(any()))
             .thenThrow(RuntimeException("DB down"))
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            try { work.invoke() } catch (_: Exception) { }
+            JobResult.Failed(RuntimeException("DB down"))
+        }
 
-        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry)
+        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry, executor)
 
-        scheduler.expireReconfirmationIntents() // should not propagate
+        scheduler.expireReconfirmationIntents() // executor handles exceptions
     }
 
     // --- DeviceTrustExpirationScheduler ---
