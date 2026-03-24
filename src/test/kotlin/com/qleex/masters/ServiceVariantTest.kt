@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.bookings.BookingReadEnrichmentService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.ServiceBundleResolver
 import com.qleex.bookings.SlotEngine
@@ -134,14 +135,13 @@ class ServiceVariantTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, reviewRepository, auditService, recurringBookingService,
+            promoCodeService, auditService, recurringBookingService,
             bundleResolver, bookingServiceItemRepository,
-            mock(), mock(), mock(),
-            mock(), chatPolicy, waitlistService, userAuthIdentityRepository,
-            bookingFundingResolver = mock(), bookingFundingReversalService = mock(),
+            waitlistService, bookingFundingResolver = mock(), bookingFundingReversalService = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService = mock(),
-            intakeFormRepository, intakeResponseRepository, bookingIntentService = mock(),
+            bookingIntentService = mock(),
+            BookingReadEnrichmentService(reviewRepository, mock(), mock(), mock(), mock(), chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
             SimpleMeterRegistry(), fixedClock,
         )
 

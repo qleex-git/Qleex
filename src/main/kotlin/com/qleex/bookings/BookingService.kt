@@ -1,28 +1,21 @@
 package com.qleex.bookings
 
 import com.qleex.admin.dto.AdminBookingActionResult
-import com.qleex.admin.dto.AdminBookingDetailDto
 import com.qleex.audit.AuditService
-import com.qleex.bookings.dto.BookingClientDto
 import com.qleex.bookings.dto.BookingDto
-import com.qleex.bookings.dto.BookingServiceItemDto
 import com.qleex.bookings.dto.CancelBookingDto
-import com.qleex.bookings.dto.CancellationInfoDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
-import com.qleex.bookings.dto.RescheduleInfoDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
 import com.qleex.bookings.dto.RescheduleResultDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
-import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.bookings.intent.BookingIntentService
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.BookingServiceItemRepository
-import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
@@ -31,14 +24,11 @@ import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.common.response.ErrorCode
-import com.qleex.common.response.PagedResponse
 import com.qleex.giftcards.entity.GiftCardUsage
-import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
-import com.qleex.notifications.contact.PiiMasker
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentAction
@@ -47,23 +37,14 @@ import com.qleex.payments.PaymentService
 import com.qleex.payments.TipOptions
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
-import com.qleex.promo.dto.BookingPromoDto
-import com.qleex.reviews.ReviewPolicy
-import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
-import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.Role
-import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.waitlist.WaitlistService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
-import org.springframework.data.domain.Page
-import org.springframework.data.domain.PageRequest
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -71,8 +52,6 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -85,18 +64,11 @@ class BookingService(
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
     private val promoCodeService: PromoCodeService,
-    private val reviewRepository: ReviewRepository,
     private val auditService: AuditService,
     private val recurringBookingService: RecurringBookingService,
     private val serviceBundleResolver: ServiceBundleResolver,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
-    private val clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository,
-    private val clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository,
-    private val clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler,
-    private val chatService: com.qleex.chat.ChatService,
-    private val chatPolicy: com.qleex.chat.BookingChatPolicy,
     private val waitlistService: WaitlistService,
-    private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val bookingFundingResolver: BookingFundingResolver,
     private val bookingFundingReversalService: BookingFundingReversalService,
     private val giftCardService: com.qleex.giftcards.GiftCardService,
@@ -104,14 +76,12 @@ class BookingService(
     private val packageService: com.qleex.packages.PackageService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val slotAvailabilityService: SlotAvailabilityService,
-    private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
-    private val intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository,
     private val bookingIntentService: BookingIntentService,
+    private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val cancelDateFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 
     companion object {
         const val MIN_LEAD_TIME_MINUTES = 30L
@@ -184,13 +154,13 @@ class BookingService(
         val autoConfirm = shouldAutoConfirm(service, master.id!!)
 
         // Resolve payment mode
-        val paymentMode = dto.paymentMode ?: PaymentMode.DEPOSIT_PLUS_CASH
-        if (paymentMode == PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
+        val paymentMode = dto.paymentMode ?: com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH
+        if (paymentMode == com.qleex.payments.enums.PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
             throw BusinessRuleException("Full card payment is not yet available")
         }
 
         // Validate promo + FULL_CARD requirement
-        if (dto.promoCode != null && paymentMode != PaymentMode.FULL_CARD) {
+        if (dto.promoCode != null && paymentMode != com.qleex.payments.enums.PaymentMode.FULL_CARD) {
             throw BusinessRuleException("Промокод доступен только при полной оплате картой")
         }
 
@@ -332,7 +302,7 @@ class BookingService(
         val bookingDate = dto.startsAt.atZone(ZoneId.of(master.timezone)).toLocalDate()
         waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)
 
-        return buildDto(
+        return bookingReadEnrichmentService.assembleDto(
             booking,
             depositConfirmationUrl = depositResult.confirmationUrl,
             autopayCompleted = depositResult.autopayCompleted,
@@ -360,7 +330,7 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
 
-        return buildDto(booking)
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     @Transactional
@@ -415,7 +385,7 @@ class BookingService(
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
 
-        return buildDto(booking)
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     @Transactional
@@ -424,7 +394,7 @@ class BookingService(
             .orElseThrow { NotFoundException("Booking not found") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
 
-        if (booking.status == BookingStatus.COMPLETED) return buildDto(booking) // idempotent
+        if (booking.status == BookingStatus.COMPLETED) return bookingReadEnrichmentService.assembleDto(booking) // idempotent
         if (booking.status !in listOf(BookingStatus.CONFIRMED, BookingStatus.CLIENT_ARRIVED)) {
             throw BusinessRuleException("Only CONFIRMED or CLIENT_ARRIVED bookings can be completed")
         }
@@ -439,7 +409,7 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingCompleted(booking.id!!, booking.toNotificationData()))
 
-        return buildDto(booking)
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     @Transactional
@@ -448,7 +418,7 @@ class BookingService(
             .orElseThrow { NotFoundException("Booking not found") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
 
-        if (booking.status == BookingStatus.NO_SHOW) return buildDto(booking) // idempotent
+        if (booking.status == BookingStatus.NO_SHOW) return bookingReadEnrichmentService.assembleDto(booking) // idempotent
         if (booking.status != BookingStatus.CONFIRMED) {
             throw BusinessRuleException("Only CONFIRMED bookings can be marked as no-show")
         }
@@ -465,7 +435,7 @@ class BookingService(
 
         outboxService.publish(DomainEvent.BookingNoShow(booking.id!!, booking.toNotificationData()))
 
-        return buildDto(booking)
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     @Transactional
@@ -475,7 +445,7 @@ class BookingService(
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
 
         // Idempotent
-        if (booking.status == BookingStatus.CLIENT_ARRIVED) return buildDto(booking)
+        if (booking.status == BookingStatus.CLIENT_ARRIVED) return bookingReadEnrichmentService.assembleDto(booking)
         if (booking.status != BookingStatus.CONFIRMED) {
             throw BusinessRuleException("Only CONFIRMED bookings can be marked as arrived")
         }
@@ -498,180 +468,7 @@ class BookingService(
         meterRegistry.counter("bookings.client_arrived").increment()
         auditService.log("CLIENT_ARRIVED", masterUser.id, "BOOKING", bookingId.toString())
 
-        return buildDto(booking)
-    }
-
-    fun getMyBookings(user: User): List<BookingDto> {
-        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
-        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
-        val bookings = when {
-            isMaster -> {
-                master ?: return emptyList()
-                bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
-            }
-            else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
-        }
-        if (bookings.isEmpty()) return emptyList()
-
-        val bookingIds = bookings.map { it.id!! }
-        val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
-        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
-        val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
-        val clientDtos = if (isMaster && master != null) batchClientDtos(bookings, master.id!!) else emptyMap()
-        val serviceItemsByBookingId = bookingServiceItemRepository
-            .findAllByBookingIdInOrderBySortOrder(bookingIds)
-            .groupBy { it.booking.id!! }
-        val unreadChatCounts = chatService.getUnreadCountForBookings(user.id!!, bookingIds)
-
-        val serviceIds = bookings.map { it.service.id!! }.toSet()
-        val serviceIdsWithForm = if (serviceIds.isNotEmpty()) {
-            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
-                .map { it.service.id!! }.toSet()
-        } else {
-            emptySet()
-        }
-        val bookingIdsWithResponse = if (bookingIds.isNotEmpty()) {
-            intakeResponseRepository.findBookingIdsWithResponse(bookingIds)
-        } else {
-            emptySet()
-        }
-
-        return bookings.map { booking ->
-            val payment = paymentsByBookingId[booking.id!!]
-            buildDto(
-                booking,
-                paymentStatus = payment?.status,
-                depositConfirmationUrl = payment?.confirmationUrl,
-                hasReview = booking.id in reviewedIds,
-                hasTip = booking.id in tippedIds,
-                clientDto = clientDtos[booking.client.id!!],
-                serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
-                unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
-                hasIntakeForm = booking.service.id in serviceIdsWithForm,
-                intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
-            )
-        }
-    }
-
-    fun getMyBookingsPaged(user: User, page: Int, size: Int): PagedResponse<BookingDto> {
-        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
-        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
-        val pageable = PageRequest.of(page, size)
-        val bookingsPage: Page<Booking> = when {
-            isMaster -> {
-                master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
-                bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(master.id!!, pageable)
-            }
-            else -> bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(user.id!!, pageable)
-        }
-        val bookings = bookingsPage.content
-        if (bookings.isEmpty()) return PagedResponse(emptyList(), page, size, bookingsPage.totalElements, bookingsPage.totalPages, bookingsPage.hasNext())
-
-        val bookingIds = bookings.map { it.id!! }
-        val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
-        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
-        val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
-        val clientDtos = if (isMaster && master != null) batchClientDtos(bookings, master.id!!) else emptyMap()
-        val serviceItemsByBookingId = bookingServiceItemRepository
-            .findAllByBookingIdInOrderBySortOrder(bookingIds)
-            .groupBy { it.booking.id!! }
-        val unreadChatCounts = chatService.getUnreadCountForBookings(user.id!!, bookingIds)
-
-        val serviceIds = bookings.map { it.service.id!! }.toSet()
-        val serviceIdsWithForm = if (serviceIds.isNotEmpty()) {
-            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(serviceIds)
-                .map { it.service.id!! }.toSet()
-        } else {
-            emptySet()
-        }
-        val bookingIdsWithResponse = if (bookingIds.isNotEmpty()) {
-            intakeResponseRepository.findBookingIdsWithResponse(bookingIds)
-        } else {
-            emptySet()
-        }
-
-        val items = bookings.map { booking ->
-            val payment = paymentsByBookingId[booking.id!!]
-            buildDto(
-                booking,
-                paymentStatus = payment?.status,
-                depositConfirmationUrl = payment?.confirmationUrl,
-                hasReview = booking.id in reviewedIds,
-                hasTip = booking.id in tippedIds,
-                clientDto = clientDtos[booking.client.id!!],
-                serviceItems = serviceItemsByBookingId[booking.id!!] ?: emptyList(),
-                unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
-                hasIntakeForm = booking.service.id in serviceIdsWithForm,
-                intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
-            )
-        }
-
-        return PagedResponse(
-            items = items,
-            page = bookingsPage.number,
-            size = bookingsPage.size,
-            totalElements = bookingsPage.totalElements,
-            totalPages = bookingsPage.totalPages,
-            hasNext = bookingsPage.hasNext(),
-        )
-    }
-
-    fun getBooking(user: User, bookingId: UUID): BookingDto {
-        val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        val isClient = booking.client.id == user.id
-        val isMaster = booking.master.user.id == user.id
-        if (!isClient && !isMaster) throw NotFoundException("Booking not found")
-
-        val payment = paymentService.findByBookingId(booking.id!!)
-        val hasReview = reviewRepository.existsByBookingId(booking.id!!)
-        val hasTip = paymentService.findTipByBookingId(booking.id!!)
-            ?.let { it.status == PaymentStatus.CAPTURED } ?: false
-
-        val clientDto = if (isMaster) {
-            val now = Instant.now(clock)
-            val noShowSince = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
-            val lateCancelSince = now.minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
-            val clientId = booking.client.id!!
-            val clientNote = clientNoteRepository.findByMasterIdAndClientId(booking.master.id!!, clientId)
-            val crmSlim = clientCrmAssembler.assembleSlim(booking.master.id!!, clientId, booking.client.name, now)
-            val identities = userAuthIdentityRepository.findAllByUserId(clientId)
-            val phone = identities.firstOrNull { it.provider == AuthProvider.PHONE }?.providerUserId
-            val email = identities.firstOrNull { it.provider == AuthProvider.EMAIL }?.providerUserId
-            buildClientDto(
-                booking.client.name,
-                bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
-                bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW),
-                bookingRepository.countNoShowsByClientSince(clientId, noShowSince),
-                bookingRepository.countLateCancellationsByClientSince(clientId, lateCancelSince),
-                note = clientNote?.note,
-                alert = crmSlim.alert,
-                tags = crmSlim.tags,
-                segment = crmSlim.segment,
-                internalRating = crmSlim.internalRating,
-                lastVisitNotes = crmSlim.lastVisitNotes,
-                maskedPhone = phone?.let { PiiMasker.maskPhone(it) },
-                maskedEmail = email?.let { PiiMasker.maskEmail(it) },
-            )
-        } else {
-            null
-        }
-
-        val serviceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
-        val hasIntakeForm = intakeFormRepository.findByServiceIdAndIsActiveTrue(booking.service.id!!) != null
-        val intakeResponseSubmitted = intakeResponseRepository.existsByBookingId(booking.id!!)
-
-        return buildDto(
-            booking,
-            paymentStatus = payment?.status,
-            depositConfirmationUrl = payment?.confirmationUrl,
-            hasReview = hasReview,
-            hasTip = hasTip,
-            clientDto = clientDto,
-            serviceItems = serviceItems,
-            hasIntakeForm = hasIntakeForm,
-            intakeResponseSubmitted = intakeResponseSubmitted,
-        )
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     fun getBookingEntity(user: User, bookingId: UUID): Booking {
@@ -694,7 +491,7 @@ class BookingService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
-        return buildDto(booking)
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     @Transactional
@@ -895,7 +692,7 @@ class BookingService(
         }
 
         return RescheduleResultDto(
-            newBooking = buildDto(newBooking, depositConfirmationUrl = depositResult.confirmationUrl),
+            newBooking = bookingReadEnrichmentService.assembleDto(newBooking, depositConfirmationUrl = depositResult.confirmationUrl),
             paymentAction = paymentAction,
             depositMessage = depositMessage,
             refundExpected = paymentAction == ReschedulePaymentAction.REFUNDED_AND_RECHARGED,
@@ -960,7 +757,7 @@ class BookingService(
         meterRegistry.counter("admin.booking.cancel", "oldStatus", oldStatus.name).increment()
 
         return AdminBookingActionResult(
-            booking = buildDto(booking),
+            booking = bookingReadEnrichmentService.assembleDto(booking),
             oldStatus = oldStatus.name,
             newStatus = BookingStatus.CANCELLED.name,
             action = "ADMIN_CANCEL",
@@ -1002,7 +799,7 @@ class BookingService(
         meterRegistry.counter("admin.booking.confirm", "oldStatus", oldStatus.name).increment()
 
         return AdminBookingActionResult(
-            booking = buildDto(booking),
+            booking = bookingReadEnrichmentService.assembleDto(booking),
             oldStatus = oldStatus.name,
             newStatus = BookingStatus.CONFIRMED.name,
             action = "ADMIN_CONFIRM",
@@ -1022,7 +819,7 @@ class BookingService(
         if (oldStatus == BookingStatus.COMPLETED) {
             meterRegistry.counter("admin.booking.complete", "idempotent", "true").increment()
             return AdminBookingActionResult(
-                booking = buildDto(booking),
+                booking = bookingReadEnrichmentService.assembleDto(booking),
                 oldStatus = oldStatus.name,
                 newStatus = oldStatus.name,
                 action = "ADMIN_COMPLETE",
@@ -1076,7 +873,7 @@ class BookingService(
         meterRegistry.counter("admin.booking.complete", "idempotent", "false").increment()
 
         return AdminBookingActionResult(
-            booking = buildDto(booking),
+            booking = bookingReadEnrichmentService.assembleDto(booking),
             oldStatus = oldStatus.name,
             newStatus = BookingStatus.COMPLETED.name,
             action = "ADMIN_COMPLETE",
@@ -1096,7 +893,7 @@ class BookingService(
         if (oldStatus == BookingStatus.NO_SHOW) {
             meterRegistry.counter("admin.booking.no_show", "idempotent", "true").increment()
             return AdminBookingActionResult(
-                booking = buildDto(booking),
+                booking = bookingReadEnrichmentService.assembleDto(booking),
                 oldStatus = oldStatus.name,
                 newStatus = oldStatus.name,
                 action = "ADMIN_NO_SHOW",
@@ -1142,7 +939,7 @@ class BookingService(
         meterRegistry.counter("admin.booking.no_show", "idempotent", "false").increment()
 
         return AdminBookingActionResult(
-            booking = buildDto(booking),
+            booking = bookingReadEnrichmentService.assembleDto(booking),
             oldStatus = oldStatus.name,
             newStatus = BookingStatus.NO_SHOW.name,
             action = "ADMIN_NO_SHOW",
@@ -1150,291 +947,6 @@ class BookingService(
             paymentOutcome = paymentOutcome,
             promoOutcome = promoOutcome,
         )
-    }
-
-    fun getAdminBookingDetail(bookingId: UUID): AdminBookingDetailDto {
-        val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        val payment = paymentService.findByBookingId(booking.id!!)
-
-        return AdminBookingDetailDto(
-            booking = buildDto(booking, paymentStatus = payment?.status),
-            paymentStatus = payment?.status?.name,
-            paymentMode = booking.paymentMode.name,
-            promoCode = booking.promoCode?.code,
-            discountAmountKopecks = booking.discountAmountKopecks,
-            rescheduleCount = booking.rescheduleCount,
-            cancelledBy = booking.cancelledBy?.name,
-            isLateCancellation = booking.isLateCancellation,
-        )
-    }
-
-    private fun buildDto(
-        booking: Booking,
-        paymentStatus: PaymentStatus? = null,
-        depositConfirmationUrl: String? = null,
-        hasReview: Boolean = false,
-        hasTip: Boolean = false,
-        clientDto: BookingClientDto? = null,
-        autopayCompleted: Boolean = false,
-        requiresReconfirmation: Boolean = false,
-        reconfirmationIntentId: UUID? = null,
-        serviceItems: List<BookingServiceItem> = emptyList(),
-        unreadChatCount: Int = 0,
-        hasIntakeForm: Boolean = false,
-        intakeResponseSubmitted: Boolean = false,
-    ): BookingDto {
-        val now = Instant.now(clock)
-        val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
-        val isActive = booking.status in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
-        val canCancelFree = isActive && now.isBefore(cancelDeadline)
-        val isCompleted = booking.status == BookingStatus.COMPLETED
-        val isFinal = booking.status in listOf(BookingStatus.COMPLETED, BookingStatus.CANCELLED)
-
-        val cancelMessage = when {
-            !isActive -> ""
-            canCancelFree -> "Бесплатная отмена до ${formatCancelDeadline(cancelDeadline, booking.master.timezone)}"
-            else -> "Поздняя отмена: депозит удерживается"
-        }
-
-        val avgRating = reviewRepository.averageRatingByMasterId(booking.master.id!!)
-        val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
-        val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
-
-        val minRescheduleAt = now.plus(booking.master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
-        val rescheduleBlockedReason = when {
-            !isActive -> RescheduleBlockedReason.BOOKING_NOT_ACTIVE
-            !now.isBefore(booking.startsAt) -> RescheduleBlockedReason.PAST_START_TIME
-            booking.startsAt.isBefore(minRescheduleAt) -> RescheduleBlockedReason.TOO_SOON
-            booking.rescheduleCount >= MAX_RESCHEDULES -> RescheduleBlockedReason.MAX_RESCHEDULES
-            !booking.master.isActive -> RescheduleBlockedReason.MASTER_INACTIVE
-            !booking.service.isActive -> RescheduleBlockedReason.SERVICE_INACTIVE
-            else -> null
-        }
-        val canReschedule = rescheduleBlockedReason == null
-        val rescheduleBlockedMessage = when (rescheduleBlockedReason) {
-            RescheduleBlockedReason.BOOKING_NOT_ACTIVE -> null
-            RescheduleBlockedReason.PAST_START_TIME -> null
-            RescheduleBlockedReason.TOO_SOON -> "Перенос недоступен менее чем за ${booking.master.minAdvanceMinutes} минут до записи"
-            RescheduleBlockedReason.MAX_RESCHEDULES -> "Достигнут лимит переносов"
-            RescheduleBlockedReason.MASTER_INACTIVE -> "Мастер временно не принимает записи"
-            RescheduleBlockedReason.SERVICE_INACTIVE -> "Услуга больше недоступна"
-            null -> null
-        }
-        val rescheduleInfo = RescheduleInfoDto(
-            canRescheduleFree = canReschedule && canCancelFree,
-            freeUntil = if (canReschedule) cancelDeadline else null,
-            message = when {
-                !canReschedule -> ""
-                canCancelFree -> "Бесплатный перенос до ${formatCancelDeadline(cancelDeadline, booking.master.timezone)}"
-                else -> "Поздний перенос: депозит за текущую запись не возвращается"
-            },
-            reasonBlocked = rescheduleBlockedReason,
-            reasonBlockedMessage = rescheduleBlockedMessage,
-            rescheduleCount = booking.rescheduleCount,
-            maxReschedules = MAX_RESCHEDULES,
-            remainingReschedules = (MAX_RESCHEDULES - booking.rescheduleCount).coerceAtLeast(0),
-        )
-
-        val servicesDto = if (serviceItems.isNotEmpty()) {
-            serviceItems.map {
-                BookingServiceItemDto(
-                    serviceId = it.service?.id,
-                    title = it.serviceName,
-                    durationMinutes = it.durationMinutes,
-                    price = it.priceKopecks / 100,
-                    variantId = it.variantId,
-                    variantName = it.variantName,
-                )
-            }
-        } else {
-            listOf(
-                BookingServiceItemDto(
-                    serviceId = booking.service.id!!,
-                    title = booking.service.name,
-                    durationMinutes = booking.service.durationMinutes,
-                    price = booking.service.priceKopecks / 100,
-                )
-            )
-        }
-
-        val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {
-            BookingPromoDto(
-                code = booking.promoCode!!.code,
-                discountRubles = booking.discountAmountKopecks / 100,
-                promoCodeId = booking.promoCode!!.id!!,
-            )
-        } else {
-            null
-        }
-
-        return BookingDto.from(
-            b = booking,
-            paymentStatus = paymentStatus,
-            depositConfirmationUrl = depositConfirmationUrl,
-            hasReview = hasReview,
-            canReview = ReviewPolicy.canCreate(booking, hasReview, now),
-            reviewWindowEndsAt = ReviewPolicy.reviewDeadline(booking),
-            canCancel = isActive && now.isBefore(booking.startsAt),
-            canBookAgain = isFinal && booking.master.isActive && booking.service.isActive,
-            cancellation = CancellationInfoDto(
-                canCancelFree = canCancelFree,
-                freeUntil = if (isActive) cancelDeadline else null,
-                message = cancelMessage,
-            ),
-            badges = badges,
-            hasTip = hasTip,
-            now = now,
-            canReschedule = canReschedule,
-            reschedule = rescheduleInfo,
-            promo = promoDto,
-            masterNote = if (clientDto != null) booking.masterNote else null,
-            services = servicesDto,
-            client = clientDto,
-            recurringBookingId = booking.recurringBooking?.id,
-            autopayCompleted = autopayCompleted,
-            requiresReconfirmation = requiresReconfirmation,
-            reconfirmationIntentId = reconfirmationIntentId,
-            unreadChatCount = unreadChatCount,
-            chatAvailable = chatPolicy.isChatAvailable(booking, now),
-            chatWritable = chatPolicy.canWrite(booking.client, booking, now) || chatPolicy.canWrite(booking.master.user, booking, now),
-            chatWritableUntil = chatPolicy.chatWritableUntil(booking),
-            clientRequest = booking.clientRequest,
-            bookingNumber = BookingNumberFormatter.format(booking.bookingNumber),
-            hasIntakeForm = hasIntakeForm,
-            intakeResponseSubmitted = intakeResponseSubmitted,
-        )
-    }
-
-    private fun formatCancelDeadline(deadline: Instant, timezone: String): String {
-        val zone = try { ZoneId.of(timezone) } catch (_: Exception) { ZoneOffset.UTC }
-        return cancelDateFormatter.withZone(zone).format(deadline)
-    }
-
-    private fun toCountMap(rows: List<ClientCountProjection>): Map<UUID, Long> =
-        rows.associate { it.getClientId() to it.getCount() }
-
-    private fun computeRiskLevel(hasNoShowFlag: Boolean, hasLateCancelFlag: Boolean): String = when {
-        hasNoShowFlag && hasLateCancelFlag -> "HIGH"
-        hasNoShowFlag || hasLateCancelFlag -> "MEDIUM"
-        else -> "NONE"
-    }
-
-    private fun buildClientDto(
-        clientName: String?,
-        completedWithMaster: Long,
-        noShowsAllTime: Long,
-        recentNoShows: Long,
-        lateCancellations: Long,
-        note: String? = null,
-        alert: String? = null,
-        tags: List<com.qleex.clientnotes.dto.TagDto> = emptyList(),
-        segment: com.qleex.clientnotes.enums.ClientSegment? = null,
-        internalRating: Int? = null,
-        lastVisitNotes: String? = null,
-        maskedPhone: String? = null,
-        maskedEmail: String? = null,
-    ): BookingClientDto {
-        val hasNoShowFlag = recentNoShows >= NO_SHOW_FLAG_THRESHOLD
-        val hasLateCancelFlag = lateCancellations >= LATE_CANCEL_FLAG_THRESHOLD
-        val riskLevel = computeRiskLevel(hasNoShowFlag, hasLateCancelFlag)
-
-        val signals = buildList {
-            if (!hasNoShowFlag && !hasLateCancelFlag) {
-                if (completedWithMaster >= TRUSTED_REGULAR_THRESHOLD) add("trusted_regular")
-                else if (completedWithMaster >= RETURNING_CLIENT_THRESHOLD) add("returning_client")
-            }
-            if (hasNoShowFlag) add("frequent_no_show")
-            if (hasLateCancelFlag) add("frequent_late_cancel")
-        }
-
-        val actionHint = when (riskLevel) {
-            "HIGH", "MEDIUM" -> "Рекомендуем предоплату"
-            else -> null
-        }
-
-        return BookingClientDto(
-            name = clientName,
-            completedBookings = completedWithMaster.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            noShowCount = noShowsAllTime.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            recentNoShowCount = recentNoShows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            lateCancellationCount = lateCancellations.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            riskLevel = riskLevel,
-            signals = signals,
-            actionHint = actionHint,
-            note = note,
-            alert = alert,
-            tags = tags,
-            segment = segment,
-            internalRating = internalRating,
-            lastVisitNotes = lastVisitNotes,
-            maskedPhone = maskedPhone,
-            maskedEmail = maskedEmail,
-        )
-    }
-
-    private fun batchClientDtos(bookings: List<Booking>, masterId: UUID): Map<UUID, BookingClientDto> {
-        val clientIds = bookings.map { it.client.id!! }.distinct()
-        if (clientIds.isEmpty()) return emptyMap()
-
-        val now = Instant.now(clock)
-        val noShowSince = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)
-        val lateCancelSince = now.minus(LATE_CANCEL_WINDOW_DAYS, ChronoUnit.DAYS)
-
-        val noShowAllTimeMap = toCountMap(bookingRepository.countNoShowsByClientIds(clientIds))
-        val recentNoShowMap = toCountMap(bookingRepository.countRecentNoShowsByClientIds(clientIds, noShowSince))
-        val lateCancelMap = toCountMap(bookingRepository.countLateCancellationsByClientIdsSince(clientIds, lateCancelSince))
-        val completedMap = toCountMap(bookingRepository.countCompletedByClientIdsAndMaster(clientIds, masterId))
-        val clientNameMap = bookings.associate { it.client.id!! to it.client.name }
-
-        // Batch-load CRM data
-        val noteMap = clientNoteRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
-            .associateBy { it.client.id!! }
-        val tagAssignments = clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
-            .groupBy { it.client.id!! }
-        val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndMaster(clientIds, masterId)
-            .associateBy { it.getClientId() }
-
-        // Compute segments batch
-        val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndMaster(clientIds, masterId)
-            .groupBy { it.getClientId() }
-
-        // Batch-load auth identities for masked contact
-        val identitiesByUser = userAuthIdentityRepository.findAllByUserIdIn(clientIds)
-            .groupBy { it.user.id!! }
-
-        return clientIds.associateWith { cid ->
-            val clientNote = noteMap[cid]
-            val clientTags = tagAssignments[cid]?.map {
-                com.qleex.clientnotes.dto.TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color)
-            } ?: emptyList()
-
-            val completed = completedMap[cid] ?: 0L
-            val dates = visitDates[cid]?.map { it.getStartsAt() }?.sorted() ?: emptyList()
-            val lastVisitAt = dates.lastOrNull()
-            val totalVisits = completed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val segment = clientCrmAssembler.computeSegment(totalVisits, lastVisitAt, now)
-
-            val ids = identitiesByUser[cid] ?: emptyList()
-            val phone = ids.firstOrNull { it.provider == AuthProvider.PHONE }?.providerUserId
-            val email = ids.firstOrNull { it.provider == AuthProvider.EMAIL }?.providerUserId
-
-            buildClientDto(
-                clientNameMap[cid],
-                completed,
-                noShowAllTimeMap[cid] ?: 0L,
-                recentNoShowMap[cid] ?: 0L,
-                lateCancelMap[cid] ?: 0L,
-                note = clientNote?.note,
-                alert = clientNote?.alert,
-                tags = clientTags,
-                segment = segment,
-                internalRating = clientNote?.internalRating?.toInt(),
-                lastVisitNotes = lastNotes[cid]?.getMasterNote(),
-                maskedPhone = phone?.let { PiiMasker.maskPhone(it) },
-                maskedEmail = email?.let { PiiMasker.maskEmail(it) },
-            )
-        }
     }
 
     private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {

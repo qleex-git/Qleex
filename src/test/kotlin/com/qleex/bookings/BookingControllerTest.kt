@@ -43,6 +43,7 @@ class BookingControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var bookingQueryService: BookingQueryService
     @MockitoBean lateinit var iCalService: ICalService
     @MockitoBean lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
     @MockitoBean lateinit var rescheduleSuggestionService: RescheduleSuggestionService
@@ -90,7 +91,7 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings returns list`() {
-        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
@@ -99,7 +100,7 @@ class BookingControllerTest {
 
     @Test
     fun `GET booking by id returns booking`() {
-        whenever(bookingService.getBooking(any(), eq(bookingId))).thenReturn(sampleBookingDto())
+        whenever(bookingQueryService.getBooking(any(), eq(bookingId))).thenReturn(sampleBookingDto())
 
         mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
@@ -108,7 +109,7 @@ class BookingControllerTest {
 
     @Test
     fun `GET booking by id returns 404 when not found`() {
-        whenever(bookingService.getBooking(any(), eq(bookingId))).thenThrow(NotFoundException("Booking not found"))
+        whenever(bookingQueryService.getBooking(any(), eq(bookingId))).thenThrow(NotFoundException("Booking not found"))
 
         mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.CLIENT)))
             .andExpect(status().isNotFound)
@@ -229,7 +230,7 @@ class BookingControllerTest {
                 riskLevel = "NONE", signals = listOf("trusted_regular"), actionHint = null,
             )
         )
-        whenever(bookingService.getBooking(any(), eq(bookingId))).thenReturn(dto)
+        whenever(bookingQueryService.getBooking(any(), eq(bookingId))).thenReturn(dto)
 
         mockMvc.perform(get("/api/v1/app/bookings/$bookingId").with(mockUser(Role.MASTER)))
             .andExpect(status().isOk)
@@ -301,7 +302,7 @@ class BookingControllerTest {
                 actionHint = "Рекомендуем предоплату",
             )
         )
-        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(dto))
+        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(dto))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.MASTER)))
             .andExpect(status().isOk)
@@ -311,15 +312,15 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings without paginated param returns legacy list`() {
-        whenever(bookingService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
             .andExpect(jsonPath("$.data[0].id").value(bookingId.toString()))
 
-        verify(bookingService).getMyBookings(any())
-        verify(bookingService, never()).getMyBookingsPaged(any(), any(), any())
+        verify(bookingQueryService).getMyBookings(any())
+        verify(bookingQueryService, never()).getMyBookingsPaged(any(), any(), any())
     }
 
     @Test
@@ -332,7 +333,7 @@ class BookingControllerTest {
             totalPages = 1,
             hasNext = false,
         )
-        whenever(bookingService.getMyBookingsPaged(any(), eq(0), eq(50))).thenReturn(paged)
+        whenever(bookingQueryService.getMyBookingsPaged(any(), eq(0), eq(50))).thenReturn(paged)
 
         mockMvc.perform(
             get("/api/v1/app/bookings")
@@ -348,7 +349,7 @@ class BookingControllerTest {
             .andExpect(jsonPath("$.data.totalPages").value(1))
             .andExpect(jsonPath("$.data.hasNext").value(false))
 
-        verify(bookingService, never()).getMyBookings(any())
-        verify(bookingService).getMyBookingsPaged(any(), eq(0), eq(50))
+        verify(bookingQueryService, never()).getMyBookings(any())
+        verify(bookingQueryService).getMyBookingsPaged(any(), eq(0), eq(50))
     }
 }

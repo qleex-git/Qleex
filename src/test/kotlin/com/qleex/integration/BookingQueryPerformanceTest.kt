@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.bookings.BookingQueryService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
@@ -21,6 +22,9 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var bookingService: BookingService
+
+    @Autowired
+    lateinit var bookingQueryService: BookingQueryService
 
     @Autowired
     lateinit var bookingRepository: BookingRepository
@@ -70,7 +74,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     fun `getMyBookings — 5 bookings — baseline`() {
         seedBookings(5)
         qa.assertQueryBudget("getMyBookings(5)", 25) {
-            bookingService.getMyBookings(setup.clientUser)
+            bookingQueryService.getMyBookings(setup.clientUser)
         }
     }
 
@@ -78,7 +82,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     fun `getMyBookings — 20 bookings — near-flat scaling`() {
         seedBookings(20)
         qa.assertQueryBudget("getMyBookings(20)", 25) {
-            bookingService.getMyBookings(setup.clientUser)
+            bookingQueryService.getMyBookings(setup.clientUser)
         }
     }
 
@@ -86,7 +90,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     fun `getMyBookingsPaged page 0 size 10`() {
         seedBookings(20)
         qa.assertQueryBudget("getMyBookingsPaged(0,10)", 20) {
-            bookingService.getMyBookingsPaged(setup.clientUser, 0, 10)
+            bookingQueryService.getMyBookingsPaged(setup.clientUser, 0, 10)
         }
     }
 
@@ -95,7 +99,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
         seedBookings(1)
         val bookingId = bookingRepository.findAll().first().id!!
         qa.assertQueryBudget("getBooking(detail)", 15) {
-            bookingService.getBooking(setup.clientUser, bookingId)
+            bookingQueryService.getBooking(setup.clientUser, bookingId)
         }
     }
 

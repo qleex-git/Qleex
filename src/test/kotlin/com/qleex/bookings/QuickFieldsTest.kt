@@ -155,7 +155,9 @@ class QuickFieldsTest {
         @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
         private lateinit var meterRegistry: SimpleMeterRegistry
+        private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
         private lateinit var bookingService: BookingService
+        private lateinit var bookingQueryService: BookingQueryService
 
         private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z") // Sunday
         private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -225,6 +227,11 @@ class QuickFieldsTest {
         @BeforeEach
         fun setUp() {
             meterRegistry = SimpleMeterRegistry()
+            bookingReadEnrichmentService = BookingReadEnrichmentService(
+                reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
+                clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
+                intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
+            )
             bookingService = BookingService(
                 bookingRepository,
                 masterProfileRepository,
@@ -233,18 +240,11 @@ class QuickFieldsTest {
                 paymentService,
                 subscriptionService,
                 promoCodeService,
-                reviewRepository,
                 auditService,
                 recurringBookingService,
                 serviceBundleResolver,
                 bookingServiceItemRepository,
-                clientNoteRepository,
-                clientTagAssignmentRepository,
-                clientCrmAssembler,
-                chatService,
-                chatPolicy,
                 waitlistService,
-                userAuthIdentityRepository,
                 bookingFundingResolver,
                 bookingFundingReversalService,
                 giftCardService,
@@ -252,11 +252,15 @@ class QuickFieldsTest {
                 packageService,
                 paymentFlowProperties = PaymentFlowProperties(),
                 slotAvailabilityService,
-                intakeFormRepository,
-                intakeResponseRepository,
                 bookingIntentService,
+                bookingReadEnrichmentService,
                 meterRegistry,
                 fixedClock,
+            )
+            bookingQueryService = BookingQueryService(
+                bookingRepository, masterProfileRepository, paymentService,
+                bookingServiceItemRepository, bookingReadEnrichmentService,
+                reviewRepository, userAuthIdentityRepository, fixedClock,
             )
 
             // Default lenient stubs
@@ -527,7 +531,7 @@ class QuickFieldsTest {
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
             whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-            val result = bookingService.getBooking(clientUser, bookingId)
+            val result = bookingQueryService.getBooking(clientUser, bookingId)
 
             assertEquals("Q-00042", result.bookingNumber)
             assertEquals("Please be gentle", result.clientRequest)
@@ -545,7 +549,7 @@ class QuickFieldsTest {
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
             whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-            val result = bookingService.getBooking(clientUser, bookingId)
+            val result = bookingQueryService.getBooking(clientUser, bookingId)
 
             assertEquals("Q-00000", result.bookingNumber)
         }
@@ -563,7 +567,7 @@ class QuickFieldsTest {
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
             whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-            val result = bookingService.getBooking(clientUser, bookingId)
+            val result = bookingQueryService.getBooking(clientUser, bookingId)
 
             assertNull(result.clientRequest)
             assertEquals("Q-00001", result.bookingNumber)

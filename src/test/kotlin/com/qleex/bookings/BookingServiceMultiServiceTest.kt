@@ -82,7 +82,9 @@ class BookingServiceMultiServiceTest {
     private lateinit var slotEngine: SlotEngine
     private lateinit var slotAvailabilityService: SlotAvailabilityService
     private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var bookingQueryService: BookingQueryService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -130,16 +132,25 @@ class BookingServiceMultiServiceTest {
             masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
             bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine, fixedClock,
         )
+        bookingReadEnrichmentService = BookingReadEnrichmentService(
+            reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
+            clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
+            intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
+        )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, reviewRepository, auditService, recurringBookingService,
+            promoCodeService, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
-            clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
-            chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
-            bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, bookingIntentService,
+            bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        bookingQueryService = BookingQueryService(
+            bookingRepository, masterProfileRepository, paymentService,
+            bookingServiceItemRepository, bookingReadEnrichmentService,
+            reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -463,7 +474,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(items)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertEquals(2, result.services.size)
         assertEquals(serviceId1, result.services[0].serviceId)
@@ -489,7 +500,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertEquals(1, result.services.size)
         assertEquals(serviceId1, result.services[0].serviceId)
@@ -517,7 +528,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(listOf(item))
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         // serviceId should be the catalog service ID, not the line-item row ID
         assertEquals(serviceId1, result.services[0].serviceId)
@@ -545,7 +556,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(listOf(item))
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertNull(result.services[0].serviceId)
         assertEquals("Deleted Service", result.services[0].title)

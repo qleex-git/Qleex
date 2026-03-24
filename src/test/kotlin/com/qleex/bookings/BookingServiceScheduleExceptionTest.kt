@@ -132,13 +132,12 @@ class BookingServiceScheduleExceptionTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            reviewRepository, auditService, recurringBookingService,
-            serviceBundleResolver, bookingServiceItemRepository,
-            clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
-            chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
-            bookingFundingResolver, bookingFundingReversalService,
+            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            waitlistService, bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
+            meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

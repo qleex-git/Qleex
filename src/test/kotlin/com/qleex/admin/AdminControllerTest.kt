@@ -55,6 +55,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var adminBookingQueryService: AdminBookingQueryService
     @MockitoBean lateinit var adminAuditQueryService: AdminAuditQueryService
     @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var bookingQueryService: com.qleex.bookings.BookingQueryService
     @MockitoBean lateinit var reviewService: com.qleex.reviews.ReviewService
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
     @MockitoBean lateinit var jwtService: JwtService
@@ -738,7 +739,7 @@ class AdminControllerTest {
             isLateCancellation = false,
         )
         val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
-        whenever(bookingService.getAdminBookingDetail(bookingId)).thenReturn(detail)
+        whenever(bookingQueryService.getAdminBookingDetail(bookingId)).thenReturn(detail)
 
         mockMvc.perform(
             get("/api/v1/admin/bookings/$bookingId")

@@ -19,6 +19,7 @@ import com.qleex.admin.dto.SetServiceCategoryDto
 import com.qleex.admin.dto.StatsDto
 import com.qleex.admin.dto.ToggleFeaturedDto
 import com.qleex.admin.dto.UncategorizedReportDto
+import com.qleex.bookings.BookingQueryService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.enums.BookingStatus
@@ -58,6 +59,7 @@ class AdminController(
     private val adminBookingQueryService: AdminBookingQueryService,
     private val adminAuditQueryService: AdminAuditQueryService,
     private val bookingService: BookingService,
+    private val bookingQueryService: BookingQueryService,
     private val reviewService: ReviewService,
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
 ) {
@@ -144,7 +146,7 @@ class AdminController(
     fun getBooking(
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<AdminBookingDetailDto>> {
-        val detail = bookingService.getAdminBookingDetail(bookingId)
+        val detail = bookingQueryService.getAdminBookingDetail(bookingId)
         return ResponseEntity.ok(ApiResponse.success(detail))
     }
 

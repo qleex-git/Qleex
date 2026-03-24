@@ -36,6 +36,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/app/bookings")
 class BookingController(
     private val bookingService: BookingService,
+    private val bookingQueryService: BookingQueryService,
     private val iCalService: ICalService,
     private val bookingRepository: BookingRepository,
     private val rescheduleSuggestionService: RescheduleSuggestionService,
@@ -56,11 +57,11 @@ class BookingController(
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<*>> {
         if (!paginated) {
-            return ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookings(user)))
+            return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookings(user)))
         }
         val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
         val clampedPage = page.coerceAtLeast(0)
-        return ResponseEntity.ok(ApiResponse.success(bookingService.getMyBookingsPaged(user, clampedPage, clampedSize)))
+        return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookingsPaged(user, clampedPage, clampedSize)))
     }
 
     @GetMapping("/{bookingId}")
@@ -68,7 +69,7 @@ class BookingController(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.getBooking(user, bookingId)))
+        ResponseEntity.ok(ApiResponse.success(bookingQueryService.getBooking(user, bookingId)))
 
     @DeleteMapping("/{bookingId}")
     fun cancelBookingAsClient(

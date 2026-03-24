@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.bookings.BookingQueryService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
@@ -25,6 +26,9 @@ class BookingReadContractTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var bookingService: BookingService
+
+    @Autowired
+    lateinit var bookingQueryService: BookingQueryService
 
     @Autowired
     lateinit var bookingRepository: BookingRepository
@@ -78,7 +82,7 @@ class BookingReadContractTest : AbstractIntegrationTest() {
             ),
         )
 
-        val myBookings = bookingService.getMyBookings(setup.clientUser)
+        val myBookings = bookingQueryService.getMyBookings(setup.clientUser)
         assertEquals(2, myBookings.size, "Client should see only their own 2 bookings")
         assertTrue(myBookings.all { it.clientId == setup.clientUser.id }, "All bookings should belong to the client")
     }
@@ -97,7 +101,7 @@ class BookingReadContractTest : AbstractIntegrationTest() {
             ),
         )
 
-        val masterBookings = bookingService.getMyBookings(setup.masterUser)
+        val masterBookings = bookingQueryService.getMyBookings(setup.masterUser)
         assertEquals(1, masterBookings.size, "Master should see exactly 1 booking")
         assertEquals(setup.masterId, masterBookings[0].masterId, "Booking should belong to the master")
     }
@@ -115,7 +119,7 @@ class BookingReadContractTest : AbstractIntegrationTest() {
             ),
         )
 
-        val detail = bookingService.getBooking(setup.clientUser, created.id)
+        val detail = bookingQueryService.getBooking(setup.clientUser, created.id)
 
         assertNotNull(detail.master, "Booking should include master DTO")
         assertNotNull(detail.master.displayName, "Master displayName should be non-null")

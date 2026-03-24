@@ -79,7 +79,9 @@ class BookingServicePromoTest {
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var bookingQueryService: BookingQueryService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -146,17 +148,25 @@ class BookingServicePromoTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        bookingReadEnrichmentService = BookingReadEnrichmentService(
+            reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
+            clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
+            intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
+        )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, reviewRepository, auditService, recurringBookingService,
+            promoCodeService, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
-            clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
-            chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
-            bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        bookingQueryService = BookingQueryService(
+            bookingRepository, masterProfileRepository, paymentService,
+            bookingServiceItemRepository, bookingReadEnrichmentService,
+            reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -440,7 +450,7 @@ class BookingServicePromoTest {
         lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countLateCancellationsByClientSince(any(), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertNotNull(result.promo)
         assertEquals("FRIEND10", result.promo!!.code)
@@ -454,7 +464,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         lenient().whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertNull(result.promo)
     }

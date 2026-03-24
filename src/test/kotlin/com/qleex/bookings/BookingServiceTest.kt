@@ -84,7 +84,9 @@ class BookingServiceTest {
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
     private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var bookingQueryService: BookingQueryService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -138,38 +140,24 @@ class BookingServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        bookingReadEnrichmentService = BookingReadEnrichmentService(
+            reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
+            clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
+            intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
+        )
         bookingService = BookingService(
-            bookingRepository,
-            masterProfileRepository,
-            masterServiceRepository,
-            outboxService,
-            paymentService,
-            subscriptionService,
-            promoCodeService,
-            reviewRepository,
-            auditService,
-            recurringBookingService,
-            serviceBundleResolver,
-            bookingServiceItemRepository,
-            clientNoteRepository,
-            clientTagAssignmentRepository,
-            clientCrmAssembler,
-            chatService,
-            chatPolicy,
-            waitlistService,
-            userAuthIdentityRepository,
-            bookingFundingResolver,
-            bookingFundingReversalService,
-            giftCardService,
-            giftCardUsageRepository,
-            packageService,
-            paymentFlowProperties = PaymentFlowProperties(),
-            slotAvailabilityService,
-            intakeFormRepository,
-            intakeResponseRepository,
-            bookingIntentService,
-            meterRegistry,
-            fixedClock,
+            bookingRepository, masterProfileRepository, masterServiceRepository,
+            outboxService, paymentService, subscriptionService, promoCodeService,
+            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            waitlistService, bookingFundingResolver, bookingFundingReversalService,
+            giftCardService, giftCardUsageRepository, packageService,
+            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        bookingQueryService = BookingQueryService(
+            bookingRepository, masterProfileRepository, paymentService,
+            bookingServiceItemRepository, bookingReadEnrichmentService,
+            reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
@@ -487,7 +475,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
 
-        val result = bookingService.getMyBookings(clientUser)
+        val result = bookingQueryService.getMyBookings(clientUser)
 
         assertEquals(1, result.size)
         assertEquals(bookingId, result[0].id)
@@ -500,7 +488,7 @@ class BookingServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
         whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)).thenReturn(listOf(booking))
 
-        val result = bookingService.getMyBookings(masterUser)
+        val result = bookingQueryService.getMyBookings(masterUser)
 
         assertEquals(1, result.size)
     }
@@ -509,7 +497,7 @@ class BookingServiceTest {
     fun `getMyBookings returns empty list when master has no profile`() {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(null)
 
-        val result = bookingService.getMyBookings(masterUser)
+        val result = bookingQueryService.getMyBookings(masterUser)
 
         assertTrue(result.isEmpty())
     }
@@ -521,7 +509,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertEquals(bookingId, result.id)
     }
@@ -531,7 +519,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals(bookingId, result.id)
     }
@@ -542,7 +530,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(NotFoundException::class.java) { bookingService.getBooking(stranger, bookingId) }
+        assertThrows(NotFoundException::class.java) { bookingQueryService.getBooking(stranger, bookingId) }
     }
 
     @Test
@@ -555,7 +543,7 @@ class BookingServiceTest {
         whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertEquals("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc", result.depositConfirmationUrl)
     }
@@ -828,7 +816,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
         whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
 
-        bookingService.getMyBookings(clientUser)
+        bookingQueryService.getMyBookings(clientUser)
 
         verify(paymentService).findDepositsByBookingIds(listOf(bookingId))
         verify(paymentService, never()).findByBookingId(any())
@@ -841,7 +829,7 @@ class BookingServiceTest {
         whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
         whenever(reviewRepository.findBookingIdsWithReview(listOf(bookingId))).thenReturn(setOf(bookingId))
 
-        val result = bookingService.getMyBookings(clientUser)
+        val result = bookingQueryService.getMyBookings(clientUser)
 
         assertTrue(result[0].hasReview)
         assertFalse(result[0].canReview)
@@ -853,7 +841,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.canCancel)
     }
@@ -866,7 +854,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.canBookAgain)
     }
@@ -879,7 +867,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertFalse(result.canBookAgain)
     }
@@ -898,7 +886,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.cancellation.canCancelFree)
         assertTrue(result.cancellation.message.contains("Бесплатная отмена до"))
@@ -918,7 +906,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertFalse(result.cancellation.canCancelFree)
         assertTrue(result.cancellation.message.contains("депозит удерживается"))
@@ -934,7 +922,7 @@ class BookingServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.0)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(15L)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.master.badges.contains("experienced"))
         assertFalse(result.master.badges.contains("top_rated"))
@@ -948,7 +936,7 @@ class BookingServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.8)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(5L)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.master.badges.contains("top_rated"))
         assertFalse(result.master.badges.contains("experienced"))
@@ -1109,7 +1097,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countLateCancellationsByClientIdsSince(eq(listOf(clientId)), any()))
             .thenReturn(listOf(projectionOf(clientId, 4)))
 
-        val result = bookingService.getMyBookings(masterUser)
+        val result = bookingQueryService.getMyBookings(masterUser)
 
         assertNotNull(result[0].client)
         val client = result[0].client!!
@@ -1128,7 +1116,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
 
-        val result = bookingService.getMyBookings(clientUser)
+        val result = bookingQueryService.getMyBookings(clientUser)
 
         assertNull(result[0].client)
     }
@@ -1142,7 +1130,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(1L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertNotNull(result.client)
         assertEquals(2, result.client!!.completedBookings)
@@ -1154,7 +1142,7 @@ class BookingServiceTest {
         val booking = testBooking()
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertNull(result.client)
     }
@@ -1169,7 +1157,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(3L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(4L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals("HIGH", result.client!!.riskLevel)
     }
@@ -1184,7 +1172,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(2L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals("MEDIUM", result.client!!.riskLevel)
     }
@@ -1199,7 +1187,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals("NONE", result.client!!.riskLevel)
         assertTrue(result.client!!.signals.contains("trusted_regular"))
@@ -1216,7 +1204,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertTrue(result.client!!.signals.contains("returning_client"))
         assertFalse(result.client!!.signals.contains("trusted_regular"))
@@ -1232,7 +1220,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(2L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals("MEDIUM", result.client!!.riskLevel)
         assertEquals("Рекомендуем предоплату", result.client!!.actionHint)
@@ -1248,7 +1236,7 @@ class BookingServiceTest {
         whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(1L)
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
 
-        val result = bookingService.getBooking(masterUser, bookingId)
+        val result = bookingQueryService.getBooking(masterUser, bookingId)
 
         assertEquals(10, result.client!!.noShowCount)
         assertEquals(1, result.client!!.recentNoShowCount)
@@ -1539,7 +1527,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertFalse(result.canReschedule)
         assertEquals(RescheduleBlockedReason.MAX_RESCHEDULES, result.reschedule.reasonBlocked)
@@ -1563,7 +1551,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertTrue(result.canReschedule)
         assertNull(result.reschedule.reasonBlocked)
@@ -1585,7 +1573,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
 
-        val result = bookingService.getBooking(clientUser, bookingId)
+        val result = bookingQueryService.getBooking(clientUser, bookingId)
 
         assertFalse(result.canReschedule)
         assertEquals(RescheduleBlockedReason.BOOKING_NOT_ACTIVE, result.reschedule.reasonBlocked)
