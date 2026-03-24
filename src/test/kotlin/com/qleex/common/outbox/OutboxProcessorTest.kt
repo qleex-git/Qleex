@@ -1,5 +1,7 @@
 package com.qleex.common.outbox
 
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -18,8 +20,10 @@ class OutboxProcessorTest {
     @Mock lateinit var outboxRepository: OutboxRepository
     @Mock lateinit var handler: DomainEventHandler
     @Mock lateinit var objectMapper: ObjectMapper
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var processingService: OutboxProcessingService
     private lateinit var outboxProcessor: OutboxProcessor
 
     @BeforeEach
@@ -35,7 +39,8 @@ class OutboxProcessorTest {
                 DomainEventType.REMINDER_1H,
             )
         )
-        outboxProcessor = OutboxProcessor(outboxRepository, listOf(handler), objectMapper, meterRegistry)
+        processingService = OutboxProcessingService(outboxRepository, listOf(handler), objectMapper, meterRegistry)
+        outboxProcessor = OutboxProcessor(executor, processingService)
     }
 
     private fun testEvent(eventType: String, id: UUID = UUID.randomUUID()): OutboxEvent {
@@ -52,10 +57,25 @@ class OutboxProcessorTest {
     }
 
     @Test
+    fun `processOutbox calls executor and delegates to processing service`() {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
+        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(emptyList())
+
+        outboxProcessor.processOutbox()
+
+        verify(executor).execute<Unit>(any(), any())
+    }
+
+    @Test
     fun `processEvents does nothing when no unprocessed events`() {
         whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(emptyList())
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler, never()).handle(any(), any(), any())
     }
@@ -73,7 +93,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("""{"extracted":"data"}""")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq("""{"extracted":"data"}"""), eq(event.aggregateId))
         assertNotNull(event.processedAt)
@@ -94,7 +114,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.BOOKING_CONFIRMED), eq("{}"), eq(event.aggregateId))
         assertNotNull(event.processedAt)
@@ -113,7 +133,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.BOOKING_CANCELLED), eq("{}"), eq(event.aggregateId))
     }
@@ -131,7 +151,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.AUTO_NO_SHOW), eq("{}"), eq(event.aggregateId))
     }
@@ -149,7 +169,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.REMINDER_24H), eq("{}"), eq(event.aggregateId))
     }
@@ -167,7 +187,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler).handle(eq(DomainEventType.REMINDER_1H), eq("{}"), eq(event.aggregateId))
     }
@@ -190,7 +210,7 @@ class OutboxProcessorTest {
             .whenever(handler).handle(any(), any(), any())
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         assertNull(event1.processedAt)
         assertNotNull(event2.processedAt)
@@ -204,7 +224,7 @@ class OutboxProcessorTest {
         whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         verify(handler, never()).handle(any(), any(), any())
         assertNotNull(event.processedAt)
@@ -229,7 +249,7 @@ class OutboxProcessorTest {
         whenever(objectMapper.readTree(legacyPayload)).thenReturn(mockTree)
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
-        outboxProcessor.processEvents()
+        processingService.processEvents()
 
         // Legacy payload passed as-is to handler
         verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq(legacyPayload), eq(event.aggregateId))

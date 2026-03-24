@@ -2,7 +2,7 @@ package com.qleex.integration
 
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.CreateBookingDto
-import com.qleex.common.outbox.OutboxProcessor
+import com.qleex.common.outbox.OutboxProcessingService
 import com.qleex.common.outbox.OutboxRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -22,7 +22,7 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
     lateinit var bookingService: BookingService
 
     @Autowired
-    lateinit var outboxProcessor: OutboxProcessor
+    lateinit var outboxProcessingService: OutboxProcessingService
 
     @Autowired
     lateinit var outboxRepository: OutboxRepository
@@ -66,7 +66,7 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         )
 
         // Process outbox events
-        outboxProcessor.processEvents()
+        outboxProcessingService.processEvents()
 
         // All events should now be processed
         val allEvents = outboxRepository.findAll()
@@ -91,7 +91,7 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         )
 
         // First processing
-        outboxProcessor.processEvents()
+        outboxProcessingService.processEvents()
 
         val eventsAfterFirst = outboxRepository.findAll()
         assertEquals(1, eventsAfterFirst.size)
@@ -99,7 +99,7 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         assertNotNull(processedAt)
 
         // Second processing — should be a no-op
-        outboxProcessor.processEvents()
+        outboxProcessingService.processEvents()
 
         val eventsAfterSecond = outboxRepository.findAll()
         assertEquals(1, eventsAfterSecond.size)

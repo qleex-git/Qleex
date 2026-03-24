@@ -61,16 +61,16 @@
 | reconfirmation-expiration | reconfirmation-expiration | executor | 5min | 100 | PAYMENT | FAIL_FAST | query-based (PENDING + expired), idempotent | HIGH | V2 |
 | payout-process | payout-process | executor | 28min | 50 | PAYMENT | CONTINUE | status check (delegated to PayoutService) | LOW | V1 |
 | payout-reconcile | payout-reconcile | executor | 4min | 50 | PAYMENT | CONTINUE | status check (delegated) | MEDIUM | V1 |
-| webhook-processor | webhook-processor | withLock | 25s | 50 | PAYMENT | CONTINUE | processedAt field + state machine | MEDIUM | V4 (pending) |
+| webhook-processor | webhook-processor | executor | 25s | 50 | PAYMENT | CONTINUE | processedAt field + state machine | MEDIUM | V4 |
 
 ## Lifecycle jobs (B2.4)
 
 | Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
 |-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
-| booking-lifecycle | booking-lifecycle | withLock | 4min | 200 | LIFECYCLE | CONTINUE | per-status checks | LOW | Golden test before/after |
-| recurring-booking-gen | recurring-booking-gen | withLock | 9min | 100 | LIFECYCLE | CONTINUE | existsByRecurringBookingIdAndStartsAt | LOW | Golden test + GIST catch |
-| waitlist-lifecycle | waitlist-lifecycle | withLock | 10min | 100 | LIFECYCLE | CONTINUE | status + distributed lock | LOW | Concurrent offer test |
-| outbox-processor | — | none | 2min | 100 | GENERAL | CONTINUE | processedAt field | MEDIUM | Verify event delivery |
+| booking-lifecycle | booking-lifecycle | executor | 4min | 200 | LIFECYCLE | CONTINUE | per-status checks | LOW | V5 |
+| recurring-booking-gen | recurring-booking-gen | executor | 9min | 100 | LIFECYCLE | CONTINUE | existsByRecurringBookingIdAndStartsAt | LOW | V5 |
+| waitlist-lifecycle | waitlist-lifecycle | executor | 10min | 100 | LIFECYCLE | CONTINUE | status + distributed lock | LOW | V5 |
+| outbox-processor | outbox-processor | executor | 2min | 100 | GENERAL | CONTINUE | processedAt field | MEDIUM | V6 (extracted OutboxProcessingService) |
 
 ## Already migrated
 
