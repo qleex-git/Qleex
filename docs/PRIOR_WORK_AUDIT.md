@@ -40,7 +40,7 @@
 | PW-11 | RecurringBookingService GIST | CERTIFY | DataIntegrityViolationException catch → skipAndAdvance ✓ | No | BR.2 | Catch-path test | PARTIALLY_CERTIFIED | Session 2 — unit test mocks GIST violation → skipAndAdvance. **Gap**: DB-backed concurrent test deferred to integration suite |
 | PW-12 | CreatePaymentRetryScheduler | CERTIFY | 23h expiry → FAILED. Timeout sufficient | No | — | Acceptable as-is | CLOSED | 23h expiry covers all cases |
 | PW-13 | AdminController boundaries | REWRITE | 0 repos, 0 @Transactional. 6 admin services (command/query split). ArchUnit rule enforces. | No | B4.1 | Controller→service delegation verified | CLOSED | S7 (afa6559) |
-| PW-14 | BookingService decomposition | REWRITE | 1437 lines, 33 deps, god-class | **Yes** — primary decomposition target | B6.1–B6.7 | <400 lines, ~8 deps | OPEN | — |
+| PW-14 | BookingService decomposition | REWRITE | 1437→313 lines. Extracted: BookingQueryService, BookingReadEnrichmentService, BookingLifecycleCommandService, RescheduleCommandService, TipCommandService, SlotAvailabilityService | No | B6.1–B6.4 | <400 lines achieved | CLOSED | S9 (cbcd28a) + S10 (6e837b1) + S11 (f8d1b08) |
 
 ---
 
