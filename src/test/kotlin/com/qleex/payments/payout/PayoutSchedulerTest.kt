@@ -1,6 +1,7 @@
 package com.qleex.payments.payout
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
@@ -11,18 +12,24 @@ import org.mockito.kotlin.*
 class PayoutSchedulerTest {
 
     @Mock lateinit var payoutService: PayoutService
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val properties = PayoutProperties(enabled = true, batchSize = 50)
 
+    private fun stubExecutor() {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
+    }
+
     @Test
     fun `processEligible acquires lock and runs service`() {
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
-            @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
-        }
+        stubExecutor()
 
-        val scheduler = PayoutScheduler(payoutService, schedulerLockService, properties)
+        val scheduler = PayoutScheduler(payoutService, executor, properties)
         scheduler.processEligible()
 
         verify(payoutService).createPendingPayouts()
@@ -31,9 +38,9 @@ class PayoutSchedulerTest {
 
     @Test
     fun `processEligible skips when lock is busy`() {
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
-        val scheduler = PayoutScheduler(payoutService, schedulerLockService, properties)
+        val scheduler = PayoutScheduler(payoutService, executor, properties)
         scheduler.processEligible()
 
         verify(payoutService, never()).createPendingPayouts()
@@ -42,12 +49,9 @@ class PayoutSchedulerTest {
 
     @Test
     fun `reconcile acquires lock and runs reconciliation`() {
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
-            @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
-        }
+        stubExecutor()
 
-        val reconcileScheduler = PayoutReconcileScheduler(payoutService, schedulerLockService)
+        val reconcileScheduler = PayoutReconcileScheduler(payoutService, executor)
         reconcileScheduler.reconcile()
 
         verify(payoutService).reconcileProcessingPayouts()
@@ -55,9 +59,9 @@ class PayoutSchedulerTest {
 
     @Test
     fun `reconcile skips when lock is busy`() {
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
-        val reconcileScheduler = PayoutReconcileScheduler(payoutService, schedulerLockService)
+        val reconcileScheduler = PayoutReconcileScheduler(payoutService, executor)
         reconcileScheduler.reconcile()
 
         verify(payoutService, never()).reconcileProcessingPayouts()

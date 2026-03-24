@@ -1,6 +1,9 @@
 package com.qleex.payments
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
@@ -19,16 +22,24 @@ class ReconcileScheduler(
     private val paymentService: PaymentService,
     private val providerPort: PaymentProviderPort,
     private val meterRegistry: MeterRegistry,
-    private val schedulerLock: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${app.payments.reconcile-interval:3600000}")
     fun reconcile() {
-        schedulerLock.withLock("reconcile", Duration.ofMinutes(55)) {
+        executor.execute(
+            JobConfig(
+                name = "reconcile",
+                lockLease = Duration.ofMinutes(55),
+                jobCategory = JobCategory.PAYMENT,
+                batchSize = 100,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            )
+        ) {
             val staleThreshold = Instant.now().minus(30, ChronoUnit.MINUTES)
             val stalePending = paymentRepository.findPendingOlderThan(staleThreshold)
-            if (stalePending.isEmpty()) return@withLock
+            if (stalePending.isEmpty()) return@execute
 
             // Alert: stale pending payments found — indicates provider delay or missed webhook
             meterRegistry.counter("payments.pending.stale").increment(stalePending.size.toDouble())

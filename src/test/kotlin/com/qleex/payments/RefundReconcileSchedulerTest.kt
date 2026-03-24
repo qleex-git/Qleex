@@ -2,7 +2,8 @@ package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
@@ -34,7 +35,7 @@ class RefundReconcileSchedulerTest {
 
     @Mock lateinit var refundRepository: RefundRepository
     @Mock lateinit var providerPort: PaymentProviderPort
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var scheduler: RefundReconcileScheduler
@@ -85,12 +86,14 @@ class RefundReconcileSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        @Suppress("UNCHECKED_CAST")
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
-            (invocation.arguments[2] as () -> Any?)()
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         scheduler = RefundReconcileScheduler(
-            refundRepository, providerPort, schedulerLockService, meterRegistry, staleMinutes = 10L
+            refundRepository, providerPort, executor, meterRegistry, staleMinutes = 10L
         )
     }
 
@@ -141,7 +144,7 @@ class RefundReconcileSchedulerTest {
 
     @Test
     fun `reconcile skips when lock not acquired`() {
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
         scheduler.reconcilePendingRefunds()
 

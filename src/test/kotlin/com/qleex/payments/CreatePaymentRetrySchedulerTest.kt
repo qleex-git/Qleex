@@ -1,6 +1,7 @@
 package com.qleex.payments
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -22,18 +23,20 @@ class CreatePaymentRetrySchedulerTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
     @Mock lateinit var paymentService: PaymentService
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var scheduler: CreatePaymentRetryScheduler
 
     @BeforeEach
     fun setUp() {
-        @Suppress("UNCHECKED_CAST")
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
-            (invocation.arguments[2] as () -> Any?)()
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
-        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentService, meterRegistry, schedulerLockService, creatingExpiryHours = 23L)
+        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentService, meterRegistry, executor, creatingExpiryHours = 23L)
     }
 
     @Test
@@ -76,7 +79,7 @@ class CreatePaymentRetrySchedulerTest {
 
     @Test
     fun `skips when lock not acquired`() {
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
         scheduler.retryCreatingPayments()
 

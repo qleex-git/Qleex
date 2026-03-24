@@ -54,14 +54,14 @@
 
 | Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
 |-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
-| create-payment-retry | create-payment-retry | withLock | 4min | 50 | PAYMENT | CONTINUE | status check (CREATING) | MEDIUM | Verify retry + expiry paths |
-| hold-expiry | hold-expiry | withLock | 14min | 200 | PAYMENT | CONTINUE | status check (AUTHORIZED) | LOW | Verify capture/void correct |
-| reconcile | reconcile | withLock | 55min | 100 | PAYMENT | CONTINUE | status check vs provider | LOW | Verify no state corruption |
-| refund-reconcile | refund-reconcile | withLock | 4min | 50 | PAYMENT | CONTINUE | status check | MEDIUM | Same |
-| reconfirmation-expiration | — | none | 5min | 100 | PAYMENT | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| payout-process | payout-process | withLock | 28min | 50 | PAYMENT | CONTINUE | status check | LOW | Verify payout state correct |
-| payout-reconcile | payout-reconcile | withLock | 4min | 50 | PAYMENT | CONTINUE | status check | MEDIUM | Same |
-| webhook-processor | webhook-processor | withLock | 25s | 50 | PAYMENT | CONTINUE | processedAt field | MEDIUM | Same |
+| create-payment-retry | create-payment-retry | executor | 4min | 50 | PAYMENT | CONTINUE | status check (CREATING) + T-Bank idempotencyKey | MEDIUM | V1 |
+| hold-expiry | hold-expiry | executor | 14min | 200 | PAYMENT | CONTINUE | FOR UPDATE + status check + captureIdempotencyKey | LOW | V3 |
+| reconcile | reconcile | executor | 55min | 100 | PAYMENT | CONTINUE | status check vs provider (GetState idempotent) | LOW | V1 |
+| refund-reconcile | refund-reconcile | executor | 4min | 50 | PAYMENT | CONTINUE | status check (idempotent update) | MEDIUM | V1 |
+| reconfirmation-expiration | reconfirmation-expiration | executor | 5min | 100 | PAYMENT | FAIL_FAST | query-based (PENDING + expired), idempotent | HIGH | V2 |
+| payout-process | payout-process | executor | 28min | 50 | PAYMENT | CONTINUE | status check (delegated to PayoutService) | LOW | V1 |
+| payout-reconcile | payout-reconcile | executor | 4min | 50 | PAYMENT | CONTINUE | status check (delegated) | MEDIUM | V1 |
+| webhook-processor | webhook-processor | withLock | 25s | 50 | PAYMENT | CONTINUE | processedAt field + state machine | MEDIUM | V4 (pending) |
 
 ## Lifecycle jobs (B2.4)
 

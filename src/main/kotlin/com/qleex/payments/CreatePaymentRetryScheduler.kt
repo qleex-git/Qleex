@@ -1,6 +1,9 @@
 package com.qleex.payments
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -23,17 +26,25 @@ class CreatePaymentRetryScheduler(
     private val paymentRepository: PaymentRepository,
     private val paymentService: PaymentService,
     private val meterRegistry: MeterRegistry,
-    private val schedulerLock: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     @Value("\${app.payments.creating-expiry-hours:23}") private val creatingExpiryHours: Long,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${app.payments.creating-retry-interval:300000}")
     fun retryCreatingPayments() {
-        schedulerLock.withLock("create-payment-retry", Duration.ofMinutes(4)) {
+        executor.execute(
+            JobConfig(
+                name = "create-payment-retry",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.PAYMENT,
+                batchSize = 50,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            )
+        ) {
             val threshold = Instant.now().minus(5, ChronoUnit.MINUTES)
             val staleCreating = paymentRepository.findCreatingOlderThan(threshold)
-            if (staleCreating.isEmpty()) return@withLock
+            if (staleCreating.isEmpty()) return@execute
 
             log.info("CreatePaymentRetryScheduler: found {} stale CREATING payments", staleCreating.size)
 
