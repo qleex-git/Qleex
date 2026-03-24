@@ -38,6 +38,7 @@ import java.util.UUID
 @ExtendWith(MockitoExtension::class)
 class AuthServiceTest {
 
+    @Mock lateinit var consentService: com.qleex.consent.ConsentService
     @Mock lateinit var otpCodeService: OtpCodeService
     @Mock lateinit var phoneCodeDeliveryService: PhoneCodeDeliveryService
     @Mock lateinit var emailSender: EmailSender
@@ -57,6 +58,7 @@ class AuthServiceTest {
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
         authService = AuthService(
+            consentService,
             otpCodeService,
             phoneCodeDeliveryService,
             emailSender,

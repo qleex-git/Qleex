@@ -1,6 +1,7 @@
 package com.qleex.auth
 
 import com.qleex.audit.AuditService
+import com.qleex.consent.ConsentService
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
@@ -35,6 +36,7 @@ import java.util.UUID
 
 @Service
 class AuthService(
+    private val consentService: ConsentService,
     private val otpCodeService: OtpCodeService,
     private val phoneCodeDeliveryService: PhoneCodeDeliveryService,
     private val emailSender: EmailSender,
@@ -207,6 +209,9 @@ class AuthService(
     fun generateTokens(user: User, deviceId: String?, isNewUser: Boolean = false): TokenResponseDto {
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, deviceId)
+        if (deviceId != null && user.id != null) {
+            consentService.mergeOnLogin(deviceId, user.id!!)
+        }
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
             refreshToken = rawRefreshToken,

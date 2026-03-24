@@ -207,6 +207,10 @@ app:
     max-failure-count: 5
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
+  consent:
+    enabled: true
+    policy-version: 1
+    enforce-on-analytics: false
   media:
     # Allowlist for avatarUrl. Only HTTPS URLs from these domains (or subdomains) are accepted.
     # t.me / cdn.telegram.org: temporary for Telegram avatars; prefer cdn.qleex.com long-term.
