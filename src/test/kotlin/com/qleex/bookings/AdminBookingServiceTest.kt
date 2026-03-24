@@ -9,6 +9,8 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.response.ErrorCode
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -95,23 +97,11 @@ class AdminBookingServiceTest {
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
     private val actorUser = testUser(id = actorId, role = Role.ADMIN)
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
+    private fun testMasterProfile(): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = "UTC", id = masterId)
 
-    private fun testMasterProfile(): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = "UTC")
-        setId(profile, masterId)
-        return profile
-    }
-
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     private fun testBooking(
         status: BookingStatus = BookingStatus.PENDING,
@@ -129,10 +119,10 @@ class AdminBookingServiceTest {
             servicePriceSnapshotKopecks = service.priceKopecks,
             depositPercentSnapshot = 20,
         )
-        setId(booking, bookingId)
+        TestIdHelper.setId(booking, bookingId)
         if (withPromo) {
             val promo = PromoCode(code = "TEST10", type = PromoCodeType.MARKETING, discountType = DiscountType.PERCENT, discountValue = 10)
-            setId(promo, UUID.fromString("00000000-0000-0000-0000-000000000030"))
+            TestIdHelper.setId(promo, UUID.fromString("00000000-0000-0000-0000-000000000030"))
             booking.promoCode = promo
             booking.discountAmountKopecks = 20000
         }

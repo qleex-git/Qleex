@@ -24,6 +24,8 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.common.outbox.OutboxService
 import com.qleex.reviews.repository.ReviewRepository
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.enums.AuthProvider
@@ -98,33 +100,13 @@ class MasterProfileServiceTest {
         latitude = latitude, longitude = longitude, radiusKm = radiusKm,
     )
 
-    private fun testMasterProfile(user: com.qleex.users.entity.User = testUser(id = userId, role = Role.MASTER)): MasterProfile {
-        val profile = MasterProfile(
-            user = user,
-            displayName = "Test Master",
-            bio = "Bio text",
-            city = "Moscow",
-        )
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(user: com.qleex.users.entity.User = testUser(id = userId, role = Role.MASTER)): MasterProfile =
+        MasterTestFixtures.masterProfile(user = user, displayName = "Test Master", id = masterId).apply {
+            bio = "Bio text"
+        }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(
-            master = master,
-            name = "Haircut",
-            priceKopecks = 200000,
-            durationMinutes = 60,
-        )
-        setId(ms, serviceId)
-        return ms
-    }
-
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     private fun mockProjection(
         id: UUID = masterId,
@@ -372,7 +354,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
-            setId(p, masterId)
+            TestIdHelper.setId(p, masterId)
             p
         }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -442,7 +424,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
             val s = it.arguments[0] as MasterService
-            setId(s, serviceId)
+            TestIdHelper.setId(s, serviceId)
             s
         }
 
@@ -460,7 +442,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
             val s = it.arguments[0] as MasterService
-            setId(s, serviceId)
+            TestIdHelper.setId(s, serviceId)
             s
         }
 
@@ -528,7 +510,7 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.countByMasterId(masterId)).thenReturn(5)
         whenever(masterPortfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer {
             val p = it.arguments[0] as MasterPortfolioPhoto
-            setId(p, photoId)
+            TestIdHelper.setId(p, photoId)
             p
         }
 
@@ -558,7 +540,7 @@ class MasterProfileServiceTest {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         val photo = MasterPortfolioPhoto(master = profile, url = "url", sortOrder = 0)
-        setId(photo, photoId)
+        TestIdHelper.setId(photo, photoId)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(photo)
 
@@ -595,7 +577,7 @@ class MasterProfileServiceTest {
         whenever(slugService.generateSlug("Anna Nails")).thenReturn("anna-nails")
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
-            setId(p, masterId)
+            TestIdHelper.setId(p, masterId)
             p
         }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -773,7 +755,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
-            setId(p, masterId)
+            TestIdHelper.setId(p, masterId)
             p
         }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -796,7 +778,7 @@ class MasterProfileServiceTest {
             displayName = "Test",
             city = "Moscow",
         )
-        setId(profile, masterId)
+        TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -815,7 +797,7 @@ class MasterProfileServiceTest {
             avatarUrl = "https://example.com/avatar.jpg",
             city = "Moscow",
         )
-        setId(profile, masterId)
+        TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(true)
@@ -833,7 +815,7 @@ class MasterProfileServiceTest {
             bio = "Bio",
             city = "Moscow",
         )
-        setId(profile, masterId)
+        TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -875,7 +857,7 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.countByMasterId(masterId)).thenReturn(5)
         whenever(masterPortfolioPhotoRepository.save(any<MasterPortfolioPhoto>())).thenAnswer {
             val p = it.arguments[0] as MasterPortfolioPhoto
-            setId(p, photoId)
+            TestIdHelper.setId(p, photoId)
             p
         }
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
@@ -893,7 +875,7 @@ class MasterProfileServiceTest {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
         val photo = MasterPortfolioPhoto(master = profile, url = "url", sortOrder = 0)
-        setId(photo, photoId)
+        TestIdHelper.setId(photo, photoId)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(photo)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
@@ -997,7 +979,7 @@ class MasterProfileServiceTest {
             bio = "Bio",
             city = "Moscow",
         )
-        setId(profile, masterId)
+        TestIdHelper.setId(profile, masterId)
         val createdField = MasterProfile::class.java.getDeclaredField("createdAt")
         createdField.isAccessible = true
         createdField.set(profile, Instant.parse("2025-11-29T12:00:00Z"))
@@ -1056,7 +1038,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
             val s = it.arguments[0] as MasterService
-            setId(s, serviceId)
+            TestIdHelper.setId(s, serviceId)
             s
         }
 
@@ -1074,7 +1056,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer {
             val s = it.arguments[0] as MasterService
-            setId(s, serviceId)
+            TestIdHelper.setId(s, serviceId)
             s
         }
 
@@ -1382,7 +1364,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
             val p = it.arguments[0] as MasterProfile
-            setId(p, masterId)
+            TestIdHelper.setId(p, masterId)
             p
         }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())

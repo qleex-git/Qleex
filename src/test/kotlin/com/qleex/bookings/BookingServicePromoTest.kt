@@ -8,6 +8,8 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
@@ -94,33 +96,21 @@ class BookingServicePromoTest {
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val promoId = UUID.fromString("00000000-0000-0000-0000-000000000050")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = "UTC")
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = "UTC", id = masterId)
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200_000, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     private fun testPromoCode(): PromoCode {
         val promo = PromoCode(
             code = "FRIEND10", type = PromoCodeType.REFERRAL_FRIEND,
             discountType = DiscountType.PERCENT, discountValue = 10,
         )
-        setId(promo, promoId)
+        TestIdHelper.setId(promo, promoId)
         return promo
     }
 
@@ -142,7 +132,7 @@ class BookingServicePromoTest {
             promoCode = promoCode,
             discountAmountKopecks = discountAmountKopecks,
         )
-        setId(booking, bookingId)
+        TestIdHelper.setId(booking, bookingId)
         return booking
     }
 
@@ -208,7 +198,7 @@ class BookingServicePromoTest {
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
         lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            if (b.id == null) setId(b, bookingId)
+            if (b.id == null) TestIdHelper.setId(b, bookingId)
             b
         }
     }
@@ -224,7 +214,7 @@ class BookingServicePromoTest {
         )
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            setId(b, bookingId)
+            TestIdHelper.setId(b, bookingId)
             b
         }
     }

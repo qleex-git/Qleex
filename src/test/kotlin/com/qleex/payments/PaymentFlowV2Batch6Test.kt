@@ -4,6 +4,8 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
@@ -54,18 +56,11 @@ class PaymentFlowV2Batch6Test {
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val paymentId = UUID.fromString("00000000-0000-0000-0000-000000000050")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private fun testBooking(status: BookingStatus = BookingStatus.CONFIRMED): Booking {
-        val master = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
-        master.platformFeePercent = BigDecimal.ZERO
-        setId(master, masterId)
-        val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(service, serviceId)
+        val master = MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId).apply {
+            platformFeePercent = BigDecimal.ZERO
+        }
+        val service = MasterTestFixtures.masterService(master = master, id = serviceId)
         val booking = Booking(
             client = clientUser,
             master = master,
@@ -76,7 +71,7 @@ class PaymentFlowV2Batch6Test {
             servicePriceSnapshotKopecks = 200000,
             depositPercentSnapshot = 20,
         )
-        setId(booking, bookingId)
+        TestIdHelper.setId(booking, bookingId)
         return booking
     }
 
@@ -94,7 +89,7 @@ class PaymentFlowV2Batch6Test {
             holdExpiresAt = holdExpiresAt,
         )
         payment.externalId = "ext-123"
-        setId(payment, paymentId)
+        TestIdHelper.setId(payment, paymentId)
         return payment
     }
 
@@ -130,7 +125,7 @@ class PaymentFlowV2Batch6Test {
             eventType = "tbank.authorized",
             payload = """{"PaymentId":123,"Status":"AUTHORIZED","Success":true,"Amount":200000}""",
         )
-        setId(event, UUID.randomUUID())
+        TestIdHelper.setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
@@ -160,7 +155,7 @@ class PaymentFlowV2Batch6Test {
             eventType = "tbank.authorized",
             payload = """{"PaymentId":123,"Status":"AUTHORIZED","Success":true,"Amount":200000}""",
         )
-        setId(event, UUID.randomUUID())
+        TestIdHelper.setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
         whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)

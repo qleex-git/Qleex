@@ -7,6 +7,8 @@ import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.OutboxService
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
@@ -89,26 +91,14 @@ class BookingServiceExtendedTest {
     private val newBookingId = UUID.fromString("00000000-0000-0000-0000-000000000050")
     private val savedMethodId = UUID.fromString("00000000-0000-0000-0000-000000000099")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(timezone: String = "UTC"): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = timezone)
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(timezone: String = "UTC"): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = timezone, id = masterId)
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     @BeforeEach
     fun setUp() {
@@ -165,7 +155,7 @@ class BookingServiceExtendedTest {
         lenient().whenever(clientCrmAssembler.computeSegment(any(), anyOrNull(), any())).thenReturn(com.qleex.clientnotes.enums.ClientSegment.NEW)
         lenient().whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            if (b.id == null) setId(b, bookingId)
+            if (b.id == null) TestIdHelper.setId(b, bookingId)
             b
         }
     }
@@ -184,7 +174,7 @@ class BookingServiceExtendedTest {
         )
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            if (b.id == null) setId(b, bookingId)
+            if (b.id == null) TestIdHelper.setId(b, bookingId)
             b
         }
 
@@ -259,7 +249,7 @@ class BookingServiceExtendedTest {
             startsAt = fixedInstant.plusSeconds(48 * 3600L),
             endsAt = fixedInstant.plusSeconds(48 * 3600L + 3600L),
             status = BookingStatus.PENDING,
-        ).also { setId(it, bookingId) }
+        ).also { TestIdHelper.setId(it, bookingId) }
 
         val newStartsAt = Instant.parse("2025-06-03T10:00:00Z") // Tuesday
         val dto = RescheduleBookingDto(startsAt = newStartsAt)
@@ -268,7 +258,7 @@ class BookingServiceExtendedTest {
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            if (b.id == null) setId(b, newBookingId)
+            if (b.id == null) TestIdHelper.setId(b, newBookingId)
             b
         }
         rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)

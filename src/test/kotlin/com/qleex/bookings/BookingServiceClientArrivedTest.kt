@@ -8,6 +8,8 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -82,27 +84,16 @@ class BookingServiceClientArrivedTest {
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
-        profile.platformFeePercent = BigDecimal.ZERO
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId).apply {
+            platformFeePercent = BigDecimal.ZERO
+        }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     // Clock fixed to 30 min before booking start (within 60 min window)
     private val bookingStartsAt = Instant.parse("2025-06-01T10:00:00Z")
@@ -125,7 +116,7 @@ class BookingServiceClientArrivedTest {
             servicePriceSnapshotKopecks = service.priceKopecks,
             depositPercentSnapshot = 20,
         )
-        setId(booking, bookingId)
+        TestIdHelper.setId(booking, bookingId)
         return booking
     }
 

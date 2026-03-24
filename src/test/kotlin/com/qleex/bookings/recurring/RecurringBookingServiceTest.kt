@@ -12,6 +12,8 @@ import com.qleex.bookings.recurring.repository.RecurringBookingRepository
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.DayAvailability
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterProfile
@@ -59,26 +61,14 @@ class RecurringBookingServiceTest {
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
     private val seriesId = UUID.fromString("00000000-0000-0000-0000-000000000050")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(timezone: String = "UTC"): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = timezone)
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(timezone: String = "UTC"): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = timezone, id = masterId)
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile()): MasterService =
+        MasterTestFixtures.masterService(master = master, id = serviceId)
 
     private fun testSeries(
         master: MasterProfile = testMasterProfile(),
@@ -101,7 +91,7 @@ class RecurringBookingServiceTest {
             endsOn = endsOn,
             consecutiveSkips = consecutiveSkips,
         )
-        setId(series, seriesId)
+        TestIdHelper.setId(series, seriesId)
         return series
     }
 
@@ -120,12 +110,12 @@ class RecurringBookingServiceTest {
         )
         lenient().whenever(recurringBookingRepository.save(any<RecurringBooking>())).thenAnswer {
             val r = it.arguments[0] as RecurringBooking
-            if (r.id == null) setId(r, UUID.randomUUID())
+            if (r.id == null) TestIdHelper.setId(r, UUID.randomUUID())
             r
         }
         lenient().whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
-            if (b.id == null) setId(b, UUID.randomUUID())
+            if (b.id == null) TestIdHelper.setId(b, UUID.randomUUID())
             b
         }
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
@@ -553,7 +543,7 @@ class RecurringBookingServiceTest {
         val ms = testMasterService(master)
         val s1 = testSeries(master = master, service = ms)
         val s2 = testSeries(master = master, service = ms)
-        setId(s2, UUID.fromString("00000000-0000-0000-0000-000000000051"))
+        TestIdHelper.setId(s2, UUID.fromString("00000000-0000-0000-0000-000000000051"))
 
         whenever(recurringBookingRepository.findActiveByServiceId(serviceId)).thenReturn(listOf(s1, s2))
 

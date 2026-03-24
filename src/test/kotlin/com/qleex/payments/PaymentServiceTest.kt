@@ -5,6 +5,8 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
@@ -77,27 +79,16 @@ class PaymentServiceTest {
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val paymentId = UUID.fromString("00000000-0000-0000-0000-000000000060")
 
-    private fun setId(entity: Any, id: UUID) {
-        val field = entity.javaClass.getDeclaredField("id")
-        field.isAccessible = true
-        field.set(entity, id)
-    }
-
     private val clientUser = testUser(id = clientId, role = Role.CLIENT)
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
-    private fun testMasterProfile(feePercent: BigDecimal = BigDecimal.ZERO): MasterProfile {
-        val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow")
-        profile.platformFeePercent = feePercent
-        setId(profile, masterId)
-        return profile
-    }
+    private fun testMasterProfile(feePercent: BigDecimal = BigDecimal.ZERO): MasterProfile =
+        MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId).apply {
+            platformFeePercent = feePercent
+        }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Int = 100000): MasterService {
-        val ms = MasterService(master = master, name = "Haircut", priceKopecks = priceKopecks, durationMinutes = 60)
-        setId(ms, serviceId)
-        return ms
-    }
+    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Int = 100000): MasterService =
+        MasterTestFixtures.masterService(master = master, priceKopecks = priceKopecks, id = serviceId)
 
     private fun testBooking(
         master: MasterProfile = testMasterProfile(),
@@ -113,7 +104,7 @@ class PaymentServiceTest {
             servicePriceSnapshotKopecks = service.priceKopecks,
             depositPercentSnapshot = 20,
         )
-        setId(booking, bookingId)
+        TestIdHelper.setId(booking, bookingId)
         return booking
     }
 
@@ -130,7 +121,7 @@ class PaymentServiceTest {
             externalId = externalId,
             platformFeePercentSnapshot = platformFeePercentSnapshot,
         )
-        setId(payment, paymentId)
+        TestIdHelper.setId(payment, paymentId)
         return payment
     }
 
@@ -166,7 +157,7 @@ class PaymentServiceTest {
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
-            setId(p, paymentId)
+            TestIdHelper.setId(p, paymentId)
             p
         }
 
@@ -186,7 +177,7 @@ class PaymentServiceTest {
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
-            setId(p, paymentId)
+            TestIdHelper.setId(p, paymentId)
             p
         }
 
@@ -206,7 +197,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         paymentService.initiateDeposit(booking)
@@ -242,7 +233,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-1", ProviderPaymentStatus.SUCCEEDED, null)
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         svc.initiateDeposit(booking)
@@ -273,7 +264,7 @@ class PaymentServiceTest {
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
-            setId(p, paymentId)
+            TestIdHelper.setId(p, paymentId)
             p
         }
 
@@ -291,7 +282,7 @@ class PaymentServiceTest {
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
-            setId(p, paymentId)
+            TestIdHelper.setId(p, paymentId)
             savedStatuses.add(p.status)
             p
         }
@@ -316,7 +307,7 @@ class PaymentServiceTest {
         val savedPayments = mutableListOf<Payment>()
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
             val p = it.arguments[0] as Payment
-            setId(p, paymentId)
+            TestIdHelper.setId(p, paymentId)
             savedPayments.add(p)
             p
         }
@@ -340,7 +331,7 @@ class PaymentServiceTest {
         )
         val savedPayments = mutableListOf<Payment>()
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); savedPayments.add(p); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); savedPayments.add(p); p
         }
 
         paymentService.initiateDeposit(booking)
@@ -525,14 +516,14 @@ class PaymentServiceTest {
         val master = testMasterProfile(feePercent = BigDecimal("10.00"))
         val service = testMasterService(master)
         val booking1 = testBooking(master, service)
-        val booking2 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
+        val booking2 = testBooking(master, service).also { TestIdHelper.setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
 
         val p1 = Payment(booking = booking1, amountKopecks = 20000, status = PaymentStatus.CAPTURED).apply {
-            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
+            TestIdHelper.setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
             platformFeeKopecks = 2000; masterPayoutKopecks = 18000
         }
         val p2 = Payment(booking = booking2, amountKopecks = 100000, status = PaymentStatus.CAPTURED).apply {
-            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000061"))
+            TestIdHelper.setId(this, UUID.fromString("00000000-0000-0000-0000-000000000061"))
             platformFeeKopecks = 10000; masterPayoutKopecks = 90000
         }
 
@@ -573,7 +564,7 @@ class PaymentServiceTest {
 
         // Only DEPOSIT payments should be returned by findDepositsByMasterAndPeriod
         val deposit = Payment(booking = booking1, amountKopecks = 50000, status = PaymentStatus.CAPTURED).apply {
-            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
+            TestIdHelper.setId(this, UUID.fromString("00000000-0000-0000-0000-000000000060"))
             role = PaymentRole.DEPOSIT
             platformFeeKopecks = 5000; masterPayoutKopecks = 45000
         }
@@ -597,18 +588,18 @@ class PaymentServiceTest {
         val master = testMasterProfile()
         val service = testMasterService(master)
         val booking1 = testBooking(master, service)
-        val booking2 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
-        val booking3 = testBooking(master, service).also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000042")) }
+        val booking2 = testBooking(master, service).also { TestIdHelper.setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
+        val booking3 = testBooking(master, service).also { TestIdHelper.setId(it, UUID.fromString("00000000-0000-0000-0000-000000000042")) }
 
         val payments = listOf(
             Payment(booking = booking1, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
-                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+                TestIdHelper.setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
             },
             Payment(booking = booking2, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
-                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+                TestIdHelper.setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
             },
             Payment(booking = booking3, amountKopecks = 300000, status = PaymentStatus.CAPTURED).apply {
-                setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
+                TestIdHelper.setId(this, UUID.randomUUID()); platformFeeKopecks = 0; masterPayoutKopecks = 300000
             },
         )
 
@@ -744,7 +735,7 @@ class PaymentServiceTest {
                 amountKopecks = Int.MAX_VALUE / 100,  // ~21M kopecks each
                 status = PaymentStatus.CAPTURED,
             ).apply {
-                setId(this, UUID.randomUUID())
+                TestIdHelper.setId(this, UUID.randomUUID())
                 platformFeeKopecks = 0
                 masterPayoutKopecks = Int.MAX_VALUE / 100
             }
@@ -774,7 +765,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "http://securepay.tinkoff.ru/pay")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         val result = paymentService.initiateDeposit(booking)
@@ -790,7 +781,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-1", ProviderPaymentStatus.PENDING, "https://evil.com/steal")
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         val result = paymentService.initiateDeposit(booking)
@@ -842,7 +833,7 @@ class PaymentServiceTest {
             status = status,
             role = PaymentRole.TIP,
         )
-        setId(payment, UUID.fromString("00000000-0000-0000-0000-000000000070"))
+        TestIdHelper.setId(payment, UUID.fromString("00000000-0000-0000-0000-000000000070"))
         return payment
     }
 
@@ -854,7 +845,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-tip-1", ProviderPaymentStatus.SUCCEEDED, null)
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         val result = paymentService.initiateTip(booking, 10000)
@@ -897,7 +888,7 @@ class PaymentServiceTest {
             CreatePaymentResponse("ext-tip-retry", ProviderPaymentStatus.SUCCEEDED, null)
         )
         whenever(paymentRepository.save(any<Payment>())).thenAnswer {
-            val p = it.arguments[0] as Payment; setId(p, paymentId); p
+            val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
         val result = paymentService.initiateTip(booking, 10000)
@@ -914,7 +905,7 @@ class PaymentServiceTest {
             status = PaymentStatus.PENDING, externalId = "ext-tip-cap",
             role = PaymentRole.TIP,
         )
-        setId(tipPayment, paymentId)
+        TestIdHelper.setId(tipPayment, paymentId)
         whenever(paymentRepository.findByExternalId("ext-tip-cap")).thenReturn(tipPayment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
