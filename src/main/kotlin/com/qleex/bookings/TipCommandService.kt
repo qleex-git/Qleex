@@ -1,0 +1,74 @@
+package com.qleex.bookings
+
+import com.qleex.audit.AuditService
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.payments.PaymentService
+import com.qleex.payments.TipOptions
+import com.qleex.payments.dto.CreateTipDto
+import com.qleex.payments.dto.TipResultDto
+import com.qleex.payments.enums.PaymentStatus
+import com.qleex.users.entity.User
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+@Service
+class TipCommandService(
+    private val bookingRepository: BookingRepository,
+    private val paymentService: PaymentService,
+    private val auditService: AuditService,
+    private val clock: Clock,
+) {
+    companion object {
+        const val TIP_MIN_RUBLES = 50
+        const val TIP_MAX_RUBLES = 10_000
+        const val TIP_WINDOW_DAYS = 30L
+    }
+
+    @Transactional
+    fun tipBooking(user: User, bookingId: UUID, dto: CreateTipDto): TipResultDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+        if (booking.status != BookingStatus.COMPLETED)
+            throw BusinessRuleException("Tips allowed only for completed bookings")
+
+        val tipDeadline = booking.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)
+        if (Instant.now(clock).isAfter(tipDeadline))
+            throw BusinessRuleException("Tip window expired")
+
+        val amount = dto.amountRubles ?: throw BusinessRuleException("Tip amount is required")
+        val bookingPriceRubles = booking.servicePriceSnapshotKopecks / 100
+        val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
+        if (amount < TIP_MIN_RUBLES)
+            throw BusinessRuleException("Minimum tip is $TIP_MIN_RUBLES₽")
+        if (amount > maxTip)
+            throw BusinessRuleException("Maximum tip is $maxTip₽")
+
+        val amountKopecks = amount * 100
+        val tipOptions = TipOptions(
+            savedPaymentMethodId = dto.savedPaymentMethodId,
+            deviceId = dto.deviceId,
+            userId = user.id,
+        )
+        val result = paymentService.initiateTip(booking, amountKopecks, tipOptions)
+
+        auditService.log(
+            "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),
+            """{"amountKopecks":$amountKopecks,"bookingPriceKopecks":${booking.servicePriceSnapshotKopecks}}""",
+        )
+
+        return TipResultDto(
+            paymentId = result.paymentId,
+            confirmationUrl = result.confirmationUrl,
+            status = PaymentStatus.PENDING,
+            amountRubles = amount,
+        )
+    }
+}

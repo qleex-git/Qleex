@@ -101,6 +101,7 @@ class BookingSafetyNetsTest {
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
 
     private lateinit var bookingService: BookingService
+    private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var masterProfileService: MasterProfileService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -155,18 +156,26 @@ class BookingSafetyNetsTest {
     fun setUp() {
         val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
 
+        val bookingReadEnrichmentService = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
+
         // ── BookingService setup ─────────────────────────────────────────────
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService,
             bookingIntentService,
-            BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
+            bookingReadEnrichmentService,
             meterRegistry,
             fixedClock,
+        )
+        rescheduleCommandService = RescheduleCommandService(
+            bookingRepository, bookingServiceItemRepository, paymentService,
+            outboxService, auditService, slotAvailabilityService,
+            bookingReadEnrichmentService, subscriptionService,
+            PaymentFlowProperties(), meterRegistry, fixedClock,
         )
 
         // ── MasterProfileService setup ───────────────────────────────────────
@@ -285,7 +294,7 @@ class BookingSafetyNetsTest {
 
         val dto = RescheduleBookingDto(startsAt = newStartsAt)
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
         assertTrue(ex.message!!.contains("уже занято"))
     }

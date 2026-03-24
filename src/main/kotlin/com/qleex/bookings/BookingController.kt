@@ -37,7 +37,9 @@ import java.util.UUID
 class BookingController(
     private val bookingService: BookingService,
     private val bookingLifecycleCommandService: BookingLifecycleCommandService,
+    private val rescheduleCommandService: RescheduleCommandService,
     private val bookingQueryService: BookingQueryService,
+    private val tipCommandService: TipCommandService,
     private val iCalService: ICalService,
     private val bookingRepository: BookingRepository,
     private val rescheduleSuggestionService: RescheduleSuggestionService,
@@ -127,7 +129,7 @@ class BookingController(
         @PathVariable bookingId: UUID,
         @Valid @RequestBody dto: RescheduleBookingDto,
     ): ResponseEntity<ApiResponse<RescheduleResultDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.rescheduleBooking(user, bookingId, dto)))
+        ResponseEntity.ok(ApiResponse.success(rescheduleCommandService.rescheduleBooking(user, bookingId, dto)))
 
     @PutMapping("/{bookingId}/note")
     @PreAuthorize("hasRole('MASTER')")
@@ -144,7 +146,7 @@ class BookingController(
         @PathVariable bookingId: UUID,
         @RequestBody dto: CreateTipDto,
     ): ResponseEntity<ApiResponse<TipResultDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.tipBooking(user, bookingId, dto)))
+        ResponseEntity.ok(ApiResponse.success(tipCommandService.tipBooking(user, bookingId, dto)))
 
     @GetMapping("/{bookingId}/reschedule-suggestions")
     fun getRescheduleSuggestions(

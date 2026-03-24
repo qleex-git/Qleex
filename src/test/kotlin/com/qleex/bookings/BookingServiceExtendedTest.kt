@@ -76,6 +76,7 @@ class BookingServiceExtendedTest {
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
+    private lateinit var rescheduleCommandService: RescheduleCommandService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -112,15 +113,21 @@ class BookingServiceExtendedTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        val enrichment = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
-            BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
-            meterRegistry, fixedClock,
+            PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            enrichment, meterRegistry, fixedClock,
+        )
+        rescheduleCommandService = RescheduleCommandService(
+            bookingRepository, bookingServiceItemRepository, paymentService,
+            outboxService, auditService, slotAvailabilityService,
+            enrichment, subscriptionService,
+            PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -264,7 +271,7 @@ class BookingServiceExtendedTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
-        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         val captor = argumentCaptor<DepositOptions>()
         verify(paymentService).initiateDeposit(any(), captor.capture())

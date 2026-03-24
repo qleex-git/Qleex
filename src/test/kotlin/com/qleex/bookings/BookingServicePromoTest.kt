@@ -157,8 +157,8 @@ class BookingServicePromoTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, auditService, recurringBookingService,
-            serviceBundleResolver, bookingServiceItemRepository,
+            promoCodeService, recurringBookingService,
+            serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),

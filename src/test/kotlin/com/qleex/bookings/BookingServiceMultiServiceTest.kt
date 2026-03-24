@@ -84,7 +84,9 @@ class BookingServiceMultiServiceTest {
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var bookingQueryService: BookingQueryService
+    private lateinit var tipCommandService: TipCommandService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -140,17 +142,26 @@ class BookingServiceMultiServiceTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, auditService, recurringBookingService,
-            serviceBundleResolver, bookingServiceItemRepository,
+            promoCodeService, recurringBookingService,
+            serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, meterRegistry, fixedClock,
         )
+        rescheduleCommandService = RescheduleCommandService(
+            bookingRepository, bookingServiceItemRepository, paymentService,
+            outboxService, auditService, slotAvailabilityService,
+            bookingReadEnrichmentService, subscriptionService,
+            PaymentFlowProperties(fullCardEnabled = true), meterRegistry, fixedClock,
+        )
         bookingQueryService = BookingQueryService(
             bookingRepository, masterProfileRepository, paymentService,
             bookingServiceItemRepository, bookingReadEnrichmentService,
             reviewRepository, userAuthIdentityRepository, fixedClock,
+        )
+        tipCommandService = TipCommandService(
+            bookingRepository, paymentService, auditService, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -381,7 +392,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
 
         val captured = argumentCaptor<Booking>()
         verify(bookingRepository, atLeast(1)).save(captured.capture())
@@ -438,7 +449,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
 
         // Should use snapshot duration 60 min, not live 90 min
         assertEquals(newStartsAt.plusSeconds(3600L), result.newBooking.endsAt)
@@ -583,7 +594,7 @@ class BookingServiceMultiServiceTest {
 
         // Try to tip 3000₽ (which would be ok with live price 5000₽, but not with snapshot 2000₽)
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, com.qleex.payments.dto.CreateTipDto(amountRubles = 3000))
+            tipCommandService.tipBooking(clientUser, bookingId, com.qleex.payments.dto.CreateTipDto(amountRubles = 3000))
         }
         assertTrue(ex.message!!.contains("Maximum tip"))
     }

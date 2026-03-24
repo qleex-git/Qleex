@@ -135,8 +135,8 @@ class ServiceVariantTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService,
-            promoCodeService, auditService, recurringBookingService,
-            bundleResolver, bookingServiceItemRepository,
+            promoCodeService, recurringBookingService,
+            bundleResolver,
             waitlistService, bookingFundingResolver = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService = mock(),

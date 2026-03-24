@@ -132,7 +132,7 @@ class BookingServiceScheduleExceptionTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,

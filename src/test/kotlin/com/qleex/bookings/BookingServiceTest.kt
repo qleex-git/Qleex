@@ -86,8 +86,10 @@ class BookingServiceTest {
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     private lateinit var bookingQueryService: BookingQueryService
+    private lateinit var tipCommandService: TipCommandService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -149,11 +151,17 @@ class BookingServiceTest {
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
+            recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        rescheduleCommandService = RescheduleCommandService(
+            bookingRepository, bookingServiceItemRepository, paymentService,
+            outboxService, auditService, slotAvailabilityService,
+            bookingReadEnrichmentService, subscriptionService,
+            PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,
@@ -165,6 +173,9 @@ class BookingServiceTest {
             bookingRepository, masterProfileRepository, paymentService,
             bookingServiceItemRepository, bookingReadEnrichmentService,
             reviewRepository, userAuthIdentityRepository, fixedClock,
+        )
+        tipCommandService = TipCommandService(
+            bookingRepository, paymentService, auditService, fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
@@ -977,7 +988,7 @@ class BookingServiceTest {
             InitiateDepositResult(UUID.randomUUID(), "https://securepay.tinkoff.ru/pay/tip")
         )
 
-        val result = bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+        val result = tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
 
         assertNotNull(result.confirmationUrl)
         assertEquals(100, result.amountRubles)
@@ -990,7 +1001,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
         }
     }
 
@@ -1001,7 +1012,7 @@ class BookingServiceTest {
         val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.tipBooking(otherUser, bookingId, CreateTipDto(amountRubles = 100))
+            tipCommandService.tipBooking(otherUser, bookingId, CreateTipDto(amountRubles = 100))
         }
     }
 
@@ -1010,7 +1021,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.empty())
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
         }
     }
 
@@ -1020,7 +1031,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 10))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 10))
         }
         assertTrue(ex.message!!.contains("50"))
     }
@@ -1035,7 +1046,7 @@ class BookingServiceTest {
 
         // booking price = 700₽, max tip = min(10000, 700) = 700
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 800))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 800))
         }
         assertTrue(ex.message!!.contains("700"))
     }
@@ -1050,7 +1061,7 @@ class BookingServiceTest {
 
         // booking price = 50000₽, max tip = min(10000, 50000) = 10000
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 15000))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 15000))
         }
         assertTrue(ex.message!!.contains("10000"))
     }
@@ -1068,7 +1079,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
+            tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 100))
         }
     }
 
@@ -1080,7 +1091,7 @@ class BookingServiceTest {
             InitiateDepositResult(UUID.randomUUID(), null)
         )
 
-        bookingService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 200))
+        tipCommandService.tipBooking(clientUser, bookingId, CreateTipDto(amountRubles = 200))
 
         verify(auditService).log(
             eq("TIP_CREATED"), eq(clientId), eq("BOOKING"), eq(bookingId.toString()),
@@ -1302,7 +1313,7 @@ class BookingServiceTest {
         whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.VoidAuth)
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(ReschedulePaymentAction.REFUNDED_AND_RECHARGED, result.paymentAction)
         assertTrue(result.refundExpected)
@@ -1318,7 +1329,7 @@ class BookingServiceTest {
         val (_, dto) = setupReschedule(startsIn = 2 * 3600L, cancellationWindowHours = 24)
         whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(ReschedulePaymentAction.RETAINED_AND_RECHARGED, result.paymentAction)
         assertFalse(result.refundExpected)
@@ -1330,7 +1341,7 @@ class BookingServiceTest {
     fun `reschedule publishes BookingRescheduled event with correct data`() {
         val (booking, dto) = setupReschedule()
 
-        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         verify(outboxService).publish(argThat<DomainEvent> {
             this is DomainEvent.BookingRescheduled &&
@@ -1345,7 +1356,7 @@ class BookingServiceTest {
     fun `reschedule writes audit log`() {
         val (_, dto) = setupReschedule()
 
-        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         verify(auditService).log(
             eq("BOOKING_RESCHEDULED"), eq(clientId), eq("BOOKING"), eq(newBookingId.toString()),
@@ -1359,7 +1370,7 @@ class BookingServiceTest {
         val (_, dto) = setupReschedule(bookingStatus = BookingStatus.COMPLETED)
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
     }
 
@@ -1369,7 +1380,7 @@ class BookingServiceTest {
         val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.CLIENT)
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.rescheduleBooking(otherUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(otherUser, bookingId, dto)
         }
     }
 
@@ -1386,7 +1397,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = startsAt))
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = startsAt))
         }
         assertTrue(ex.message!!.contains("другое время"))
     }
@@ -1397,7 +1408,7 @@ class BookingServiceTest {
         val tooSoonDto = RescheduleBookingDto(startsAt = fixedInstant.plus(15, ChronoUnit.MINUTES))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, tooSoonDto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, tooSoonDto)
         }
     }
 
@@ -1406,7 +1417,7 @@ class BookingServiceTest {
         val (_, dto) = setupReschedule(serviceActive = false)
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
     }
 
@@ -1415,7 +1426,7 @@ class BookingServiceTest {
         val (_, dto) = setupReschedule(masterActive = false)
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
     }
 
@@ -1442,7 +1453,7 @@ class BookingServiceTest {
 
         // In a real @Transactional, this would rollback. We verify the exception is thrown.
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
         // In unit tests without real transactions, we can't verify rollback,
         // but we verify the exception type ensures @Transactional will rollback.
@@ -1455,7 +1466,7 @@ class BookingServiceTest {
         val (booking, dto) = setupReschedule()
         booking.rescheduleCount = 0
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(1, result.newBooking.reschedule.rescheduleCount)
     }
@@ -1465,7 +1476,7 @@ class BookingServiceTest {
         val (booking, dto) = setupReschedule()
         booking.rescheduleCount = 1
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(2, result.newBooking.reschedule.rescheduleCount)
     }
@@ -1476,7 +1487,7 @@ class BookingServiceTest {
         booking.rescheduleCount = 2
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
         assertEquals(ErrorCode.MAX_RESCHEDULES_REACHED, ex.errorCode)
         assertTrue(ex.message!!.contains("лимит переносов"))
@@ -1487,7 +1498,7 @@ class BookingServiceTest {
         val (booking, dto) = setupReschedule()
         booking.rescheduleCount = 1
 
-        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(1, booking.rescheduleCount)
     }
@@ -1515,7 +1526,7 @@ class BookingServiceTest {
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
         // In a real @Transactional, the old booking status change would be rolled back.
         // The rescheduleCount on the old booking itself was never mutated.
@@ -1594,14 +1605,14 @@ class BookingServiceTest {
         booking.rescheduleCount = 0
 
         // First reschedule succeeds
-        bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         // After first reschedule, booking status is CANCELLED
         assertEquals(BookingStatus.CANCELLED, booking.status)
 
         // Second attempt on the same booking — already CANCELLED
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.rescheduleBooking(clientUser, bookingId, dto)
+            rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
         assertTrue(ex.message!!.contains("CANCELLED"))
     }
@@ -1625,7 +1636,7 @@ class BookingServiceTest {
             b
         }
 
-        val result = bookingService.rescheduleBooking(clientUser, bookingId, dto)
+        val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         // The new booking (last saved with newBookingId) should have count 2
         val newBooking = savedBookings.last { it.id == newBookingId }

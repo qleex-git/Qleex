@@ -44,7 +44,9 @@ class BookingControllerTest {
 
     @MockitoBean lateinit var bookingService: BookingService
     @MockitoBean lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
+    @MockitoBean lateinit var rescheduleCommandService: RescheduleCommandService
     @MockitoBean lateinit var bookingQueryService: BookingQueryService
+    @MockitoBean lateinit var tipCommandService: TipCommandService
     @MockitoBean lateinit var iCalService: ICalService
     @MockitoBean lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
     @MockitoBean lateinit var rescheduleSuggestionService: RescheduleSuggestionService
@@ -194,7 +196,7 @@ class BookingControllerTest {
             status = PaymentStatus.PENDING,
             amountRubles = 300,
         )
-        whenever(bookingService.tipBooking(any(), eq(bookingId), any())).thenReturn(tipResult)
+        whenever(tipCommandService.tipBooking(any(), eq(bookingId), any())).thenReturn(tipResult)
 
         mockMvc.perform(
             post("/api/v1/app/bookings/$bookingId/tip")
@@ -209,7 +211,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST tip returns 409 for non-COMPLETED booking`() {
-        whenever(bookingService.tipBooking(any(), eq(bookingId), any()))
+        whenever(tipCommandService.tipBooking(any(), eq(bookingId), any()))
             .thenThrow(BusinessRuleException("Tips allowed only for completed bookings"))
 
         mockMvc.perform(
@@ -252,7 +254,7 @@ class BookingControllerTest {
             refundExpected = true,
             requiresNewDeposit = true,
         )
-        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any())).thenReturn(resultDto)
+        whenever(rescheduleCommandService.rescheduleBooking(any(), eq(bookingId), any())).thenReturn(resultDto)
 
         mockMvc.perform(
             post("/api/v1/app/bookings/$bookingId/reschedule")
@@ -267,7 +269,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST reschedule returns 409 for wrong status`() {
-        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any()))
+        whenever(rescheduleCommandService.rescheduleBooking(any(), eq(bookingId), any()))
             .thenThrow(BusinessRuleException("Cannot reschedule a booking with status COMPLETED"))
 
         mockMvc.perform(
@@ -281,7 +283,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST reschedule returns 404 when not found`() {
-        whenever(bookingService.rescheduleBooking(any(), eq(bookingId), any()))
+        whenever(rescheduleCommandService.rescheduleBooking(any(), eq(bookingId), any()))
             .thenThrow(NotFoundException("Booking not found"))
 
         mockMvc.perform(

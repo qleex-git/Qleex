@@ -1,0 +1,298 @@
+package com.qleex.bookings
+
+import com.qleex.audit.AuditService
+import com.qleex.bookings.dto.RescheduleBookingDto
+import com.qleex.bookings.dto.ReschedulePaymentAction
+import com.qleex.bookings.dto.RescheduleResultDto
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.entity.BookingServiceItem
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bookings.repository.BookingServiceItemRepository
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.OutboxService
+import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentService
+import com.qleex.subscriptions.SubscriptionService
+import com.qleex.users.entity.User
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+@Service
+class RescheduleCommandService(
+    private val bookingRepository: BookingRepository,
+    private val bookingServiceItemRepository: BookingServiceItemRepository,
+    private val paymentService: PaymentService,
+    private val outboxService: OutboxService,
+    private val auditService: AuditService,
+    private val slotAvailabilityService: SlotAvailabilityService,
+    private val bookingReadEnrichmentService: BookingReadEnrichmentService,
+    private val subscriptionService: SubscriptionService,
+    private val paymentFlowProperties: PaymentFlowProperties,
+    private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @Transactional
+    fun rescheduleBooking(user: User, bookingId: UUID, dto: RescheduleBookingDto): RescheduleResultDto {
+        val now = Instant.now(clock)
+        val booking = loadAndValidate(user, bookingId, dto, now)
+        val master = booking.master
+        val service = booking.service
+
+        val (totalDurationSeconds, totalPriceKopecks, oldServiceItems) = snapshotServiceItems(booking)
+
+        val isLate = cancelOriginalForReschedule(booking, master, now)
+
+        val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
+
+        val newBooking = createReplacementBooking(
+            user, booking, master, service, dto, endsAt, totalPriceKopecks, oldServiceItems,
+        )
+
+        val depositResult = initiateFunding(newBooking)
+
+        emitRescheduledEvent(booking, newBooking, service, oldServiceItems, master, user, isLate)
+
+        return buildResult(booking, newBooking, depositResult, isLate)
+    }
+
+    // ── Private steps ────────────────────────────────────────────────────────
+
+    private fun loadAndValidate(
+        user: User,
+        bookingId: UUID,
+        dto: RescheduleBookingDto,
+        now: Instant,
+    ): Booking {
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Booking not found") }
+
+        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+
+        if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
+            throw BusinessRuleException("Cannot reschedule a booking with status ${booking.status}")
+        }
+
+        if (booking.rescheduleCount >= BookingService.MAX_RESCHEDULES) {
+            throw BusinessRuleException(
+                "Достигнут лимит переносов (${BookingService.MAX_RESCHEDULES})",
+                com.qleex.common.response.ErrorCode.MAX_RESCHEDULES_REACHED,
+            )
+        }
+
+        if (dto.startsAt == booking.startsAt) {
+            throw BusinessRuleException("Выберите другое время для переноса")
+        }
+
+        val master = booking.master
+        validateBookingLeadTime(dto.startsAt, master, now)
+        if (!master.isActive) throw BusinessRuleException("Master is not active")
+        if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
+            throw BusinessRuleException("Мастер недоступен для записи")
+        }
+
+        val service = booking.service
+        if (!service.isActive) throw BusinessRuleException("Service is not active")
+
+        return booking
+    }
+
+    private fun validateBookingLeadTime(
+        startsAt: Instant,
+        master: com.qleex.masters.entity.MasterProfile,
+        now: Instant,
+    ) {
+        val minAt = now.plus(master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
+        if (startsAt.isBefore(minAt))
+            throw BusinessRuleException("Запись доступна не менее чем за ${master.minAdvanceMinutes} мин")
+        val maxAt = now.plus(master.maxAdvanceDays.toLong(), ChronoUnit.DAYS)
+        if (startsAt.isAfter(maxAt))
+            throw BusinessRuleException("Запись доступна не более чем за ${master.maxAdvanceDays} дн. вперёд")
+    }
+
+    private data class ServiceItemSnapshot(
+        val totalDurationSeconds: Long,
+        val totalPriceKopecks: Int,
+        val items: List<BookingServiceItem>,
+    )
+
+    private fun snapshotServiceItems(booking: Booking): ServiceItemSnapshot {
+        val oldServiceItems = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(booking.id!!)
+        val totalDurationSeconds = if (oldServiceItems.isNotEmpty()) {
+            oldServiceItems.sumOf { it.durationMinutes } * 60L
+        } else {
+            booking.service.durationMinutes * 60L
+        }
+        val totalPriceKopecks = if (oldServiceItems.isNotEmpty()) {
+            oldServiceItems.sumOf { it.priceKopecks }
+        } else {
+            booking.service.priceKopecks
+        }
+        return ServiceItemSnapshot(totalDurationSeconds, totalPriceKopecks, oldServiceItems)
+    }
+
+    /**
+     * Cancels the original booking and processes the payment action if not a late cancellation.
+     * Returns true if the cancellation was late.
+     */
+    private fun cancelOriginalForReschedule(
+        booking: Booking,
+        master: com.qleex.masters.entity.MasterProfile,
+        now: Instant,
+    ): Boolean {
+        val isLate = Duration.between(now, booking.startsAt).toHours() < master.cancellationWindowHours
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelledBy = CancelledBy.CLIENT
+        booking.cancelReason = "Перенос записи"
+        booking.isLateCancellation = isLate
+        booking.updatedAt = now
+        bookingRepository.save(booking)
+
+        if (!isLate) {
+            val cancelAction = paymentService.resolvePaymentAction(booking, CancelledBy.CLIENT, false)
+            paymentService.executePaymentAction(booking.id!!, cancelAction)
+        }
+        return isLate
+    }
+
+    private fun createReplacementBooking(
+        user: User,
+        oldBooking: Booking,
+        master: com.qleex.masters.entity.MasterProfile,
+        service: com.qleex.masters.entity.MasterService,
+        dto: RescheduleBookingDto,
+        endsAt: Instant,
+        totalPriceKopecks: Int,
+        oldServiceItems: List<BookingServiceItem>,
+    ): Booking {
+        val autoConfirm = service.autoConfirm || subscriptionService.isPremiumMaster(master.id!!)
+        val newBooking = try {
+            bookingRepository.saveAndFlush(
+                Booking(
+                    client = user,
+                    master = master,
+                    service = service,
+                    startsAt = dto.startsAt,
+                    endsAt = endsAt,
+                    status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    paymentMode = oldBooking.paymentMode,
+                    servicePriceSnapshotKopecks = totalPriceKopecks,
+                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    rescheduleCount = oldBooking.rescheduleCount + 1,
+                    bookingNumber = bookingRepository.nextBookingNumber(),
+                )
+            )
+        } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isOverlapViolation(ex))
+                throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
+            throw ex
+        }
+
+        oldServiceItems.forEach { item ->
+            newBooking.serviceItems.add(
+                BookingServiceItem(
+                    booking = newBooking, service = item.service,
+                    serviceName = item.serviceName,
+                    priceKopecks = item.priceKopecks,
+                    durationMinutes = item.durationMinutes,
+                    sortOrder = item.sortOrder,
+                )
+            )
+        }
+        if (newBooking.serviceItems.isNotEmpty()) {
+            bookingRepository.save(newBooking)
+        }
+
+        return newBooking
+    }
+
+    private fun initiateFunding(newBooking: Booking) =
+        paymentService.initiateDeposit(newBooking)
+
+    private fun emitRescheduledEvent(
+        oldBooking: Booking,
+        newBooking: Booking,
+        service: com.qleex.masters.entity.MasterService,
+        oldServiceItems: List<BookingServiceItem>,
+        master: com.qleex.masters.entity.MasterProfile,
+        user: User,
+        isLate: Boolean,
+    ) {
+        val serviceName = if (oldServiceItems.size > 1) {
+            oldServiceItems.joinToString(", ") { it.serviceName }
+        } else {
+            service.name
+        }
+        val rescheduleData = RescheduleEventData(
+            oldBookingId = oldBooking.id!!,
+            newBookingId = newBooking.id!!,
+            oldStartsAt = oldBooking.startsAt,
+            newStartsAt = newBooking.startsAt,
+            oldEndsAt = oldBooking.endsAt,
+            newEndsAt = newBooking.endsAt,
+            serviceId = service.id!!,
+            masterChatId = master.user.telegramMasterChatId,
+            clientChatId = user.telegramClientChatId,
+            masterId = master.user.id!!,
+            clientId = user.id!!,
+            masterDisplayName = master.displayName,
+            serviceName = serviceName,
+            masterTimezone = master.timezone,
+            wasRefunded = !isLate,
+            rescheduleCount = newBooking.rescheduleCount,
+            priceKopecks = newBooking.servicePriceSnapshotKopecks,
+            paymentMode = newBooking.paymentMode,
+            depositPercent = newBooking.depositPercentSnapshot,
+            bookingNumber = BookingNumberFormatter.format(newBooking.bookingNumber),
+        )
+        outboxService.publish(DomainEvent.BookingRescheduled(newBooking.id!!, rescheduleData))
+        meterRegistry.counter("bookings.rescheduled").increment()
+
+        auditService.log(
+            "BOOKING_RESCHEDULED", user.id, "BOOKING", newBooking.id.toString(),
+            """{"oldBookingId":"${oldBooking.id}","oldStartsAt":"${oldBooking.startsAt}","newStartsAt":"${newBooking.startsAt}","refunded":${!isLate},"rescheduleCount":${newBooking.rescheduleCount}}""",
+        )
+    }
+
+    private fun buildResult(
+        oldBooking: Booking,
+        newBooking: Booking,
+        depositResult: com.qleex.payments.InitiateDepositResult,
+        isLate: Boolean,
+    ): RescheduleResultDto {
+        val hasDeposit = depositResult.confirmationUrl != null
+        val paymentAction = when {
+            !hasDeposit && !isLate -> ReschedulePaymentAction.NONE
+            !isLate -> ReschedulePaymentAction.REFUNDED_AND_RECHARGED
+            else -> ReschedulePaymentAction.RETAINED_AND_RECHARGED
+        }
+        val depositMessage = when (paymentAction) {
+            ReschedulePaymentAction.NONE -> "Депозит не требуется"
+            ReschedulePaymentAction.REFUNDED_AND_RECHARGED -> "Депозит за прежнюю запись будет возвращён. Возврат обычно занимает 1–3 рабочих дня."
+            ReschedulePaymentAction.RETAINED_AND_RECHARGED -> "Депозит за прежнюю запись не возвращается (поздний перенос). Потребуется новый депозит."
+        }
+
+        return RescheduleResultDto(
+            newBooking = bookingReadEnrichmentService.assembleDto(newBooking, depositConfirmationUrl = depositResult.confirmationUrl),
+            paymentAction = paymentAction,
+            depositMessage = depositMessage,
+            refundExpected = paymentAction == ReschedulePaymentAction.REFUNDED_AND_RECHARGED,
+            requiresNewDeposit = paymentAction != ReschedulePaymentAction.NONE,
+        )
+    }
+}
