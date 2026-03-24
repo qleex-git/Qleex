@@ -11,6 +11,7 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.favorites.FavoriteService
 import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
+import com.qleex.masters.dto.CityAvailability
 import com.qleex.masters.dto.CityDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
@@ -81,7 +82,11 @@ class MasterController(
     fun getCities(): ResponseEntity<ApiResponse<List<CityDto>>> {
         val dtos = CityRegistry.cities
             .sortedBy { it.priority }
-            .map { CityDto(it.id, it.name, it.slug, it.timezone, it.region, it.priority <= 15) }
+            .map { city ->
+                val count = masterProfileService.countActiveMastersInCity(city.name)
+                val availability = if (count > 0) CityAvailability.SUPPORTED_WITH_SUPPLY else CityAvailability.SUPPORTED_NO_SUPPLY
+                CityDto(city.id, city.name, city.slug, city.timezone, city.region, city.priority <= 15, count, availability)
+            }
         return ResponseEntity.ok(ApiResponse.success(dtos))
     }
 

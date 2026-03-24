@@ -28,7 +28,10 @@ sealed class CityResolution {
     data object NotFound : CityResolution()
 }
 
-// TODO: migrate to DB when city additions become frequent (> 1/month from masters)
+// Keep CityRegistry in code while city additions are infrequent and deploy-based updates are acceptable.
+// Migrate to DB-backed registry when city change operations become operationally frequent:
+// - >= 3 addition/change requests in a rolling 30-day window, or
+// - runtime activation/deactivation without deploy becomes necessary.
 object CityRegistry {
 
     val cities: List<CityRecord> = buildList {
