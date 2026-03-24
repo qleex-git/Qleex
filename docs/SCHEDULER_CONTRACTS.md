@@ -42,8 +42,8 @@
 | analytics-aggregation | — | none | 30min | — | ANALYTICS | FAIL_FAST | date-based cron idempotent | HIGH | Verify same aggregation output |
 | account-deletion | — | none | 30min | 50 | RETENTION | CONTINUE | status=DELETED terminal | HIGH | Per-job test |
 | chat-retention | chat-retention | withLock | 1h | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| inbox-notification-expiry | — | none | 5min | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
-| push-endpoint-expiry | — | none | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| inbox-notification-expiry | inbox-notification-expiry | executor | 5min | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.3 (extracted from InboxNotificationService) |
+| push-endpoint-expiry | push-endpoint-expiry | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.3 (extracted from PushEndpointService) |
 | gift-card-expiry | gift-card-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
 | package-expiry | package-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
 | data-retention | data-retention | withLock | 1h | 1000 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |

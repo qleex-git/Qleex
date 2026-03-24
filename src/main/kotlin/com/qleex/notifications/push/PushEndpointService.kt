@@ -9,7 +9,6 @@ import com.qleex.notifications.push.enums.PushProvider
 import com.qleex.notifications.push.repository.PushEndpointRepository
 import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -100,7 +99,6 @@ class PushEndpointService(
         }
     }
 
-    @Scheduled(cron = "0 0 3 * * *")
     @Transactional
     fun pruneStaleEndpoints() {
         val cutoff = Instant.now().minus(properties.staleDays.toLong(), ChronoUnit.DAYS)

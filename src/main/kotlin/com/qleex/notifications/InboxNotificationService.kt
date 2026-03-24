@@ -10,7 +10,6 @@ import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -81,7 +80,6 @@ class InboxNotificationService(
         return count
     }
 
-    @Scheduled(cron = "0 0 4 * * *")
     @Transactional
     fun purgeOldNotifications() {
         val cutoff = Instant.now().minus(90, ChronoUnit.DAYS)
