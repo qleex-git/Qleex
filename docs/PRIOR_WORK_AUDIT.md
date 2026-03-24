@@ -28,7 +28,7 @@
 | ID | Component | Classification | Rationale | Blocking? | Owner Batch | Evidence Required | Status | Evidence |
 |----|-----------|---------------|-----------|-----------|-------------|-------------------|--------|----------|
 | PW-01 | ScheduledJobExecutor | CERTIFY | Extended to 8 fields. Runtime: maxRunDuration warning, lease-overrun logging, category metrics. Declarative: failureMode, batchSize | No | B0.2 | Extended JobConfig + 12 certification tests | CLOSED | 6aefdcf — ScheduledJobExecutorTest (12 tests) |
-| PW-02 | Scheduler migration (29 jobs) | REWRITE | 1/30 on executor (AlertEvaluation), 19 on lockService.withLock, 5 no lock | **Yes** — blocks B6.* | B2.1–B2.4 | All 30 on executor, per-job test | OPEN | — |
+| PW-02 | Scheduler migration (31 jobs) | REWRITE | All 31 jobs on executor. Service-hosted schedulers extracted (S3.3). OutboxProcessor extracted to OutboxProcessingService (V6) | No | B2.1–B2.4 | All on executor, SCHEDULER_CONTRACTS.md updated | CLOSED | S3 (7778ce2–0cd0223) + S4 (66646db–5743948) |
 | PW-03 | BookingLifecyclePolicy | CERTIFY | Pure Kotlin, all 6 transitions + rejection + idempotency (AlreadyInState) tested | No | BR.2 | Exhaustive tests | CLOSED | Certified by existing tests — BookingLifecyclePolicyTest |
 | PW-04 | PaymentLifecyclePolicy | CERTIFY | Pure Kotlin, canCapture/canVoid/canRefund/resolveTerminalAction all tested per status | No | BR.2 | Exhaustive state tests | CLOSED | Certified by existing tests — PaymentLifecyclePolicyTest |
 | PW-05 | ArchitectureTest | CERTIFY | 2 rules + real negative fixture test proves rule catches violations | No | BR.2 | Negative certification | CLOSED | Session 2 — FakePolicyWithRepoImport fixture + assertThrows |
