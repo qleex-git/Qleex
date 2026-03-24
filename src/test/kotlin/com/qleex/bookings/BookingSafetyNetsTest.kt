@@ -160,7 +160,7 @@ class BookingSafetyNetsTest {
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
             auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService,
             bookingIntentService,

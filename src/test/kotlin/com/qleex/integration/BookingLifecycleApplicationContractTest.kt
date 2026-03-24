@@ -1,6 +1,7 @@
 package com.qleex.integration
 
 import com.qleex.audit.AuditRepository
+import com.qleex.bookings.BookingLifecycleCommandService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
@@ -28,6 +29,9 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var bookingService: BookingService
+
+    @Autowired
+    lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
 
     @Autowired
     lateinit var bookingRepository: BookingRepository
@@ -108,7 +112,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
                 BookingStatus.NO_SHOW,
             )
         ) {
-            bookingService.confirmBooking(setup.masterUser, bookingId)
+            bookingLifecycleCommandService.confirmBooking(setup.masterUser, bookingId)
         }
         if (targetStatus == BookingStatus.CONFIRMED) return bookingRepository.findById(bookingId).get()
 
@@ -116,15 +120,15 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
             // markClientArrived checks Instant.now is within 60 min of startsAt;
             // shift booking time to "now" so the check passes
             shiftBookingToNow(bookingId)
-            bookingService.markClientArrived(setup.masterUser, bookingId)
+            bookingLifecycleCommandService.markClientArrived(setup.masterUser, bookingId)
         }
         if (targetStatus == BookingStatus.CLIENT_ARRIVED) return bookingRepository.findById(bookingId).get()
 
         if (targetStatus == BookingStatus.COMPLETED) {
-            bookingService.completeBooking(setup.masterUser, bookingId)
+            bookingLifecycleCommandService.completeBooking(setup.masterUser, bookingId)
         }
         if (targetStatus == BookingStatus.NO_SHOW) {
-            bookingService.markNoShow(setup.masterUser, bookingId)
+            bookingLifecycleCommandService.markNoShow(setup.masterUser, bookingId)
         }
         return bookingRepository.findById(bookingId).get()
     }
@@ -166,7 +170,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
     fun `confirm transitions PENDING to CONFIRMED`() {
         val booking = createBookingInState(BookingStatus.PENDING)
 
-        val confirmed = bookingService.confirmBooking(setup.masterUser, booking.id!!)
+        val confirmed = bookingLifecycleCommandService.confirmBooking(setup.masterUser, booking.id!!)
 
         assertEquals(BookingStatus.CONFIRMED, confirmed.status)
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -179,7 +183,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
     fun `cancel as client from PENDING — payment voided`() {
         val booking = createBookingInState(BookingStatus.PENDING)
 
-        val cancelled = bookingService.cancelBooking(
+        val cancelled = bookingLifecycleCommandService.cancelBooking(
             setup.clientUser,
             booking.id!!,
             CancelBookingDto(reason = "Changed my mind"),
@@ -200,7 +204,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
     fun `cancel as master from CONFIRMED — payment refunded`() {
         val booking = createBookingInState(BookingStatus.CONFIRMED)
 
-        val cancelled = bookingService.cancelBooking(
+        val cancelled = bookingLifecycleCommandService.cancelBooking(
             setup.masterUser,
             booking.id!!,
             CancelBookingDto(reason = "Master unavailable"),
@@ -223,7 +227,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
         // markClientArrived requires Instant.now to be within 60 min of startsAt
         shiftBookingToNow(booking.id!!)
 
-        val arrived = bookingService.markClientArrived(setup.masterUser, booking.id!!)
+        val arrived = bookingLifecycleCommandService.markClientArrived(setup.masterUser, booking.id!!)
 
         assertEquals(BookingStatus.CLIENT_ARRIVED, arrived.status)
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -236,7 +240,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
     fun `complete from CLIENT_ARRIVED to COMPLETED`() {
         val booking = createBookingInState(BookingStatus.CLIENT_ARRIVED)
 
-        val completed = bookingService.completeBooking(setup.masterUser, booking.id!!)
+        val completed = bookingLifecycleCommandService.completeBooking(setup.masterUser, booking.id!!)
 
         assertEquals(BookingStatus.COMPLETED, completed.status)
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -250,7 +254,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
     fun `no-show from CONFIRMED to NO_SHOW`() {
         val booking = createBookingInState(BookingStatus.CONFIRMED)
 
-        val noShow = bookingService.markNoShow(setup.masterUser, booking.id!!)
+        val noShow = bookingLifecycleCommandService.markNoShow(setup.masterUser, booking.id!!)
 
         assertEquals(BookingStatus.NO_SHOW, noShow.status)
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -266,7 +270,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
         val auditBefore = countAudit()
 
         assertThrows<BusinessRuleException> {
-            bookingService.confirmBooking(setup.masterUser, booking.id!!)
+            bookingLifecycleCommandService.confirmBooking(setup.masterUser, booking.id!!)
         }
 
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -284,7 +288,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
 
         // Second confirm should be rejected since status is already CONFIRMED
         assertThrows<BusinessRuleException> {
-            bookingService.confirmBooking(setup.masterUser, booking.id!!)
+            bookingLifecycleCommandService.confirmBooking(setup.masterUser, booking.id!!)
         }
 
         val persisted = bookingRepository.findById(booking.id!!).get()
@@ -301,7 +305,7 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
         val auditBefore = countAudit()
 
         assertThrows<BusinessRuleException> {
-            bookingService.cancelBooking(
+            bookingLifecycleCommandService.cancelBooking(
                 setup.clientUser,
                 booking.id!!,
                 CancelBookingDto(reason = "Too late"),

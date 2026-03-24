@@ -142,7 +142,7 @@ class BookingServiceMultiServiceTest {
             outboxService, paymentService, subscriptionService,
             promoCodeService, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, meterRegistry, fixedClock,

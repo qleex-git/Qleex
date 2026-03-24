@@ -3,7 +3,7 @@ package com.qleex.admin
 import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
-import com.qleex.bookings.BookingService
+import com.qleex.bookings.BookingLifecycleCommandService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
@@ -54,7 +54,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var adminMasterQueryService: AdminMasterQueryService
     @MockitoBean lateinit var adminBookingQueryService: AdminBookingQueryService
     @MockitoBean lateinit var adminAuditQueryService: AdminAuditQueryService
-    @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     @MockitoBean lateinit var bookingQueryService: com.qleex.bookings.BookingQueryService
     @MockitoBean lateinit var reviewService: com.qleex.reviews.ReviewService
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
@@ -587,7 +587,7 @@ class AdminControllerTest {
     @Test
     fun `POST cancel returns AdminBookingActionResult with correct fields`() {
         val result = sampleActionResult()
-        whenever(bookingService.adminCancelBooking(any(), any(), any())).thenReturn(result)
+        whenever(bookingLifecycleCommandService.adminCancelBooking(any(), any(), any())).thenReturn(result)
 
         mockMvc.perform(
             post("/api/v1/admin/bookings/${UUID.randomUUID()}/cancel")
@@ -628,7 +628,7 @@ class AdminControllerTest {
     @Test
     fun `POST cancel notFound returns 404`() {
         val bookingId = UUID.randomUUID()
-        whenever(bookingService.adminCancelBooking(eq(bookingId), any(), any()))
+        whenever(bookingLifecycleCommandService.adminCancelBooking(eq(bookingId), any(), any()))
             .thenThrow(NotFoundException("Booking not found"))
 
         mockMvc.perform(
@@ -643,7 +643,7 @@ class AdminControllerTest {
     @Test
     fun `POST confirm success`() {
         val result = sampleActionResult(oldStatus = "PENDING", newStatus = "CONFIRMED", action = "ADMIN_CONFIRM")
-        whenever(bookingService.adminConfirmBooking(any(), any(), any())).thenReturn(result)
+        whenever(bookingLifecycleCommandService.adminConfirmBooking(any(), any(), any())).thenReturn(result)
 
         mockMvc.perform(
             post("/api/v1/admin/bookings/${UUID.randomUUID()}/confirm")
@@ -659,7 +659,7 @@ class AdminControllerTest {
     @Test
     fun `POST confirm invalidStatus returns 409`() {
         val bookingId = UUID.randomUUID()
-        whenever(bookingService.adminConfirmBooking(eq(bookingId), any(), any()))
+        whenever(bookingLifecycleCommandService.adminConfirmBooking(eq(bookingId), any(), any()))
             .thenThrow(BusinessRuleException(
                 "Cannot confirm a booking with status CONFIRMED",
                 ErrorCode.BOOKING_INVALID_STATUS_TRANSITION,
@@ -677,7 +677,7 @@ class AdminControllerTest {
     @Test
     fun `POST complete success`() {
         val result = sampleActionResult(oldStatus = "CONFIRMED", newStatus = "COMPLETED", action = "ADMIN_COMPLETE")
-        whenever(bookingService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
+        whenever(bookingLifecycleCommandService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
 
         mockMvc.perform(
             post("/api/v1/admin/bookings/${UUID.randomUUID()}/complete")
@@ -695,7 +695,7 @@ class AdminControllerTest {
             oldStatus = "COMPLETED", newStatus = "COMPLETED", action = "ADMIN_COMPLETE",
             changed = false, paymentOutcome = null,
         )
-        whenever(bookingService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
+        whenever(bookingLifecycleCommandService.adminCompleteBooking(any(), any(), any())).thenReturn(result)
 
         mockMvc.perform(
             post("/api/v1/admin/bookings/${UUID.randomUUID()}/complete")
@@ -713,7 +713,7 @@ class AdminControllerTest {
             oldStatus = "CONFIRMED", newStatus = "NO_SHOW", action = "ADMIN_NO_SHOW",
             paymentOutcome = "CaptureDeposit",
         )
-        whenever(bookingService.adminMarkNoShow(any(), any(), any())).thenReturn(result)
+        whenever(bookingLifecycleCommandService.adminMarkNoShow(any(), any(), any())).thenReturn(result)
 
         mockMvc.perform(
             post("/api/v1/admin/bookings/${UUID.randomUUID()}/no-show")

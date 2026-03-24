@@ -79,7 +79,7 @@ class AdminBookingServiceTest {
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
-    private lateinit var bookingService: BookingService
+    private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -142,14 +142,15 @@ class AdminBookingServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
-        bookingService = BookingService(
-            bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
-            giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
-            BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
+        val bookingReadEnrichmentService = BookingReadEnrichmentService(
+            reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
+            clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
+            intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
+        )
+        bookingLifecycleCommandService = BookingLifecycleCommandService(
+            bookingRepository, paymentService, outboxService, auditService,
+            promoCodeService, giftCardService, packageService,
+            bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock,
         )
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
@@ -168,7 +169,7 @@ class AdminBookingServiceTest {
         whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
             .thenReturn(PaymentAction.NoAction)
 
-        val result = bookingService.adminCancelBooking(bookingId, "Admin test reason", actorUser)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin test reason", actorUser)
 
         assertEquals("PENDING", result.oldStatus)
         assertEquals("CANCELLED", result.newStatus)
@@ -198,7 +199,7 @@ class AdminBookingServiceTest {
         whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
             .thenReturn(PaymentAction.RefundFull(40000))
 
-        val result = bookingService.adminCancelBooking(bookingId, "Admin cancel confirmed", actorUser)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel confirmed", actorUser)
 
         assertEquals("CONFIRMED", result.oldStatus)
         assertEquals("CANCELLED", result.newStatus)
@@ -215,7 +216,7 @@ class AdminBookingServiceTest {
         whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
             .thenReturn(PaymentAction.VoidAuth)
 
-        val result = bookingService.adminCancelBooking(bookingId, "Admin cancel arrived", actorUser)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel arrived", actorUser)
 
         assertEquals("CLIENT_ARRIVED", result.oldStatus)
         assertEquals("CANCELLED", result.newStatus)
@@ -229,20 +230,19 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.adminCancelBooking(bookingId, "Admin cancel completed", actorUser)
+            bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel completed", actorUser)
         }
         assertEquals(ErrorCode.BOOKING_INVALID_STATUS_TRANSITION, ex.errorCode)
     }
 
     @Test
-    fun `adminCancel cancelled booking throws 409`() {
+    fun `adminCancel cancelled booking returns idempotent no-op`() {
         val booking = testBooking(status = BookingStatus.CANCELLED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.adminCancelBooking(bookingId, "Admin cancel again", actorUser)
-        }
-        assertEquals(ErrorCode.BOOKING_INVALID_STATUS_TRANSITION, ex.errorCode)
+        // CANCELLED→CANCELLED = AlreadyInState → idempotent no-op
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel again", actorUser)
+        assertFalse(result.changed)
     }
 
     @Test
@@ -253,7 +253,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.adminCancelBooking(bookingId, "Admin cancel reason text", actorUser)
+        bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel reason text", actorUser)
 
         assertFalse(booking.isLateCancellation)
     }
@@ -266,7 +266,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.adminConfirmBooking(bookingId, "Admin confirm reason", actorUser)
+        val result = bookingLifecycleCommandService.adminConfirmBooking(bookingId, "Admin confirm reason", actorUser)
 
         assertEquals("PENDING", result.oldStatus)
         assertEquals("CONFIRMED", result.newStatus)
@@ -281,14 +281,13 @@ class AdminBookingServiceTest {
     }
 
     @Test
-    fun `adminConfirm confirmed booking throws 409`() {
+    fun `adminConfirm confirmed booking returns idempotent no-op`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            bookingService.adminConfirmBooking(bookingId, "Admin confirm again", actorUser)
-        }
-        assertEquals(ErrorCode.BOOKING_INVALID_STATUS_TRANSITION, ex.errorCode)
+        // AlreadyInState → idempotent no-op, returns result with changed=false
+        val result = bookingLifecycleCommandService.adminConfirmBooking(bookingId, "Admin confirm again", actorUser)
+        assertFalse(result.changed)
     }
 
     // --- adminCompleteBooking ---
@@ -299,7 +298,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.adminCompleteBooking(bookingId, "Admin complete reason", actorUser)
+        val result = bookingLifecycleCommandService.adminCompleteBooking(bookingId, "Admin complete reason", actorUser)
 
         assertEquals("CONFIRMED", result.oldStatus)
         assertEquals("COMPLETED", result.newStatus)
@@ -317,7 +316,7 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.COMPLETED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.adminCompleteBooking(bookingId, "Admin complete again", actorUser)
+        val result = bookingLifecycleCommandService.adminCompleteBooking(bookingId, "Admin complete again", actorUser)
 
         assertEquals("COMPLETED", result.oldStatus)
         assertEquals("COMPLETED", result.newStatus)
@@ -337,7 +336,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveNoShowAction(any())).thenReturn(PaymentAction.CaptureDeposit(40000))
 
-        val result = bookingService.adminMarkNoShow(bookingId, "Admin no-show reason", actorUser)
+        val result = bookingLifecycleCommandService.adminMarkNoShow(bookingId, "Admin no-show reason", actorUser)
 
         assertEquals("CONFIRMED", result.oldStatus)
         assertEquals("NO_SHOW", result.newStatus)
@@ -357,7 +356,7 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.NO_SHOW)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.adminMarkNoShow(bookingId, "Admin no-show again", actorUser)
+        val result = bookingLifecycleCommandService.adminMarkNoShow(bookingId, "Admin no-show again", actorUser)
 
         assertFalse(result.changed)
         assertEquals("NO_SHOW", result.oldStatus)
@@ -375,7 +374,7 @@ class AdminBookingServiceTest {
         whenever(paymentService.resolvePaymentAction(any(), any(), any()))
             .thenReturn(PaymentAction.RefundFull(40000))
 
-        val result = bookingService.adminCancelBooking(bookingId, "Admin cancel with promo", actorUser)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel with promo", actorUser)
 
         assertEquals("RETURNED", result.promoOutcome)
         verify(promoCodeService).returnOnCancel(eq(bookingId), any())
@@ -389,7 +388,7 @@ class AdminBookingServiceTest {
         whenever(paymentService.resolvePaymentAction(any(), any(), any()))
             .thenReturn(PaymentAction.CaptureDeposit(40000))
 
-        val result = bookingService.adminCancelBooking(bookingId, "Admin cancel partial refund", actorUser)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel partial refund", actorUser)
 
         assertEquals("CONSUMED", result.promoOutcome)
         verify(promoCodeService).markConsumed(bookingId)
@@ -404,7 +403,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.adminCancelBooking(bookingId, "Admin domain event test", actorUser)
+        bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin domain event test", actorUser)
 
         verify(outboxService).publish(argThat<DomainEvent> {
             this is DomainEvent.BookingCancelled && data.initiatedBy == "ADMIN" && data.initiatedByUserId == actorId
@@ -418,7 +417,7 @@ class AdminBookingServiceTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.adminCancelBooking(bookingId, "Audit test reason", actorUser)
+        bookingLifecycleCommandService.adminCancelBooking(bookingId, "Audit test reason", actorUser)
 
         val captor = argumentCaptor<String>()
         verify(auditService).log(

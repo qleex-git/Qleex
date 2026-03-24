@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.bookings.BookingLifecycleCommandService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
@@ -24,6 +25,9 @@ class DoubleBookingIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var bookingService: BookingService
+
+    @Autowired
+    lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
 
     @Autowired
     lateinit var bookingRepository: BookingRepository
@@ -81,7 +85,7 @@ class DoubleBookingIntegrationTest : AbstractIntegrationTest() {
             ),
         )
 
-        bookingService.cancelBooking(
+        bookingLifecycleCommandService.cancelBooking(
             setup.clientUser,
             firstBooking.id,
             CancelBookingDto(reason = "Changed my mind"),

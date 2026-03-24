@@ -157,6 +157,7 @@ class QuickFieldsTest {
         private lateinit var meterRegistry: SimpleMeterRegistry
         private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
         private lateinit var bookingService: BookingService
+        private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
         private lateinit var bookingQueryService: BookingQueryService
 
         private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z") // Sunday
@@ -246,7 +247,6 @@ class QuickFieldsTest {
                 bookingServiceItemRepository,
                 waitlistService,
                 bookingFundingResolver,
-                bookingFundingReversalService,
                 giftCardService,
                 giftCardUsageRepository,
                 packageService,
@@ -256,6 +256,12 @@ class QuickFieldsTest {
                 bookingReadEnrichmentService,
                 meterRegistry,
                 fixedClock,
+            )
+            bookingLifecycleCommandService = BookingLifecycleCommandService(
+                bookingRepository, paymentService, outboxService, auditService,
+                promoCodeService, giftCardService, packageService,
+                bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
+                meterRegistry, fixedClock,
             )
             bookingQueryService = BookingQueryService(
                 bookingRepository, masterProfileRepository, paymentService,
@@ -486,7 +492,7 @@ class QuickFieldsTest {
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
             whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-            bookingService.confirmBooking(masterUser, bookingId)
+            bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
 
             assertEquals(1, master.confirmCount)
             assertNotNull(master.avgResponseMinutes)
@@ -509,7 +515,7 @@ class QuickFieldsTest {
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
             whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-            bookingService.confirmBooking(masterUser, bookingId)
+            bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
 
             assertEquals(3, master.confirmCount)
             // Expected: (5.0 * 2 + 20.0) / 3 = 30.0 / 3 = 10.0

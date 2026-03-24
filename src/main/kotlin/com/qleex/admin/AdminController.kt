@@ -20,7 +20,6 @@ import com.qleex.admin.dto.StatsDto
 import com.qleex.admin.dto.ToggleFeaturedDto
 import com.qleex.admin.dto.UncategorizedReportDto
 import com.qleex.bookings.BookingQueryService
-import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.response.ApiResponse
@@ -58,7 +57,7 @@ class AdminController(
     private val adminMasterQueryService: AdminMasterQueryService,
     private val adminBookingQueryService: AdminBookingQueryService,
     private val adminAuditQueryService: AdminAuditQueryService,
-    private val bookingService: BookingService,
+    private val bookingLifecycleCommandService: com.qleex.bookings.BookingLifecycleCommandService,
     private val bookingQueryService: BookingQueryService,
     private val reviewService: ReviewService,
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
@@ -157,7 +156,7 @@ class AdminController(
         @Valid @RequestBody dto: AdminActionDto,
         @AuthenticationPrincipal actor: User,
     ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
-        val result = bookingService.adminCancelBooking(bookingId, dto.reason, actor)
+        val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, dto.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 
@@ -168,7 +167,7 @@ class AdminController(
         @Valid @RequestBody dto: AdminActionDto,
         @AuthenticationPrincipal actor: User,
     ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
-        val result = bookingService.adminConfirmBooking(bookingId, dto.reason, actor)
+        val result = bookingLifecycleCommandService.adminConfirmBooking(bookingId, dto.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 
@@ -179,7 +178,7 @@ class AdminController(
         @Valid @RequestBody dto: AdminActionDto,
         @AuthenticationPrincipal actor: User,
     ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
-        val result = bookingService.adminCompleteBooking(bookingId, dto.reason, actor)
+        val result = bookingLifecycleCommandService.adminCompleteBooking(bookingId, dto.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 
@@ -190,7 +189,7 @@ class AdminController(
         @Valid @RequestBody dto: AdminActionDto,
         @AuthenticationPrincipal actor: User,
     ): ResponseEntity<ApiResponse<AdminBookingActionResult>> {
-        val result = bookingService.adminMarkNoShow(bookingId, dto.reason, actor)
+        val result = bookingLifecycleCommandService.adminMarkNoShow(bookingId, dto.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 

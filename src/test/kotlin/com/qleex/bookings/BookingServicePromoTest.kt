@@ -81,6 +81,7 @@ class BookingServicePromoTest {
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     private lateinit var bookingQueryService: BookingQueryService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
@@ -158,10 +159,16 @@ class BookingServicePromoTest {
             outboxService, paymentService, subscriptionService,
             promoCodeService, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
             slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        bookingLifecycleCommandService = BookingLifecycleCommandService(
+            bookingRepository, paymentService, outboxService, auditService,
+            promoCodeService, giftCardService, packageService,
+            bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
+            meterRegistry, fixedClock,
         )
         bookingQueryService = BookingQueryService(
             bookingRepository, masterProfileRepository, paymentService,
@@ -315,7 +322,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.VoidAuth)
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService).returnOnCancel(eq(bookingId), eq("VoidAuth"))
     }
@@ -328,7 +335,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.RefundFull(200_000))
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService).returnOnCancel(eq(bookingId), eq("RefundFull"))
     }
@@ -341,7 +348,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService).returnOnCancel(eq(bookingId), eq("NoAction"))
     }
@@ -354,7 +361,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.CaptureDeposit(40_000))
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService).markConsumed(bookingId)
     }
@@ -367,7 +374,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.RefundPartial(100_000))
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService).markConsumed(bookingId)
     }
@@ -379,7 +386,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
         verify(promoCodeService, never()).returnOnCancel(any(), any())
         verify(promoCodeService, never()).markConsumed(any())
@@ -394,7 +401,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        bookingService.completeBooking(masterUser, bookingId)
+        bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         verify(promoCodeService).markConsumed(bookingId)
     }
@@ -405,7 +412,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        bookingService.completeBooking(masterUser, bookingId)
+        bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         verify(promoCodeService, never()).markConsumed(any())
     }
@@ -420,7 +427,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveNoShowAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markNoShow(masterUser, bookingId)
+        bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         verify(promoCodeService).markConsumed(bookingId)
     }
@@ -432,7 +439,7 @@ class BookingServicePromoTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveNoShowAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markNoShow(masterUser, bookingId)
+        bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         verify(promoCodeService, never()).markConsumed(any())
     }

@@ -36,6 +36,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/app/bookings")
 class BookingController(
     private val bookingService: BookingService,
+    private val bookingLifecycleCommandService: BookingLifecycleCommandService,
     private val bookingQueryService: BookingQueryService,
     private val iCalService: ICalService,
     private val bookingRepository: BookingRepository,
@@ -77,7 +78,7 @@ class BookingController(
         @PathVariable bookingId: UUID,
         @RequestBody(required = false) dto: CancelBookingDto?,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
 
     @PostMapping("/{bookingId}/confirm")
     @PreAuthorize("hasRole('MASTER')")
@@ -85,7 +86,7 @@ class BookingController(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.confirmBooking(user, bookingId)))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.confirmBooking(user, bookingId)))
 
     @PostMapping("/{bookingId}/cancel")
     @PreAuthorize("hasRole('MASTER')")
@@ -94,7 +95,7 @@ class BookingController(
         @PathVariable bookingId: UUID,
         @RequestBody(required = false) dto: CancelBookingDto?,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.cancelBooking(user, bookingId, dto ?: CancelBookingDto())))
 
     @PostMapping("/{bookingId}/complete")
     @PreAuthorize("hasRole('MASTER')")
@@ -102,7 +103,7 @@ class BookingController(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.completeBooking(user, bookingId)))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.completeBooking(user, bookingId)))
 
     @PostMapping("/{bookingId}/arrive")
     @PreAuthorize("hasRole('MASTER')")
@@ -110,7 +111,7 @@ class BookingController(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.markClientArrived(user, bookingId)))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.markClientArrived(user, bookingId)))
 
     @PostMapping("/{bookingId}/no-show")
     @PreAuthorize("hasRole('MASTER')")
@@ -118,7 +119,7 @@ class BookingController(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<BookingDto>> =
-        ResponseEntity.ok(ApiResponse.success(bookingService.markNoShow(user, bookingId)))
+        ResponseEntity.ok(ApiResponse.success(bookingLifecycleCommandService.markNoShow(user, bookingId)))
 
     @PostMapping("/{bookingId}/reschedule")
     fun rescheduleBooking(

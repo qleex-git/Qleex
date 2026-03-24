@@ -43,6 +43,7 @@ class BookingControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     @MockitoBean lateinit var bookingQueryService: BookingQueryService
     @MockitoBean lateinit var iCalService: ICalService
     @MockitoBean lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
@@ -117,7 +118,7 @@ class BookingControllerTest {
 
     @Test
     fun `DELETE cancel booking returns 200`() {
-        whenever(bookingService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
+        whenever(bookingLifecycleCommandService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
             sampleBookingDto(BookingStatus.CANCELLED)
         )
 
@@ -133,7 +134,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST confirm booking returns 200`() {
-        whenever(bookingService.confirmBooking(any(), eq(bookingId))).thenReturn(
+        whenever(bookingLifecycleCommandService.confirmBooking(any(), eq(bookingId))).thenReturn(
             sampleBookingDto(BookingStatus.CONFIRMED)
         )
 
@@ -144,7 +145,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST confirm returns 409 when not PENDING`() {
-        whenever(bookingService.confirmBooking(any(), eq(bookingId)))
+        whenever(bookingLifecycleCommandService.confirmBooking(any(), eq(bookingId)))
             .thenThrow(BusinessRuleException("Only PENDING bookings can be confirmed"))
 
         mockMvc.perform(post("/api/v1/app/bookings/$bookingId/confirm").with(mockUser(Role.MASTER)))
@@ -154,7 +155,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST complete booking returns 200`() {
-        whenever(bookingService.completeBooking(any(), eq(bookingId))).thenReturn(
+        whenever(bookingLifecycleCommandService.completeBooking(any(), eq(bookingId))).thenReturn(
             sampleBookingDto(BookingStatus.COMPLETED)
         )
 
@@ -165,7 +166,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST no-show returns 200`() {
-        whenever(bookingService.markNoShow(any(), eq(bookingId))).thenReturn(
+        whenever(bookingLifecycleCommandService.markNoShow(any(), eq(bookingId))).thenReturn(
             sampleBookingDto(BookingStatus.NO_SHOW)
         )
 
@@ -176,7 +177,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST cancel as master returns 200`() {
-        whenever(bookingService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
+        whenever(bookingLifecycleCommandService.cancelBooking(any(), eq(bookingId), any())).thenReturn(
             sampleBookingDto(BookingStatus.CANCELLED)
         )
 

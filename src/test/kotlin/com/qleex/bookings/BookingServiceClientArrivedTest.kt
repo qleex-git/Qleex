@@ -73,7 +73,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
-    private lateinit var bookingService: BookingService
+    private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     private val meterRegistry = SimpleMeterRegistry()
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -131,17 +131,12 @@ class BookingServiceClientArrivedTest {
 
     @BeforeEach
     fun setUp() {
-        bookingService = BookingService(
-            bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
-            auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
-            giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService,
-            bookingIntentService,
+        bookingLifecycleCommandService = BookingLifecycleCommandService(
+            bookingRepository, paymentService, outboxService, auditService,
+            promoCodeService, giftCardService, packageService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, clock),
-            meterRegistry,
-            clock,
+            com.qleex.bookings.policy.BookingLifecyclePolicy(),
+            meterRegistry, clock,
         )
     }
 
@@ -152,7 +147,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
 
-        val result = bookingService.markClientArrived(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         assertEquals(BookingStatus.CLIENT_ARRIVED, result.status)
     }
@@ -162,7 +157,7 @@ class BookingServiceClientArrivedTest {
         val booking = testBooking(BookingStatus.CLIENT_ARRIVED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.markClientArrived(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         assertEquals(BookingStatus.CLIENT_ARRIVED, result.status)
         verify(bookingRepository, never()).save(any())
@@ -175,7 +170,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.markClientArrived(masterUser, bookingId)
+            bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
         }
     }
 
@@ -185,7 +180,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.markClientArrived(masterUser, bookingId)
+            bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
         }
     }
 
@@ -197,7 +192,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.markClientArrived(masterUser, bookingId)
+            bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
         }
     }
 
@@ -208,7 +203,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(NotFoundException::class.java) {
-            bookingService.markClientArrived(otherMasterUser, bookingId)
+            bookingLifecycleCommandService.markClientArrived(otherMasterUser, bookingId)
         }
     }
 
@@ -219,7 +214,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markClientArrived(masterUser, bookingId)
+        bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingClientArrived })
     }
@@ -231,7 +226,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.CaptureFull)
 
-        bookingService.markClientArrived(masterUser, bookingId)
+        bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         verify(paymentService).executePaymentAction(bookingId, PaymentAction.CaptureFull)
     }
@@ -243,7 +238,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markClientArrived(masterUser, bookingId)
+        bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         assertEquals(1.0, meterRegistry.counter("bookings.client_arrived").count())
     }
@@ -255,7 +250,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markClientArrived(masterUser, bookingId)
+        bookingLifecycleCommandService.markClientArrived(masterUser, bookingId)
 
         verify(auditService).log(
             eq("CLIENT_ARRIVED"),
@@ -278,7 +273,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.completeBooking(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.COMPLETED, result.status)
     }
@@ -288,7 +283,7 @@ class BookingServiceClientArrivedTest {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.completeBooking(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.COMPLETED, result.status)
         verify(bookingRepository, never()).save(any())
@@ -302,7 +297,7 @@ class BookingServiceClientArrivedTest {
         val booking = testBooking(BookingStatus.NO_SHOW)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        val result = bookingService.markNoShow(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         assertEquals(BookingStatus.NO_SHOW, result.status)
         verify(bookingRepository, never()).save(any())
@@ -316,7 +311,7 @@ class BookingServiceClientArrivedTest {
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveNoShowAction(any())).thenReturn(PaymentAction.NoAction)
 
-        bookingService.markNoShow(masterUser, bookingId)
+        bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         verify(paymentService).resolveNoShowAction(any())
         verify(paymentService).executePaymentAction(eq(bookingId), eq(PaymentAction.NoAction))

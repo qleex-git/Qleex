@@ -7,17 +7,19 @@ import com.qleex.bookings.enums.BookingStatus.COMPLETED
 import com.qleex.bookings.enums.BookingStatus.CONFIRMED
 import com.qleex.bookings.enums.BookingStatus.NO_SHOW
 import com.qleex.bookings.enums.BookingStatus.PENDING
+import org.springframework.stereotype.Component
 
 /**
  * Pure domain rules for booking state transitions.
- * No Spring, no I/O — unit-testable with no dependencies.
+ * No I/O — unit-testable with no dependencies.
  */
+@Component
 class BookingLifecyclePolicy {
 
     private val allowedTransitions: Map<BookingStatus, Set<BookingStatus>> = mapOf(
         PENDING to setOf(CONFIRMED, CANCELLED),
         CONFIRMED to setOf(CLIENT_ARRIVED, COMPLETED, CANCELLED, NO_SHOW),
-        CLIENT_ARRIVED to setOf(COMPLETED, NO_SHOW),
+        CLIENT_ARRIVED to setOf(COMPLETED, NO_SHOW, CANCELLED),
     )
 
     private val terminalStatuses = setOf(COMPLETED, NO_SHOW, CANCELLED)
@@ -46,12 +48,12 @@ class BookingLifecyclePolicy {
                 else -> TransitionResult.Rejected("Only MASTER can mark client as arrived")
             }
             COMPLETED -> when (actor) {
-                TransitionActor.MASTER -> TransitionResult.Allowed
-                else -> TransitionResult.Rejected("Only MASTER can complete bookings")
+                TransitionActor.MASTER, TransitionActor.SYSTEM -> TransitionResult.Allowed
+                else -> TransitionResult.Rejected("Only MASTER or SYSTEM can complete bookings")
             }
             NO_SHOW -> when (actor) {
-                TransitionActor.MASTER -> TransitionResult.Allowed
-                else -> TransitionResult.Rejected("Only MASTER can mark no-show")
+                TransitionActor.MASTER, TransitionActor.SYSTEM -> TransitionResult.Allowed
+                else -> TransitionResult.Rejected("Only MASTER or SYSTEM can mark no-show")
             }
             else -> TransitionResult.Rejected("Unknown target status: $to")
         }

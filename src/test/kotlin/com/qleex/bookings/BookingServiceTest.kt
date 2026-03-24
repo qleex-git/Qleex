@@ -86,6 +86,7 @@ class BookingServiceTest {
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     private lateinit var bookingQueryService: BookingQueryService
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
@@ -149,10 +150,16 @@ class BookingServiceTest {
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
             auditService, recurringBookingService, serviceBundleResolver, bookingServiceItemRepository,
-            waitlistService, bookingFundingResolver, bookingFundingReversalService,
+            waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, meterRegistry, fixedClock,
+        )
+        bookingLifecycleCommandService = BookingLifecycleCommandService(
+            bookingRepository, paymentService, outboxService, auditService,
+            promoCodeService, giftCardService, packageService,
+            bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
+            meterRegistry, fixedClock,
         )
         bookingQueryService = BookingQueryService(
             bookingRepository, masterProfileRepository, paymentService,
@@ -329,18 +336,20 @@ class BookingServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.confirmBooking(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.CONFIRMED, result.status)
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingConfirmed })
     }
 
     @Test
-    fun `confirmBooking throws when not PENDING`() {
+    fun `confirmBooking on already CONFIRMED is idempotent no-op`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(BusinessRuleException::class.java) { bookingService.confirmBooking(masterUser, bookingId) }
+        // AlreadyInState → returns current DTO, no side effects
+        val result = bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
+        assertNotNull(result)
     }
 
     @Test
@@ -349,7 +358,7 @@ class BookingServiceTest {
         val booking = testBooking(BookingStatus.PENDING)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(NotFoundException::class.java) { bookingService.confirmBooking(otherUser, bookingId) }
+        assertThrows(NotFoundException::class.java) { bookingLifecycleCommandService.confirmBooking(otherUser, bookingId) }
     }
 
     // --- cancelBooking ---
@@ -360,7 +369,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
+        val result = bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
 
         assertEquals(BookingStatus.CANCELLED, result.status)
         assertEquals(CancelledBy.CLIENT, result.cancelledBy)
@@ -375,7 +384,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick day"))
+        val result = bookingLifecycleCommandService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick day"))
 
         assertEquals(BookingStatus.CANCELLED, result.status)
         assertEquals(CancelledBy.MASTER, result.cancelledBy)
@@ -387,7 +396,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(BusinessRuleException::class.java) {
-            bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto())
+            bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
         }
     }
 
@@ -398,7 +407,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(AccessDeniedException::class.java) {
-            bookingService.cancelBooking(strangerUser, bookingId, CancelBookingDto())
+            bookingLifecycleCommandService.cancelBooking(strangerUser, bookingId, CancelBookingDto())
         }
     }
 
@@ -410,7 +419,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.completeBooking(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         assertEquals(BookingStatus.COMPLETED, result.status)
     }
@@ -421,7 +430,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        bookingService.completeBooking(masterUser, bookingId)
+        bookingLifecycleCommandService.completeBooking(masterUser, bookingId)
 
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingCompleted })
     }
@@ -431,7 +440,7 @@ class BookingServiceTest {
         val booking = testBooking(BookingStatus.PENDING)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(BusinessRuleException::class.java) { bookingService.completeBooking(masterUser, bookingId) }
+        assertThrows(BusinessRuleException::class.java) { bookingLifecycleCommandService.completeBooking(masterUser, bookingId) }
         verify(outboxService, never()).publish(any())
     }
 
@@ -443,7 +452,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.markNoShow(masterUser, bookingId)
+        val result = bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         assertEquals(BookingStatus.NO_SHOW, result.status)
     }
@@ -454,7 +463,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        bookingService.markNoShow(masterUser, bookingId)
+        bookingLifecycleCommandService.markNoShow(masterUser, bookingId)
 
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingNoShow })
     }
@@ -464,7 +473,7 @@ class BookingServiceTest {
         val booking = testBooking(BookingStatus.PENDING)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
-        assertThrows(BusinessRuleException::class.java) { bookingService.markNoShow(masterUser, bookingId) }
+        assertThrows(BusinessRuleException::class.java) { bookingLifecycleCommandService.markNoShow(masterUser, bookingId) }
         verify(outboxService, never()).publish(any())
     }
 
@@ -565,7 +574,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Too late"))
+        val result = bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto("Too late"))
 
         assertTrue(result.isLateCancellation)
     }
@@ -585,7 +594,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Early cancel"))
+        val result = bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto("Early cancel"))
 
         assertFalse(result.isLateCancellation)
     }
@@ -605,7 +614,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick"))
+        val result = bookingLifecycleCommandService.cancelBooking(masterUser, bookingId, CancelBookingDto("Sick"))
 
         assertFalse(result.isLateCancellation)
     }
@@ -625,7 +634,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        val result = bookingService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
+        val result = bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto("Changed plans"))
 
         assertFalse(result.isLateCancellation)
     }
