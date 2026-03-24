@@ -15,3 +15,7 @@ spring:
   datasource:
     hikari:
       maximum-pool-size: 5
+  jpa:
+    properties:
+      hibernate:
+        generate_statistics: true
