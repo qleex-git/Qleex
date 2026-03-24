@@ -3,7 +3,8 @@ package com.qleex.bookings.recurring
 import com.qleex.bookings.recurring.entity.RecurringBooking
 import com.qleex.bookings.recurring.enums.RecurringBookingStatus
 import com.qleex.bookings.recurring.repository.RecurringBookingRepository
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.DayOfWeek
@@ -23,7 +24,7 @@ class RecurringBookingSchedulerTest {
 
     @Mock lateinit var recurringBookingService: RecurringBookingService
     @Mock lateinit var recurringBookingRepository: RecurringBookingRepository
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: RecurringBookingScheduler
 
@@ -56,11 +57,13 @@ class RecurringBookingSchedulerTest {
     @BeforeEach
     fun setUp() {
         scheduler = RecurringBookingScheduler(
-            recurringBookingService, recurringBookingRepository, schedulerLockService, fixedClock,
+            recurringBookingService, recurringBookingRepository, executor, fixedClock,
         )
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
     }
 

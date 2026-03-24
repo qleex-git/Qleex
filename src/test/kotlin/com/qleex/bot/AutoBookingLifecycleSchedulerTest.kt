@@ -4,7 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
@@ -32,7 +32,7 @@ class AutoBookingLifecycleSchedulerTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var outboxService: OutboxService
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var notificationService: NotificationService
     @Mock lateinit var auditService: AuditService
@@ -85,7 +85,7 @@ class AutoBookingLifecycleSchedulerTest {
         scheduler = AutoBookingLifecycleScheduler(
             bookingRepository,
             outboxService,
-            schedulerLockService,
+            executor,
             paymentService,
             notificationService,
             auditService,

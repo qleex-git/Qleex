@@ -1,7 +1,10 @@
 package com.qleex.bookings.recurring
 
 import com.qleex.bookings.recurring.repository.RecurringBookingRepository
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Pageable
 import org.springframework.scheduling.annotation.Scheduled
@@ -14,14 +17,22 @@ import java.time.LocalDate
 class RecurringBookingScheduler(
     private val recurringBookingService: RecurringBookingService,
     private val recurringBookingRepository: RecurringBookingRepository,
-    private val schedulerLockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${app.scheduling.recurring-booking-delay:600000}")
     fun generate() {
-        schedulerLockService.withLock("recurring-booking-gen", Duration.ofMinutes(9)) {
+        executor.execute(
+            JobConfig(
+                name = "recurring-booking-gen",
+                lockLease = Duration.ofMinutes(9),
+                jobCategory = JobCategory.LIFECYCLE,
+                batchSize = 100,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            ),
+        ) {
             val horizon = LocalDate.now(clock).plusDays(RecurrencePolicy.GENERATION_HORIZON_DAYS)
             val batch = recurringBookingRepository.findActiveReadyToGenerate(
                 horizon, Pageable.ofSize(200),

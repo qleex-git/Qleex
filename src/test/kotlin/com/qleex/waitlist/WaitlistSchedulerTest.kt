@@ -1,6 +1,6 @@
 package com.qleex.waitlist
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.waitlist.repository.WaitlistEntryRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,7 +17,7 @@ class WaitlistSchedulerTest {
 
     @Mock lateinit var repository: WaitlistEntryRepository
     @Mock lateinit var waitlistService: WaitlistService
-    @Mock lateinit var lockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
     private val clock = Clock.fixed(Instant.parse("2026-03-22T10:00:00Z"), ZoneId.of("UTC"))
@@ -26,7 +26,7 @@ class WaitlistSchedulerTest {
 
     @BeforeEach
     fun setUp() {
-        scheduler = WaitlistScheduler(repository, waitlistService, lockService, meterRegistry, clock)
+        scheduler = WaitlistScheduler(repository, waitlistService, executor, meterRegistry, clock)
     }
 
     @Test

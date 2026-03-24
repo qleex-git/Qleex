@@ -1,6 +1,9 @@
 package com.qleex.waitlist
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.waitlist.repository.WaitlistEntryRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -17,7 +20,7 @@ import java.util.UUID
 class WaitlistScheduler(
     private val repository: WaitlistEntryRepository,
     private val waitlistService: WaitlistService,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -25,7 +28,15 @@ class WaitlistScheduler(
 
     @Scheduled(cron = "0 0 * * * *")
     fun processExpiryAndProgression() {
-        lockService.withLock("waitlist-lifecycle", Duration.ofMinutes(10)) {
+        executor.execute(
+            JobConfig(
+                name = "waitlist-lifecycle",
+                lockLease = Duration.ofMinutes(10),
+                jobCategory = JobCategory.LIFECYCLE,
+                batchSize = 100,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            ),
+        ) {
             val now = Instant.now(clock)
 
             val expiredActive = expireActiveEntries(now)

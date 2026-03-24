@@ -4,9 +4,12 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bot.dto.toNotificationData
-import com.qleex.common.lock.SchedulerLockService
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.PaymentService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -21,7 +24,7 @@ import java.time.Instant
 class AutoBookingLifecycleScheduler(
     private val bookingRepository: BookingRepository,
     private val outboxService: OutboxService,
-    private val schedulerLockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val paymentService: PaymentService,
     private val notificationService: NotificationService,
     private val auditService: AuditService,
@@ -39,7 +42,15 @@ class AutoBookingLifecycleScheduler(
 
     @Scheduled(fixedDelayString = "\${app.scheduling.lifecycle-delay:300000}")
     fun runLifecycle() {
-        schedulerLockService.withLock("booking-lifecycle", Duration.ofMinutes(4)) {
+        executor.execute(
+            JobConfig(
+                name = "booking-lifecycle",
+                lockLease = Duration.ofMinutes(4),
+                jobCategory = JobCategory.LIFECYCLE,
+                batchSize = 200,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            ),
+        ) {
             markAutoNoShows()
             sendArrivalReminders()
             sendCompleteReminders()
