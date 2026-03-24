@@ -205,10 +205,6 @@ class BookingServicePromoTest {
             ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks,
                 listOf(ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)))
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -268,11 +264,6 @@ class BookingServicePromoTest {
             ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks,
                 listOf(ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)))
         )
-        lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(eq(masterId), any()))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        lenient().whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
         val dto = CreateBookingDto(
             masterId = masterId, serviceId = serviceId,
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),

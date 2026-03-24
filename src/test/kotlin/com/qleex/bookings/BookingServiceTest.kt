@@ -47,7 +47,6 @@ import org.mockito.Mockito.lenient
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -310,7 +309,8 @@ class BookingServiceTest {
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T06:00:00Z") // Monday 6am, before 9am schedule
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
+            .thenThrow(BusinessRuleException("Selected time is outside the master's working hours"))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))

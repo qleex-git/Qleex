@@ -320,11 +320,6 @@ class QuickFieldsTest {
         /** Sets up master + schedule stubs for a valid createBooking call on Sunday */
         private fun stubValidCreateBooking(master: MasterProfile, service: MasterService) {
             whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-            whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.SUNDAY))
-                .thenReturn(listOf(testSchedule(master)))
-            whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(any(), any())).thenReturn(null)
-            whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-                .thenReturn(emptyList())
             whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
                 .thenReturn(ServiceBundleResolver.ServiceBundle(listOf(service), service.durationMinutes * 60L, service.priceKopecks,
                     listOf(ServiceBundleResolver.ResolvedItem(service, service.priceKopecks, service.durationMinutes, null))))

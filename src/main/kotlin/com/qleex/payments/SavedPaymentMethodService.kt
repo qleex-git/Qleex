@@ -22,7 +22,6 @@ import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.SavedPaymentMethodRepository
 import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -44,7 +43,7 @@ class SavedPaymentMethodService(
     private val appUrlProperties: AppUrlProperties,
     private val deviceTrustProperties: DeviceTrustProperties,
     private val auditService: AuditService,
-    @Value("\${app.payments.provider:STUB}") private val providerName: String,
+    private val paymentFlowProperties: PaymentFlowProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -471,7 +470,7 @@ class SavedPaymentMethodService(
     }
 
     private fun resolveProvider(): PaymentProvider =
-        runCatching { PaymentProvider.valueOf(providerName) }.getOrDefault(PaymentProvider.STUB)
+        runCatching { PaymentProvider.valueOf(paymentFlowProperties.provider) }.getOrDefault(PaymentProvider.STUB)
 }
 
 sealed class FailureClassification {

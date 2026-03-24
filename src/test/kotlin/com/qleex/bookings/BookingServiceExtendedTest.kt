@@ -198,10 +198,6 @@ class BookingServiceExtendedTest {
             ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks,
                 listOf(ServiceBundleResolver.ResolvedItem(ms, ms.priceKopecks, ms.durationMinutes, null)))
         )
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             if (b.id == null) setId(b, bookingId)
@@ -291,11 +287,6 @@ class BookingServiceExtendedTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
         bookingService.rescheduleBooking(clientUser, bookingId, dto)
 
         val captor = argumentCaptor<DepositOptions>()
