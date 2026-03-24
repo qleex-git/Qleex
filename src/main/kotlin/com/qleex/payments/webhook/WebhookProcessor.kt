@@ -1,6 +1,9 @@
 package com.qleex.payments.webhook
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.PaymentService
 import com.qleex.payments.SavedPaymentMethodService
@@ -25,7 +28,7 @@ class WebhookProcessor(
     private val paymentService: PaymentService,
     private val providerPort: PaymentProviderPort,
     private val meterRegistry: MeterRegistry,
-    private val schedulerLock: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
     private val cardBindingIntentRepository: CardBindingIntentRepository,
@@ -41,9 +44,17 @@ class WebhookProcessor(
 
     @Scheduled(fixedDelayString = "\${app.payments.webhook-processor-interval:5000}")
     fun processWebhooks() {
-        schedulerLock.withLock("webhook-processor", Duration.ofSeconds(25)) {
+        executor.execute(
+            JobConfig(
+                name = "webhook-processor",
+                lockLease = Duration.ofSeconds(25),
+                jobCategory = JobCategory.PAYMENT,
+                batchSize = 50,
+                failureMode = FailureMode.CONTINUE_PER_ITEM,
+            ),
+        ) {
             val events = webhookEventRepository.findReadyForProcessing(Instant.now())
-            if (events.isEmpty()) return@withLock
+            if (events.isEmpty()) return@execute
 
             events.forEach { event ->
                 try {

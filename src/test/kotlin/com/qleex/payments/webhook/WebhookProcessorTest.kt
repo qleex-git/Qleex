@@ -1,6 +1,7 @@
 package com.qleex.payments.webhook
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.bookings.entity.Booking
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.PaymentService
@@ -32,7 +33,7 @@ class WebhookProcessorTest {
     @Mock lateinit var paymentRepository: PaymentRepository
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var providerPort: PaymentProviderPort
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
     @Mock lateinit var deviceTrustService: DeviceTrustService
     @Mock lateinit var cardBindingIntentRepository: CardBindingIntentRepository
@@ -51,12 +52,14 @@ class WebhookProcessorTest {
 
     @BeforeEach
     fun setUp() {
-        @Suppress("UNCHECKED_CAST")
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
-            (invocation.arguments[2] as () -> Any?)()
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         processor = WebhookProcessor(
-            webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, schedulerLockService,
+            webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, executor,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
@@ -254,7 +257,7 @@ class WebhookProcessorTest {
 
     @Test
     fun `skips when lock not acquired`() {
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
         processor.processWebhooks()
 
