@@ -1,7 +1,10 @@
 package com.qleex.payments
 
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.repository.PaymentRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -15,7 +18,7 @@ import java.time.Instant
 class HoldExpiryScheduler(
     private val paymentRepository: PaymentRepository,
     private val paymentService: PaymentService,
-    private val schedulerLock: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -27,10 +30,18 @@ class HoldExpiryScheduler(
 
     @Scheduled(fixedDelayString = "\${app.scheduling.hold-expiry-delay:900000}")
     fun checkHoldExpiry() {
-        schedulerLock.withLock("hold-expiry", Duration.ofMinutes(14)) {
+        executor.execute(
+            JobConfig(
+                name = "hold-expiry",
+                lockLease = Duration.ofMinutes(14),
+                jobCategory = JobCategory.PAYMENT,
+                batchSize = 200, // declarative — not enforced by executor
+                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
+            ),
+        ) {
             val now = Instant.now(clock)
             val payments = paymentRepository.findAuthorizedExpiringBefore(now.plus(SAFETY_MARGIN))
-            if (payments.isEmpty()) return@withLock
+            if (payments.isEmpty()) return@execute
 
             log.info("Found {} AUTHORIZED payments nearing hold expiry", payments.size)
             payments.forEach { payment ->
@@ -41,7 +52,7 @@ class HoldExpiryScheduler(
                             paymentService.capturePayment(booking.id!!)
                             log.warn(
                                 "Hold nearing expiry (expires_at={}), auto-captured payment {}",
-                                payment.holdExpiresAt, payment.id
+                                payment.holdExpiresAt, payment.id,
                             )
                             meterRegistry.counter("payments.hold_auto_captured").increment()
                         }
@@ -49,14 +60,14 @@ class HoldExpiryScheduler(
                             paymentService.voidPayment(booking.id!!)
                             log.warn(
                                 "Hold nearing expiry but booking cancelled, voided payment {}",
-                                payment.id
+                                payment.id,
                             )
                             meterRegistry.counter("payments.hold_auto_voided").increment()
                         }
                         else -> {
                             log.debug(
                                 "Hold expiry: booking {} in status {}, skipping",
-                                booking.id, booking.status
+                                booking.id, booking.status,
                             )
                         }
                     }

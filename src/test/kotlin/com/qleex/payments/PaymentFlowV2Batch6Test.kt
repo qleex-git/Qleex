@@ -3,6 +3,8 @@ package com.qleex.payments
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
@@ -39,6 +41,7 @@ class PaymentFlowV2Batch6Test {
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var providerPort: PaymentProviderPort
     @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
     @Mock lateinit var deviceTrustService: DeviceTrustService
     @Mock lateinit var cardBindingIntentRepository: CardBindingIntentRepository
@@ -136,6 +139,7 @@ class PaymentFlowV2Batch6Test {
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 
+        // WebhookProcessor still uses schedulerLockService (migrated in V4)
         whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             (it.arguments[2] as () -> Unit).invoke()
@@ -164,6 +168,7 @@ class PaymentFlowV2Batch6Test {
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 
+        // WebhookProcessor still uses schedulerLockService (migrated in V4)
         whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             (it.arguments[2] as () -> Unit).invoke()
@@ -189,12 +194,14 @@ class PaymentFlowV2Batch6Test {
         )
 
         whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = it.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
 
-        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, schedulerLockService, meterRegistry, clock)
+        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, executor, meterRegistry, clock)
         scheduler.checkHoldExpiry()
 
         verify(paymentService).capturePayment(bookingId)
@@ -213,12 +220,14 @@ class PaymentFlowV2Batch6Test {
         )
 
         whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = it.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
 
-        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, schedulerLockService, meterRegistry, clock)
+        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, executor, meterRegistry, clock)
         scheduler.checkHoldExpiry()
 
         verify(paymentService).voidPayment(bookingId)
@@ -237,12 +246,14 @@ class PaymentFlowV2Batch6Test {
         )
 
         whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = it.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
 
-        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, schedulerLockService, meterRegistry, clock)
+        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, executor, meterRegistry, clock)
         scheduler.checkHoldExpiry()
 
         verify(paymentService).capturePayment(bookingId)
@@ -254,12 +265,14 @@ class PaymentFlowV2Batch6Test {
         val clock = Clock.fixed(clockTime, ZoneOffset.UTC)
 
         whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(emptyList())
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = it.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
 
-        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, schedulerLockService, meterRegistry, clock)
+        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, executor, meterRegistry, clock)
         scheduler.checkHoldExpiry()
 
         verify(paymentService, never()).capturePayment(any(), anyOrNull())
@@ -278,13 +291,15 @@ class PaymentFlowV2Batch6Test {
         )
 
         whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
-        whenever(schedulerLockService.withLock<Unit>(any(), any(), any())).thenAnswer {
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
-            (it.arguments[2] as () -> Unit).invoke()
+            val work = it.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         whenever(paymentService.capturePayment(bookingId)).thenThrow(RuntimeException("provider timeout"))
 
-        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, schedulerLockService, meterRegistry, clock)
+        val scheduler = HoldExpiryScheduler(paymentRepository, paymentService, executor, meterRegistry, clock)
         // Should not throw
         scheduler.checkHoldExpiry()
 
