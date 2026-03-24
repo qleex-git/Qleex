@@ -149,6 +149,19 @@ class PackageService(
         clientPackageRepository.save(cp)
     }
 
+    /**
+     * Expire all client packages whose expiresAt has passed and status is ACTIVE.
+     * @return the number of packages expired
+     */
+    @Transactional
+    fun expirePackages(): Int {
+        val expired = clientPackageRepository.findExpired(ClientPackageStatus.ACTIVE, Instant.now(clock))
+        if (expired.isEmpty()) return 0
+        expired.forEach { it.status = ClientPackageStatus.EXPIRED }
+        clientPackageRepository.saveAll(expired)
+        return expired.size
+    }
+
     fun getEligibleForBooking(userId: UUID, masterId: UUID, serviceId: UUID): List<ClientPackageDto> =
         clientPackageRepository.findByClientIdAndMasterIdAndServiceIdAndStatus(
             userId, masterId, serviceId, ClientPackageStatus.ACTIVE,

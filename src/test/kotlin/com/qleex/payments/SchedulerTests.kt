@@ -3,25 +3,19 @@ package com.qleex.payments
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
-import com.qleex.payments.entity.PaymentReconfirmationIntent
-import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class SchedulerTests {
 
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
-    @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
+    @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var deviceTrustService: DeviceTrustService
     @Mock lateinit var executor: ScheduledJobExecutor
-
-    private val meterRegistry = SimpleMeterRegistry()
 
     // --- BindingExpirationScheduler ---
 
@@ -63,22 +57,18 @@ class SchedulerTests {
     @Test
     fun `ReconfirmationExpirationScheduler expires pending intents`() {
         stubExecutor()
-        val intent = mock<PaymentReconfirmationIntent>()
-        whenever(intent.id).thenReturn(UUID.randomUUID())
-        whenever(reconfirmationIntentRepository.findExpiredPendingIntents(any())).thenReturn(listOf(intent))
+        whenever(paymentService.expireReconfirmationIntents()).thenReturn(1)
 
-        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry, executor)
+        val scheduler = ReconfirmationExpirationScheduler(paymentService, executor)
 
         scheduler.expireReconfirmationIntents()
 
-        verify(intent).status = "EXPIRED"
-        verify(reconfirmationIntentRepository).save(intent)
+        verify(paymentService).expireReconfirmationIntents()
     }
 
     @Test
     fun `ReconfirmationExpirationScheduler delegates exception handling to executor`() {
-        whenever(reconfirmationIntentRepository.findExpiredPendingIntents(any()))
-            .thenThrow(RuntimeException("DB down"))
+        whenever(paymentService.expireReconfirmationIntents()).thenThrow(RuntimeException("DB down"))
         whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
             @Suppress("UNCHECKED_CAST")
             val work = invocation.arguments[1] as () -> Unit
@@ -86,7 +76,7 @@ class SchedulerTests {
             JobResult.Failed(RuntimeException("DB down"))
         }
 
-        val scheduler = ReconfirmationExpirationScheduler(reconfirmationIntentRepository, meterRegistry, executor)
+        val scheduler = ReconfirmationExpirationScheduler(paymentService, executor)
 
         scheduler.expireReconfirmationIntents() // executor handles exceptions
     }

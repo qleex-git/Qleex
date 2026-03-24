@@ -120,6 +120,22 @@ class GiftCardService(
         }
     }
 
+    /**
+     * Expire all gift cards whose expiresAt has passed and status is ACTIVE or PARTIALLY_USED.
+     * @return the number of cards expired
+     */
+    @Transactional
+    fun expireCards(): Int {
+        val expired = giftCardRepository.findExpired(
+            listOf(GiftCardStatus.ACTIVE, GiftCardStatus.PARTIALLY_USED),
+            Instant.now(clock),
+        )
+        if (expired.isEmpty()) return 0
+        expired.forEach { it.status = GiftCardStatus.EXPIRED }
+        giftCardRepository.saveAll(expired)
+        return expired.size
+    }
+
     fun myPurchased(user: User): List<GiftCardDto> =
         giftCardRepository.findByPurchaserIdOrderByCreatedAtDesc(user.id!!).map { GiftCardDto.from(it) }
 

@@ -1057,4 +1057,22 @@ class PaymentService(
             payment.masterPayoutKopecks = amountKopecks - fee
         }
     }
+
+    /**
+     * Expire all PENDING reconfirmation intents whose expiresAt has passed.
+     * @return the number of intents expired
+     */
+    @Transactional
+    fun expireReconfirmationIntents(): Int {
+        val now = Instant.now()
+        val expired = reconfirmationIntentRepository.findExpiredPendingIntents(now)
+        if (expired.isEmpty()) return 0
+        expired.forEach { intent ->
+            intent.status = "EXPIRED"
+            intent.updatedAt = Instant.now()
+            reconfirmationIntentRepository.save(intent)
+            meterRegistry.counter("reconfirmation_intents.expired").increment()
+        }
+        return expired.size
+    }
 }
