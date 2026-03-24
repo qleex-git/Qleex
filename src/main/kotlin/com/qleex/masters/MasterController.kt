@@ -1,8 +1,8 @@
 package com.qleex.masters
 
 import com.qleex.bookings.AnyMasterSlotService
-import com.qleex.bookings.BookingService
 import com.qleex.bookings.NextSlotService
+import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.AnyMasterSlotDto
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
@@ -61,7 +61,7 @@ import java.util.UUID
 @RestController
 class MasterController(
     private val masterProfileService: MasterProfileService,
-    private val bookingService: BookingService,
+    private val slotAvailabilityService: SlotAvailabilityService,
     private val nextSlotService: NextSlotService,
     private val anyMasterSlotService: AnyMasterSlotService,
     private val paymentService: PaymentService,
@@ -126,7 +126,7 @@ class MasterController(
         }
         val resolved = serviceIds ?: listOfNotNull(serviceId)
         if (resolved.isEmpty()) throw BusinessRuleException("At least one serviceId is required")
-        return ResponseEntity.ok(ApiResponse.success(bookingService.getAvailableSlots(masterId, date, resolved, variantId)))
+        return ResponseEntity.ok(ApiResponse.success(slotAvailabilityService.getAvailableSlots(masterId, date, resolved, variantId)))
     }
 
     @GetMapping("/api/v1/public/masters/{masterId}/availability")

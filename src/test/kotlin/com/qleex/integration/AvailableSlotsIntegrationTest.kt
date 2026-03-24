@@ -1,6 +1,7 @@
 package com.qleex.integration
 
 import com.qleex.bookings.BookingService
+import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.masters.enums.DayOfWeek
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -16,6 +17,9 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var bookingService: BookingService
+
+    @Autowired
+    lateinit var slotAvailabilityService: SlotAvailabilityService
 
     private val monday: LocalDate = LocalDate.of(2099, 1, 1)
         .with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
@@ -41,7 +45,7 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
             ),
         )
 
-        val slots = bookingService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId))
 
         assertEquals(2, slots.size, "Expected 2 available slots (09:00 and 11:00), got ${slots.size}")
 
@@ -64,7 +68,7 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
             serviceDurationMinutes = 60,
         )
 
-        val slots = bookingService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId))
 
         assertEquals(2, slots.size, "Expected 2 available slots, got ${slots.size}")
 
@@ -81,7 +85,7 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
         val setup = setupMasterWithSchedule(dayOfWeek = DayOfWeek.MONDAY)
 
         val tuesday = monday.plusDays(1)
-        val slots = bookingService.getAvailableSlots(setup.masterId, tuesday, listOf(setup.serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(setup.masterId, tuesday, listOf(setup.serviceId))
 
         assertTrue(slots.isEmpty(), "Expected no slots on Tuesday when only Monday is scheduled, got ${slots.size}")
     }

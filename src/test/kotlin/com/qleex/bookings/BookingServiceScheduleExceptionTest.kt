@@ -76,8 +76,9 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
-    private lateinit var slotEngine: SlotEngine
 
+    private lateinit var slotEngine: SlotEngine
+    private lateinit var slotAvailabilityService: SlotAvailabilityService
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
 
@@ -124,9 +125,12 @@ class BookingServiceScheduleExceptionTest {
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
         slotEngine = SlotEngine(fixedClock)
+        slotAvailabilityService = SlotAvailabilityService(
+            masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
+            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine, fixedClock,
+        )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService, promoCodeService,
             reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
@@ -134,7 +138,7 @@ class BookingServiceScheduleExceptionTest {
             chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
             bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -178,7 +182,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // Booking ends 11:00 + 15 min buffer = 11:15. First valid start: 11:15.
         // With 15 min step: 11:15, 11:30, 11:45, 12:00 = 4 slots
@@ -204,7 +208,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // buffer=0: first slot right after booking at 11:00
         assertEquals(Instant.parse("2025-06-02T11:00:00Z"), slots[0].startsAt)
@@ -228,7 +232,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // Booking ends 11:00 + buffer 15 min = 11:15.
         // 11:00 candidate blocked (11:00 < 11:15), 11:15 allowed (11:15 == 11:15 → not >)
@@ -256,7 +260,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // 11:15 is found thanks to 15-min step (would be missed with 60-min step)
         assertTrue(slots.any { it.startsAt == Instant.parse("2025-06-02T11:15:00Z") })
@@ -275,7 +279,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.THURSDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         assertTrue(slots.isEmpty())
     }
@@ -294,7 +298,7 @@ class BookingServiceScheduleExceptionTest {
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(masterId, date))
             .thenReturn(MasterScheduleException(master = master, exceptionDate = date, type = ScheduleExceptionType.DAY_OFF))
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         assertTrue(slots.isEmpty())
     }
@@ -319,7 +323,7 @@ class BookingServiceScheduleExceptionTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // 14:00-17:00, 60 min, 15 min step = 9 slots (14:00..16:00)
         assertEquals(9, slots.size)
@@ -341,7 +345,7 @@ class BookingServiceScheduleExceptionTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
 
         // Falls through to weekly: 10:00-12:00, 60 min, 15 min step = 5 slots
         assertEquals(5, slots.size)

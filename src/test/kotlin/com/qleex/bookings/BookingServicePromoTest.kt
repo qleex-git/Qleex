@@ -73,8 +73,7 @@ class BookingServicePromoTest {
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
     @Mock lateinit var packageService: com.qleex.packages.PackageService
-    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
-    @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
+    @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
@@ -149,7 +148,6 @@ class BookingServicePromoTest {
         meterRegistry = SimpleMeterRegistry()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
@@ -158,7 +156,7 @@ class BookingServicePromoTest {
             bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

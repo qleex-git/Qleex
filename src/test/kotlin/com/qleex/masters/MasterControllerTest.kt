@@ -1,6 +1,6 @@
 package com.qleex.masters
 
-import com.qleex.bookings.BookingService
+import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -38,7 +38,7 @@ class MasterControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
-    @MockitoBean lateinit var bookingService: BookingService
+    @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @MockitoBean lateinit var anyMasterSlotService: com.qleex.bookings.AnyMasterSlotService
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
@@ -154,7 +154,7 @@ class MasterControllerTest {
         val slots = listOf(
             SlotDto(Instant.parse("2025-06-02T10:00:00Z"), Instant.parse("2025-06-02T11:00:00Z")),
         )
-        whenever(bookingService.getAvailableSlots(eq(masterId), any(), eq(listOf(serviceId)), anyOrNull())).thenReturn(slots)
+        whenever(slotAvailabilityService.getAvailableSlots(eq(masterId), any(), eq(listOf(serviceId)), anyOrNull())).thenReturn(slots)
 
         mockMvc.perform(
             get("/api/v1/public/masters/$masterId/slots")

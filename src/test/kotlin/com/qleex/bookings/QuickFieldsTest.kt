@@ -149,11 +149,10 @@ class QuickFieldsTest {
         @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
         @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
         @Mock lateinit var packageService: com.qleex.packages.PackageService
-        @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
+        @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
         @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
         @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
         @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
-        private lateinit var slotEngine: SlotEngine
 
         private lateinit var meterRegistry: SimpleMeterRegistry
         private lateinit var bookingService: BookingService
@@ -226,13 +225,10 @@ class QuickFieldsTest {
         @BeforeEach
         fun setUp() {
             meterRegistry = SimpleMeterRegistry()
-            slotEngine = SlotEngine(fixedClock)
             bookingService = BookingService(
                 bookingRepository,
                 masterProfileRepository,
                 masterServiceRepository,
-                masterScheduleRepository,
-                masterScheduleExceptionRepository,
                 outboxService,
                 paymentService,
                 subscriptionService,
@@ -255,8 +251,7 @@ class QuickFieldsTest {
                 giftCardUsageRepository,
                 packageService,
                 paymentFlowProperties = PaymentFlowProperties(),
-                timeBlockRepository,
-                slotEngine,
+                slotAvailabilityService,
                 intakeFormRepository,
                 intakeResponseRepository,
                 bookingIntentService,

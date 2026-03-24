@@ -78,8 +78,9 @@ class BookingServiceMultiServiceTest {
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
-    private lateinit var slotEngine: SlotEngine
 
+    private lateinit var slotEngine: SlotEngine
+    private lateinit var slotAvailabilityService: SlotAvailabilityService
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
 
@@ -125,9 +126,12 @@ class BookingServiceMultiServiceTest {
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
         slotEngine = SlotEngine(fixedClock)
+        slotAvailabilityService = SlotAvailabilityService(
+            masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
+            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine, fixedClock,
+        )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             serviceBundleResolver, bookingServiceItemRepository,
@@ -135,7 +139,7 @@ class BookingServiceMultiServiceTest {
             chatService, chatPolicy, waitlistService, userAuthIdentityRepository,
             bookingFundingResolver, bookingFundingReversalService,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), timeBlockRepository, slotEngine, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
+            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, intakeFormRepository, intakeResponseRepository, bookingIntentService, meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
@@ -301,7 +305,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val slots = bookingService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1))
 
         // 10:00-13:00, 60 min service, 15 min step = 9 slots
         assertEquals(9, slots.size)
@@ -321,7 +325,7 @@ class BookingServiceMultiServiceTest {
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
-        val slots = bookingService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1, serviceId2))
+        val slots = slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1, serviceId2))
 
         // 9:00-18:00 = 9h = 540 min. 180 min service. Last start: 15:00. At 15-min steps: (15:00-9:00)/15+1 = 25 slots
         assertEquals(25, slots.size)

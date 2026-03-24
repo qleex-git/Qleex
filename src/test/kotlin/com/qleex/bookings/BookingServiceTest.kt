@@ -19,11 +19,8 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.common.exception.NotFoundException
 import org.springframework.security.access.AccessDeniedException
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
-import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.audit.AuditService
 import com.qleex.payments.InitiateDepositResult
@@ -62,8 +59,6 @@ class BookingServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
-    @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
-    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var paymentService: PaymentService
     @Mock lateinit var promoCodeService: PromoCodeService
@@ -85,12 +80,10 @@ class BookingServiceTest {
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
     @Mock lateinit var packageService: com.qleex.packages.PackageService
-    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
+    @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
-    private lateinit var slotEngine: SlotEngine
-
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingService: BookingService
 
@@ -146,13 +139,10 @@ class BookingServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
-        slotEngine = SlotEngine(fixedClock)
         bookingService = BookingService(
             bookingRepository,
             masterProfileRepository,
             masterServiceRepository,
-            masterScheduleRepository,
-            masterScheduleExceptionRepository,
             outboxService,
             paymentService,
             subscriptionService,
@@ -175,8 +165,7 @@ class BookingServiceTest {
             giftCardUsageRepository,
             packageService,
             paymentFlowProperties = PaymentFlowProperties(),
-            timeBlockRepository,
-            slotEngine,
+            slotAvailabilityService,
             intakeFormRepository,
             intakeResponseRepository,
             bookingIntentService,
@@ -251,10 +240,8 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+
+
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -323,8 +310,7 @@ class BookingServiceTest {
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T06:00:00Z") // Monday 6am, before 9am schedule
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
+
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
@@ -332,23 +318,15 @@ class BookingServiceTest {
     }
 
     @Test
-    fun `createBooking throws when time slot overlaps`() {
+    fun `createBooking throws when SlotAvailabilityService detects overlap`() {
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         val master = testMasterProfile()
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
-        val existingBooking = testBooking(master = master, service = ms)
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        // Schedule validation passes, now check overlap
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(listOf(Booking(
-                client = clientUser, master = master, service = ms,
-                startsAt = Instant.parse("2025-06-02T10:00:00Z"),
-                endsAt = Instant.parse("2025-06-02T11:00:00Z"),
-            ).also { setId(it, UUID.randomUUID()) }))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
+            .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
@@ -582,85 +560,6 @@ class BookingServiceTest {
         assertEquals("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc", result.depositConfirmationUrl)
     }
 
-    // --- getAvailableSlots ---
-
-    @Test
-    fun `getAvailableSlots returns available slots`() {
-        val master = testMasterProfile()
-        val ms = testMasterService(master).apply { durationMinutes = 30 }
-        val date = LocalDate.of(2025, 6, 2) // Monday
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        // 10:00-12:00 with 30 min service, 15 min step = 7 slots (10:00, 10:15, 10:30, 10:45, 11:00, 11:15, 11:30)
-        assertEquals(7, slots.size)
-        assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-02T10:30:00Z"), slots[0].endsAt)
-        assertEquals(Instant.parse("2025-06-02T11:30:00Z"), slots[6].startsAt)
-    }
-
-    @Test
-    fun `getAvailableSlots excludes occupied slots`() {
-        val master = testMasterProfile()
-        val ms = testMasterService(master).apply { durationMinutes = 60 }
-        val date = LocalDate.of(2025, 6, 2)
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        // Existing booking 11:00-12:00
-        val existingBooking = Booking(
-            client = clientUser, master = master, service = ms,
-            startsAt = Instant.parse("2025-06-02T11:00:00Z"),
-            endsAt = Instant.parse("2025-06-02T12:00:00Z"),
-        ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(listOf(existingBooking))
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        // 10:00-13:00, 60 min service, 15 min step = 9 candidates
-        // Occupied: 11:00-12:00. Candidates overlapping: 10:15,10:30,10:45,11:00,11:15,11:30,11:45 blocked.
-        // Free: 10:00 (10:00-11:00), 12:00 (12:00-13:00) = 2
-        assertEquals(2, slots.size)
-        assertEquals(Instant.parse("2025-06-02T10:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-02T12:00:00Z"), slots[1].startsAt)
-    }
-
-    @Test
-    fun `getAvailableSlots returns empty when no schedule for day`() {
-        val master = testMasterProfile()
-        val ms = testMasterService(master)
-        val date = LocalDate.of(2025, 6, 1) // Sunday
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        assertTrue(slots.isEmpty())
-    }
-
     // --- Late cancellation ---
 
     @Test
@@ -762,10 +661,8 @@ class BookingServiceTest {
         val startsAt = Instant.parse("2025-06-02T10:00:00Z")
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+
+
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -799,10 +696,8 @@ class BookingServiceTest {
         val startsAt = Instant.parse("2025-06-02T10:00:00Z")
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+
+
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -824,10 +719,8 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+
+
         whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
@@ -843,71 +736,14 @@ class BookingServiceTest {
     // --- Timezone support ---
 
     @Test
-    fun `getAvailableSlots returns slots in Europe Moscow timezone`() {
-        // Europe/Moscow = UTC+3. Schedule 10:00-12:00 local → 07:00-09:00 UTC
-        val master = testMasterProfile(timezone = "Europe/Moscow")
-        val ms = testMasterService(master).apply { durationMinutes = 30 }
-        val date = LocalDate.of(2025, 6, 2) // Monday
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), 30 * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        // 10:00-12:00 Moscow, 30 min service, 15 min step = 7 slots
-        assertEquals(7, slots.size)
-        // 10:00 Moscow = 07:00 UTC
-        assertEquals(Instant.parse("2025-06-02T07:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-02T07:30:00Z"), slots[0].endsAt)
-        assertEquals(Instant.parse("2025-06-02T08:30:00Z"), slots[6].startsAt)
-    }
-
-    @Test
-    fun `getAvailableSlots returns slots in America New_York timezone`() {
-        // America/New_York = UTC-4 (EDT in June). Schedule 10:00-12:00 local → 14:00-16:00 UTC
-        val master = testMasterProfile(timezone = "America/New_York")
-        val ms = testMasterService(master).apply { durationMinutes = 60 }
-        val date = LocalDate.of(2025, 6, 2) // Monday
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        // 10:00-12:00 NY, 60 min service, 15 min step = 5 slots (10:00,10:15,10:30,10:45,11:00)
-        assertEquals(5, slots.size)
-        // 10:00 NY = 14:00 UTC
-        assertEquals(Instant.parse("2025-06-02T14:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-02T15:00:00Z"), slots[4].startsAt)
-    }
-
-    @Test
-    fun `createBooking validates schedule in master timezone`() {
-        // Asia/Tokyo = UTC+9. 2025-06-02T00:00:00Z = 2025-06-02T09:00 Tokyo → within 09:00-18:00
+    fun `createBooking delegates slot validation to SlotAvailabilityService`() {
         val master = testMasterProfile(timezone = "Asia/Tokyo")
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T00:00:00Z") // 09:00 Tokyo Monday
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+        // slotAvailabilityService.assertBookable is a mock — no-op by default (slot is valid)
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -917,6 +753,7 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
+        verify(slotAvailabilityService).assertBookable(eq(master), eq(startsAt), any())
     }
 
     // --- Min lead time (S9) ---
@@ -941,10 +778,7 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.SUNDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.SUNDAY, startTime = LocalTime.of(8, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+        // slotAvailabilityService.assertBookable is a mock — no-op by default
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -971,60 +805,19 @@ class BookingServiceTest {
     // --- Invalid timezone (S10) ---
 
     @Test
-    fun `getAvailableSlots throws BusinessRuleException for invalid timezone`() {
-        val master = testMasterProfile(timezone = "Invalid/Zone")
-        val ms = testMasterService(master)
-        val date = LocalDate.of(2025, 6, 2)
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), ms.durationMinutes * 60L, ms.priceKopecks)
-        )
-
-        assertThrows(BusinessRuleException::class.java) {
-            bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-        }
-    }
-
-    @Test
-    fun `createBooking throws BusinessRuleException for invalid master timezone`() {
+    fun `createBooking throws when SlotAvailabilityService rejects slot`() {
         val master = testMasterProfile(timezone = "Invalid/Zone")
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T10:00:00Z")
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
+            .thenThrow(BusinessRuleException("Master has invalid timezone configuration"))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
         }
-    }
-
-    @Test
-    fun `getAvailableSlots handles midnight boundary across timezones`() {
-        // America/New_York = UTC-4 (EDT). Evening schedule 20:00-23:00 local.
-        // For date 2025-06-02 (Monday): 20:00 NY = 2025-06-03T00:00:00Z, 23:00 NY = 2025-06-03T03:00:00Z
-        val master = testMasterProfile(timezone = "America/New_York")
-        val ms = testMasterService(master).apply { durationMinutes = 60 }
-        val date = LocalDate.of(2025, 6, 2) // Monday
-
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(serviceBundleResolver.resolveForSlots(eq(listOf(serviceId)), eq(masterId), anyOrNull())).thenReturn(
-            ServiceBundleResolver.ServiceBundle(listOf(ms), 60 * 60L, ms.priceKopecks)
-        )
-        whenever(masterScheduleRepository.findAllByMasterId(masterId))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(20, 0), endTime = LocalTime.of(23, 0))))
-        whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
-
-        val slots = bookingService.getAvailableSlots(masterId, date, listOf(serviceId))
-
-        // 3 hours, 60 min service, 15 min step = 9 slots: 20:00-22:00 at 15 min intervals
-        assertEquals(9, slots.size)
-        assertEquals(Instant.parse("2025-06-03T00:00:00Z"), slots[0].startsAt)
-        assertEquals(Instant.parse("2025-06-03T00:15:00Z"), slots[1].startsAt)
-        assertEquals(Instant.parse("2025-06-03T02:00:00Z"), slots[8].startsAt)
     }
 
     // --- Enriched DTO / batch / action booleans ---
@@ -1500,10 +1293,8 @@ class BookingServiceTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
-        lenient().whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        lenient().whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(emptyList())
+
+
 
         return booking to dto
     }
@@ -1647,15 +1438,10 @@ class BookingServiceTest {
 
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        // Slot is taken
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(listOf(Booking(
-                client = testUser(id = UUID.randomUUID(), role = Role.CLIENT),
-                master = master, service = service,
-                startsAt = newStartsAt, endsAt = newStartsAt.plusSeconds(3600),
-            ).also { setId(it, UUID.randomUUID()) }))
+
+        // Slot is taken — SlotAvailabilityService rejects
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
+            .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         // In a real @Transactional, this would rollback. We verify the exception is thrown.
         assertThrows(BusinessRuleException::class.java) {
@@ -1726,15 +1512,10 @@ class BookingServiceTest {
 
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
-            .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        // Slot is taken
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
-            .thenReturn(listOf(Booking(
-                client = testUser(id = UUID.randomUUID(), role = Role.CLIENT),
-                master = master, service = service,
-                startsAt = newStartsAt, endsAt = newStartsAt.plusSeconds(3600),
-            ).also { setId(it, UUID.randomUUID()) }))
+
+        // Slot is taken — SlotAvailabilityService rejects
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
+            .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
             bookingService.rescheduleBooking(clientUser, bookingId, dto)

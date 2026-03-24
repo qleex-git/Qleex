@@ -77,6 +77,7 @@ class BookingSafetyNetsTest {
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
     @Mock lateinit var packageService: com.qleex.packages.PackageService
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+    @Mock lateinit var slotAvailabilityService: com.qleex.bookings.SlotAvailabilityService
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
@@ -98,7 +99,6 @@ class BookingSafetyNetsTest {
     private val fixedInstant = Instant.parse("2026-03-23T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
-    private lateinit var slotEngine: SlotEngine
 
     private lateinit var bookingService: BookingService
     private lateinit var masterProfileService: MasterProfileService
@@ -154,15 +154,12 @@ class BookingSafetyNetsTest {
     @BeforeEach
     fun setUp() {
         val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
-        slotEngine = SlotEngine(fixedClock)
 
         // ── BookingService setup ─────────────────────────────────────────────
         bookingService = BookingService(
             bookingRepository,
             masterProfileRepository,
             masterServiceRepository,
-            masterScheduleRepository,
-            masterScheduleExceptionRepository,
             outboxService,
             paymentService,
             subscriptionService,
@@ -185,8 +182,7 @@ class BookingSafetyNetsTest {
             giftCardUsageRepository,
             packageService,
             paymentFlowProperties = PaymentFlowProperties(),
-            timeBlockRepository,
-            slotEngine,
+            slotAvailabilityService,
             intakeFormRepository,
             intakeResponseRepository,
             bookingIntentService,

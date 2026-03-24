@@ -66,7 +66,6 @@ class ServiceVariantTest {
     @Mock lateinit var promoCodeService: PromoCodeService
     @Mock lateinit var auditService: com.qleex.audit.AuditService
     @Mock lateinit var waitlistService: com.qleex.waitlist.WaitlistService
-    @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
@@ -76,7 +75,6 @@ class ServiceVariantTest {
     private lateinit var profileService: MasterProfileService
     private lateinit var bundleResolver: ServiceBundleResolver
     private lateinit var bookingService: BookingService
-    private lateinit var slotEngine: SlotEngine
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")
     private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
@@ -132,11 +130,9 @@ class ServiceVariantTest {
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
 
-        slotEngine = SlotEngine(fixedClock)
         val chatPolicy = com.qleex.chat.BookingChatPolicy()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            masterScheduleRepository, masterScheduleExceptionRepository,
             outboxService, paymentService, subscriptionService,
             promoCodeService, reviewRepository, auditService, recurringBookingService,
             bundleResolver, bookingServiceItemRepository,
@@ -144,7 +140,7 @@ class ServiceVariantTest {
             mock(), chatPolicy, waitlistService, userAuthIdentityRepository,
             bookingFundingResolver = mock(), bookingFundingReversalService = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), timeBlockRepository, slotEngine,
+            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService = mock(),
             intakeFormRepository, intakeResponseRepository, bookingIntentService = mock(),
             SimpleMeterRegistry(), fixedClock,
         )

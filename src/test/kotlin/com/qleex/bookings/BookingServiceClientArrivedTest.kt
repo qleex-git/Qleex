@@ -68,8 +68,7 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
     @Mock lateinit var packageService: com.qleex.packages.PackageService
-    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
-    @Mock lateinit var slotEngine: com.qleex.bookings.SlotEngine
+    @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
@@ -136,8 +135,6 @@ class BookingServiceClientArrivedTest {
             bookingRepository,
             masterProfileRepository,
             masterServiceRepository,
-            masterScheduleRepository,
-            masterScheduleExceptionRepository,
             outboxService,
             paymentService,
             subscriptionService,
@@ -160,8 +157,7 @@ class BookingServiceClientArrivedTest {
             giftCardUsageRepository,
             packageService,
             paymentFlowProperties = PaymentFlowProperties(),
-            timeBlockRepository,
-            slotEngine,
+            slotAvailabilityService,
             intakeFormRepository,
             intakeResponseRepository,
             bookingIntentService,

@@ -13,7 +13,6 @@ import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.RescheduleInfoDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
 import com.qleex.bookings.dto.RescheduleResultDto
-import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
@@ -37,13 +36,8 @@ import com.qleex.giftcards.entity.GiftCardUsage
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
-import com.qleex.masters.enums.ClosedReason
-import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.masters.repository.MasterScheduleExceptionRepository
-import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
-import com.qleex.masters.resolveDayAvailability
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
@@ -88,8 +82,6 @@ class BookingService(
     private val bookingRepository: BookingRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
-    private val masterScheduleRepository: MasterScheduleRepository,
-    private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val outboxService: OutboxService,
     private val paymentService: PaymentService,
     private val subscriptionService: SubscriptionService,
@@ -112,8 +104,7 @@ class BookingService(
     private val giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository,
     private val packageService: com.qleex.packages.PackageService,
     private val paymentFlowProperties: PaymentFlowProperties,
-    private val timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository,
-    private val slotEngine: SlotEngine,
+    private val slotAvailabilityService: SlotAvailabilityService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository,
     private val bookingIntentService: BookingIntentService,
@@ -189,8 +180,7 @@ class BookingService(
 
         val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
 
-        validateWithinSchedule(master, dto.startsAt, endsAt)
-        checkNoOverlap(master, dto.startsAt, endsAt)
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
 
         val autoConfirm = shouldAutoConfirm(service, master.id!!)
 
@@ -340,7 +330,7 @@ class BookingService(
             bookingIntentService.convertFromBooking(client.id!!, master.id!!, service.id!!, dto.startsAt, booking.id!!)
         }
 
-        val bookingDate = dto.startsAt.atZone(resolveZone(master.timezone)).toLocalDate()
+        val bookingDate = dto.startsAt.atZone(ZoneId.of(master.timezone)).toLocalDate()
         waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)
 
         return buildDto(
@@ -812,8 +802,7 @@ class BookingService(
 
         // Validate new slot (old booking is now CANCELLED — won't conflict)
         val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
-        validateWithinSchedule(master, dto.startsAt, endsAt)
-        checkNoOverlap(master, dto.startsAt, endsAt)
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
 
         // Create new booking
         val autoConfirm = shouldAutoConfirm(service, master.id!!)
@@ -1181,40 +1170,6 @@ class BookingService(
         )
     }
 
-    fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceIds: List<UUID>, variantId: UUID? = null): List<SlotDto> {
-        val master = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
-
-        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!, variantId = variantId)
-
-        val zone = resolveZone(master.timezone)
-        val dayStart = date.atStartOfDay(zone).toInstant()
-        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
-            master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
-        )
-
-        val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
-        val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
-        val blocks = timeBlockRepository.findOverlappingRange(master.id!!, dayStart, dayEnd)
-
-        val ctx = SlotEngine.SlotSearchContext(
-            zone = zone,
-            now = Instant.now(clock),
-            durationSeconds = bundle.totalDurationSeconds,
-            bufferSeconds = master.bufferMinutes * 60L,
-            vacationStart = master.vacationStart,
-            vacationEnd = master.vacationEnd,
-            schedulesByDow = schedules.groupBy { it.dayOfWeek }
-                .mapValues { (_, v) -> v.map { com.qleex.masters.TimeWindow(it.startTime, it.endTime) } },
-            exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
-            bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
-        )
-
-        return slotEngine.findSlotsForDay(ctx, date)
-    }
-
     private fun buildDto(
         booking: Booking,
         paymentStatus: PaymentStatus? = null,
@@ -1356,61 +1311,6 @@ class BookingService(
         val zone = try { ZoneId.of(timezone) } catch (_: Exception) { ZoneOffset.UTC }
         return cancelDateFormatter.withZone(zone).format(deadline)
     }
-
-    private fun validateWithinSchedule(master: com.qleex.masters.entity.MasterProfile, startsAt: Instant, endsAt: Instant) {
-        val zone = resolveZone(master.timezone)
-        val date = startsAt.atZone(zone).toLocalDate()
-        val slotTime = startsAt.atZone(zone).toLocalTime()
-        val slotEndTime = endsAt.atZone(zone).toLocalTime()
-
-        val customDayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
-        val weeklySchedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(master.id!!, customDayOfWeek)
-        val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
-        val availability = resolveDayAvailability(master, date, weeklySchedules, exception)
-
-        if (!availability.available) {
-            val message = when (availability.closedReason) {
-                ClosedReason.VACATION -> "Master is on vacation on this date"
-                ClosedReason.DAY_OFF -> "Master has a day off on this date"
-                ClosedReason.NO_SCHEDULE -> "Selected time is outside the master's working hours"
-                null -> "Selected time is outside the master's working hours"
-            }
-            throw BusinessRuleException(message)
-        }
-
-        val withinWindow = availability.windows.any { w ->
-            !slotTime.isBefore(w.start) && !slotEndTime.isAfter(w.end)
-        }
-        if (!withinWindow) {
-            throw BusinessRuleException("Selected time is outside the master's working hours")
-        }
-    }
-
-    private fun checkNoOverlap(master: com.qleex.masters.entity.MasterProfile, startsAt: Instant, endsAt: Instant) {
-        val zone = resolveZone(master.timezone)
-        val date = startsAt.atZone(zone).toLocalDate()
-        val dayStart = date.atStartOfDay(zone).toInstant()
-        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val existing = bookingRepository.findNonCancelledForMasterOnDay(
-            master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
-        )
-        val bufferSeconds = master.bufferMinutes * 60L
-        val overlaps = existing.any { b ->
-            b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt
-        }
-        if (overlaps) throw BusinessRuleException("The selected time slot is already taken")
-        if (timeBlockRepository.existsOverlapping(master.id!!, startsAt, endsAt)) {
-            throw BusinessRuleException("Это время заблокировано мастером")
-        }
-    }
-
-    private fun resolveZone(timezone: String): ZoneId =
-        try {
-            ZoneId.of(timezone)
-        } catch (e: java.time.DateTimeException) {
-            log.error("Invalid timezone in master profile: {}", timezone)
-            throw BusinessRuleException("Master has invalid timezone configuration")
-        }
 
     private fun toCountMap(rows: List<ClientCountProjection>): Map<UUID, Long> =
         rows.associate { it.getClientId() to it.getCount() }
