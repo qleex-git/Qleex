@@ -5,7 +5,6 @@ import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.SystemCancelReasons
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.recurring.RecurringBookingService
-import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -15,9 +14,7 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.common.response.ErrorCode
 import com.qleex.masters.dto.AddPortfolioPhotoDto
 import com.qleex.masters.dto.CreateMasterServiceDto
-import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
-import com.qleex.masters.dto.DayAvailabilityDto
 import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterProfileSummaryDto
@@ -26,27 +23,19 @@ import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.dto.MasterStatsDto
 import com.qleex.masters.dto.MasterTrustDto
 import com.qleex.masters.dto.PortfolioPhotoDto
-import com.qleex.masters.dto.ScheduleExceptionDto
 import com.qleex.masters.dto.ServiceVariantDto
-import com.qleex.masters.dto.SetVacationDto
-import com.qleex.masters.dto.SetVacationResultDto
 import com.qleex.masters.dto.SlugCheckDto
 import com.qleex.masters.dto.UpdatePortfolioPhotoDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
-import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterSchedule
-import com.qleex.masters.entity.MasterScheduleException
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
 import com.qleex.masters.entity.ServiceVariant
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.ModerationStatus
-import com.qleex.masters.enums.ScheduleExceptionType
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
@@ -75,7 +64,6 @@ class MasterProfileService(
     private val masterServiceRepository: MasterServiceRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
-    private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val serviceVariantRepository: ServiceVariantRepository,
     private val reviewRepository: ReviewRepository,
     private val outboxService: OutboxService,
@@ -89,7 +77,6 @@ class MasterProfileService(
     private val nextSlotService: NextSlotService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
-    private val recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val clock: Clock,
 ) {
@@ -406,47 +393,6 @@ class MasterProfileService(
         serviceVariantRepository.save(variant)
     }
 
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun replaceSchedule(user: User, dto: UpsertScheduleDto): List<MasterScheduleDto> {
-        val profile = getMasterProfileByUser(user)
-        dto.slots.forEach { slot ->
-            if (!slot.endTime.isAfter(slot.startTime)) {
-                throw BusinessRuleException("End time must be after start time for ${slot.dayOfWeek}")
-            }
-        }
-        masterScheduleRepository.deleteAllByMasterId(profile.id!!)
-        val saved = dto.slots.map { slot ->
-            masterScheduleRepository.save(
-                MasterSchedule(
-                    master = profile,
-                    dayOfWeek = slot.dayOfWeek,
-                    startTime = slot.startTime,
-                    endTime = slot.endTime,
-                )
-            )
-        }
-
-        // Cancel recurring series that conflict with new schedule
-        val activeSeries = recurringBookingRepository.findActiveByMasterId(profile.id!!)
-        for (series in activeSeries) {
-            val matchingSlots = dto.slots.filter { it.dayOfWeek == series.dayOfWeek }
-            val fitsInSchedule = matchingSlots.any { slot ->
-                val seriesEndTime = series.preferredTime.plusMinutes(series.service.durationMinutes.toLong())
-                !series.preferredTime.isBefore(slot.startTime) && !seriesEndTime.isAfter(slot.endTime)
-            }
-            if (!fitsInSchedule) {
-                recurringBookingService.cancelSeries(
-                    series,
-                    com.qleex.bookings.recurring.enums.SeriesCancelledBy.SYSTEM,
-                    SeriesCancellationReason.SCHEDULE_CHANGED,
-                )
-            }
-        }
-
-        updateCompleteness(profile)
-        return saved.map { MasterScheduleDto.from(it) }
-    }
 
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
@@ -620,6 +566,9 @@ class MasterProfileService(
         masterProfileRepository.save(profile)
     }
 
+    /** Package-visible entry point for sibling services (MasterScheduleCommandService). */
+    fun updateCompletenessFor(profile: MasterProfile) = updateCompleteness(profile)
+
     fun getMasterStats(user: User): MasterStatsDto {
         val profile = getMasterProfileByUser(user)
         val masterId = profile.id!!
@@ -660,150 +609,6 @@ class MasterProfileService(
         )
     }
 
-    // ── Schedule Exceptions ────────────────────────────────────────────────
-
-    fun getScheduleExceptions(user: User): List<ScheduleExceptionDto> {
-        val profile = getMasterProfileByUser(user)
-        return masterScheduleExceptionRepository.findAllByMasterId(profile.id!!)
-            .map { ScheduleExceptionDto.from(it) }
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun upsertScheduleException(user: User, dto: CreateScheduleExceptionDto): ScheduleExceptionDto {
-        val profile = getMasterProfileByUser(user)
-
-        // Validate: no past dates
-        val today = LocalDate.now(clock.withZone(ZoneId.of(profile.timezone)))
-        if (dto.date.isBefore(today)) {
-            throw BusinessRuleException("Cannot create exception for a past date")
-        }
-
-        // Validate: max 365 exceptions
-        val count = masterScheduleExceptionRepository.countByMasterId(profile.id!!)
-        val existing = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(profile.id!!, dto.date)
-        if (existing == null && count >= 365) {
-            throw BusinessRuleException("Maximum 365 schedule exceptions allowed")
-        }
-
-        // Validate CUSTOM_HOURS
-        if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) {
-            if (dto.startTime == null || dto.endTime == null) {
-                throw BusinessRuleException("Start time and end time are required for custom hours")
-            }
-            if (!dto.endTime.isAfter(dto.startTime)) {
-                throw BusinessRuleException("End time must be after start time")
-            }
-            if (java.time.Duration.between(dto.startTime, dto.endTime).toMinutes() < 30) {
-                throw BusinessRuleException("Custom hours window must be at least 30 minutes")
-            }
-        }
-
-        // Validate note length
-        if (dto.note != null && dto.note.length > 200) {
-            throw BusinessRuleException("Note must not exceed 200 characters")
-        }
-
-        // Upsert: delete existing if present, then insert
-        if (existing != null) {
-            masterScheduleExceptionRepository.delete(existing)
-        }
-
-        val exception = masterScheduleExceptionRepository.save(
-            MasterScheduleException(
-                master = profile,
-                exceptionDate = dto.date,
-                type = dto.type,
-                startTime = if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) dto.startTime else null,
-                endTime = if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) dto.endTime else null,
-                note = dto.note?.trim()?.takeIf { it.isNotBlank() },
-            )
-        )
-        return ScheduleExceptionDto.from(exception)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun deleteScheduleException(user: User, exceptionId: UUID) {
-        val profile = getMasterProfileByUser(user)
-        val deleted = masterScheduleExceptionRepository.deleteByMasterIdAndId(profile.id!!, exceptionId)
-        if (deleted == 0L) throw NotFoundException("Schedule exception not found")
-    }
-
-    // ── Vacation ────────────────────────────────────────────────────────────
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun setVacation(user: User, dto: SetVacationDto): SetVacationResultDto {
-        val profile = getMasterProfileByUser(user)
-
-        // Clear vacation
-        if (dto.vacationStart == null && dto.vacationEnd == null) {
-            profile.vacationStart = null
-            profile.vacationEnd = null
-            profile.updatedAt = Instant.now()
-            masterProfileRepository.save(profile)
-            return SetVacationResultDto(profile = buildProfileDto(profile), affectedBookingsCount = 0)
-        }
-
-        if (dto.vacationStart == null || dto.vacationEnd == null) {
-            throw BusinessRuleException("Both vacationStart and vacationEnd must be provided, or both null to clear")
-        }
-        if (dto.vacationEnd.isBefore(dto.vacationStart)) {
-            throw BusinessRuleException("Vacation end must not be before start")
-        }
-
-        profile.vacationStart = dto.vacationStart
-        profile.vacationEnd = dto.vacationEnd
-        profile.updatedAt = Instant.now()
-        masterProfileRepository.save(profile)
-
-        // Auto-cancel affected bookings in vacation range
-        val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
-        val rangeStart = dto.vacationStart.atStartOfDay(zone).toInstant()
-        val rangeEnd = dto.vacationEnd.plusDays(1).atStartOfDay(zone).toInstant()
-        val affected = bookingRepository.findFutureInRange(
-            profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd
-        )
-        val cancelledIds = systemCancellationService.cancelBookings(affected, SystemCancelReasons.VACATION)
-
-        return SetVacationResultDto(
-            profile = buildProfileDto(profile),
-            affectedBookingsCount = affected.size,
-            cancelledBookingIds = cancelledIds,
-        )
-    }
-
-    // ── Public Availability ─────────────────────────────────────────────────
-
-    fun getPublicAvailability(masterId: UUID, from: LocalDate, to: LocalDate): List<DayAvailabilityDto> {
-        val master = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
-
-        val maxDays = 90L
-        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > maxDays) {
-            throw BusinessRuleException("Maximum range is $maxDays days")
-        }
-
-        val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
-        val exceptions = masterScheduleExceptionRepository
-            .findAllByMasterIdAndExceptionDateBetween(master.id!!, from, to)
-            .associateBy { it.exceptionDate }
-
-        val result = mutableListOf<DayAvailabilityDto>()
-        var date = from
-        while (!date.isAfter(to)) {
-            val dayOfWeek = com.qleex.masters.enums.DayOfWeek.valueOf(date.dayOfWeek.name)
-            val dailySchedules = schedules.filter { it.dayOfWeek == dayOfWeek }
-            val exception = exceptions[date]
-
-            val availability = resolveDayAvailability(master, date, dailySchedules, exception)
-            val status = if (availability.available) DayAvailabilityDto.DayStatus.OPEN else DayAvailabilityDto.DayStatus.CLOSED
-            result.add(DayAvailabilityDto(date = date, status = status))
-            date = date.plusDays(1)
-        }
-        return result
-    }
 
     // ── onVacation helper ───────────────────────────────────────────────────
 

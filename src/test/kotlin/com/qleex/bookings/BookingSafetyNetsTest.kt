@@ -16,6 +16,7 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.MasterProfileService
+import com.qleex.masters.MasterScheduleCommandService
 import com.qleex.masters.dto.MasterScheduleDto
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.SetVacationDto
@@ -103,6 +104,7 @@ class BookingSafetyNetsTest {
     private lateinit var bookingService: BookingService
     private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var masterProfileService: MasterProfileService
+    private lateinit var masterScheduleCommandService: MasterScheduleCommandService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -187,7 +189,6 @@ class BookingSafetyNetsTest {
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
-            masterScheduleExceptionRepository,
             serviceVariantRepository,
             reviewRepository,
             outboxService,
@@ -201,8 +202,18 @@ class BookingSafetyNetsTest {
             nextSlotService,
             masterIntakeFormRepository,
             systemCancellationService,
-            recurringBookingRepository,
             bookingOutcomeAggregator,
+            fixedClock,
+        )
+        masterScheduleCommandService = MasterScheduleCommandService(
+            masterProfileRepository,
+            masterScheduleRepository,
+            masterScheduleExceptionRepository,
+            bookingRepository,
+            recurringBookingService,
+            recurringBookingRepository,
+            systemCancellationService,
+            masterProfileService,
             fixedClock,
         )
 
@@ -379,7 +390,7 @@ class BookingSafetyNetsTest {
 
         stubBuildProfileDto(master)
 
-        val result = masterProfileService.setVacation(
+        val result = masterScheduleCommandService.setVacation(
             masterUser, SetVacationDto(LocalDate.of(2026, 3, 25), LocalDate.of(2026, 3, 30))
         )
 
@@ -399,7 +410,7 @@ class BookingSafetyNetsTest {
 
         stubBuildProfileDto(master)
 
-        val result = masterProfileService.setVacation(
+        val result = masterScheduleCommandService.setVacation(
             masterUser, SetVacationDto(LocalDate.of(2026, 3, 25), LocalDate.of(2026, 3, 30))
         )
 
@@ -418,7 +429,7 @@ class BookingSafetyNetsTest {
 
         stubBuildProfileDto(master)
 
-        val result = masterProfileService.setVacation(
+        val result = masterScheduleCommandService.setVacation(
             masterUser, SetVacationDto(LocalDate.of(2026, 3, 25), LocalDate.of(2026, 3, 30))
         )
 
@@ -440,7 +451,7 @@ class BookingSafetyNetsTest {
 
         stubBuildProfileDto(master)
 
-        val result = masterProfileService.setVacation(
+        val result = masterScheduleCommandService.setVacation(
             masterUser, SetVacationDto(LocalDate.of(2026, 3, 25), LocalDate.of(2026, 3, 30))
         )
 
@@ -477,7 +488,7 @@ class BookingSafetyNetsTest {
         val dto = UpsertScheduleDto(
             slots = listOf(ScheduleSlotDto(dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0)))
         )
-        masterProfileService.replaceSchedule(masterUser, dto)
+        masterScheduleCommandService.replaceSchedule(masterUser, dto)
 
         verify(recurringBookingService).cancelSeries(
             eq(series),
@@ -510,7 +521,7 @@ class BookingSafetyNetsTest {
         val dto = UpsertScheduleDto(
             slots = listOf(ScheduleSlotDto(dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(14, 0), endTime = LocalTime.of(18, 0)))
         )
-        masterProfileService.replaceSchedule(masterUser, dto)
+        masterScheduleCommandService.replaceSchedule(masterUser, dto)
 
         verify(recurringBookingService).cancelSeries(
             eq(series),
@@ -543,7 +554,7 @@ class BookingSafetyNetsTest {
         val dto = UpsertScheduleDto(
             slots = listOf(ScheduleSlotDto(dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0)))
         )
-        masterProfileService.replaceSchedule(masterUser, dto)
+        masterScheduleCommandService.replaceSchedule(masterUser, dto)
 
         verify(recurringBookingService, never()).cancelSeries(any(), any(), any())
     }
@@ -572,7 +583,7 @@ class BookingSafetyNetsTest {
         val dto = UpsertScheduleDto(
             slots = listOf(ScheduleSlotDto(dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0)))
         )
-        masterProfileService.replaceSchedule(masterUser, dto)
+        masterScheduleCommandService.replaceSchedule(masterUser, dto)
 
         val captor = argumentCaptor<SeriesCancellationReason>()
         verify(recurringBookingService).cancelSeries(eq(series), eq(SeriesCancelledBy.SYSTEM), captor.capture())

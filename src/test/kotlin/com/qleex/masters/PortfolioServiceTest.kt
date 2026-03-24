@@ -105,7 +105,6 @@ class PortfolioServiceTest {
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
-            masterScheduleExceptionRepository,
             serviceVariantRepository,
             reviewRepository,
             outboxService,
@@ -119,7 +118,6 @@ class PortfolioServiceTest {
             nextSlotService,
             intakeFormRepository,
             systemCancellationService,
-            recurringBookingRepository,
             bookingOutcomeAggregator,
             fixedClock,
         )

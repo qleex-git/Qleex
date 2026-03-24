@@ -61,6 +61,8 @@ import java.util.UUID
 @RestController
 class MasterController(
     private val masterProfileService: MasterProfileService,
+    private val masterScheduleCommandService: MasterScheduleCommandService,
+    private val masterAvailabilityQueryService: MasterAvailabilityQueryService,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val nextSlotService: NextSlotService,
     private val anyMasterSlotService: AnyMasterSlotService,
@@ -135,7 +137,7 @@ class MasterController(
         @RequestParam from: LocalDate,
         @RequestParam to: LocalDate,
     ): ResponseEntity<ApiResponse<List<DayAvailabilityDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.getPublicAvailability(masterId, from, to)))
+        ResponseEntity.ok(ApiResponse.success(masterAvailabilityQueryService.getPublicAvailability(masterId, from, to)))
 
     @GetMapping("/api/v1/public/masters/{masterId}/qr", produces = ["image/png"])
     fun getMasterQr(@PathVariable masterId: UUID): ResponseEntity<ByteArray> {
@@ -323,7 +325,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: UpsertScheduleDto,
     ): ResponseEntity<ApiResponse<List<MasterScheduleDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.replaceSchedule(user, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterScheduleCommandService.replaceSchedule(user, dto)))
 
     @PostMapping("/api/v1/app/masters/me/portfolio")
     @PreAuthorize("hasRole('MASTER')")
@@ -367,7 +369,7 @@ class MasterController(
     fun getScheduleExceptions(
         @AuthenticationPrincipal user: User,
     ): ResponseEntity<ApiResponse<List<ScheduleExceptionDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.getScheduleExceptions(user)))
+        ResponseEntity.ok(ApiResponse.success(masterScheduleCommandService.getScheduleExceptions(user)))
 
     @PostMapping("/api/v1/app/masters/me/schedule-exceptions")
     @PreAuthorize("hasRole('MASTER')")
@@ -375,7 +377,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: CreateScheduleExceptionDto,
     ): ResponseEntity<ApiResponse<ScheduleExceptionDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.upsertScheduleException(user, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterScheduleCommandService.upsertScheduleException(user, dto)))
 
     @DeleteMapping("/api/v1/app/masters/me/schedule-exceptions/{exceptionId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -383,7 +385,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @PathVariable exceptionId: UUID,
     ): ResponseEntity<ApiResponse<Unit>> {
-        masterProfileService.deleteScheduleException(user, exceptionId)
+        masterScheduleCommandService.deleteScheduleException(user, exceptionId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
@@ -395,7 +397,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: SetVacationDto,
     ): ResponseEntity<ApiResponse<SetVacationResultDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.setVacation(user, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterScheduleCommandService.setVacation(user, dto)))
 
     // ── Slug management ─────────────────────────────────────────────────────────
 

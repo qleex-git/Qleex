@@ -38,6 +38,8 @@ class MasterControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+    @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
+    @MockitoBean lateinit var masterAvailabilityQueryService: MasterAvailabilityQueryService
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
     @MockitoBean lateinit var anyMasterSlotService: com.qleex.bookings.AnyMasterSlotService

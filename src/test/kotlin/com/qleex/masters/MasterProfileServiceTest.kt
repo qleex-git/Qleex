@@ -55,7 +55,6 @@ class MasterProfileServiceTest {
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
-    @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
     @Mock lateinit var reviewRepository: ReviewRepository
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var storageService: StorageService
@@ -69,7 +68,6 @@ class MasterProfileServiceTest {
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
-    @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
@@ -172,7 +170,6 @@ class MasterProfileServiceTest {
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
-            masterScheduleExceptionRepository,
             serviceVariantRepository,
             reviewRepository,
             outboxService,
@@ -186,7 +183,6 @@ class MasterProfileServiceTest {
             nextSlotService,
             intakeFormRepository,
             systemCancellationService,
-            recurringBookingRepository,
             bookingOutcomeAggregator,
             fixedClock,
         )
@@ -519,56 +515,6 @@ class MasterProfileServiceTest {
 
         assertFalse(ms.isActive)
         verify(masterServiceRepository).save(ms)
-    }
-
-    // --- replaceSchedule ---
-
-    @Test
-    fun `replaceSchedule deletes old and saves new`() {
-        val user = testUser(id = userId, role = Role.MASTER)
-        val profile = testMasterProfile(user)
-        val dto = UpsertScheduleDto(
-            slots = listOf(
-                ScheduleSlotDto(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(18, 0)),
-                ScheduleSlotDto(DayOfWeek.TUESDAY, LocalTime.of(10, 0), LocalTime.of(17, 0)),
-            )
-        )
-        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        whenever(masterScheduleRepository.save(any<MasterSchedule>())).thenAnswer {
-            val s = it.arguments[0] as MasterSchedule
-            setId(s, UUID.randomUUID())
-            s
-        }
-
-        val result = service.replaceSchedule(user, dto)
-
-        assertEquals(2, result.size)
-        verify(masterScheduleRepository).deleteAllByMasterId(masterId)
-        verify(masterScheduleRepository, times(2)).save(any<MasterSchedule>())
-    }
-
-    @Test
-    fun `replaceSchedule throws when end time is before start time`() {
-        val user = testUser(id = userId, role = Role.MASTER)
-        val profile = testMasterProfile(user)
-        val dto = UpsertScheduleDto(
-            slots = listOf(ScheduleSlotDto(DayOfWeek.MONDAY, LocalTime.of(18, 0), LocalTime.of(9, 0)))
-        )
-        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-
-        assertThrows(BusinessRuleException::class.java) { service.replaceSchedule(user, dto) }
-    }
-
-    @Test
-    fun `replaceSchedule throws when end equals start`() {
-        val user = testUser(id = userId, role = Role.MASTER)
-        val profile = testMasterProfile(user)
-        val dto = UpsertScheduleDto(
-            slots = listOf(ScheduleSlotDto(DayOfWeek.MONDAY, LocalTime.of(10, 0), LocalTime.of(10, 0)))
-        )
-        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-
-        assertThrows(BusinessRuleException::class.java) { service.replaceSchedule(user, dto) }
     }
 
     // --- addPortfolioPhoto ---

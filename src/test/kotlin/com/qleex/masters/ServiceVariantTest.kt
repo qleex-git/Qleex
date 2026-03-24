@@ -121,12 +121,12 @@ class ServiceVariantTest {
 
         profileService = MasterProfileService(
             masterProfileRepository, masterServiceRepository, masterScheduleRepository,
-            masterPortfolioPhotoRepository, masterScheduleExceptionRepository,
+            masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
             userAuthIdentityRepository, nextSlotService, intakeFormRepository,
-            systemCancellationService, recurringBookingRepository, bookingOutcomeAggregator, fixedClock,
+            systemCancellationService, bookingOutcomeAggregator, fixedClock,
         )
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
