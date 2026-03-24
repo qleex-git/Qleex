@@ -2,7 +2,9 @@ package com.qleex.security
 
 import jakarta.annotation.PostConstruct
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.cors")
 data class CorsProperties(
     val allowedOrigins: List<String> = listOf("http://localhost:3000"),

@@ -65,6 +65,7 @@ ktlint_standard_trailing-comma-on-call-site = disabled
 ktlint_standard_trailing-comma-on-declaration-site = disabled
 ktlint_standard_no-empty-first-line-in-class-body = disabled
 ktlint_standard_function-naming = disabled
+ktlint_standard_function-expression-body = disabled
 # Allow jakarta.persistence.* and org.springframework.* wildcards in existing code.
 # ktlint has no baseline — so we expand wildcards now and enforce going forward.
 ij_kotlin_packages_to_use_import_on_demand = unset

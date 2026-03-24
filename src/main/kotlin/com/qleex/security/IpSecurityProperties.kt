@@ -1,7 +1,9 @@
 package com.qleex.security
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.security")
 data class IpSecurityProperties(
     /** CIDRs of trusted proxies. XFF is read only when remoteAddr is in this list. */

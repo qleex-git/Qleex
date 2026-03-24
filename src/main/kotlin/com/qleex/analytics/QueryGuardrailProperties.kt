@@ -1,12 +1,15 @@
 package com.qleex.analytics
 
 import jakarta.annotation.PostConstruct
+import jakarta.validation.constraints.Positive
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.analytics.query")
 data class QueryGuardrailProperties(
-    val maxRangeDays: Int = 90,
-    val defaultRangeDays: Int = 30,
+    @field:Positive val maxRangeDays: Int = 90,
+    @field:Positive val defaultRangeDays: Int = 30,
     val slowThresholdMs: Long = 3000,
 ) {
     @PostConstruct

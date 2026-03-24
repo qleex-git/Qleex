@@ -1,7 +1,9 @@
 package com.qleex.auth.oauth
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties("app.auth.oauth")
 data class OAuthProperties(
     val google: ProviderProperties = ProviderProperties(),

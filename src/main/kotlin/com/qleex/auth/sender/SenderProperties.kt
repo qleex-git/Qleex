@@ -1,7 +1,9 @@
 package com.qleex.auth.sender
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.validation.annotation.Validated
 
+@Validated
 @ConfigurationProperties(prefix = "app.auth.senders")
 data class SenderProperties(
     val telegramGateway: TelegramGatewayProps = TelegramGatewayProps(),
