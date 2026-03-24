@@ -1,6 +1,7 @@
 package com.qleex.payments
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.webhook.WebhookEventRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
@@ -18,20 +19,22 @@ import org.mockito.quality.Strictness
 class DataRetentionSchedulerTest {
 
     @Mock lateinit var webhookEventRepository: WebhookEventRepository
-    @Mock lateinit var schedulerLockService: SchedulerLockService
+    @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
     private lateinit var scheduler: DataRetentionScheduler
 
     @BeforeEach
     fun setUp() {
-        @Suppress("UNCHECKED_CAST")
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenAnswer { invocation ->
-            (invocation.arguments[2] as () -> Any?)()
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
         }
         scheduler = DataRetentionScheduler(
             webhookEventRepository = webhookEventRepository,
-            schedulerLock = schedulerLockService,
+            executor = executor,
             meterRegistry = meterRegistry,
             webhookRetentionDays = 30L,
             deadLetterRetentionDays = 90L,
@@ -82,7 +85,7 @@ class DataRetentionSchedulerTest {
 
     @Test
     fun `cleanup skips when lock not acquired`() {
-        whenever(schedulerLockService.withLock<Any?>(any(), any(), any())).thenReturn(null)
+        whenever(executor.execute<Unit>(any(), any())).thenReturn(JobResult.Skipped("lock_held"))
 
         scheduler.cleanup()
 

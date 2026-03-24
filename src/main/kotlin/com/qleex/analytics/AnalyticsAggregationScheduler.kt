@@ -5,11 +5,16 @@ import com.qleex.analytics.entity.HourlyBookingStat
 import com.qleex.analytics.repository.AnalyticsEventRepository
 import com.qleex.analytics.repository.DailyStatRepository
 import com.qleex.analytics.repository.HourlyBookingStatRepository
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import jakarta.persistence.EntityManager
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -21,14 +26,24 @@ class AnalyticsAggregationScheduler(
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val em: EntityManager,
     private val objectMapper: ObjectMapper,
+    private val executor: ScheduledJobExecutor,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(cron = "0 0 2 * * *")
     fun aggregateYesterday() {
-        val yesterday = LocalDate.now().minusDays(1)
-        log.info("Aggregating analytics for {}", yesterday)
-        aggregateDay(yesterday)
+        executor.execute(
+            JobConfig(
+                name = "analytics-aggregation",
+                lockLease = Duration.ofMinutes(30),
+                jobCategory = JobCategory.ANALYTICS,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
+            val yesterday = LocalDate.now().minusDays(1)
+            log.info("Aggregating analytics for {}", yesterday)
+            aggregateDay(yesterday)
+        }
     }
 
     fun aggregateDay(date: LocalDate) {

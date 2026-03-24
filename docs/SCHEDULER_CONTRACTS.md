@@ -39,14 +39,14 @@
 
 | Job | Lock Key | Current | Lease | Batch | Category | FailureMode | Idempotency | Confidence | Evidence |
 |-----|----------|---------|-------|-------|----------|-------------|-------------|------------|----------|
-| analytics-aggregation | — | none | 30min | — | ANALYTICS | FAIL_FAST | date-based cron idempotent | HIGH | Verify same aggregation output |
-| account-deletion | — | none | 30min | 50 | RETENTION | CONTINUE | status=DELETED terminal | HIGH | Per-job test |
-| chat-retention | chat-retention | withLock | 1h | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| analytics-aggregation | analytics-aggregation | executor | 30min | — | ANALYTICS | FAIL_FAST | date-based cron idempotent | HIGH | S3.4 |
+| account-deletion | account-deletion | executor | 30min | 50 | RETENTION | CONTINUE | status=DELETED terminal | HIGH | S3.4 (resolves TODO) |
+| chat-retention | chat-retention | executor | 1h | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.4 |
 | inbox-notification-expiry | inbox-notification-expiry | executor | 5min | 500 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.3 (extracted from InboxNotificationService) |
 | push-endpoint-expiry | push-endpoint-expiry | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.3 (extracted from PushEndpointService) |
 | gift-card-expiry | gift-card-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
 | package-expiry | package-expiry | executor | 10min | 200 | RETENTION | CONTINUE | expiresAt + status check | HIGH | S3.2 |
-| data-retention | data-retention | withLock | 1h | 1000 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | Same |
+| data-retention | data-retention | executor | 1h | 1000 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.4 |
 | device-trust-expiration | device-trust-expiration | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.2 |
 | binding-expiration | binding-expiration | executor | 5min | 200 | RETENTION | FAIL_FAST | DELETE idempotent | HIGH | S3.2 |
 

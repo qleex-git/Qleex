@@ -1,6 +1,9 @@
 package com.qleex.payments
 
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.webhook.WebhookEventRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -20,7 +23,7 @@ import java.time.temporal.ChronoUnit
 @Component
 class DataRetentionScheduler(
     private val webhookEventRepository: WebhookEventRepository,
-    private val schedulerLock: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
     @Value("\${app.payments.retention.webhook-events-days:30}") private val webhookRetentionDays: Long,
     @Value("\${app.payments.retention.dead-letter-days:90}") private val deadLetterRetentionDays: Long,
@@ -30,7 +33,15 @@ class DataRetentionScheduler(
     @Scheduled(cron = "\${app.payments.retention.cron:0 0 3 * * *}") // 03:00 daily by default
     @Transactional
     fun cleanup() {
-        schedulerLock.withLock("data-retention", Duration.ofHours(1)) {
+        executor.execute(
+            JobConfig(
+                name = "data-retention",
+                lockLease = Duration.ofHours(1),
+                jobCategory = JobCategory.RETENTION,
+                batchSize = 1000,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
             val now = Instant.now()
             val webhookCutoff = now.minus(webhookRetentionDays, ChronoUnit.DAYS)
             val deadLetterCutoff = now.minus(deadLetterRetentionDays, ChronoUnit.DAYS)

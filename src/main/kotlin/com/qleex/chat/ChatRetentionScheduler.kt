@@ -2,7 +2,10 @@ package com.qleex.chat
 
 import com.qleex.chat.repository.BookingChatThreadRepository
 import com.qleex.chat.repository.ChatMessageRepository
-import com.qleex.common.lock.SchedulerLockService
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -15,7 +18,7 @@ import java.time.temporal.ChronoUnit
 class ChatRetentionScheduler(
     private val messageRepository: ChatMessageRepository,
     private val threadRepository: BookingChatThreadRepository,
-    private val lockService: SchedulerLockService,
+    private val executor: ScheduledJobExecutor,
 ) {
     private val log = LoggerFactory.getLogger(ChatRetentionScheduler::class.java)
 
@@ -25,7 +28,15 @@ class ChatRetentionScheduler(
 
     @Scheduled(cron = "0 0 4 1 * *") // 1st of each month at 4:00
     fun cleanupOldMessages() {
-        lockService.withLock("chat-retention", Duration.ofHours(1)) {
+        executor.execute(
+            JobConfig(
+                name = "chat-retention",
+                lockLease = Duration.ofHours(1),
+                jobCategory = JobCategory.RETENTION,
+                batchSize = 500,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
             doCleanup()
         }
     }

@@ -4,6 +4,7 @@ import com.qleex.analytics.entity.DailyStat
 import com.qleex.analytics.repository.AnalyticsEventRepository
 import com.qleex.analytics.repository.DailyStatRepository
 import com.qleex.analytics.repository.HourlyBookingStatRepository
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
 import tools.jackson.databind.ObjectMapper
@@ -20,13 +21,14 @@ class AnalyticsAggregationSchedulerTest {
     private val analyticsEventRepository: AnalyticsEventRepository = mock()
     private val em: EntityManager = mock()
     private val objectMapper = ObjectMapper()
+    private val executor: ScheduledJobExecutor = mock()
 
     private lateinit var scheduler: AnalyticsAggregationScheduler
 
     @BeforeEach
     fun setUp() {
         scheduler = AnalyticsAggregationScheduler(
-            dailyStatRepository, hourlyBookingStatRepository, analyticsEventRepository, em, objectMapper,
+            dailyStatRepository, hourlyBookingStatRepository, analyticsEventRepository, em, objectMapper, executor,
         )
 
         // Default mock for all native queries: return 0 for single results, empty for lists
