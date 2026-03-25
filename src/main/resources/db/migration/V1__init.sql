@@ -1111,8 +1111,7 @@ CREATE TABLE public.webhook_events (
     error text,
     attempts integer DEFAULT 0 NOT NULL,
     next_retry_at timestamp with time zone,
-    CONSTRAINT chk_webhook_source CHECK ((source = ANY (ARRAY['YOOKASSA'::text, 'TBANK'::text]))),
-    CONSTRAINT webhook_events_source_check CHECK ((source = 'TBANK'::text))
+    CONSTRAINT chk_webhook_source CHECK ((source = ANY (ARRAY['TBANK'::text])))
 );
 
 ALTER TABLE ONLY public.alert_incidents
