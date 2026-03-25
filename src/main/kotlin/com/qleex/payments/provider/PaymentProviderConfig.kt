@@ -22,13 +22,16 @@ class PaymentProviderConfig {
     fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService, apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics): PaymentProviderPort =
         TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
 
+    // TODO: revert to @ConditionalOnProperty("app.payments.tbank.terminal-key") before prod
+    //  Workaround: empty terminal-key matches "property exists" → TBankSigner.init{} throws in test profile
     @Bean
-    @ConditionalOnProperty("app.payments.tbank.terminal-key")
+    @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
     fun tbankSigner(props: TBankProperties): TBankSigner =
         TBankSigner(props)
 
+    // TODO: revert to @ConditionalOnProperty("app.payments.tbank.terminal-key") before prod
     @Bean
-    @ConditionalOnProperty("app.payments.tbank.terminal-key")
+    @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
     fun tbankCustomerService(props: TBankProperties, signer: TBankSigner): TBankCustomerService {
         val restClient = RestClient.builder()
             .baseUrl(props.baseUrl)
