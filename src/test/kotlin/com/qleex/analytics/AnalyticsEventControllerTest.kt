@@ -64,6 +64,7 @@ class AnalyticsEventControllerTest {
             anyOrNull(),
             anyOrNull(),
             anyOrNull(),
+            anyOrNull(),
         )
     }
 
@@ -89,6 +90,7 @@ class AnalyticsEventControllerTest {
         verify(analyticsEventService).trackEvents(
             any(),
             any(),
+            anyOrNull(),
             anyOrNull(),
             anyOrNull(),
         )

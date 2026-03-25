@@ -5,6 +5,9 @@ import com.qleex.analytics.dto.TrackEventDto
 import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
 import com.qleex.analytics.telemetry.MetricNames
+import com.qleex.consent.ConsentProperties
+import com.qleex.consent.ConsentService
+import com.qleex.consent.enums.AnalyticsConsentMode
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Async
@@ -19,22 +22,55 @@ class AnalyticsEventService(
     private val objectMapper: ObjectMapper,
     private val eventValidator: EventValidator,
     private val meterRegistry: MeterRegistry,
+    private val consentService: ConsentService,
+    private val consentProperties: ConsentProperties,
+    private val reducer: AnalyticsEventReducer,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     // Fire-and-forget: analytics events are best-effort, not transactional.
-    // Failure is silent (no caller notification). Acceptable for analytics.
-    // Audit (AuditService) currently follows the same best-effort async pattern;
-    // if durable audit delivery becomes a requirement, switch to outbox transport.
+    // Validation runs before consent gate: malformed/unknown event telemetry
+    // still matters operationally even for dropped traffic.
     @Async
     fun trackEvents(
         events: List<TrackEventDto>,
         userId: UUID?,
+        deviceId: String?,
         ipAddress: String?,
         userAgent: String?,
     ) {
+        if (events.isEmpty()) return
+
         events.forEach { eventValidator.validate(it) }
         meterRegistry.counter(MetricNames.ANALYTICS_EVENT_INGESTED).increment(events.size.toDouble())
+
+        // Missing-header observability — independent of enforcement outcome
+        if (deviceId == null && userId == null) {
+            meterRegistry.counter(MetricNames.CONSENT_DEVICE_ID_MISSING).increment()
+        }
+
+        if (!consentProperties.enforceOnAnalytics) {
+            storeEvents(events, userId, ipAddress, userAgent)
+            return
+        }
+
+        val mode = consentService.getEffectiveAnalyticsMode(userId, deviceId)
+        when (mode) {
+            AnalyticsConsentMode.OFF -> {
+                meterRegistry.counter(MetricNames.CONSENT_EVENTS_DROPPED).increment(events.size.toDouble())
+            }
+            AnalyticsConsentMode.REDUCED -> {
+                meterRegistry.counter(MetricNames.CONSENT_EVENTS_REDUCED).increment(events.size.toDouble())
+                storeEvents(events.map(reducer::reduce), userId = null, ipAddress = null, userAgent = null)
+            }
+            AnalyticsConsentMode.FULL -> {
+                meterRegistry.counter(MetricNames.CONSENT_EVENTS_FULL).increment(events.size.toDouble())
+                storeEvents(events, userId, ipAddress, userAgent)
+            }
+        }
+    }
+
+    private fun storeEvents(events: List<TrackEventDto>, userId: UUID?, ipAddress: String?, userAgent: String?) {
         val entities = events.map { dto ->
             AnalyticsEvent(
                 eventName = dto.eventName,

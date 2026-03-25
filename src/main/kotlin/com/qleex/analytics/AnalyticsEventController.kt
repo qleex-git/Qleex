@@ -23,7 +23,8 @@ class AnalyticsEventController(
     ): ResponseEntity<ApiResponse<Nothing?>> {
         val ip = request.remoteAddr
         val ua = request.getHeader("User-Agent")
-        analyticsEventService.trackEvents(dto.events, userId = null, ipAddress = ip, userAgent = ua)
+        val deviceId = request.getHeader("X-Device-Id")
+        analyticsEventService.trackEvents(dto.events, userId = null, deviceId = deviceId, ipAddress = ip, userAgent = ua)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
 
@@ -35,7 +36,8 @@ class AnalyticsEventController(
     ): ResponseEntity<ApiResponse<Nothing?>> {
         val ip = request.remoteAddr
         val ua = request.getHeader("User-Agent")
-        analyticsEventService.trackEvents(dto.events, userId = user.id, ipAddress = ip, userAgent = ua)
+        val deviceId = request.getHeader("X-Device-Id")
+        analyticsEventService.trackEvents(dto.events, userId = user.id, deviceId = deviceId, ipAddress = ip, userAgent = ua)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
 }

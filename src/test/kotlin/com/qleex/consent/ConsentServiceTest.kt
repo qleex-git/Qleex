@@ -22,6 +22,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.cache.CacheManager
 import java.util.UUID
 
 class ConsentServiceTest {
@@ -29,6 +30,7 @@ class ConsentServiceTest {
     private val consentRepo: ConsentPreferencesRepository = mock()
     private val auditRepo: ConsentAuditLogRepository = mock()
     private val meterRegistry: MeterRegistry = SimpleMeterRegistry()
+    private val cacheManager: CacheManager = mock()
     private val consentProperties = ConsentProperties(enabled = true, policyVersion = 1, enforceOnAnalytics = false)
 
     private lateinit var service: ConsentService
@@ -38,7 +40,7 @@ class ConsentServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = ConsentService(consentRepo, auditRepo, consentProperties, meterRegistry)
+        service = ConsentService(consentRepo, auditRepo, consentProperties, meterRegistry, cacheManager)
         whenever(consentRepo.save(any<ConsentPreferences>())).thenAnswer { it.arguments[0] }
         whenever(auditRepo.save(any<ConsentAuditEntry>())).thenAnswer { it.arguments[0] }
     }

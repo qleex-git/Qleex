@@ -13,6 +13,8 @@ import com.qleex.consent.repository.ConsentAuditLogRepository
 import com.qleex.consent.repository.ConsentPreferencesRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.cache.CacheManager
+import org.springframework.cache.annotation.Cacheable
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,6 +27,7 @@ class ConsentService(
     private val auditRepo: ConsentAuditLogRepository,
     private val consentProperties: ConsentProperties,
     private val meterRegistry: MeterRegistry,
+    private val cacheManager: CacheManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -50,6 +53,7 @@ class ConsentService(
         entity.consentVersion = consentProperties.policyVersion
         entity.updatedAt = Instant.now()
         consentRepo.save(entity)
+        evictConsentCache(userId, deviceId)
 
         return ConsentPreferencesDto.from(entity, consentProperties.policyVersion)
     }
@@ -82,9 +86,18 @@ class ConsentService(
         }
     }
 
+    @Cacheable(value = ["consent-mode"], key = "#userId != null ? 'u:' + #userId : 'd:' + (#deviceId ?: 'none')")
     fun getEffectiveAnalyticsMode(userId: UUID?, deviceId: String?): AnalyticsConsentMode {
-        val entity = findConsent(deviceId, userId) ?: return AnalyticsConsentMode.OFF
-        return if (entity.analytics == ConsentDecision.GRANTED) entity.analyticsMode else AnalyticsConsentMode.OFF
+        // Explicit precedence: userId → canonical user only, no device fallback
+        if (userId != null) {
+            val entity = consentRepo.findCanonicalByUserId(userId) ?: return AnalyticsConsentMode.OFF
+            return if (entity.analytics == ConsentDecision.GRANTED) entity.analyticsMode else AnalyticsConsentMode.OFF
+        }
+        if (deviceId != null) {
+            val entity = consentRepo.findAnonymousByDeviceId(deviceId) ?: return AnalyticsConsentMode.OFF
+            return if (entity.analytics == ConsentDecision.GRANTED) entity.analyticsMode else AnalyticsConsentMode.OFF
+        }
+        return AnalyticsConsentMode.OFF
     }
 
     // --- Private ---
@@ -208,6 +221,13 @@ class ConsentService(
             }
             // Case C: Neither — no action
         }
+        evictConsentCache(userId, deviceId)
+    }
+
+    private fun evictConsentCache(userId: UUID?, deviceId: String) {
+        val cache = cacheManager.getCache("consent-mode") ?: return
+        if (userId != null) cache.evict("u:$userId")
+        cache.evict("d:$deviceId")
     }
 
     private fun writeMergeAudit(

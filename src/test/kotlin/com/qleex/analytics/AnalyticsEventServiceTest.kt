@@ -3,6 +3,8 @@ package com.qleex.analytics
 import com.qleex.analytics.dto.TrackEventDto
 import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
+import com.qleex.consent.ConsentProperties
+import com.qleex.consent.ConsentService
 import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -18,15 +20,22 @@ class AnalyticsEventServiceTest {
 
     @Mock lateinit var analyticsEventRepository: AnalyticsEventRepository
     @Mock lateinit var eventValidator: com.qleex.analytics.catalog.EventValidator
+    @Mock lateinit var consentService: ConsentService
 
     private val objectMapper = ObjectMapper()
     private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+    private val reducer = AnalyticsEventReducer()
+    // enforceOnAnalytics=false: existing tests bypass consent gate
+    private val consentProperties = ConsentProperties(enabled = true, policyVersion = 1, enforceOnAnalytics = false)
 
     private lateinit var service: AnalyticsEventService
 
     @BeforeEach
     fun setUp() {
-        service = AnalyticsEventService(analyticsEventRepository, objectMapper, eventValidator, meterRegistry)
+        service = AnalyticsEventService(
+            analyticsEventRepository, objectMapper, eventValidator, meterRegistry,
+            consentService, consentProperties, reducer,
+        )
     }
 
     @Test
@@ -36,7 +45,7 @@ class AnalyticsEventServiceTest {
             TrackEventDto(eventName = "booking_start", sessionId = "sess1"),
         )
 
-        service.trackEvents(events, userId = UUID.randomUUID(), ipAddress = "1.2.3.4", userAgent = "Chrome")
+        service.trackEvents(events, userId = UUID.randomUUID(), deviceId = "d1", ipAddress = "1.2.3.4", userAgent = "Chrome")
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> { size == 2 })
     }
@@ -56,7 +65,7 @@ class AnalyticsEventServiceTest {
             ),
         )
 
-        service.trackEvents(events, userId, "1.2.3.4", "Chrome")
+        service.trackEvents(events, userId, "d1", "1.2.3.4", "Chrome")
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
@@ -77,7 +86,7 @@ class AnalyticsEventServiceTest {
     fun `trackEvents handles null userId and metadata`() {
         val events = listOf(TrackEventDto(eventName = "page_view"))
 
-        service.trackEvents(events, userId = null, ipAddress = null, userAgent = null)
+        service.trackEvents(events, userId = null, deviceId = null, ipAddress = null, userAgent = null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
@@ -87,10 +96,10 @@ class AnalyticsEventServiceTest {
 
     @Test
     fun `trackEvents uses custom timestamp when provided`() {
-        val ts = 1700000000000L // some epoch millis
+        val ts = 1700000000000L
         val events = listOf(TrackEventDto(eventName = "click", timestamp = ts))
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
@@ -103,7 +112,7 @@ class AnalyticsEventServiceTest {
         val events = listOf(TrackEventDto(eventName = "click"))
         val before = System.currentTimeMillis()
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
@@ -113,9 +122,9 @@ class AnalyticsEventServiceTest {
 
     @Test
     fun `trackEvents handles empty event list`() {
-        service.trackEvents(emptyList(), null, null, null)
+        service.trackEvents(emptyList(), null, null, null, null)
 
-        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> { isEmpty() })
+        verify(analyticsEventRepository, never()).saveAll(any<List<AnalyticsEvent>>())
     }
 
     @Test
@@ -127,7 +136,7 @@ class AnalyticsEventServiceTest {
             ),
         )
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val props = first().properties!!
@@ -144,7 +153,7 @@ class AnalyticsEventServiceTest {
             ),
         )
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val props = first().properties!!
@@ -161,7 +170,7 @@ class AnalyticsEventServiceTest {
             ),
         )
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val props = first().properties!!
@@ -178,7 +187,7 @@ class AnalyticsEventServiceTest {
             ),
         )
 
-        service.trackEvents(events, null, null, null)
+        service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             first().properties == null
