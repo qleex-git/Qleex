@@ -2,6 +2,7 @@ package com.qleex.bookings
 
 import com.qleex.bookings.dto.BookingClientDto
 import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.BookingReviewDto
 import com.qleex.bookings.dto.BookingServiceItemDto
 import com.qleex.bookings.dto.CancellationInfoDto
 import com.qleex.bookings.dto.RescheduleInfoDto
@@ -65,6 +66,7 @@ class BookingReadEnrichmentService(
         unreadChatCount: Int = 0,
         hasIntakeForm: Boolean = false,
         intakeResponseSubmitted: Boolean = false,
+        review: BookingReviewDto? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -185,6 +187,7 @@ class BookingReadEnrichmentService(
             bookingNumber = BookingNumberFormatter.format(booking.bookingNumber),
             hasIntakeForm = hasIntakeForm,
             intakeResponseSubmitted = intakeResponseSubmitted,
+            review = review,
         )
     }
 

@@ -561,7 +561,7 @@ class BookingServiceTest {
         whenever(payment.confirmationUrl).thenReturn("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -859,7 +859,7 @@ class BookingServiceTest {
     fun `buildDto computes canCancel based on clock and status`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -872,7 +872,7 @@ class BookingServiceTest {
         val service = testMasterService(master)
         val booking = testBooking(BookingStatus.COMPLETED, master, service)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -885,7 +885,7 @@ class BookingServiceTest {
         val service = testMasterService(master)
         val booking = testBooking(BookingStatus.COMPLETED, master, service)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -904,7 +904,7 @@ class BookingServiceTest {
             status = BookingStatus.CONFIRMED,
         ).also { setId(it, bookingId) }
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -924,7 +924,7 @@ class BookingServiceTest {
             status = BookingStatus.CONFIRMED,
         ).also { setId(it, bookingId) }
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -938,7 +938,7 @@ class BookingServiceTest {
     fun `buildDto includes experienced badge when 10+ reviews`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.0)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(15L)
 
@@ -952,7 +952,7 @@ class BookingServiceTest {
     fun `buildDto includes top_rated badge when avg rating 4_5 or more`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.8)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(5L)
 
@@ -1545,7 +1545,7 @@ class BookingServiceTest {
             rescheduleCount = 2,
         ).also { setId(it, bookingId) }
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -1569,7 +1569,7 @@ class BookingServiceTest {
             rescheduleCount = 1,
         ).also { setId(it, bookingId) }
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -1591,7 +1591,7 @@ class BookingServiceTest {
             rescheduleCount = 2,
         ).also { setId(it, bookingId) }
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 

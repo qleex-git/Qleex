@@ -441,7 +441,7 @@ class BookingServicePromoTest {
         val promo = testPromoCode()
         val booking = testBooking(status = BookingStatus.CONFIRMED, promoCode = promo, discountAmountKopecks = 20_000)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        lenient().whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        lenient().whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
         lenient().whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(any(), any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countByClientIdAndStatus(any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
@@ -459,7 +459,7 @@ class BookingServicePromoTest {
     fun `getBooking without promo has null promo`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        lenient().whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        lenient().whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 

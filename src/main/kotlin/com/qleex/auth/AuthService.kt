@@ -1,7 +1,6 @@
 package com.qleex.auth
 
 import com.qleex.audit.AuditService
-import com.qleex.consent.ConsentService
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
@@ -14,6 +13,7 @@ import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.consent.ConsentService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User

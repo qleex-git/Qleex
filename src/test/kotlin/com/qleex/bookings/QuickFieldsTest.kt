@@ -533,7 +533,7 @@ class QuickFieldsTest {
                 bookingNumber = 42,
             )
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-            whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+            whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
             val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -551,7 +551,7 @@ class QuickFieldsTest {
                 bookingNumber = 0,
             )
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-            whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+            whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
             val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -569,7 +569,7 @@ class QuickFieldsTest {
                 bookingNumber = 1,
             )
             whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-            whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+            whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
             val result = bookingQueryService.getBooking(clientUser, bookingId)
 

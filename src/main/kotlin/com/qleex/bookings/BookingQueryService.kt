@@ -2,6 +2,7 @@ package com.qleex.bookings
 
 import com.qleex.admin.dto.AdminBookingDetailDto
 import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.BookingReviewDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.BookingServiceItemRepository
@@ -61,6 +62,11 @@ class BookingQueryService(
 
         val bookingIds = bookings.map { it.id!! }
         val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
+        val reviewsByBookingId = if (reviewedIds.isNotEmpty()) {
+            reviewRepository.findAllByBookingIdIn(reviewedIds).associateBy { it.booking.id!! }
+        } else {
+            emptyMap()
+        }
         val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
         val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
         val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
@@ -75,6 +81,16 @@ class BookingQueryService(
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
+            val review = reviewsByBookingId[booking.id]?.let {
+                BookingReviewDto(
+                    id = it.id!!,
+                    rating = it.rating,
+                    text = it.text,
+                    masterReply = it.masterReply,
+                    masterReplyAt = it.masterReplyAt,
+                    createdAt = it.createdAt,
+                )
+            }
             bookingReadEnrichmentService.assembleDto(
                 booking,
                 paymentStatus = payment?.status,
@@ -86,6 +102,7 @@ class BookingQueryService(
                 unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
                 hasIntakeForm = booking.service.id in serviceIdsWithForm,
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
+                review = review,
             )
         }
     }
@@ -107,6 +124,11 @@ class BookingQueryService(
 
         val bookingIds = bookings.map { it.id!! }
         val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
+        val reviewsByBookingId = if (reviewedIds.isNotEmpty()) {
+            reviewRepository.findAllByBookingIdIn(reviewedIds).associateBy { it.booking.id!! }
+        } else {
+            emptyMap()
+        }
         val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
         val tippedIds = paymentService.findBookingIdsWithCapturedTip(bookingIds)
         val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
@@ -121,6 +143,16 @@ class BookingQueryService(
 
         val items = bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
+            val review = reviewsByBookingId[booking.id]?.let {
+                BookingReviewDto(
+                    id = it.id!!,
+                    rating = it.rating,
+                    text = it.text,
+                    masterReply = it.masterReply,
+                    masterReplyAt = it.masterReplyAt,
+                    createdAt = it.createdAt,
+                )
+            }
             bookingReadEnrichmentService.assembleDto(
                 booking,
                 paymentStatus = payment?.status,
@@ -132,6 +164,7 @@ class BookingQueryService(
                 unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
                 hasIntakeForm = booking.service.id in serviceIdsWithForm,
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
+                review = review,
             )
         }
 
@@ -154,7 +187,18 @@ class BookingQueryService(
         if (!isClient && !isMaster) throw NotFoundException("Booking not found")
 
         val payment = paymentService.findByBookingId(booking.id!!)
-        val hasReview = reviewRepository.existsByBookingId(booking.id!!)
+        val reviewEntity = reviewRepository.findByBookingId(booking.id!!)
+        val hasReview = reviewEntity != null
+        val reviewDto = reviewEntity?.let {
+            BookingReviewDto(
+                id = it.id!!,
+                rating = it.rating,
+                text = it.text,
+                masterReply = it.masterReply,
+                masterReplyAt = it.masterReplyAt,
+                createdAt = it.createdAt,
+            )
+        }
         val hasTip = paymentService.findTipByBookingId(booking.id!!)
             ?.let { it.status == PaymentStatus.CAPTURED } ?: false
 
@@ -201,6 +245,7 @@ class BookingQueryService(
             serviceItems = serviceItems,
             hasIntakeForm = hasIntakeForm,
             intakeResponseSubmitted = intakeResponseSubmitted,
+            review = reviewDto,
         )
     }
 

@@ -78,6 +78,7 @@ data class BookingDto(
     val bookingNumber: String = "",
     val hasIntakeForm: Boolean = false,
     val intakeResponseSubmitted: Boolean = false,
+    val review: BookingReviewDto? = null,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -113,6 +114,7 @@ data class BookingDto(
             bookingNumber: String = "",
             hasIntakeForm: Boolean = false,
             intakeResponseSubmitted: Boolean = false,
+            review: BookingReviewDto? = null,
         ) = BookingDto(
             id = b.id!!,
             clientId = b.client.id!!,
@@ -172,9 +174,19 @@ data class BookingDto(
             bookingNumber = bookingNumber,
             hasIntakeForm = hasIntakeForm,
             intakeResponseSubmitted = intakeResponseSubmitted,
+            review = review,
         )
     }
 }
+
+data class BookingReviewDto(
+    val id: UUID,
+    val rating: Int,
+    val text: String?,
+    val masterReply: String?,
+    val masterReplyAt: Instant?,
+    val createdAt: Instant,
+)
 
 data class BookingMasterDto(
     val id: UUID,

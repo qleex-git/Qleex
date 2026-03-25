@@ -35,6 +35,9 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     @Query("SELECT r.booking.id FROM Review r WHERE r.booking.id IN :bookingIds")
     fun findBookingIdsWithReview(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
 
+    @Query("SELECT r FROM Review r WHERE r.booking.id IN :bookingIds")
+    fun findAllByBookingIdIn(@Param("bookingIds") bookingIds: Collection<UUID>): List<Review>
+
     @Query("""
         SELECT r FROM Review r
         WHERE r.master.id = :masterId
