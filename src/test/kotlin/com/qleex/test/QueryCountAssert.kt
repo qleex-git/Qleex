@@ -10,7 +10,7 @@ class QueryCountAssert(
     private val em: EntityManager,
 ) {
     fun <T> assertQueryBudget(description: String, maxStatements: Int, block: () -> T): T {
-        em.flush()
+        try { em.flush() } catch (_: Exception) { /* no active transaction */ }
         em.clear()
 
         val stats = emf.unwrap(SessionFactory::class.java).statistics

@@ -38,7 +38,8 @@ class BookingReadContractTest : AbstractIntegrationTest() {
 
     private lateinit var setup: MasterSetup
 
-    private val monday: LocalDate = LocalDate.of(2099, 1, 1)
+    private val monday: LocalDate = LocalDate.now()
+        .plusWeeks(2)
         .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
 
     private val moscowZone: ZoneId = ZoneId.of("Europe/Moscow")

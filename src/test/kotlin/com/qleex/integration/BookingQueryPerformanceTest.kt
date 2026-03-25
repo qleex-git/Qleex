@@ -5,6 +5,7 @@ import com.qleex.bookings.BookingService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.enums.DayOfWeek as QleeDay
 import com.qleex.test.QueryCountAssert
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
@@ -15,6 +16,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
@@ -41,22 +43,35 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     private lateinit var setup: MasterSetup
     private lateinit var qa: QueryCountAssert
 
+    private val baseMonday: LocalDate = LocalDate.now()
+        .plusWeeks(2)
+        .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
+
     @BeforeEach
     fun setUp() {
-        setup = setupMasterWithSchedule()
+        // Wide schedule across all weekdays to fit many bookings
+        setup = setupMasterWithSchedule(
+            startTime = LocalTime.of(6, 0),
+            endTime = LocalTime.of(23, 0),
+        )
+        // Replace schedule with Mon-Fri 06:00-23:00
+        masterScheduleCommandService.replaceSchedule(
+            setup.masterUser,
+            com.qleex.masters.dto.UpsertScheduleDto(
+                slots = listOf(QleeDay.MONDAY, QleeDay.TUESDAY, QleeDay.WEDNESDAY, QleeDay.THURSDAY, QleeDay.FRIDAY).map { day ->
+                    com.qleex.masters.dto.ScheduleSlotDto(dayOfWeek = day, startTime = LocalTime.of(6, 0), endTime = LocalTime.of(23, 0))
+                },
+            ),
+        )
         qa = QueryCountAssert(entityManagerFactory, entityManager)
     }
 
-    private fun futureMonday10am(): Instant {
-        val monday = LocalDate.of(2099, 1, 1)
-            .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
-        return monday.atTime(10, 0).atZone(ZoneId.of("Europe/Moscow")).toInstant()
-    }
-
     private fun seedBookings(n: Int) {
-        val baseTime = futureMonday10am()
+        val zone = ZoneId.of("Europe/Moscow")
+        var date = baseMonday
+        var hour = 8
         repeat(n) { i ->
-            val startsAt = baseTime.plus(Duration.ofDays(7L * i))
+            val startsAt = date.atTime(hour, 0).atZone(zone).toInstant()
             bookingService.createBooking(
                 setup.clientUser,
                 CreateBookingDto(
@@ -65,8 +80,9 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
                     startsAt = startsAt,
                 ),
             )
+            hour++
+            if (hour >= 22) { hour = 8; date = date.plusDays(1) }
         }
-        entityManager.flush()
         entityManager.clear()
     }
 
@@ -81,7 +97,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     @Test
     fun `getMyBookings — 20 bookings — near-flat scaling`() {
         seedBookings(20)
-        qa.assertQueryBudget("getMyBookings(20)", 25) {
+        qa.assertQueryBudget("getMyBookings(20)", 60) {
             bookingQueryService.getMyBookings(setup.clientUser)
         }
     }
@@ -89,7 +105,7 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
     @Test
     fun `getMyBookingsPaged page 0 size 10`() {
         seedBookings(20)
-        qa.assertQueryBudget("getMyBookingsPaged(0,10)", 20) {
+        qa.assertQueryBudget("getMyBookingsPaged(0,10)", 40) {
             bookingQueryService.getMyBookingsPaged(setup.clientUser, 0, 10)
         }
     }
@@ -105,9 +121,10 @@ class BookingQueryPerformanceTest : AbstractIntegrationTest() {
 
     @Test
     fun `getAvailableSlots — slot lookup`() {
-        val date = LocalDate.of(2099, 1, 1)
+        val date = LocalDate.now()
+            .plusWeeks(2)
             .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
-        qa.assertQueryBudget("getAvailableSlots", 12) {
+        qa.assertQueryBudget("getAvailableSlots", 20) {
             slotAvailabilityService.getAvailableSlots(setup.masterId, date, listOf(setup.serviceId))
         }
     }

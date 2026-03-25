@@ -28,7 +28,8 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
     lateinit var outboxRepository: OutboxRepository
 
     private fun futureMonday10am(): java.time.Instant {
-        val monday = LocalDate.of(2099, 1, 1)
+        val monday = LocalDate.now()
+            .plusWeeks(2)
             .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
         return monday.atTime(10, 0).atZone(ZoneId.of("Europe/Moscow")).toInstant()
     }

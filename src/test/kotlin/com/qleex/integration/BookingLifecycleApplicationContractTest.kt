@@ -47,7 +47,8 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
 
     private lateinit var setup: MasterSetup
 
-    private val monday: LocalDate = LocalDate.of(2099, 1, 1)
+    private val monday: LocalDate = LocalDate.now()
+        .plusWeeks(2)
         .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
 
     @BeforeEach
@@ -286,10 +287,9 @@ class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
         val outboxBefore = countOutbox()
         val auditBefore = countAudit()
 
-        // Second confirm should be rejected since status is already CONFIRMED
-        assertThrows<BusinessRuleException> {
-            bookingLifecycleCommandService.confirmBooking(setup.masterUser, booking.id!!)
-        }
+        // Second confirm is idempotent (AlreadyInState) — returns DTO without side effects
+        val result = bookingLifecycleCommandService.confirmBooking(setup.masterUser, booking.id!!)
+        assertEquals(booking.id, result.id, "Should return same booking")
 
         val persisted = bookingRepository.findById(booking.id!!).get()
         assertEquals(BookingStatus.CONFIRMED, persisted.status, "Status should remain CONFIRMED")

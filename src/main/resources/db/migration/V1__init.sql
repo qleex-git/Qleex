@@ -1062,8 +1062,7 @@ CREATE TABLE public.users (
     last_earnings_export_at timestamp with time zone,
     CONSTRAINT chk_user_role CHECK ((role = ANY (ARRAY['CLIENT'::text, 'MASTER'::text, 'ADMIN'::text, 'SUPPORT'::text, 'SUPER_ADMIN'::text, 'FINANCE'::text]))),
     CONSTRAINT chk_user_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'SUSPENDED'::text, 'BANNED'::text, 'PENDING_DELETION'::text, 'DELETED'::text]))),
-    CONSTRAINT users_account_context_check CHECK ((account_context = ANY (ARRAY['CLIENT'::text, 'MASTER'::text]))),
-    CONSTRAINT users_status_check CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'SUSPENDED'::text, 'BANNED'::text])))
+    CONSTRAINT users_account_context_check CHECK ((account_context = ANY (ARRAY['CLIENT'::text, 'MASTER'::text])))
 );
 
 CREATE TABLE public.visit_photos (

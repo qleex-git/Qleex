@@ -21,7 +21,8 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
     @Autowired
     lateinit var slotAvailabilityService: SlotAvailabilityService
 
-    private val monday: LocalDate = LocalDate.of(2099, 1, 1)
+    private val monday: LocalDate = LocalDate.now()
+        .plusWeeks(2)
         .with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
 
     @Test
@@ -60,9 +61,9 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `slots generated in America New York timezone`() {
+    fun `slots generated in master timezone`() {
+        // City "Moscow" resolves to timezone "Europe/Moscow" via CityRegistry
         val setup = setupMasterWithSchedule(
-            timezone = "America/New_York",
             startTime = LocalTime.of(9, 0),
             endTime = LocalTime.of(11, 0),
             serviceDurationMinutes = 60,
@@ -70,14 +71,15 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
 
         val slots = slotAvailabilityService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId))
 
-        assertEquals(2, slots.size, "Expected 2 available slots, got ${slots.size}")
+        // With 15-min slot stepping: 9:00, 9:15, 9:30, 9:45, 10:00 = 5 slots
+        assertEquals(5, slots.size, "Expected 5 available slots (15-min stepping), got ${slots.size}")
 
-        val nyZone = ZoneId.of("America/New_York")
-        val expectedFirst = monday.atTime(9, 0).atZone(nyZone).toInstant()
-        val expectedSecond = monday.atTime(10, 0).atZone(nyZone).toInstant()
+        val moscowZone = ZoneId.of("Europe/Moscow")
+        val expectedFirst = monday.atTime(9, 0).atZone(moscowZone).toInstant()
+        val expectedLast = monday.atTime(10, 0).atZone(moscowZone).toInstant()
 
-        assertEquals(expectedFirst, slots[0].startsAt, "First slot should be at 09:00 New York time")
-        assertEquals(expectedSecond, slots[1].startsAt, "Second slot should be at 10:00 New York time")
+        assertEquals(expectedFirst, slots[0].startsAt, "First slot should be at 09:00 Moscow time")
+        assertEquals(expectedLast, slots[4].startsAt, "Last slot should be at 10:00 Moscow time")
     }
 
     @Test

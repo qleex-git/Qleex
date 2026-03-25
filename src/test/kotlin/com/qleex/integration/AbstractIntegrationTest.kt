@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.auth.AccountContext
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.SmsSender
 import com.qleex.bookings.BookingService
@@ -125,7 +126,7 @@ abstract class AbstractIntegrationTest {
         endTime: LocalTime = LocalTime.of(18, 0),
         serviceDurationMinutes: Int = 60,
     ): MasterSetup {
-        val masterUser = userRepository.save(User(role = Role.MASTER))
+        val masterUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         val clientUser = userRepository.save(User(role = Role.CLIENT))
 
         masterProfileService.createProfile(

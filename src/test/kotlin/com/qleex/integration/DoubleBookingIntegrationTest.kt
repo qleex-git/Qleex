@@ -33,7 +33,8 @@ class DoubleBookingIntegrationTest : AbstractIntegrationTest() {
     lateinit var bookingRepository: BookingRepository
 
     private lateinit var setup: MasterSetup
-    private val monday: LocalDate = LocalDate.of(2099, 1, 1)
+    private val monday: LocalDate = LocalDate.now()
+        .plusWeeks(2)
         .with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
 
     @BeforeEach

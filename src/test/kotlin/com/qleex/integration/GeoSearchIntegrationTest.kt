@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.auth.AccountContext
 import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
@@ -23,7 +24,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
 
     @Test
     fun `insert master with lat lng triggers location fill`() {
-        val user = userRepository.save(User(role = Role.MASTER))
+        val user = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user, UpsertMasterProfileDto(
             displayName = "Geo Master", city = "Moscow",
             latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
@@ -44,7 +45,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
 
     @Test
     fun `insert master without lat lng leaves location null`() {
-        val user = userRepository.save(User(role = Role.MASTER))
+        val user = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user, UpsertMasterProfileDto(
             displayName = "No Geo", city = "Moscow",
         ))
@@ -62,14 +63,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `geo search within radius returns nearby master excludes far`() {
         // Near master (~0m from origin)
-        val nearUser = userRepository.save(User(role = Role.MASTER))
+        val nearUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(nearUser, UpsertMasterProfileDto(
             displayName = "Near Master", city = "Moscow",
             latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
         ))
 
         // Far master (~50km from origin)
-        val farUser = userRepository.save(User(role = Role.MASTER))
+        val farUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(farUser, UpsertMasterProfileDto(
             displayName = "Far Master", city = "Moscow",
             latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
@@ -89,7 +90,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `distance calculation is approximately correct`() {
         // Master ~3km from origin
-        val user = userRepository.save(User(role = Role.MASTER))
+        val user = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user, UpsertMasterProfileDto(
             displayName = "3km Master", city = "Moscow",
             latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL,
@@ -112,14 +113,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `DISTANCE sort returns nearest first and null-location last`() {
         // Master at 3km
-        val user3km = userRepository.save(User(role = Role.MASTER))
+        val user3km = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user3km, UpsertMasterProfileDto(
             displayName = "3km Master", city = "Moscow",
             latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL,
         ))
 
         // Master at 1km
-        val user1km = userRepository.save(User(role = Role.MASTER))
+        val user1km = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user1km, UpsertMasterProfileDto(
             displayName = "1km Master", city = "Moscow",
             latitude = 55.7468, longitude = 37.6173, geoSource = GeoSource.MANUAL,
@@ -142,21 +143,21 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `combined city and geo and rating filters work together`() {
         // Master in Moscow with geo
-        val moscowUser = userRepository.save(User(role = Role.MASTER))
+        val moscowUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(moscowUser, UpsertMasterProfileDto(
             displayName = "Moscow Geo", city = "Moscow",
             latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
         ))
 
         // Master in SPB with geo (far from Moscow origin)
-        val spbUser = userRepository.save(User(role = Role.MASTER))
+        val spbUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(spbUser, UpsertMasterProfileDto(
             displayName = "SPB Master", city = "SPB",
             latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL,
         ))
 
         val filters = MasterCatalogFilters.from(
-            city = "Moscow", salonId = null, q = null, sort = MasterSort.DISTANCE, category = null,
+            city = "Москва", salonId = null, q = null, sort = MasterSort.DISTANCE, category = null,
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
             latitude = 55.7558, longitude = 37.6173, radiusKm = 10,
         )
@@ -169,14 +170,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
     @Test
     fun `search without geo returns all masters including those without coordinates`() {
         // Master with geo
-        val geoUser = userRepository.save(User(role = Role.MASTER))
+        val geoUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(geoUser, UpsertMasterProfileDto(
             displayName = "Geo Master", city = "Moscow",
             latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
         ))
 
         // Master without geo
-        val noGeoUser = userRepository.save(User(role = Role.MASTER))
+        val noGeoUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(noGeoUser, UpsertMasterProfileDto(
             displayName = "No Geo Master", city = "Moscow",
         ))
