@@ -80,6 +80,7 @@ class TestDataController(
             subscriptions, salons, reviews,
             refresh_tokens, user_auth_identities, otp_codes,
             telegram_login_sessions, telegram_link_tokens,
+            consent_audit_log, consent_preferences,
             audit_events, analytics_events, daily_stats, hourly_booking_stats,
             users CASCADE
             """.trimIndent()
