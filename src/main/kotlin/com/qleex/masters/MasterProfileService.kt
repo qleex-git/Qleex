@@ -52,6 +52,7 @@ import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserAuthIdentityRepository
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -79,7 +80,7 @@ class MasterProfileService(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val nextSlotService: NextSlotService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
-    private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
+    @Lazy private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val clock: Clock,
 ) {

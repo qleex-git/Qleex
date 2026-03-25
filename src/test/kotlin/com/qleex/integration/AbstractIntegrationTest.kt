@@ -27,6 +27,7 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
 import java.time.LocalTime
 import java.util.UUID
 import javax.sql.DataSource
@@ -38,7 +39,9 @@ abstract class AbstractIntegrationTest {
 
     companion object {
         @JvmStatic
-        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgis/postgis:18-3.5")
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer(
+            DockerImageName.parse("postgis/postgis:18-3.5").asCompatibleSubstituteFor("postgres"),
+        )
             .withDatabaseName("qleex_test")
             .withUsername("qleex")
             .withPassword("qleex")

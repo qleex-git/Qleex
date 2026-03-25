@@ -64,15 +64,6 @@ class TrustedDevice(
     @Column(name = "revoked_reason")
     var revokedReason: DeviceRevokedReason? = null,
 
-    @Column(name = "attestation_provider")
-    var attestationProvider: String? = null,
-
-    @Column(name = "attestation_status")
-    var attestationStatus: String? = null,
-
-    @Column(name = "attested_at")
-    var attestedAt: Instant? = null,
-
     @Column(name = "risk_score", nullable = false)
     var riskScore: Int = 0,
 
