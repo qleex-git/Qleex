@@ -94,7 +94,7 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings returns list`() {
-        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
@@ -305,7 +305,7 @@ class BookingControllerTest {
                 actionHint = "Рекомендуем предоплату",
             )
         )
-        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(dto))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(dto))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.MASTER)))
             .andExpect(status().isOk)
@@ -315,15 +315,15 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings without paginated param returns legacy list`() {
-        whenever(bookingQueryService.getMyBookings(any())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
             .andExpect(jsonPath("$.data[0].id").value(bookingId.toString()))
 
-        verify(bookingQueryService).getMyBookings(any())
-        verify(bookingQueryService, never()).getMyBookingsPaged(any(), any(), any())
+        verify(bookingQueryService).getMyBookings(any(), anyOrNull())
+        verify(bookingQueryService, never()).getMyBookingsPaged(any(), any(), any(), anyOrNull())
     }
 
     @Test
@@ -336,7 +336,7 @@ class BookingControllerTest {
             totalPages = 1,
             hasNext = false,
         )
-        whenever(bookingQueryService.getMyBookingsPaged(any(), eq(0), eq(50))).thenReturn(paged)
+        whenever(bookingQueryService.getMyBookingsPaged(any(), eq(0), eq(50), anyOrNull())).thenReturn(paged)
 
         mockMvc.perform(
             get("/api/v1/app/bookings")
@@ -352,7 +352,7 @@ class BookingControllerTest {
             .andExpect(jsonPath("$.data.totalPages").value(1))
             .andExpect(jsonPath("$.data.hasNext").value(false))
 
-        verify(bookingQueryService, never()).getMyBookings(any())
-        verify(bookingQueryService).getMyBookingsPaged(any(), eq(0), eq(50))
+        verify(bookingQueryService, never()).getMyBookings(any(), anyOrNull())
+        verify(bookingQueryService).getMyBookingsPaged(any(), eq(0), eq(50), anyOrNull())
     }
 }

@@ -58,13 +58,14 @@ class BookingController(
         @RequestParam(defaultValue = "false") paginated: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        @RequestParam(required = false) status: BookingStatus?,
     ): ResponseEntity<ApiResponse<*>> {
         if (!paginated) {
-            return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookings(user)))
+            return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookings(user, status)))
         }
         val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
         val clampedPage = page.coerceAtLeast(0)
-        return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookingsPaged(user, clampedPage, clampedSize)))
+        return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookingsPaged(user, clampedPage, clampedSize, status)))
     }
 
     @GetMapping("/{bookingId}")

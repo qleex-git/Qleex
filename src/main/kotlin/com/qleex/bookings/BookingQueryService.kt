@@ -48,16 +48,17 @@ class BookingQueryService(
 ) {
 
     @Transactional(readOnly = true)
-    fun getMyBookings(user: User): List<BookingDto> {
+    fun getMyBookings(user: User, status: BookingStatus? = null): List<BookingDto> {
         val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
         val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
-        val bookings = when {
+        val allBookings = when {
             isMaster -> {
                 master ?: return emptyList()
                 bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
             }
             else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
         }
+        val bookings = if (status != null) allBookings.filter { it.status == status } else allBookings
         if (bookings.isEmpty()) return emptyList()
 
         val bookingIds = bookings.map { it.id!! }
@@ -113,16 +114,16 @@ class BookingQueryService(
     }
 
     @Transactional(readOnly = true)
-    fun getMyBookingsPaged(user: User, page: Int, size: Int): PagedResponse<BookingDto> {
+    fun getMyBookingsPaged(user: User, page: Int, size: Int, status: BookingStatus? = null): PagedResponse<BookingDto> {
         val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
         val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
         val pageable = PageRequest.of(page, size)
         val bookingsPage = when {
             isMaster -> {
                 master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
-                bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(master.id!!, pageable)
+                bookingRepository.findAllFiltered(status, null, master.id!!, null, null, pageable)
             }
-            else -> bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(user.id!!, pageable)
+            else -> bookingRepository.findAllFiltered(status, user.id!!, null, null, null, pageable)
         }
         val bookings = bookingsPage.content
         if (bookings.isEmpty()) return PagedResponse(emptyList(), page, size, bookingsPage.totalElements, bookingsPage.totalPages, bookingsPage.hasNext())
