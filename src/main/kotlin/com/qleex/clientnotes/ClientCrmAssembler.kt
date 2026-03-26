@@ -16,6 +16,7 @@ import java.util.UUID
 data class ClientCrmSummary(
     val clientId: UUID,
     val name: String?,
+    val avatarUrl: String?,
     val note: String?,
     val noteExcerpt: String?,
     val alert: String?,
@@ -89,6 +90,7 @@ class ClientCrmAssembler(
             cid to ClientCrmSummary(
                 clientId = cid,
                 name = proj.getClientName(),
+                avatarUrl = proj.getClientAvatarUrl(),
                 note = note?.note,
                 noteExcerpt = note?.note?.let { truncate(it, NOTE_EXCERPT_MAX) },
                 alert = note?.alert,

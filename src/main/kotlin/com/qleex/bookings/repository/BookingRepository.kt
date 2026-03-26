@@ -138,13 +138,13 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     // --- CRM: paginated client list ---
 
     @Query("""
-        SELECT b.client.id AS clientId, b.client.name AS clientName,
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
                COUNT(b) AS totalVisits,
                COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
                MAX(b.startsAt) AS lastVisitAt
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
-        GROUP BY b.client.id, b.client.name
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
         ORDER BY MAX(b.startsAt) DESC
     """,
         countQuery = """
@@ -158,7 +158,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
 
     @Query("""
-        SELECT b.client.id AS clientId, b.client.name AS clientName,
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
                COUNT(b) AS totalVisits,
                COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
                MAX(b.startsAt) AS lastVisitAt
@@ -168,7 +168,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
               SELECT cta.client.id FROM com.qleex.clientnotes.entity.ClientTagAssignment cta
               WHERE cta.master.id = :masterId AND cta.tag.id = :tagId
           )
-        GROUP BY b.client.id, b.client.name
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
         ORDER BY MAX(b.startsAt) DESC
     """,
         countQuery = """
@@ -187,14 +187,14 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
 
     @Query("""
-        SELECT b.client.id AS clientId, b.client.name AS clientName,
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
                COUNT(b) AS totalVisits,
                COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
                MAX(b.startsAt) AS lastVisitAt
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
           AND LOWER(b.client.name) LIKE LOWER(CONCAT('%', :q, '%'))
-        GROUP BY b.client.id, b.client.name
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
         ORDER BY MAX(b.startsAt) DESC
     """,
         countQuery = """

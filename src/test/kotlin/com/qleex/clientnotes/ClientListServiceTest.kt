@@ -92,7 +92,7 @@ class ClientListServiceTest {
         internalRating: Int? = null,
     ): ClientCrmSummary {
         return ClientCrmSummary(
-            clientId = clientId, name = name, note = null, noteExcerpt = noteExcerpt,
+            clientId = clientId, name = name, avatarUrl = null, note = null, noteExcerpt = noteExcerpt,
             alert = null, tags = emptyList(), internalRating = internalRating,
             birthday = null, referralSource = null, segment = segment,
             riskLevel = riskLevel, totalVisits = totalVisits,

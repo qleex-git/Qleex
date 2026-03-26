@@ -56,6 +56,7 @@ data class UpdateBookingNoteDto(
 data class MasterClientDto(
     val clientId: UUID,
     val name: String?,
+    val avatarUrl: String?,
     val note: String?,
     val noteExcerpt: String?,
     val alert: String?,
@@ -87,6 +88,7 @@ data class BirthdayDto(
 interface MasterClientProjection {
     fun getClientId(): UUID
     fun getClientName(): String?
+    fun getClientAvatarUrl(): String?
     fun getTotalVisits(): Long
     fun getTotalSpendKopecks(): Long
     fun getLastVisitAt(): Instant?

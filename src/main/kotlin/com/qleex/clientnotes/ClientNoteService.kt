@@ -211,6 +211,7 @@ class ClientNoteService(
                 MasterClientDto(
                     clientId = summary.clientId,
                     name = summary.name,
+                    avatarUrl = summary.avatarUrl,
                     note = summary.note,
                     noteExcerpt = summary.noteExcerpt,
                     alert = summary.alert,
