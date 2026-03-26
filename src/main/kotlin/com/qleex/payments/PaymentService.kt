@@ -666,6 +666,11 @@ class PaymentService(
     fun findTipByBookingId(bookingId: UUID): Payment? =
         paymentRepository.findByBookingIdAndRole(bookingId, PaymentRole.TIP)
 
+    fun findTipsByBookingIds(bookingIds: List<UUID>): Map<UUID, Payment> =
+        if (bookingIds.isEmpty()) emptyMap()
+        else paymentRepository.findByBookingIdInAndRole(bookingIds, PaymentRole.TIP)
+            .associateBy { it.booking.id!! }
+
     fun findBookingIdsWithCapturedTip(bookingIds: List<UUID>): Set<UUID> =
         if (bookingIds.isEmpty()) emptySet()
         else paymentRepository.findBookingIdsWithCapturedTip(bookingIds)

@@ -2,8 +2,10 @@ package com.qleex.bookings
 
 import com.qleex.bookings.dto.BookingClientDto
 import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.BookingReceiptDto
 import com.qleex.bookings.dto.BookingReviewDto
 import com.qleex.bookings.dto.BookingServiceItemDto
+import com.qleex.bookings.dto.ReceiptLineDto
 import com.qleex.bookings.dto.CancellationInfoDto
 import com.qleex.bookings.dto.RescheduleInfoDto
 import com.qleex.bookings.entity.Booking
@@ -21,6 +23,8 @@ import com.qleex.intake.repository.IntakeFormRepository
 import com.qleex.intake.repository.IntakeResponseRepository
 import com.qleex.masters.MasterBadgeService
 import com.qleex.notifications.contact.PiiMasker
+import com.qleex.payments.entity.Payment
+import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.dto.BookingPromoDto
 import com.qleex.reviews.ReviewPolicy
@@ -67,6 +71,7 @@ class BookingReadEnrichmentService(
         hasIntakeForm: Boolean = false,
         intakeResponseSubmitted: Boolean = false,
         review: BookingReviewDto? = null,
+        receipt: BookingReceiptDto? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -188,6 +193,7 @@ class BookingReadEnrichmentService(
             hasIntakeForm = hasIntakeForm,
             intakeResponseSubmitted = intakeResponseSubmitted,
             review = review,
+            receipt = receipt,
         )
     }
 
@@ -255,6 +261,62 @@ class BookingReadEnrichmentService(
             lastVisitNotes = lastVisitNotes,
             maskedPhone = maskedPhone,
             maskedEmail = maskedEmail,
+        )
+    }
+
+    fun buildReceipt(
+        booking: Booking,
+        deposit: Payment?,
+        tip: Payment?,
+        serviceItems: List<BookingServiceItem>,
+    ): BookingReceiptDto? {
+        if (deposit == null) return null
+        val isPaid = deposit.status in listOf(PaymentStatus.CAPTURED, PaymentStatus.AUTHORIZED)
+        if (!isPaid) return null
+
+        val lines = mutableListOf<ReceiptLineDto>()
+
+        // Service lines
+        if (serviceItems.isNotEmpty()) {
+            serviceItems.forEach {
+                lines += ReceiptLineDto(label = it.serviceName, amount = it.priceKopecks / 100, type = "SERVICE")
+            }
+        } else {
+            lines += ReceiptLineDto(
+                label = booking.service.name,
+                amount = booking.service.priceKopecks / 100,
+                type = "SERVICE",
+            )
+        }
+
+        // Discount
+        if (booking.discountAmountKopecks > 0) {
+            lines += ReceiptLineDto(
+                label = "Скидка" + (booking.promoCode?.let { " (${it.code})" } ?: ""),
+                amount = -(booking.discountAmountKopecks / 100),
+                type = "DISCOUNT",
+            )
+        }
+
+        // Tip
+        if (tip != null && tip.status == PaymentStatus.CAPTURED) {
+            lines += ReceiptLineDto(
+                label = "Чаевые",
+                amount = (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100,
+                type = "TIP",
+            )
+        }
+
+        val depositAmount = (deposit.capturedAmountKopecks ?: deposit.amountKopecks) / 100
+        val tipAmount = if (tip?.status == PaymentStatus.CAPTURED) (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100 else 0
+
+        val card = deposit.savedPaymentMethod
+        return BookingReceiptDto(
+            lines = lines,
+            total = depositAmount + tipAmount,
+            cardType = card?.cardType,
+            cardLast4 = card?.cardLast4,
+            paidAt = deposit.capturedAt ?: deposit.createdAt,
         )
     }
 
