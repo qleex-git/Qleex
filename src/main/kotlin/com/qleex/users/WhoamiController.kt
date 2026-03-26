@@ -40,6 +40,7 @@ class WhoamiController(
         @Valid @RequestBody dto: UpdateUserDto,
     ): ResponseEntity<ApiResponse<UserDto>> {
         user.name = dto.name
+        user.avatarUrl = dto.avatarUrl
         val saved = userRepository.save(user)
         val identities = userAuthIdentityRepository.findAllByUserId(saved.id!!)
         return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))

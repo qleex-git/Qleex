@@ -15,6 +15,7 @@ import java.util.UUID
 
 data class BookingClientDto(
     val name: String?,
+    val avatarUrl: String?,
     val completedBookings: Int,
     val noShowCount: Int,
     val recentNoShowCount: Int,

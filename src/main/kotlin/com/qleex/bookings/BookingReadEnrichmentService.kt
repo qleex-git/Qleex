@@ -213,6 +213,7 @@ class BookingReadEnrichmentService(
 
     fun assembleClientDto(
         clientName: String?,
+        clientAvatarUrl: String? = null,
         completedWithMaster: Long,
         noShowsAllTime: Long,
         recentNoShows: Long,
@@ -246,6 +247,7 @@ class BookingReadEnrichmentService(
 
         return BookingClientDto(
             name = clientName,
+            avatarUrl = clientAvatarUrl,
             completedBookings = completedWithMaster.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             noShowCount = noShowsAllTime.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             recentNoShowCount = recentNoShows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
@@ -365,6 +367,7 @@ class BookingReadEnrichmentService(
         val lateCancelMap = toCountMap(bookingRepository.countLateCancellationsByClientIdsSince(clientIds, lateCancelSince))
         val completedMap = toCountMap(bookingRepository.countCompletedByClientIdsAndMaster(clientIds, masterId))
         val clientNameMap = bookings.associate { it.client.id!! to it.client.name }
+        val clientAvatarMap = bookings.associate { it.client.id!! to it.client.avatarUrl }
 
         // Batch-load CRM data
         val noteMap = clientNoteRepository.findAllByMasterIdAndClientIdIn(masterId, clientIds)
@@ -400,6 +403,7 @@ class BookingReadEnrichmentService(
 
             assembleClientDto(
                 clientNameMap[cid],
+                clientAvatarMap[cid],
                 completed,
                 noShowAllTimeMap[cid] ?: 0L,
                 recentNoShowMap[cid] ?: 0L,

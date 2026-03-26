@@ -228,7 +228,7 @@ class BookingControllerTest {
     fun `GET booking returns client data in response`() {
         val dto = sampleBookingDto(BookingStatus.CONFIRMED).copy(
             client = BookingClientDto(
-                name = "Anna", completedBookings = 3, noShowCount = 1,
+                name = "Anna", avatarUrl = null, completedBookings = 3, noShowCount = 1,
                 recentNoShowCount = 1, lateCancellationCount = 0,
                 riskLevel = "NONE", signals = listOf("trusted_regular"), actionHint = null,
             )
@@ -299,7 +299,7 @@ class BookingControllerTest {
     fun `GET my bookings returns client data for master`() {
         val dto = sampleBookingDto().copy(
             client = BookingClientDto(
-                name = null, completedBookings = 0, noShowCount = 2,
+                name = null, avatarUrl = null, completedBookings = 0, noShowCount = 2,
                 recentNoShowCount = 2, lateCancellationCount = 3,
                 riskLevel = "HIGH", signals = listOf("frequent_no_show", "frequent_late_cancel"),
                 actionHint = "Рекомендуем предоплату",

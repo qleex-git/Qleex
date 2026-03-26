@@ -37,6 +37,9 @@ class User(
     @Column(name = "account_context", nullable = false)
     var accountContext: AccountContext = AccountContext.CLIENT,
 
+    @Column(name = "avatar_url")
+    var avatarUrl: String? = null,
+
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,
 

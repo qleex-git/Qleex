@@ -225,6 +225,7 @@ class BookingQueryService(
             val email = identities.firstOrNull { it.provider == AuthProvider.EMAIL }?.providerUserId
             bookingReadEnrichmentService.assembleClientDto(
                 booking.client.name,
+                booking.client.avatarUrl,
                 bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, booking.master.id!!, BookingStatus.COMPLETED),
                 bookingRepository.countByClientIdAndStatus(clientId, BookingStatus.NO_SHOW),
                 bookingRepository.countNoShowsByClientSince(clientId, noShowSince),

@@ -12,6 +12,7 @@ import java.util.UUID
 data class UserDto(
     val id: UUID,
     val name: String?,
+    val avatarUrl: String?,
     val role: Role,
     val status: UserStatus,
     val phone: String?,
@@ -26,6 +27,7 @@ data class UserDto(
         fun from(user: User, identities: List<UserAuthIdentity> = emptyList()) = UserDto(
             id = user.id!!,
             name = user.name,
+            avatarUrl = user.avatarUrl,
             role = user.role,
             status = user.status,
             phone = identities.find { it.provider == AuthProvider.PHONE }?.providerUserId,
