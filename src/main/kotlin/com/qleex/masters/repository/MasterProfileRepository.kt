@@ -67,6 +67,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.buffer_minutes AS "bufferMinutes",
             mp.avg_response_minutes AS "avgResponseMinutes",
             mp.last_active_at AS "lastActiveAt",
+            mp.created_at AS "createdAt",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
             ELSE NULL END AS "distanceMeters"

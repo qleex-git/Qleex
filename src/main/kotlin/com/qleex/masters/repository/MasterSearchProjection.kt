@@ -25,4 +25,5 @@ interface MasterSearchProjection {
     fun getDistanceMeters(): Double?
     fun getAvgResponseMinutes(): Double?
     fun getLastActiveAt(): Instant?
+    fun getCreatedAt(): Instant
 }
