@@ -4,6 +4,7 @@ import com.qleex.security.Permission.CHANGE_PLATFORM_FEE
 import com.qleex.security.Permission.CHANGE_TICKET_STATUS
 import com.qleex.security.Permission.CHANGE_USER_ROLE
 import com.qleex.security.Permission.CHANGE_USER_STATUS
+import com.qleex.security.Permission.SET_STAFF_PASSWORD
 import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
 import com.qleex.security.Permission.MANAGE_BOOKINGS
@@ -56,7 +57,7 @@ object RolePermissions {
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
         ),
         Role.SUPER_ADMIN to setOf(
-            VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS,
+            VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
             VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
             VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
             VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,

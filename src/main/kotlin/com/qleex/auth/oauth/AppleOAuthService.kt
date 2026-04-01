@@ -26,6 +26,7 @@ class AppleOAuthService(
     private val authService: AuthService,
     private val auditService: AuditService,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(AppleOAuthService::class.java)
     @Transactional
     fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.apple.enabled) {
@@ -34,9 +35,10 @@ class AppleOAuthService(
         }
 
         val claims = verifyIdToken(dto.idToken)
-        val sub = claims.subject ?: throw BadCredentialsException("Missing sub in Apple ID token")
+        val sub = claims.subject ?: throw BadCredentialsException("Authentication failed")
 
         val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.APPLE, sub, context)
+        if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }
@@ -56,14 +58,15 @@ class AppleOAuthService(
 
             val audiences = claims.audience
             if (props.clientId !in audiences) {
-                throw BadCredentialsException("Invalid audience in Apple ID token")
+                throw BadCredentialsException("Authentication failed")
             }
 
             return claims
         } catch (ex: BadCredentialsException) {
             throw ex
         } catch (ex: Exception) {
-            throw BadCredentialsException("Invalid Apple ID token: ${ex.message}")
+            log.debug("Apple ID token verification failed: {}", ex.message)
+            throw BadCredentialsException("Authentication failed")
         }
     }
 }

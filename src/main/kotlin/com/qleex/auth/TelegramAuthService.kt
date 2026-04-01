@@ -40,7 +40,7 @@ class TelegramAuthService(
         // SECURITY: never log dto.initData, params, or receivedHash —
         // they contain user PII (id, name, username) and the HMAC hash.
         val params = parseInitData(dto.initData)
-        val receivedHash = params["hash"] ?: throw BadCredentialsException("Missing hash in initData")
+        val receivedHash = params["hash"] ?: throw BadCredentialsException("Authentication failed")
 
         // Try client bot token first, then master bot token. Resolved context is derived
         // from successful HMAC signature validation — NOT from request params, host header,
@@ -53,7 +53,7 @@ class TelegramAuthService(
                 AccountContext.MASTER
             else -> {
                 meterRegistry.counter("tma.auth", "result", "invalid_signature").increment()
-                throw BadCredentialsException("Invalid Telegram initData signature")
+                throw BadCredentialsException("Authentication failed")
             }
         }
 
@@ -61,15 +61,15 @@ class TelegramAuthService(
 
         // 3. auth_date freshness check
         val authDate = params["auth_date"]?.toLongOrNull()
-            ?: throw BadCredentialsException("Missing auth_date")
+            ?: throw BadCredentialsException("Authentication failed")
         val now = Instant.now().epochSecond
         if (authDate > now + 60) {
             meterRegistry.counter("tma.auth", "result", "future_rejected", "context", contextPrefix).increment()
-            throw BadCredentialsException("auth_date is in the future")
+            throw BadCredentialsException("Authentication failed")
         }
         if (now - authDate > miniAppProps.initDataTtlSeconds) {
             meterRegistry.counter("tma.auth", "result", "expired_rejected", "context", contextPrefix).increment()
-            throw BadCredentialsException("initData expired")
+            throw BadCredentialsException("Authentication failed")
         }
 
         // 4. Replay protection
@@ -78,13 +78,14 @@ class TelegramAuthService(
             .setIfAbsent(replayKey, "1", Duration.ofSeconds(miniAppProps.initDataTtlSeconds.toLong()))
         if (isNew != true) {
             meterRegistry.counter("tma.auth", "result", "replay_rejected", "context", contextPrefix).increment()
-            throw BadCredentialsException("initData already used")
+            throw BadCredentialsException("Authentication failed")
         }
 
         log.debug("Telegram Mini App auth: resolved context={}", resolvedContext)
 
         val telegramUserId = extractTelegramUserId(params)
         val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId, resolvedContext)
+        if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
 
         meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
         return authService.generateTokens(user, dto.deviceId, isNewUser)
@@ -109,17 +110,20 @@ class TelegramAuthService(
         val computedHash = hmacSha256(secretKey, dataCheckString.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-        return computedHash == receivedHash
+        return java.security.MessageDigest.isEqual(
+            computedHash.toByteArray(Charsets.UTF_8),
+            receivedHash.toByteArray(Charsets.UTF_8),
+        )
     }
 
     internal fun extractTelegramUserId(params: Map<String, String>): String {
-        val userJson = params["user"] ?: throw BadCredentialsException("Missing user in initData")
+        val userJson = params["user"] ?: throw BadCredentialsException("Authentication failed")
         return try {
             // Telegram user.id is parsed as Long for type validation, then converted to String
             // because downstream identity/provider mapping uses string identifiers uniformly.
             objectMapper.readValue(userJson, TelegramUserPayload::class.java).id.toString()
         } catch (e: JacksonException) {
-            throw BadCredentialsException("Invalid user data in initData")
+            throw BadCredentialsException("Authentication failed")
         }
     }
 

@@ -2,6 +2,7 @@ package com.qleex.auth
 
 import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
+import com.qleex.auth.dto.StaffLoginDto
 import com.qleex.auth.dto.OAuthLoginDto
 import com.qleex.auth.dto.PhoneOtpRequestDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
@@ -38,6 +39,7 @@ class AuthController(
     private val googleOAuthService: GoogleOAuthService,
     private val appleOAuthService: AppleOAuthService,
     private val turnstileService: TurnstileService,
+    private val clientIpResolver: com.qleex.security.ClientIpResolver,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
 
@@ -50,7 +52,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
             throw BusinessRuleException("CAPTCHA verification failed")
         }
         val response = authService.requestPhoneOtp(dto.phone, dto.channel ?: DeliveryChannel.TELEGRAM)
@@ -74,7 +76,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        if (!turnstileService.verify(turnstileToken, request.remoteAddr)) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
             throw BusinessRuleException("CAPTCHA verification failed")
         }
         authService.requestEmailOtp(dto.email)
@@ -153,9 +155,48 @@ class AuthController(
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
+    @PostMapping("/staff/login")
+    fun staffLogin(
+        @Valid @RequestBody dto: StaffLoginDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+        }
+        val tokens = authService.staffLogin(dto.email, dto.password, dto.deviceId)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/staff/email/request")
+    fun staffEmailOtpRequest(
+        @Valid @RequestBody dto: EmailOtpRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+        }
+        authService.requestStaffEmailOtp(dto.email)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
+    }
+
+    @PostMapping("/staff/email/verify")
+    fun staffEmailOtpVerify(
+        @Valid @RequestBody dto: EmailOtpVerifyDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+        }
+        val tokens = authService.staffEmailOtpLogin(dto.email, dto.code, dto.deviceId)
+        return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
     private fun resolveContext(contextHeader: String?, request: HttpServletRequest): AccountContext {
         if (!contextHeader.isNullOrBlank() && AccountContext.fromHeader(contextHeader) == null) {
-            throw IllegalArgumentException("Invalid X-Registration-Context: $contextHeader")
+            throw IllegalArgumentException("Invalid X-Registration-Context value")
         }
         val host = request.getHeader("X-Forwarded-Host") ?: request.getHeader("Host")
         val origin = request.getHeader("Origin")

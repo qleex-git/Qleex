@@ -18,13 +18,17 @@ import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
@@ -47,11 +51,17 @@ class AuthService(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val refreshTokenReuseService: RefreshTokenReuseService,
+    private val passwordEncoder: PasswordEncoder,
+    private val staffAuthProperties: StaffAuthProperties,
     private val meterRegistry: MeterRegistry,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
 ) {
+    companion object {
+        val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
+    }
+
     fun requestPhoneOtp(phone: String, channel: DeliveryChannel = DeliveryChannel.TELEGRAM): PhoneOtpResponseDto {
         val normalized = PhoneNormalizer.normalize(phone)
         val issue = otpCodeService.generate(normalized, OtpType.PHONE)
@@ -84,9 +94,157 @@ class AuthService(
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
     }
 
+    fun requestStaffEmailOtp(email: String) {
+        val normalized = EmailNormalizer.normalize(email)
+        val issue = otpCodeService.generate(normalized, OtpType.EMAIL_STAFF)
+        emailSender.sendEmail(normalized, "Qleex: код для входа (staff)", "Ваш код: ${issue.code}")
+        meterRegistry.counter("otp.requests", "type", "EMAIL_STAFF").increment()
+        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized))))
+    }
+
     @Transactional
     fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto =
         verifyOtpAndIssueTokens(EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId, OtpType.EMAIL, AuthProvider.EMAIL, context)
+
+    /**
+     * Staff login by email + password.
+     * Finds user across ANY accountContext. Does NOT create accounts.
+     * All failure paths return generic BadCredentialsException for enumeration resistance.
+     */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffLogin(email: String, password: String, deviceId: String?): TokenResponseDto {
+        val normalized = EmailNormalizer.normalize(email)
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, normalized)
+        // Reload with pessimistic lock to prevent race conditions on failed attempt counter
+        val user = identity?.user?.id?.let { userRepository.findByIdForUpdate(it) }
+
+        if (user == null || user.passwordHash == null) {
+            auditService.log(action = "STAFF_LOGIN_FAILED", entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "not_found")))
+            throw BadCredentialsException("Invalid email or password")
+        }
+
+        if (user.status in BLOCKED_STATUSES) {
+            throw BadCredentialsException("Invalid email or password")
+        }
+
+        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now())) {
+            auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
+            throw BadCredentialsException("Invalid email or password")
+        }
+
+        if (!passwordEncoder.matches(password, user.passwordHash)) {
+            user.failedLoginAttempts++
+            if (user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
+                user.lockedUntil = Instant.now().plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
+                auditService.log(action = "STAFF_ACCOUNT_LOCKED", actorId = user.id, entityType = "AUTH",
+                    metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "attempts" to user.failedLoginAttempts)))
+            }
+            userRepository.save(user)
+            auditService.log(action = "STAFF_LOGIN_FAILED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "bad_password")))
+            throw BadCredentialsException("Invalid email or password")
+        }
+
+        if (!user.role.isStaff) {
+            auditService.log(action = "STAFF_LOGIN_DENIED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
+            throw BadCredentialsException("Invalid email or password")
+        }
+
+        user.failedLoginAttempts = 0
+        user.lockedUntil = null
+        userRepository.save(user)
+
+        meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff", "true").increment()
+        auditService.log(action = "STAFF_LOGIN", actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
+
+        return generateTokens(user, deviceId)
+    }
+
+    /**
+     * Staff login by email OTP (alternative to password).
+     * Same rules: finds across any accountContext, requires staff role, does NOT create accounts.
+     * Order: lookup → status → lockout → OTP verify → role check → success.
+     * Lockout is checked BEFORE OTP consumption to prevent wasting OTPs on locked accounts.
+     */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffEmailOtpLogin(email: String, code: String, deviceId: String?): TokenResponseDto {
+        val normalized = EmailNormalizer.normalize(email)
+
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, normalized)
+        val user = identity?.user
+
+        if (user == null) {
+            // Consume OTP attempt to avoid leaking email existence through OTP state
+            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
+            throw BadCredentialsException("Invalid email or code")
+        }
+
+        if (user.status in BLOCKED_STATUSES) {
+            throw BadCredentialsException("Invalid email or code")
+        }
+
+        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now())) {
+            auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
+            throw BadCredentialsException("Invalid email or code")
+        }
+
+        if (!otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)) {
+            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized))))
+            throw BadCredentialsException("Invalid email or code")
+        }
+
+        if (!user.role.isStaff) {
+            auditService.log(action = "STAFF_LOGIN_DENIED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
+            throw BadCredentialsException("Invalid email or code")
+        }
+
+        user.failedLoginAttempts = 0
+        user.lockedUntil = null
+        userRepository.save(user)
+
+        meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff_otp", "true").increment()
+        auditService.log(action = "STAFF_OTP_LOGIN", actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
+
+        return generateTokens(user, deviceId)
+    }
+
+    /**
+     * Set password for a staff user (called by SUPER_ADMIN via admin endpoint).
+     */
+    @Transactional
+    fun setStaffPassword(userId: UUID, rawPassword: String) {
+        val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
+
+        if (!user.role.isStaff) {
+            throw BusinessRuleException("Can only set password for staff users")
+        }
+
+        val length = rawPassword.length
+        if (length < staffAuthProperties.passwordMinLength || length > staffAuthProperties.passwordMaxLength) {
+            throw BusinessRuleException(
+                "Password must be between ${staffAuthProperties.passwordMinLength} and ${staffAuthProperties.passwordMaxLength} characters"
+            )
+        }
+        if (!rawPassword.any { it.isDigit() } || !rawPassword.any { it.isLetter() }) {
+            throw BusinessRuleException("Password must contain both letters and digits")
+        }
+
+        user.passwordHash = passwordEncoder.encode(rawPassword)
+        user.passwordChangedAt = Instant.now()
+        user.failedLoginAttempts = 0
+        user.lockedUntil = null
+        userRepository.save(user)
+        // Audit is handled by AdminController via adminAuditService.logDangerousAction with correct actor
+    }
 
     private fun verifyOtpAndIssueTokens(
         identifier: String,
@@ -103,6 +261,7 @@ class AuthService(
         }
 
         val (user, isNewUser) = findOrCreateUser(provider, identifier, context)
+        if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         meterRegistry.counter("auth.logins", "provider", provider.name).increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name)))
@@ -146,24 +305,28 @@ class AuthService(
 
         val user = refreshToken.user
 
-        // Device binding: mismatch blocks only when BOTH stored and presented deviceId are non-null.
-        // This means: (a) legacy tokens without deviceId remain refreshable (backwards compat),
-        // (b) requests without deviceId skip this check (client didn't opt into binding).
-        // Strict binding applies only when the token was originally bound AND the request also
-        // presents a deviceId — prevents token theft when attacker doesn't know the deviceId.
-        if (refreshToken.deviceId != null && dto.deviceId != null &&
-            refreshToken.deviceId != dto.deviceId
-        ) {
-            refreshTokenRepository.delete(refreshToken)
-            auditService.log(
-                action = "REFRESH_DEVICE_MISMATCH",
-                actorId = user.id,
-                entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(
-                    mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId)
-                ),
-            )
-            throw BadCredentialsException("Device mismatch")
+        // Device binding: when the token was originally bound to a device, enforce it.
+        // (a) Legacy tokens without deviceId remain refreshable (backwards compat).
+        // (b) If token was bound but request omits deviceId — reject (prevents theft bypass).
+        // (c) If token was bound and request presents a different deviceId — reject.
+        if (refreshToken.deviceId != null) {
+            if (dto.deviceId == null) {
+                refreshTokenRepository.delete(refreshToken)
+                auditService.log(action = "REFRESH_DEVICE_MISSING", actorId = user.id, entityType = "AUTH")
+                throw BadCredentialsException("Device binding required")
+            }
+            if (refreshToken.deviceId != dto.deviceId) {
+                refreshTokenRepository.delete(refreshToken)
+                auditService.log(
+                    action = "REFRESH_DEVICE_MISMATCH",
+                    actorId = user.id,
+                    entityType = "AUTH",
+                    metadata = objectMapper.writeValueAsString(
+                        mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId)
+                    ),
+                )
+                throw BadCredentialsException("Device mismatch")
+            }
         }
 
         val deviceId = refreshToken.deviceId ?: dto.deviceId
@@ -206,6 +369,19 @@ class AuthService(
         return Pair(user, true)
     }
 
+    /**
+     * Login-only: find existing user by provider+identifier across ANY accountContext.
+     * Used for admin/support login where the user may have been created as CLIENT or MASTER.
+     * Does NOT create new accounts — returns null if user not found.
+     */
+    fun findExistingUserAnyContext(
+        provider: AuthProvider,
+        providerUserId: String,
+    ): User? {
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(provider, providerUserId)
+        return identity?.user
+    }
+
     fun generateTokens(user: User, deviceId: String?, isNewUser: Boolean = false): TokenResponseDto {
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, deviceId)
@@ -219,8 +395,13 @@ class AuthService(
         )
     }
 
-    fun generateRawToken(): String =
-        Base64.getUrlEncoder().encodeToString(UUID.randomUUID().toString().toByteArray())
+    private val secureRandom = java.security.SecureRandom()
+
+    fun generateRawToken(): String {
+        val bytes = ByteArray(32)
+        secureRandom.nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
 
     fun saveRefreshToken(user: User, rawToken: String, deviceId: String?) {
         refreshTokenRepository.save(

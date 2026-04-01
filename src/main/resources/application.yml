@@ -91,7 +91,7 @@ app:
     master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}
     admin-base-url: ${APP_ADMIN_BASE_URL:http://localhost:3000}
   jwt:
-    secret: ${JWT_SECRET:qleexDefaultSecretKeyForDevelopmentOnly32BytesMinimumRequired}
+    secret: ${JWT_SECRET:}
     access-token-expiration: 900000       # 15 минут в мс
     staff-access-token-expiration: 300000  # 5 минут в мс (staff roles)
     refresh-token-expiration: 2592000000  # 30 дней в мс
@@ -103,6 +103,11 @@ app:
       request-limit: 3
       request-limit-window-seconds: 600
       cooldown-seconds: 60
+    staff:
+      max-failed-attempts: 5
+      lockout-duration-minutes: 30
+      password-min-length: 12
+      password-max-length: 128
     senders:
       telegram-gateway:
         enabled: ${TG_GATEWAY_ENABLED:false}

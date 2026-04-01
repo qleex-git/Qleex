@@ -58,6 +58,18 @@ class User(
     @Column(name = "last_earnings_export_at")
     var lastEarningsExportAt: Instant? = null,
 
+    @Column(name = "password_hash")
+    var passwordHash: String? = null,
+
+    @Column(name = "failed_login_attempts")
+    var failedLoginAttempts: Int = 0,
+
+    @Column(name = "locked_until")
+    var lockedUntil: Instant? = null,
+
+    @Column(name = "password_changed_at")
+    var passwordChangedAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

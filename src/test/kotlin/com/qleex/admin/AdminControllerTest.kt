@@ -48,6 +48,8 @@ class AdminControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
 
+    @MockitoBean lateinit var authService: com.qleex.auth.AuthService
+    @MockitoBean lateinit var adminAuditService: AdminAuditService
     @MockitoBean lateinit var adminUserCommandService: AdminUserCommandService
     @MockitoBean lateinit var adminUserQueryService: AdminUserQueryService
     @MockitoBean lateinit var adminMasterModerationService: AdminMasterModerationService

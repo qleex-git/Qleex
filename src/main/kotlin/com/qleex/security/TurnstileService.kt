@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
+import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 
 @Service
@@ -20,10 +21,15 @@ class TurnstileService(
         if (token.isNullOrBlank()) return false
 
         return try {
+            val formData = LinkedMultiValueMap<String, String>().apply {
+                add("secret", secretKey)
+                add("response", token)
+                if (!clientIp.isNullOrBlank()) add("remoteip", clientIp)
+            }
             val response = restClient.post()
                 .uri(verifyUrl)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body("secret=$secretKey&response=$token&remoteip=${clientIp.orEmpty()}")
+                .body(formData)
                 .retrieve()
                 .body(TurnstileResponse::class.java)
             response?.success == true

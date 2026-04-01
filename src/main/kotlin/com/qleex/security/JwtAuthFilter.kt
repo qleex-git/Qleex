@@ -2,6 +2,7 @@ package com.qleex.security
 
 import com.qleex.masters.MasterActivityService
 import com.qleex.users.enums.Role
+import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
@@ -23,6 +24,10 @@ class JwtAuthFilter(
 ) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
+    }
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -46,6 +51,12 @@ class JwtAuthFilter(
 
         val user = userRepository.findById(userId).orElse(null)
             ?: run { filterChain.doFilter(request, response); return }
+
+        // Block suspended, banned, or deleted users immediately
+        if (user.status in BLOCKED_STATUSES) {
+            filterChain.doFilter(request, response)
+            return
+        }
 
         val role = jwtService.extractRole(token)
         val roleEnum = runCatching { Role.valueOf(role) }.getOrNull()

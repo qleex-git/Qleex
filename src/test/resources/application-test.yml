@@ -1,4 +1,6 @@
 app:
+  jwt:
+    secret: cWxlZXhEZWZhdWx0U2VjcmV0S2V5Rm9yRGV2ZWxvcG1lbnRPbmx5MzJCeXRlc01pbmltdW1SZXF1aXJlZA==
   auth:
     otp:
       cooldown-seconds: 0

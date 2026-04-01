@@ -52,6 +52,7 @@ class AuthControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
     @MockitoBean lateinit var turnstileService: TurnstileService
+    @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     @BeforeEach
     fun setUp() {

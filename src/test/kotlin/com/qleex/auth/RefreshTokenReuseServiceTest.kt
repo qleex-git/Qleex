@@ -23,7 +23,7 @@ class RefreshTokenReuseServiceTest {
     @BeforeEach
     fun setUp() {
         whenever(redisTemplate.opsForValue()).thenReturn(valueOperations)
-        service = RefreshTokenReuseService(redisTemplate)
+        service = RefreshTokenReuseService(redisTemplate, 2_592_000_000L)
     }
 
     @Test

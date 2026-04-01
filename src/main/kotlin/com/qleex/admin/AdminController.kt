@@ -11,6 +11,7 @@ import com.qleex.admin.dto.BulkCategoryResultDto
 import com.qleex.admin.dto.BulkSetCategoryDto
 import com.qleex.admin.dto.ChangePlatformFeeDto
 import com.qleex.admin.dto.ChangeRoleDto
+import com.qleex.admin.dto.SetStaffPasswordDto
 import com.qleex.admin.dto.ChangeStatusDto
 import com.qleex.admin.dto.FeaturedMasterDto
 import com.qleex.admin.dto.ModeratePortfolioDto
@@ -51,6 +52,8 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/v1/admin")
 class AdminController(
+    private val authService: com.qleex.auth.AuthService,
+    private val adminAuditService: com.qleex.audit.AdminAuditService,
     private val adminUserCommandService: AdminUserCommandService,
     private val adminUserQueryService: AdminUserQueryService,
     private val adminMasterModerationService: AdminMasterModerationService,
@@ -98,6 +101,22 @@ class AdminController(
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
         val result = adminUserCommandService.changeRole(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PatchMapping("/users/{id}/password")
+    @PreAuthorize("hasAuthority('PERM_SET_STAFF_PASSWORD')")
+    fun setStaffPassword(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: SetStaffPasswordDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        authService.setStaffPassword(id, dto.password)
+        adminAuditService.logDangerousAction(
+            action = "SET_STAFF_PASSWORD", actor = actor, request = request,
+            entityType = "USER", entityId = id.toString(), reason = dto.reason,
+        )
+        return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     @PatchMapping("/users/{id}/status")

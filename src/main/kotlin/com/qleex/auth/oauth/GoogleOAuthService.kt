@@ -26,6 +26,7 @@ class GoogleOAuthService(
     private val authService: AuthService,
     private val auditService: AuditService,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(GoogleOAuthService::class.java)
     @Transactional
     fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.google.enabled) {
@@ -34,9 +35,10 @@ class GoogleOAuthService(
         }
 
         val claims = verifyIdToken(dto.idToken)
-        val sub = claims.subject ?: throw BadCredentialsException("Missing sub in Google ID token")
+        val sub = claims.subject ?: throw BadCredentialsException("Authentication failed")
 
         val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.GOOGLE, sub, context)
+        if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"google"}""")
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }
@@ -56,14 +58,15 @@ class GoogleOAuthService(
 
             val audiences = claims.audience
             if (props.clientId !in audiences) {
-                throw BadCredentialsException("Invalid audience in Google ID token")
+                throw BadCredentialsException("Authentication failed")
             }
 
             return claims
         } catch (ex: BadCredentialsException) {
             throw ex
         } catch (ex: Exception) {
-            throw BadCredentialsException("Invalid Google ID token: ${ex.message}")
+            log.debug("Google ID token verification failed: {}", ex.message)
+            throw BadCredentialsException("Authentication failed")
         }
     }
 }

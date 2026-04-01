@@ -59,6 +59,7 @@ class RateLimitFilter(
     // Key = IP + category. Categories are mutually exclusive (first match wins).
     //
     // otp             | /auth/phone/request, /email/request, /telegram/intent | 5/min   | OTP generation abuse
+    // staff_login     | /auth/staff/                                          | 5/15min | Staff brute-force prevention
     // verify          | any path containing /verify                           | 10/min  | OTP brute-force prevention
     // auth            | /auth/ (catch-all)                                    | 20/min  | General auth rate limit
     // webhook         | /webhooks/                                            | 300/min | Payment webhook throughput
@@ -72,6 +73,7 @@ class RateLimitFilter(
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
+        path.startsWith("/api/v1/auth/staff/") -> "staff_login"
         path.contains("/verify") -> "verify"
         path.startsWith("/api/v1/auth/") -> "auth"
         path.startsWith("/api/v1/webhooks/") -> "webhook"
@@ -86,6 +88,7 @@ class RateLimitFilter(
     private fun createBucket(category: String): Bucket {
         val bandwidth = when (category) {
             "otp" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
+            "staff_login" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(15)).build()
             "verify" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build()
             "auth" -> Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build()
             "webhook" -> Bandwidth.builder().capacity(300).refillGreedy(300, Duration.ofMinutes(1)).build()

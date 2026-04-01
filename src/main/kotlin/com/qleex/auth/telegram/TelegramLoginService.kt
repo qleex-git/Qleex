@@ -91,14 +91,14 @@ class TelegramLoginService(
     @Transactional
     fun verify(dto: TelegramLoginVerifyDto): TokenResponseDto {
         val session = telegramLoginSessionRepository.findBySessionToken(dto.sessionToken)
-            ?: throw BadCredentialsException("Session not found")
+            ?: throw BadCredentialsException("Authentication failed")
 
         if (session.expiresAt.isBefore(Instant.now())) {
-            throw BadCredentialsException("Session expired")
+            throw BadCredentialsException("Authentication failed")
         }
 
         if (session.status != TelegramLoginStatus.CODE_SENT) {
-            throw BadCredentialsException("Invalid session state")
+            throw BadCredentialsException("Authentication failed")
         }
 
         if (!otpCodeService.verify(dto.sessionToken, OtpType.TELEGRAM_LOGIN, dto.code)) {
@@ -106,10 +106,11 @@ class TelegramLoginService(
         }
 
         val telegramUserId = session.telegramUserId
-            ?: throw BadCredentialsException("Telegram user not linked to session")
+            ?: throw BadCredentialsException("Authentication failed")
 
         val context = session.botContext.toAccountContext()
         val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId.toString(), context)
+        if (user.status in com.qleex.auth.AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
 
         // Link chat ID by bot context
         if (session.telegramChatId != null) {

@@ -31,8 +31,11 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import org.springframework.security.authentication.BadCredentialsException
 import java.time.Instant
+import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -48,11 +51,13 @@ class AuthServiceTest {
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
     @Mock lateinit var refreshTokenReuseService: RefreshTokenReuseService
+    @Mock lateinit var passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder
 
     private lateinit var authService: AuthService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private val refreshTokenExpiration = 2_592_000_000L
+    private val staffAuthProperties = StaffAuthProperties()
 
     @BeforeEach
     fun setUp() {
@@ -69,6 +74,8 @@ class AuthServiceTest {
             userAuthIdentityRepository,
             refreshTokenRepository,
             refreshTokenReuseService,
+            passwordEncoder,
+            staffAuthProperties,
             meterRegistry,
             refreshTokenExpiration,
         )
@@ -206,7 +213,7 @@ class AuthServiceTest {
         whenever(jwtService.generateAccessToken(user)).thenReturn("new-access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val dto = RefreshRequestDto(refreshToken = "raw-refresh-token")
+        val dto = RefreshRequestDto(refreshToken = "raw-refresh-token", deviceId = "device1")
         val result = authService.refresh(dto)
 
         assertEquals("new-access-token", result.accessToken)
@@ -285,7 +292,7 @@ class AuthServiceTest {
         whenever(jwtService.generateAccessToken(user)).thenReturn("new-access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        authService.refresh(RefreshRequestDto(refreshToken = "raw-refresh-token"))
+        authService.refresh(RefreshRequestDto(refreshToken = "raw-refresh-token", deviceId = "device1"))
 
         verify(refreshTokenReuseService).markAsUsed(any(), eq(user.id!!))
     }
@@ -476,5 +483,269 @@ class AuthServiceTest {
 
         assertEquals("access-token", result.accessToken)
         verify(otpCodeService).verify("user@example.com", OtpType.EMAIL, "654321")
+    }
+
+    // --- Staff password login ---
+
+    private fun staffUser(
+        id: UUID = UUID.fromString("00000000-0000-0000-0000-000000000002"),
+        role: com.qleex.users.enums.Role = com.qleex.users.enums.Role.ADMIN,
+        passwordHash: String? = "hashed-password",
+        failedLoginAttempts: Int = 0,
+        lockedUntil: Instant? = null,
+    ): User = testUser(id = id, role = role).apply {
+        this.passwordHash = passwordHash
+        this.failedLoginAttempts = failedLoginAttempts
+        this.lockedUntil = lockedUntil
+    }
+
+    private fun staffIdentity(user: User, email: String = "admin@qleex.com") =
+        UserAuthIdentity(user = user, provider = AuthProvider.EMAIL, providerUserId = email, verified = true)
+
+    @Test
+    fun `staffLogin success returns tokens and resets counters`() {
+        val user = staffUser(failedLoginAttempts = 2)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("correct-pw", "hashed-password")).thenReturn(true)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("staff-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.staffLogin("admin@qleex.com", "correct-pw", "dev1")
+
+        assertEquals("staff-token", result.accessToken)
+        assertEquals(0, user.failedLoginAttempts)
+        assertNull(user.lockedUntil)
+        verify(userRepository).save(user)
+    }
+
+    @Test
+    fun `staffLogin wrong password increments attempts`() {
+        val user = staffUser()
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("wrong-pw", "hashed-password")).thenReturn(false)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "wrong-pw", null)
+        }
+        assertEquals(1, user.failedLoginAttempts)
+    }
+
+    @Test
+    fun `staffLogin account not found returns generic error`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "unknown@qleex.com")).thenReturn(null)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("unknown@qleex.com", "any", null)
+        }
+        assertEquals("Invalid email or password", ex.message)
+    }
+
+    @Test
+    fun `staffLogin no password set returns generic error`() {
+        val user = staffUser(passwordHash = null)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "any", null)
+        }
+    }
+
+    @Test
+    fun `staffLogin non-staff role returns generic error`() {
+        val user = staffUser(role = com.qleex.users.enums.Role.CLIENT)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("correct-pw", "hashed-password")).thenReturn(true)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "correct-pw", null)
+        }
+    }
+
+    @Test
+    fun `staffLogin lockout threshold triggers lock`() {
+        val user = staffUser(failedLoginAttempts = 4) // one more will reach 5 (default max)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("wrong", "hashed-password")).thenReturn(false)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "wrong", null)
+        }
+        assertEquals(5, user.failedLoginAttempts)
+        assertNotNull(user.lockedUntil)
+        assertTrue(user.lockedUntil!!.isAfter(Instant.now()))
+    }
+
+    @Test
+    fun `staffLogin locked account returns generic error`() {
+        val user = staffUser(lockedUntil = Instant.now().plusSeconds(1800))
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "any", null)
+        }
+        // password check should NOT be called for locked account
+        verify(passwordEncoder, never()).matches(any(), any())
+    }
+
+    @Test
+    fun `staffLogin expired lockout proceeds normally`() {
+        val user = staffUser(lockedUntil = Instant.now().minusSeconds(1))
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("correct-pw", "hashed-password")).thenReturn(true)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("staff-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.staffLogin("admin@qleex.com", "correct-pw", null)
+
+        assertEquals("staff-token", result.accessToken)
+    }
+
+    // --- Staff email OTP login ---
+
+    @Test
+    fun `staffEmailOtpLogin success returns tokens`() {
+        val user = staffUser()
+        val identity = staffIdentity(user)
+
+        whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
+
+        assertEquals("otp-token", result.accessToken)
+        assertEquals(0, user.failedLoginAttempts)
+    }
+
+    @Test
+    fun `staffEmailOtpLogin bad OTP throws`() {
+        val user = staffUser()
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "000000")).thenReturn(false)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffEmailOtpLogin("admin@qleex.com", "000000", null)
+        }
+    }
+
+    @Test
+    fun `staffEmailOtpLogin non-staff throws`() {
+        val user = staffUser(role = com.qleex.users.enums.Role.CLIENT)
+        val identity = staffIdentity(user)
+
+        whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
+        }
+    }
+
+    @Test
+    fun `staffEmailOtpLogin locked account throws without consuming OTP`() {
+        val user = staffUser(lockedUntil = Instant.now().plusSeconds(1800))
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
+        }
+        // OTP should NOT be consumed for locked accounts
+        verify(otpCodeService, never()).verify(any(), any(), any())
+    }
+
+    @Test
+    fun `staffEmailOtpLogin success resets lockout`() {
+        val user = staffUser(failedLoginAttempts = 3, lockedUntil = Instant.now().minusSeconds(1))
+        val identity = staffIdentity(user)
+
+        whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
+
+        assertEquals(0, user.failedLoginAttempts)
+        assertNull(user.lockedUntil)
+    }
+
+    // --- Set staff password ---
+
+    @Test
+    fun `setStaffPassword success`() {
+        val user = staffUser()
+
+        whenever(userRepository.findById(user.id!!)).thenReturn(Optional.of(user))
+        whenever(passwordEncoder.encode("newpassword123")).thenReturn("new-hash")
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        authService.setStaffPassword(user.id!!, "newpassword123")
+
+        assertEquals("new-hash", user.passwordHash)
+        assertNotNull(user.passwordChangedAt)
+        assertEquals(0, user.failedLoginAttempts)
+        assertNull(user.lockedUntil)
+    }
+
+    @Test
+    fun `setStaffPassword non-staff throws BusinessRuleException`() {
+        val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(userRepository.findById(user.id!!)).thenReturn(Optional.of(user))
+
+        assertThrows(BusinessRuleException::class.java) {
+            authService.setStaffPassword(user.id!!, "newpassword123")
+        }
+    }
+
+    @Test
+    fun `setStaffPassword user not found throws NotFoundException`() {
+        val id = UUID.randomUUID()
+        whenever(userRepository.findById(id)).thenReturn(Optional.empty())
+
+        assertThrows(NotFoundException::class.java) {
+            authService.setStaffPassword(id, "newpassword123")
+        }
+    }
+
+    @Test
+    fun `setStaffPassword too short throws BusinessRuleException`() {
+        val user = staffUser()
+        whenever(userRepository.findById(user.id!!)).thenReturn(Optional.of(user))
+
+        assertThrows(BusinessRuleException::class.java) {
+            authService.setStaffPassword(user.id!!, "short")
+        }
     }
 }

@@ -224,7 +224,7 @@ class TelegramAuthServiceTest {
         val ex = assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
         }
-        assertEquals("initData expired", ex.message)
+        assertEquals("Authentication failed", ex.message)
     }
 
     @Test
@@ -235,7 +235,7 @@ class TelegramAuthServiceTest {
         val ex = assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
         }
-        assertEquals("auth_date is in the future", ex.message)
+        assertEquals("Authentication failed", ex.message)
     }
 
     @Test
@@ -247,7 +247,7 @@ class TelegramAuthServiceTest {
         val ex = assertThrows(BadCredentialsException::class.java) {
             telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
         }
-        assertEquals("initData already used", ex.message)
+        assertEquals("Authentication failed", ex.message)
     }
 
     @Test

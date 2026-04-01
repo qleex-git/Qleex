@@ -6,6 +6,8 @@ import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import org.springframework.http.MediaType
 import org.springframework.security.authorization.AuthorizationDecision
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
@@ -106,7 +108,13 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()
-                    .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                val swaggerOpen = environment.acceptsProfiles(Profiles.of("local", "e2e"))
+                if (swaggerOpen) {
+                    auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                } else {
+                    auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").hasAuthority("STAFF")
+                }
+                auth
                     .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                     .requestMatchers("/actuator/**").hasAuthority("PERM_VIEW_ACTUATOR")
                     .requestMatchers("/api/v1/admin/**", "/api/v1/support/**").hasAuthority("STAFF")
@@ -118,6 +126,9 @@ class SecurityConfig(
             .addFilterBefore(correlationIdFilter, JwtAuthFilter::class.java)
             .build()
     }
+
+    @Bean
+    fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder(12)
 
     @Bean
     fun userDetailsService(): UserDetailsService =
