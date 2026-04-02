@@ -42,7 +42,7 @@ class OtpCodeService(
 
         if (fixedCode.isNotBlank()) {
             val profiles = environment.activeProfiles.toSet()
-            if ("e2e" !in profiles && "test" !in profiles) {
+            if ("e2e" !in profiles && "test" !in profiles && "local" !in profiles) {
                 throw IllegalStateException(
                     "app.auth.otp.fixed-code is set but active profiles $profiles do not include 'e2e' or 'test'. " +
                         "Fixed OTP codes are only allowed in e2e/test profiles to prevent security risks in production."
