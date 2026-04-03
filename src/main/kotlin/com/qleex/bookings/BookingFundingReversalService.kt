@@ -27,13 +27,15 @@ class BookingFundingReversalService(
         paymentService.executePaymentAction(booking.id!!, paymentAction)
 
         // Gift card reversal (always restore on any cancellation)
-        if (booking.giftCard != null && booking.giftCardAmountKopecks > 0) {
-            giftCardService.restoreBalance(booking.giftCard!!.id!!, booking.giftCardAmountKopecks)
+        if (booking.giftCardAmountKopecks > 0) {
+            booking.giftCard?.id?.let { giftCardId ->
+                giftCardService.restoreBalance(giftCardId, booking.giftCardAmountKopecks)
+            }
         }
 
         // Package session reversal (always restore on any cancellation)
-        if (booking.clientPackage != null) {
-            packageService.restoreSession(booking.clientPackage!!.id!!)
+        booking.clientPackage?.id?.let { packageId ->
+            packageService.restoreSession(packageId)
         }
     }
 }

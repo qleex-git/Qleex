@@ -367,7 +367,7 @@ class BookingServiceScheduleExceptionTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
         }
-        assertTrue(ex.message!!.contains("vacation"))
+        assertTrue(ex.message!!.contains("отпуске"))
     }
 
     @Test
@@ -387,7 +387,7 @@ class BookingServiceScheduleExceptionTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
         }
-        assertTrue(ex.message!!.contains("day off"))
+        assertTrue(ex.message!!.contains("выходной"))
     }
 
     @Test
@@ -411,7 +411,7 @@ class BookingServiceScheduleExceptionTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
         }
-        assertTrue(ex.message!!.contains("outside"))
+        assertTrue(ex.message!!.contains("вне рабочих часов"))
     }
 
     @Test
@@ -438,6 +438,6 @@ class BookingServiceScheduleExceptionTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
         }
-        assertTrue(ex.message!!.contains("already taken"))
+        assertTrue(ex.message!!.contains("уже занят"))
     }
 }

@@ -155,11 +155,11 @@ class BookingController(
         @PathVariable bookingId: UUID,
     ): ResponseEntity<ApiResponse<List<SlotDto>>> {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.client.id != user.id && booking.master.user.id != user.id)
-            throw NotFoundException("Booking not found")
+            throw NotFoundException("Запись не найдена")
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED))
-            throw BusinessRuleException("Suggestions available only for active bookings")
+            throw BusinessRuleException("Предложения доступны только для активных записей")
         return ResponseEntity.ok(ApiResponse.success(rescheduleSuggestionService.getSuggestions(booking)))
     }
 

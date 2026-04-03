@@ -692,7 +692,7 @@ class BookingServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, fixedInstant.plusSeconds(3600)))
         }
-        assertTrue(ex.message!!.contains("no-shows"))
+        assertTrue(ex.message!!.contains("неявок"))
     }
 
     @Test

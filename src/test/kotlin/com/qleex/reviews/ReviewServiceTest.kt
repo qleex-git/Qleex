@@ -229,7 +229,7 @@ class ReviewServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             reviewService.createReview(clientUser, bookingId, CreateReviewDto(rating = 5))
         }
-        assertEquals("Review window has expired", ex.message)
+        assertEquals("Время для отзыва истекло", ex.message)
     }
 
     @Test

@@ -55,26 +55,26 @@ class ReviewService(
     @Transactional
     fun createReview(user: User, bookingId: UUID, dto: CreateReviewDto): ReviewDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (booking.client.id != user.id) {
-            throw NotFoundException("Booking not found")
+            throw NotFoundException("Запись не найдена")
         }
 
         val hasReview = reviewRepository.existsByBookingId(bookingId)
         if (!ReviewPolicy.canCreate(booking, hasReview, Instant.now(clock))) {
             throw BusinessRuleException(
                 when {
-                    booking.status != BookingStatus.COMPLETED -> "Can only review completed bookings"
-                    hasReview -> "Review already exists"
-                    else -> "Review window has expired"
+                    booking.status != BookingStatus.COMPLETED -> "Можно оставить отзыв только на завершённую запись"
+                    hasReview -> "Отзыв уже существует"
+                    else -> "Время для отзыва истекло"
                 }
             )
         }
 
         val keys = dto.photoStorageKeys.orEmpty()
         if (keys.size > MAX_REVIEW_PHOTOS) {
-            throw BusinessRuleException("Maximum $MAX_REVIEW_PHOTOS photos per review")
+            throw BusinessRuleException("Максимум $MAX_REVIEW_PHOTOS фото на отзыв")
         }
 
         val review = reviewRepository.save(
@@ -91,7 +91,7 @@ class ReviewService(
             keys.forEachIndexed { index, key ->
                 MediaUploadPolicy.validateKeyOwnership(key, user.id!!)
                 if (!storageService.verifyObjectExists(key)) {
-                    throw BusinessRuleException("Photo not found in storage: $key")
+                    throw BusinessRuleException("Фото не найдено в хранилище: $key")
                 }
             }
             val photos = keys.mapIndexed { index, key ->
@@ -115,13 +115,13 @@ class ReviewService(
     @Transactional
     fun replyToReview(user: User, reviewId: UUID, dto: CreateReviewReplyDto): ReviewDto {
         val review = reviewRepository.findById(reviewId)
-            .orElseThrow { NotFoundException("Review not found") }
+            .orElseThrow { NotFoundException("Отзыв не найден") }
         val masterProfile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         if (review.master.id != masterProfile.id)
-            throw NotFoundException("Review not found")
+            throw NotFoundException("Отзыв не найден")
         if (review.masterReply != null)
-            throw BusinessRuleException("Reply already exists")
+            throw BusinessRuleException("Ответ уже существует")
 
         val replyText = dto.effectiveText
         review.masterReply = replyText
@@ -144,13 +144,13 @@ class ReviewService(
     @Transactional
     fun editReply(user: User, reviewId: UUID, dto: CreateReviewReplyDto): ReviewDto {
         val review = reviewRepository.findById(reviewId)
-            .orElseThrow { NotFoundException("Review not found") }
+            .orElseThrow { NotFoundException("Отзыв не найден") }
         val masterProfile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         if (review.master.id != masterProfile.id)
-            throw NotFoundException("Review not found")
+            throw NotFoundException("Отзыв не найден")
         if (review.masterReply == null)
-            throw BusinessRuleException("No reply to edit")
+            throw BusinessRuleException("Нет ответа для редактирования")
 
         if (!ReviewPolicy.canEditReply(review, Instant.now(clock))) {
             throw BusinessRuleException("Время редактирования истекло (24ч)")
@@ -174,7 +174,7 @@ class ReviewService(
 
     fun getReviewsForCurrentMaster(user: User, page: Int, size: Int): List<ReviewDto> {
         val masterProfile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         val safePage = page.coerceAtLeast(0)
         val safeSize = size.coerceIn(1, 50)
         val reviews = reviewRepository.findAllByMasterIdUnrepliedFirst(
@@ -259,12 +259,12 @@ class ReviewService(
     @Transactional
     fun moderateReview(reviewId: UUID, dto: ModerateReviewDto, actor: User) {
         val review = reviewRepository.findById(reviewId)
-            .orElseThrow { NotFoundException("Review not found") }
+            .orElseThrow { NotFoundException("Отзыв не найден") }
 
         if (dto.status == ReviewModerationStatus.REJECTED) {
             val reason = dto.reason?.trim()
             if (reason.isNullOrEmpty() || reason.length < 5) {
-                throw BusinessRuleException("Reason is required for rejection (min 5 chars)")
+                throw BusinessRuleException("Причина обязательна для отклонения (мин. 5 символов)")
             }
             review.moderationReason = reason
         } else {
@@ -301,7 +301,7 @@ class ReviewService(
     @Transactional
     fun deleteReviewPhoto(actor: User, reviewId: UUID, photoId: UUID) {
         val photo = reviewPhotoRepository.findByIdAndReviewId(photoId, reviewId)
-            ?: throw NotFoundException("Photo not found")
+            ?: throw NotFoundException("Фото не найдено")
         runCatching { storageService.deleteObject(photo.storageKey) }
         reviewPhotoRepository.delete(photo)
         auditService.log(

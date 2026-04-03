@@ -61,19 +61,19 @@ class ChatService(
     @Transactional
     fun sendMessage(user: User, bookingId: UUID, dto: SendChatMessageDto): ChatMessageDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val now = Instant.now(clock)
 
         if (!chatPolicy.canWrite(user, booking, now)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val trimmed = dto.message.trim()
         if (trimmed.isBlank()) {
-            throw BusinessRuleException("Message cannot be blank")
+            throw BusinessRuleException("Сообщение не может быть пустым")
         }
         if (trimmed.length > 1000) {
-            throw BusinessRuleException("Message too long")
+            throw BusinessRuleException("Сообщение слишком длинное")
         }
 
         val thread = getOrCreateThread(booking)
@@ -132,10 +132,10 @@ class ChatService(
     @Transactional(readOnly = true)
     fun getMessages(user: User, bookingId: UUID, afterMessageId: UUID?, limit: Int?): ChatMessagesResponseDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (!chatPolicy.canRead(user, booking)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val thread = threadRepository.findByBookingId(bookingId)
@@ -188,10 +188,10 @@ class ChatService(
 
     fun getThreadInfo(user: User, bookingId: UUID): ChatThreadInfoDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (!chatPolicy.canRead(user, booking)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val thread = threadRepository.findByBookingId(bookingId)
@@ -211,10 +211,10 @@ class ChatService(
     @Transactional
     fun markRead(user: User, bookingId: UUID): MarkReadResultDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (!chatPolicy.canRead(user, booking)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val thread = threadRepository.findByBookingId(bookingId)
@@ -235,10 +235,10 @@ class ChatService(
 
     fun getUnreadCount(user: User, bookingId: UUID): UnreadCountDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (!chatPolicy.canRead(user, booking)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val thread = threadRepository.findByBookingId(bookingId)
@@ -272,24 +272,24 @@ class ChatService(
     @Transactional
     fun reportMessage(user: User, bookingId: UUID, messageId: UUID) {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (!chatPolicy.canRead(user, booking)) {
-            throw AccessDeniedException("Chat is not available for this booking")
+            throw AccessDeniedException("Чат недоступен для этой записи")
         }
 
         val thread = threadRepository.findByBookingId(bookingId)
-            ?: throw NotFoundException("Chat thread not found")
+            ?: throw NotFoundException("Тема чата не найдена")
 
         val message = messageRepository.findById(messageId)
-            .orElseThrow { NotFoundException("Message not found") }
+            .orElseThrow { NotFoundException("Сообщение не найдено") }
 
         if (message.thread.id != thread.id) {
-            throw NotFoundException("Message not found")
+            throw NotFoundException("Сообщение не найдено")
         }
 
         if (message.sender.id == user.id) {
-            throw BusinessRuleException("Cannot report your own message")
+            throw BusinessRuleException("Нельзя пожаловаться на своё сообщение")
         }
 
         val snapshot = buildReportSnapshot(message, booking)
@@ -323,7 +323,7 @@ class ChatService(
                 redisTemplate.expire(key, RATE_LIMIT_WINDOW)
             }
             if (count > RATE_LIMIT_MAX) {
-                throw BusinessRuleException("Too many messages, please try later", ErrorCode.RATE_LIMITED)
+                throw BusinessRuleException("Слишком много сообщений, попробуйте позже", ErrorCode.RATE_LIMITED)
             }
         } catch (e: BusinessRuleException) {
             throw e

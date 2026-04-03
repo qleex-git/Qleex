@@ -48,17 +48,17 @@ class UploadController(
     ): ResponseEntity<ApiResponse<PresignedUrlResponseDto>> {
         val normalizedType = dto.contentType.lowercase().trim()
         if (normalizedType !in ALLOWED_TYPES) {
-            throw BusinessRuleException("Only image files are allowed (jpeg, png, webp, gif)")
+            throw BusinessRuleException("Допускаются только изображения (jpeg, png, webp, gif)")
         }
         if (dto.fileSize > MAX_FILE_SIZE) {
-            throw BusinessRuleException("File size must not exceed 5 MB")
+            throw BusinessRuleException("Размер файла не должен превышать 5 МБ")
         }
 
         val bucket = uploadBuckets.get(user.id!!) { createBucket() }!!
         if (!bucket.tryConsume(1)) {
             log.warn("Upload rate limit exceeded for userId={}", user.id)
             meterRegistry.counter("upload_rate_limit_blocked_total", "reason", "quota").increment()
-            throw BusinessRuleException("Too many upload requests, try again later")
+            throw BusinessRuleException("Слишком много запросов на загрузку, попробуйте позже")
         }
 
         val ext = when (normalizedType) {

@@ -36,8 +36,8 @@ class PackageService(
     fun createPackage(user: User, dto: CreateServicePackageDto): ServicePackageDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
-        if (!service.isActive) throw BusinessRuleException("Service is not active")
+            ?: throw NotFoundException("Услуга не найдена")
+        if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
         if (servicePackageRepository.countByMasterIdAndIsActiveTrue(profile.id!!) >= MAX_PACKAGES_PER_MASTER)
             throw BusinessRuleException("Максимум $MAX_PACKAGES_PER_MASTER пакетов")
         val pkg = servicePackageRepository.save(
@@ -58,7 +58,7 @@ class PackageService(
     fun updatePackage(user: User, packageId: UUID, dto: CreateServicePackageDto): ServicePackageDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val pkg = servicePackageRepository.findByIdAndMasterId(packageId, profile.id!!)
-            ?: throw NotFoundException("Package not found")
+            ?: throw NotFoundException("Пакет не найден")
         pkg.name = dto.name.trim()
         pkg.description = dto.description?.trim()?.ifBlank { null }
         pkg.sessionsTotal = dto.sessionsTotal
@@ -71,7 +71,7 @@ class PackageService(
     fun deletePackage(user: User, packageId: UUID) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val pkg = servicePackageRepository.findByIdAndMasterId(packageId, profile.id!!)
-            ?: throw NotFoundException("Package not found")
+            ?: throw NotFoundException("Пакет не найден")
         pkg.isActive = false
         servicePackageRepository.save(pkg)
     }
@@ -88,7 +88,7 @@ class PackageService(
     @Transactional
     fun purchasePackage(user: User, packageId: UUID): ClientPackageDto {
         val pkg = servicePackageRepository.findById(packageId)
-            .orElseThrow { NotFoundException("Package not found") }
+            .orElseThrow { NotFoundException("Пакет не найден") }
         if (!pkg.isActive) throw BusinessRuleException("Пакет недоступен")
         val now = Instant.now(clock)
         val clientPkg = clientPackageRepository.save(
@@ -112,15 +112,15 @@ class PackageService(
 
     fun getPackage(user: User, packageId: UUID): ClientPackageDto {
         val pkg = clientPackageRepository.findById(packageId)
-            .orElseThrow { NotFoundException("Package not found") }
-        if (pkg.client.id != user.id) throw NotFoundException("Package not found")
+            .orElseThrow { NotFoundException("Пакет не найден") }
+        if (pkg.client.id != user.id) throw NotFoundException("Пакет не найден")
         return ClientPackageDto.from(pkg)
     }
 
     @Transactional
     fun consumeSession(clientPackageId: UUID, masterId: UUID, serviceId: UUID): ClientPackage {
         val cp = clientPackageRepository.findByIdForUpdate(clientPackageId)
-            ?: throw NotFoundException("Package not found")
+            ?: throw NotFoundException("Пакет не найден")
         if (cp.status != ClientPackageStatus.ACTIVE)
             throw BusinessRuleException("Пакет не активен")
         if (cp.expiresAt.isBefore(Instant.now(clock)))

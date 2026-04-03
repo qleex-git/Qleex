@@ -596,7 +596,7 @@ class BookingServiceMultiServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             tipCommandService.tipBooking(clientUser, bookingId, com.qleex.payments.dto.CreateTipDto(amountRubles = 3000))
         }
-        assertTrue(ex.message!!.contains("Maximum tip"))
+        assertTrue(ex.message!!.contains("Максимальные чаевые"))
     }
 
     // ── Notifications ──────────────────────────────────────────────────────────

@@ -182,7 +182,7 @@ class UploadControllerTest {
                 .content(requestBody()),
         )
             .andExpect(status().isConflict)
-            .andExpect(jsonPath("$.error").value("Too many upload requests, try again later"))
+            .andExpect(jsonPath("$.error").value("Слишком много запросов на загрузку, попробуйте позже"))
     }
 
     @Test

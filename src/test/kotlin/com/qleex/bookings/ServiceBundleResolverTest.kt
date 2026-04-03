@@ -103,7 +103,7 @@ class ServiceBundleResolverTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             resolver.resolve(serviceId1, additionalIds, masterId)
         }
-        assertTrue(ex.message!!.contains("Maximum 5"))
+        assertTrue(ex.message!!.contains("Максимум"))
     }
 
     @Test
@@ -114,7 +114,7 @@ class ServiceBundleResolverTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             resolver.resolve(serviceId1, listOf(serviceId1), masterId)
         }
-        assertTrue(ex.message!!.contains("Duplicate"))
+        assertTrue(ex.message!!.contains("Дублирующ"))
     }
 
     @Test

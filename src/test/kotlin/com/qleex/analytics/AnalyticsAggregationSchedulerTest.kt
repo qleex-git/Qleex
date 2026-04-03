@@ -29,6 +29,7 @@ class AnalyticsAggregationSchedulerTest {
     fun setUp() {
         scheduler = AnalyticsAggregationScheduler(
             dailyStatRepository, hourlyBookingStatRepository, analyticsEventRepository, em, objectMapper, executor,
+            java.time.Clock.systemUTC(),
         )
 
         // Default mock for all native queries: return 0 for single results, empty for lists

@@ -130,10 +130,10 @@ class SlotAvailabilityService(
 
         if (!availability.available) {
             val message = when (availability.closedReason) {
-                ClosedReason.VACATION -> "Master is on vacation on this date"
-                ClosedReason.DAY_OFF -> "Master has a day off on this date"
-                ClosedReason.NO_SCHEDULE -> "Selected time is outside the master's working hours"
-                null -> "Selected time is outside the master's working hours"
+                ClosedReason.VACATION -> "Мастер в отпуске в этот день"
+                ClosedReason.DAY_OFF -> "У мастера выходной в этот день"
+                ClosedReason.NO_SCHEDULE -> "Выбранное время вне рабочих часов мастера"
+                null -> "Выбранное время вне рабочих часов мастера"
             }
             throw BusinessRuleException(message)
         }
@@ -142,7 +142,7 @@ class SlotAvailabilityService(
             !slotTime.isBefore(w.start) && !slotEndTime.isAfter(w.end)
         }
         if (!withinWindow) {
-            throw BusinessRuleException("Selected time is outside the master's working hours")
+            throw BusinessRuleException("Выбранное время вне рабочих часов мастера")
         }
     }
 
@@ -162,7 +162,7 @@ class SlotAvailabilityService(
         val overlaps = existing.any { b ->
             b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt
         }
-        if (overlaps) throw BusinessRuleException("The selected time slot is already taken")
+        if (overlaps) throw BusinessRuleException("Выбранный временной слот уже занят")
 
         if (timeBlockRepository.existsOverlapping(master.id!!, startsAt, endsAt)) {
             throw BusinessRuleException("Это время заблокировано мастером")
@@ -174,6 +174,6 @@ class SlotAvailabilityService(
             ZoneId.of(timezone)
         } catch (e: java.time.DateTimeException) {
             log.error("Invalid timezone in master profile: {}", timezone)
-            throw BusinessRuleException("Master has invalid timezone configuration")
+            throw BusinessRuleException("Некорректная конфигурация часового пояса мастера")
         }
 }

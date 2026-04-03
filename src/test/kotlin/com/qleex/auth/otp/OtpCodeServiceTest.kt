@@ -374,7 +374,7 @@ class OtpCodeServiceTest {
     @Test
     fun `fixed-code throws on init when profile is not e2e or test`() {
         val env = mock<Environment>()
-        whenever(env.activeProfiles).thenReturn(arrayOf("local"))
+        whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
         val service = OtpCodeService(
             otpCodeRepository = otpCodeRepository,
             clock = Clock.systemUTC(),

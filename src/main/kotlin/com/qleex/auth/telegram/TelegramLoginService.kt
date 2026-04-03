@@ -43,7 +43,7 @@ class TelegramLoginService(
         val botConfig = props.configFor(botCtx)
 
         if (!botConfig.isConfigured) {
-            throw BusinessRuleException("Telegram bot for ${botCtx.name} context is not configured")
+            throw BusinessRuleException("Telegram-бот для контекста ${botCtx.name} не настроен")
         }
 
         val sessionToken = UUID.randomUUID().toString().replace("-", "")

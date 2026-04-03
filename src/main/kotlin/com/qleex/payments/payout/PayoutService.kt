@@ -123,7 +123,7 @@ class PayoutService(
 
     private fun submitPayout(payout: Payout) {
         val settings = settingsRepository.findByMasterId(payout.master.id!!)
-            ?: throw BusinessRuleException("Payout settings not found for master ${payout.master.id}")
+            ?: throw BusinessRuleException("Настройки выплат не найдены для мастера ${payout.master.id}")
 
         val request = SubmitPayoutRequest(
             operationKey = payout.providerOperationKey ?: "payout_${payout.payment.id}",
@@ -167,13 +167,13 @@ class PayoutService(
             }
             ProviderPayoutStatus.FAILED -> {
                 payout.status = PayoutStatus.FAILED
-                payout.errorMessage = "Provider returned FAILED on submit"
+                payout.errorMessage = "Провайдер вернул ошибку при отправке"
                 meterRegistry.counter("payouts.failed").increment()
                 auditService.log(
                     action = "PAYOUT_FAILED",
                     entityType = "PAYOUT",
                     entityId = payout.id.toString(),
-                    metadata = """{"error":"Provider returned FAILED on submit"}""",
+                    metadata = """{"error":"Провайдер вернул ошибку при отправке"}""",
                 )
             }
         }
@@ -237,10 +237,10 @@ class PayoutService(
 
     @Transactional
     fun retryFailedPayout(payoutId: UUID, adminId: UUID): Payout {
-        val old = payoutRepository.findById(payoutId).orElseThrow { NotFoundException("Payout not found") }
+        val old = payoutRepository.findById(payoutId).orElseThrow { NotFoundException("Выплата не найдена") }
 
         if (old.status != PayoutStatus.FAILED) {
-            throw BusinessRuleException("Only FAILED payouts can be retried (current: ${old.status})")
+            throw BusinessRuleException("Можно повторить только неудачные выплаты (текущий статус: ${old.status})")
         }
 
         // If provider already succeeded, don't retry
@@ -251,7 +251,7 @@ class PayoutService(
                 old.processedAt = Instant.now(clock)
                 old.updatedAt = Instant.now(clock)
                 payoutRepository.save(old)
-                throw BusinessRuleException("Provider already succeeded for this payout — status corrected")
+                throw BusinessRuleException("Провайдер уже успешно выполнил эту выплату — статус скорректирован")
             }
         }
 
@@ -296,7 +296,7 @@ class PayoutService(
     @Transactional
     fun verifySettings(masterId: UUID, adminId: UUID) {
         val settings = settingsRepository.findByMasterId(masterId)
-            ?: throw NotFoundException("Payout settings not found")
+            ?: throw NotFoundException("Настройки выплат не найдены")
         settings.verificationStatus = VerificationStatus.VERIFIED
         settings.verifiedAt = Instant.now(clock)
         settings.verificationError = null
@@ -315,7 +315,7 @@ class PayoutService(
     @Transactional
     fun rejectSettings(masterId: UUID, adminId: UUID, reason: String?) {
         val settings = settingsRepository.findByMasterId(masterId)
-            ?: throw NotFoundException("Payout settings not found")
+            ?: throw NotFoundException("Настройки выплат не найдены")
         settings.verificationStatus = VerificationStatus.REJECTED
         settings.verificationError = reason
         settings.updatedAt = Instant.now(clock)
@@ -412,19 +412,19 @@ class PayoutService(
 
         when (dto.method) {
             PayoutMethod.CARD -> {
-                if (dto.cardNumber.isNullOrBlank()) errors.add("Card number is required for CARD method")
+                if (dto.cardNumber.isNullOrBlank()) errors.add("Номер карты обязателен для метода CARD")
             }
             PayoutMethod.BANK_ACCOUNT -> {
-                if (dto.bankAccount.isNullOrBlank()) errors.add("Bank account is required for BANK_ACCOUNT method")
-                if (dto.bik.isNullOrBlank()) errors.add("BIK is required for BANK_ACCOUNT method")
+                if (dto.bankAccount.isNullOrBlank()) errors.add("Расчётный счёт обязателен для метода BANK_ACCOUNT")
+                if (dto.bik.isNullOrBlank()) errors.add("БИК обязателен для метода BANK_ACCOUNT")
             }
             PayoutMethod.SBP -> {
-                if (dto.phone.isNullOrBlank()) errors.add("Phone is required for SBP method")
+                if (dto.phone.isNullOrBlank()) errors.add("Телефон обязателен для метода СБП")
             }
         }
 
         if (dto.isSelfEmployed && dto.inn.isNullOrBlank()) {
-            errors.add("INN is required for self-employed")
+            errors.add("ИНН обязателен для самозанятых")
         }
 
         if (errors.isNotEmpty()) {
@@ -447,7 +447,7 @@ class PayoutService(
 
     @Transactional(readOnly = true)
     fun getPayoutById(payoutId: UUID): PayoutDto {
-        val payout = payoutRepository.findById(payoutId).orElseThrow { NotFoundException("Payout not found") }
+        val payout = payoutRepository.findById(payoutId).orElseThrow { NotFoundException("Выплата не найдена") }
         return payout.toDto()
     }
 

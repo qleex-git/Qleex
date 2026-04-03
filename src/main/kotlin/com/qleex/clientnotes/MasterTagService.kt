@@ -31,14 +31,14 @@ class MasterTagService(
     @Transactional
     fun createTag(user: User, dto: CreateTagDto): TagDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         if (masterTagRepository.countByMasterId(master.id!!) >= MAX_TAGS_PER_MASTER) {
-            throw BusinessRuleException("Maximum $MAX_TAGS_PER_MASTER tags per master")
+            throw BusinessRuleException("Максимум $MAX_TAGS_PER_MASTER меток на мастера")
         }
 
         if (masterTagRepository.existsByMasterIdAndName(master.id!!, dto.name.trim())) {
-            throw BusinessRuleException("Tag with this name already exists")
+            throw BusinessRuleException("Метка с таким именем уже существует")
         }
 
         val nextOrder = masterTagRepository.findAllByMasterIdOrderBySortOrder(master.id!!).size
@@ -56,7 +56,7 @@ class MasterTagService(
 
     fun getTags(user: User): List<TagDto> {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         return masterTagRepository.findAllByMasterIdOrderBySortOrder(master.id!!).map {
             TagDto(id = it.id!!, name = it.name, color = it.color)
@@ -66,15 +66,15 @@ class MasterTagService(
     @Transactional
     fun updateTag(user: User, tagId: UUID, dto: UpdateTagDto): TagDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val tag = masterTagRepository.findByIdAndMasterId(tagId, master.id!!)
-            ?: throw NotFoundException("Tag not found")
+            ?: throw NotFoundException("Метка не найдена")
 
         if (dto.name != null) {
             val trimmedName = dto.name.trim()
             if (trimmedName != tag.name && masterTagRepository.existsByMasterIdAndName(master.id!!, trimmedName)) {
-                throw BusinessRuleException("Tag with this name already exists")
+                throw BusinessRuleException("Метка с таким именем уже существует")
             }
             tag.name = trimmedName
         }
@@ -88,10 +88,10 @@ class MasterTagService(
     @Transactional
     fun deleteTag(user: User, tagId: UUID) {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val tag = masterTagRepository.findByIdAndMasterId(tagId, master.id!!)
-            ?: throw NotFoundException("Tag not found")
+            ?: throw NotFoundException("Метка не найдена")
 
         masterTagRepository.delete(tag) // CASCADE deletes assignments
     }
@@ -99,20 +99,20 @@ class MasterTagService(
     @Transactional
     fun assignTag(user: User, clientId: UUID, tagId: UUID): TagDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val client = userRepository.findById(clientId)
-            .orElseThrow { NotFoundException("Client not found") }
+            .orElseThrow { NotFoundException("Клиент не найден") }
 
         if (!bookingRepository.existsByMasterIdAndClientId(master.id!!, clientId)) {
-            throw BusinessRuleException("No booking history with this client")
+            throw BusinessRuleException("Нет истории записей с этим клиентом")
         }
 
         val tag = masterTagRepository.findByIdAndMasterId(tagId, master.id!!)
-            ?: throw NotFoundException("Tag not found")
+            ?: throw NotFoundException("Метка не найдена")
 
         if (clientTagAssignmentRepository.countByMasterIdAndClientId(master.id!!, clientId) >= MAX_TAGS_PER_CLIENT) {
-            throw BusinessRuleException("Maximum $MAX_TAGS_PER_CLIENT tags per client")
+            throw BusinessRuleException("Максимум $MAX_TAGS_PER_CLIENT меток на клиента")
         }
 
         // Idempotent: check if already assigned
@@ -135,9 +135,9 @@ class MasterTagService(
     @Transactional
     fun removeTag(user: User, clientId: UUID, tagId: UUID) {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val deleted = clientTagAssignmentRepository.deleteByMasterIdAndClientIdAndTagId(master.id!!, clientId, tagId)
-        if (deleted == 0L) throw NotFoundException("Tag assignment not found")
+        if (deleted == 0L) throw NotFoundException("Привязка метки не найдена")
     }
 }

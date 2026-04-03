@@ -192,10 +192,10 @@ class BookingQueryService(
     @Transactional(readOnly = true)
     fun getBooking(user: User, bookingId: UUID): BookingDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val isClient = booking.client.id == user.id
         val isMaster = booking.master.user.id == user.id
-        if (!isClient && !isMaster) throw NotFoundException("Booking not found")
+        if (!isClient && !isMaster) throw NotFoundException("Запись не найдена")
 
         val payment = paymentService.findByBookingId(booking.id!!)
         val tipPayment = paymentService.findTipByBookingId(booking.id!!)
@@ -266,7 +266,7 @@ class BookingQueryService(
     @Transactional(readOnly = true)
     fun getAdminBookingDetail(bookingId: UUID): AdminBookingDetailDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val payment = paymentService.findByBookingId(booking.id!!)
 
         return AdminBookingDetailDto(

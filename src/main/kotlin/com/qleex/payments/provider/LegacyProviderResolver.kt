@@ -28,6 +28,6 @@ class LegacyProviderResolver(
         ?: run {
             log.warn("No provider port configured for {}, falling back to STUB", provider)
             providerPorts[PaymentProvider.STUB]
-                ?: throw IllegalStateException("No STUB provider port available")
+                ?: throw IllegalStateException("STUB-провайдер платежей не доступен")
         }
 }

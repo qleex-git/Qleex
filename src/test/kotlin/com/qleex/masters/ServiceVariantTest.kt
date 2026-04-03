@@ -351,7 +351,7 @@ class ServiceVariantTest {
         val ex = assertThrows(NotFoundException::class.java) {
             bundleResolver.resolve(serviceId, null, masterId, variantId = variantId1)
         }
-        assertTrue(ex.message!!.contains("Variant not found"))
+        assertTrue(ex.message!!.contains("Вариант не найден"))
     }
 
     @Test
@@ -449,6 +449,6 @@ class ServiceVariantTest {
                 variantId = null, additionalVariantIds = listOf(variantId1, variantId2),
             )
         }
-        assertTrue(ex.message!!.contains("must match"))
+        assertTrue(ex.message!!.contains("должна совпадать"))
     }
 }

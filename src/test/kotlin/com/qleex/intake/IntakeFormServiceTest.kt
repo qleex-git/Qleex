@@ -150,7 +150,7 @@ class IntakeFormServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.create(masterUser, validCreateDto())
         }
-        assertTrue(ex.message!!.contains("already exists"))
+        assertTrue(ex.message!!.contains("уже существует"))
     }
 
     @Test
@@ -187,7 +187,7 @@ class IntakeFormServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.create(masterUser, dto)
         }
-        assertTrue(ex.message!!.contains("unique"))
+        assertTrue(ex.message!!.contains("уникальными"))
     }
 
     @Test
@@ -362,7 +362,7 @@ class IntakeFormServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.submitResponse(clientUser, bookingId, SubmitIntakeResponseDto(answers))
         }
-        assertTrue(ex.message!!.contains("Invalid option"))
+        assertTrue(ex.message!!.contains("Недопустимый вариант"))
     }
 
     @Test
@@ -385,7 +385,7 @@ class IntakeFormServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.submitResponse(clientUser, bookingId, SubmitIntakeResponseDto(answers))
         }
-        assertTrue(ex.message!!.contains("already submitted"))
+        assertTrue(ex.message!!.contains("уже отправлен"))
     }
 
     @Test
@@ -397,6 +397,6 @@ class IntakeFormServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.submitResponse(clientUser, bookingId, SubmitIntakeResponseDto(emptyList()))
         }
-        assertTrue(ex.message!!.contains("cancelled"))
+        assertTrue(ex.message!!.contains("отменённой"))
     }
 }

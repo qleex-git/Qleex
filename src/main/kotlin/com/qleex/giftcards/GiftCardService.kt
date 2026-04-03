@@ -32,7 +32,7 @@ class GiftCardService(
     @Transactional
     fun purchase(user: User, dto: PurchaseGiftCardDto): GiftCardDto {
         val master = dto.masterId?.let {
-            masterProfileRepository.findById(it).orElseThrow { NotFoundException("Master not found") }
+            masterProfileRepository.findById(it).orElseThrow { NotFoundException("Мастер не найден") }
         }
         val now = Instant.now(clock)
         val code = generateCode()
@@ -96,7 +96,7 @@ class GiftCardService(
     @Transactional
     fun reserveBalance(giftCardId: UUID, amountKopecks: Int, masterId: UUID): Int {
         val card = giftCardRepository.findByIdForUpdate(giftCardId)
-            ?: throw NotFoundException("Gift card not found")
+            ?: throw NotFoundException("Подарочный сертификат не найден")
         validateCardForUse(card, masterId)
         val deductAmount = minOf(card.balanceKopecks, amountKopecks)
         if (deductAmount <= 0) throw BusinessRuleException("Недостаточно средств на сертификате")
@@ -158,7 +158,7 @@ class GiftCardService(
             val code = "QLEEX-$p1-$p2"
             if (giftCardRepository.findByCode(code) == null) return code
         }
-        throw BusinessRuleException("Failed to generate unique gift card code")
+        throw BusinessRuleException("Не удалось сгенерировать уникальный код сертификата")
     }
 
     private fun randomBlock(len: Int): String =

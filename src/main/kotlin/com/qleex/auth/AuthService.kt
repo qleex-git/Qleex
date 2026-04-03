@@ -222,20 +222,20 @@ class AuthService(
      */
     @Transactional
     fun setStaffPassword(userId: UUID, rawPassword: String) {
-        val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
+        val user = userRepository.findById(userId).orElseThrow { NotFoundException("Пользователь не найден") }
 
         if (!user.role.isStaff) {
-            throw BusinessRuleException("Can only set password for staff users")
+            throw BusinessRuleException("Пароль можно установить только для сотрудников")
         }
 
         val length = rawPassword.length
         if (length < staffAuthProperties.passwordMinLength || length > staffAuthProperties.passwordMaxLength) {
             throw BusinessRuleException(
-                "Password must be between ${staffAuthProperties.passwordMinLength} and ${staffAuthProperties.passwordMaxLength} characters"
+                "Пароль должен быть от ${staffAuthProperties.passwordMinLength} до ${staffAuthProperties.passwordMaxLength} символов"
             )
         }
         if (!rawPassword.any { it.isDigit() } || !rawPassword.any { it.isLetter() }) {
-            throw BusinessRuleException("Password must contain both letters and digits")
+            throw BusinessRuleException("Пароль должен содержать буквы и цифры")
         }
 
         user.passwordHash = passwordEncoder.encode(rawPassword)

@@ -76,7 +76,7 @@ class SavedPaymentMethodService(
 
     fun getActiveForUser(userId: UUID, methodId: UUID): SavedPaymentMethod =
         savedPaymentMethodRepository.findActiveByUserIdAndId(userId, methodId)
-            ?: throw NotFoundException("Saved payment method not found")
+            ?: throw NotFoundException("Сохранённый способ оплаты не найден")
 
     @Transactional
     fun setDefault(userId: UUID, methodId: UUID) {
@@ -107,7 +107,7 @@ class SavedPaymentMethodService(
     @Transactional
     fun deactivate(userId: UUID, methodId: UUID, reason: PaymentMethodDeactivationReason = PaymentMethodDeactivationReason.USER_REQUEST) {
         val method = savedPaymentMethodRepository.findByUserIdAndId(userId, methodId)
-            ?: throw NotFoundException("Saved payment method not found")
+            ?: throw NotFoundException("Сохранённый способ оплаты не найден")
 
         if (method.status != SavedPaymentMethodStatus.ACTIVE) return // idempotent
 
@@ -320,7 +320,7 @@ class SavedPaymentMethodService(
 
     fun getBindingStatus(userId: UUID, intentId: UUID): BindingStatusDto {
         val intent = cardBindingIntentRepository.findByUserIdAndId(userId, intentId)
-            ?: throw NotFoundException("Binding intent not found")
+            ?: throw NotFoundException("Намерение привязки не найдено")
 
         val savedMethodId = if (intent.status == "COMPLETED" && intent.externalPaymentId != null) {
             savedPaymentMethodRepository.findByProviderPaymentMethodId(intent.externalPaymentId!!)?.id

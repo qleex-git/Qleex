@@ -714,7 +714,7 @@ class PaymentService(
             val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
             if (p.status == PaymentStatus.CAPTURED) return@execute null  // idempotent
             if (p.status != PaymentStatus.AUTHORIZED)
-                throw BusinessRuleException("Cannot capture payment in status ${p.status}")
+                throw BusinessRuleException("Невозможно подтвердить платёж со статусом ${p.status}")
             // Generate persistent idempotency key if not already set
             if (p.captureIdempotencyKey == null) {
                 p.captureIdempotencyKey = UUID.randomUUID()
@@ -748,7 +748,7 @@ class PaymentService(
             val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
             if (p.status == PaymentStatus.CANCELED) return@execute null  // idempotent
             if (p.status != PaymentStatus.AUTHORIZED)
-                throw BusinessRuleException("Cannot void payment in status ${p.status}")
+                throw BusinessRuleException("Невозможно аннулировать платёж со статусом ${p.status}")
             // Generate persistent idempotency key if not already set
             if (p.cancelIdempotencyKey == null) {
                 p.cancelIdempotencyKey = UUID.randomUUID()
@@ -779,7 +779,7 @@ class PaymentService(
             val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
             if (p.status == PaymentStatus.CAPTURED) return@execute null
             if (p.status != PaymentStatus.AUTHORIZED)
-                throw BusinessRuleException("Cannot partial capture payment in status ${p.status}")
+                throw BusinessRuleException("Невозможно частично подтвердить платёж со статусом ${p.status}")
             // Generate persistent idempotency key if not already set
             if (p.captureIdempotencyKey == null) {
                 p.captureIdempotencyKey = UUID.randomUUID()

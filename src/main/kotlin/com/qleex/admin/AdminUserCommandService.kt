@@ -28,22 +28,22 @@ class AdminUserCommandService(
 
     @Transactional
     fun changeRole(id: UUID, dto: ChangeRoleDto, actor: User, request: HttpServletRequest): AdminUserDto {
-        val target = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
 
         // Invariant 1: Cannot change own role
-        if (target.id == actor.id) throw BusinessRuleException("Cannot change own role")
+        if (target.id == actor.id) throw BusinessRuleException("Невозможно изменить собственную роль")
         // Invariant 2: Only SUPER_ADMIN can modify another SUPER_ADMIN
         if (target.role == Role.SUPER_ADMIN && actor.role != Role.SUPER_ADMIN)
-            throw BusinessRuleException("Only SUPER_ADMIN can modify another SUPER_ADMIN")
+            throw BusinessRuleException("Только SUPER_ADMIN может изменить другого SUPER_ADMIN")
         // Invariant 3: Only SUPER_ADMIN can grant staff roles
         if (dto.role.isStaff && actor.role != Role.SUPER_ADMIN)
-            throw BusinessRuleException("Only SUPER_ADMIN can grant staff roles")
+            throw BusinessRuleException("Только SUPER_ADMIN может назначать роли сотрудников")
         // Invariant 4: Cannot demote the last SUPER_ADMIN
         if (target.role == Role.SUPER_ADMIN && dto.role != Role.SUPER_ADMIN) {
             if (userRepository.countByRole(Role.SUPER_ADMIN) <= 1)
-                throw BusinessRuleException("Cannot demote the last SUPER_ADMIN")
+                throw BusinessRuleException("Невозможно понизить последнего SUPER_ADMIN")
         }
 
         val oldRole = target.role.name
@@ -62,9 +62,9 @@ class AdminUserCommandService(
 
     @Transactional
     fun changeStatus(id: UUID, dto: ChangeStatusDto, actor: User, request: HttpServletRequest): AdminUserDto {
-        val target = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
 
         val oldStatus = target.status.name
         userRepository.updateStatus(id, dto.status)
@@ -82,14 +82,14 @@ class AdminUserCommandService(
 
     @Transactional
     fun changePlatformFee(id: UUID, dto: ChangePlatformFeeDto, actor: User, request: HttpServletRequest): AdminUserDto {
-        val user = userRepository.findById(id).orElseThrow { NotFoundException("User not found") }
+        val user = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val master = masterRepository.findByUserId(id)
-            ?: throw BusinessRuleException("User is not a master")
+            ?: throw BusinessRuleException("Пользователь не является мастером")
         if (dto.platformFeePercent < BigDecimal.ZERO || dto.platformFeePercent > BigDecimal(100)) {
-            throw BusinessRuleException("Fee must be between 0 and 100")
+            throw BusinessRuleException("Комиссия должна быть от 0 до 100")
         }
         val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
 
         val oldFee = master.platformFeePercent.toPlainString()
         master.platformFeePercent = dto.platformFeePercent

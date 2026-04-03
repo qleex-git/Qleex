@@ -35,9 +35,9 @@ class BookingIntentService(
             throw BusinessRuleException("Слишком близкое время")
 
         val master = masterProfileRepository.findById(dto.masterId)
-            .orElseThrow { NotFoundException("Master not found") }
+            .orElseThrow { NotFoundException("Мастер не найден") }
         val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, master.id!!)
-            ?: throw NotFoundException("Service not found")
+            ?: throw NotFoundException("Услуга не найдена")
 
         // Find existing open intent for same choice
         val existing = intentRepository.findOpenByClientAndChoice(
@@ -59,8 +59,8 @@ class BookingIntentService(
     @Transactional
     fun dismissIntent(client: User, intentId: UUID) {
         val intent = intentRepository.findById(intentId)
-            .orElseThrow { NotFoundException("Intent not found") }
-        if (intent.client.id != client.id) throw NotFoundException("Intent not found")
+            .orElseThrow { NotFoundException("Намерение не найдено") }
+        if (intent.client.id != client.id) throw NotFoundException("Намерение не найдено")
         if (intent.status !in OPEN_STATUSES) return // idempotent
         intent.status = BookingIntentStatus.DISMISSED
         intent.dismissedAt = Instant.now(clock)

@@ -34,7 +34,7 @@ class CsvExportService(
     @Transactional
     fun reserveExportSlot(user: User) {
         val fresh = userRepository.findByIdForUpdate(user.id!!)
-            ?: throw NotFoundException("User not found")
+            ?: throw NotFoundException("Пользователь не найден")
         val now = Instant.now()
         val cooldownUntil = fresh.lastEarningsExportAt?.plus(Duration.ofHours(1))
         if (cooldownUntil != null && now.isBefore(cooldownUntil)) {

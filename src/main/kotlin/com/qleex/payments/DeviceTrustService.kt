@@ -95,11 +95,11 @@ class DeviceTrustService(
     @Transactional
     fun markTrustedAfterReconfirmation(userId: UUID, deviceId: String): TrustedDevice {
         val device = trustedDeviceRepository.findByUserIdAndDeviceId(userId, deviceId)
-            ?: throw BusinessRuleException("Device not found")
+            ?: throw BusinessRuleException("Устройство не найдено")
 
         val trustedCount = trustedDeviceRepository.countTrustedByUserId(userId)
         if (device.trustStatus != DeviceTrustStatus.TRUSTED && trustedCount >= deviceTrustProperties.maxTrustedDevicesPerUser) {
-            throw BusinessRuleException("Maximum trusted devices reached (${deviceTrustProperties.maxTrustedDevicesPerUser})")
+            throw BusinessRuleException("Достигнут лимит доверенных устройств (${deviceTrustProperties.maxTrustedDevicesPerUser})")
         }
 
         device.trustStatus = DeviceTrustStatus.TRUSTED

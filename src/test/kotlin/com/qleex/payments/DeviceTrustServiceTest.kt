@@ -314,7 +314,7 @@ class DeviceTrustServiceTest {
         assertThatThrownBy {
             service.markTrustedAfterReconfirmation(userId, "dev-1")
         }.isInstanceOf(BusinessRuleException::class.java)
-            .hasMessageContaining("Maximum trusted devices reached")
+            .hasMessageContaining("Достигнут лимит доверенных устройств")
     }
 
     // --- incrementFailure ---

@@ -109,11 +109,11 @@ class TBankPaymentProviderPort(
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
             if (!success && errorCode != "0") {
                 log.error("T-Bank Init error: errorCode={}, message={}", errorCode, resp["Message"])
-                throw BusinessRuleException("Payment provider error: $errorCode — ${resp["Message"]}")
+                throw BusinessRuleException("Ошибка платёжного провайдера: $errorCode — ${resp["Message"]}")
             }
 
             val paymentId = resp["PaymentId"]?.toString()
-                ?: throw BusinessRuleException("T-Bank Init: missing PaymentId")
+                ?: throw BusinessRuleException("T-Bank Init: отсутствует PaymentId")
             val paymentUrl = resp["PaymentURL"] as? String
 
             // For autopay: Init → Charge (RebillId)
@@ -155,7 +155,7 @@ class TBankPaymentProviderPort(
         val chargeErrorCode = chargeResp["ErrorCode"]?.toString() ?: ""
         if (!chargeSuccess && chargeErrorCode != "0") {
             log.error("T-Bank Charge error: errorCode={}, message={}", chargeErrorCode, chargeResp["Message"])
-            throw BusinessRuleException("Payment autopay error: $chargeErrorCode — ${chargeResp["Message"]}")
+            throw BusinessRuleException("Ошибка автоплатежа: $chargeErrorCode — ${chargeResp["Message"]}")
         }
 
         return CreatePaymentResponse(
@@ -196,7 +196,7 @@ class TBankPaymentProviderPort(
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
             if (!success && errorCode != "0") {
                 log.error("T-Bank Confirm error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], externalId)
-                throw BusinessRuleException("Payment capture error: $errorCode — ${resp["Message"]}")
+                throw BusinessRuleException("Ошибка подтверждения платежа: $errorCode — ${resp["Message"]}")
             }
 
             CaptureResult(
@@ -231,7 +231,7 @@ class TBankPaymentProviderPort(
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
             if (!success && errorCode != "0") {
                 log.error("T-Bank Cancel (void) error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], externalId)
-                throw BusinessRuleException("Payment cancel error: $errorCode — ${resp["Message"]}")
+                throw BusinessRuleException("Ошибка отмены платежа: $errorCode — ${resp["Message"]}")
             }
 
             CancelResult(
@@ -267,7 +267,7 @@ class TBankPaymentProviderPort(
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
             if (!success && errorCode != "0") {
                 log.error("T-Bank Cancel (refund) error: errorCode={}, message={}, paymentId={}", errorCode, resp["Message"], request.externalId)
-                throw BusinessRuleException("Refund provider error: $errorCode — ${resp["Message"]}")
+                throw BusinessRuleException("Ошибка возврата: $errorCode — ${resp["Message"]}")
             }
 
             RefundResponse(
@@ -357,7 +357,7 @@ class TBankPaymentProviderPort(
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
             if (!success && errorCode != "0") {
                 log.error("T-Bank AddCard error: errorCode={}, message={}", errorCode, resp["Message"])
-                throw BusinessRuleException("Card binding provider error: $errorCode — ${resp["Message"]}")
+                throw BusinessRuleException("Ошибка привязки карты: $errorCode — ${resp["Message"]}")
             }
 
             BindCardResponse(

@@ -55,14 +55,14 @@ class SupportTicketService(
     fun createTicket(user: User, dto: CreateTicketDto): TicketDetailDto {
         checkCreateRateLimit(user.id!!)
         val trimmedMessage = dto.message.trim()
-        require(trimmedMessage.isNotBlank()) { "Message cannot be blank" }
+        require(trimmedMessage.isNotBlank()) { "Сообщение не может быть пустым" }
 
         val booking: Booking? = if (dto.type == TicketType.COMPLAINT) {
-            requireNotNull(dto.bookingId) { "bookingId is required for complaints" }
+            requireNotNull(dto.bookingId) { "bookingId обязателен для жалоб" }
             val b = bookingRepository.findById(dto.bookingId)
-                .orElseThrow { NotFoundException("Booking not found") }
+                .orElseThrow { NotFoundException("Запись не найдена") }
             if (b.client.id != user.id && b.master.user.id != user.id) {
-                throw NotFoundException("Booking not found")
+                throw NotFoundException("Запись не найдена")
             }
             b
         } else {
@@ -117,7 +117,7 @@ class SupportTicketService(
     fun getTicketDetail(user: User, ticketId: UUID): TicketDetailDto {
         val ticket = findTicketOrThrow(ticketId)
         val isStaff = user.role in listOf(Role.SUPPORT, Role.ADMIN)
-        if (ticket.author.id != user.id && !isStaff) throw NotFoundException("Ticket not found")
+        if (ticket.author.id != user.id && !isStaff) throw NotFoundException("Тикет не найден")
 
         if (!isStaff && ticket.hasUnreadStaffReply) {
             ticket.hasUnreadStaffReply = false
@@ -136,12 +136,12 @@ class SupportTicketService(
     fun addReply(user: User, ticketId: UUID, dto: CreateReplyDto): TicketReplyDto {
         checkReplyRateLimit(user.id!!)
         val trimmedMessage = dto.message.trim()
-        require(trimmedMessage.isNotBlank()) { "Message cannot be blank" }
+        require(trimmedMessage.isNotBlank()) { "Сообщение не может быть пустым" }
 
         val ticket = findTicketOrThrow(ticketId)
         val isStaff = user.role in listOf(Role.SUPPORT, Role.ADMIN)
-        if (ticket.author.id != user.id && !isStaff) throw NotFoundException("Ticket not found")
-        if (ticket.status == TicketStatus.CLOSED) throw BusinessRuleException("Cannot reply to a closed ticket")
+        if (ticket.author.id != user.id && !isStaff) throw NotFoundException("Тикет не найден")
+        if (ticket.status == TicketStatus.CLOSED) throw BusinessRuleException("Невозможно ответить на закрытый тикет")
 
         val isInternal = dto.effectiveIsInternal && isStaff
 
@@ -228,9 +228,9 @@ class SupportTicketService(
         val ticket = findTicketOrThrow(ticketId)
         ticket.assignedTo = if (assigneeId != null) {
             val user = userRepository.findById(assigneeId)
-                .orElseThrow { NotFoundException("User not found: $assigneeId") }
+                .orElseThrow { NotFoundException("Пользователь не найден: $assigneeId") }
             require(user.role in listOf(Role.SUPPORT, Role.ADMIN, Role.SUPER_ADMIN)) {
-                "Assignee must be staff"
+                "Назначаемый должен быть сотрудником"
             }
             user
         } else {
@@ -244,7 +244,7 @@ class SupportTicketService(
     // --- Helpers ---
 
     private fun findTicketOrThrow(ticketId: UUID): SupportTicket =
-        ticketRepository.findById(ticketId).orElseThrow { NotFoundException("Ticket not found") }
+        ticketRepository.findById(ticketId).orElseThrow { NotFoundException("Тикет не найден") }
 
     private fun buildDetailDto(ticket: SupportTicket, replies: List<TicketReply>): TicketDetailDto {
         val bookingSummary = if (ticket.booking != null) TicketBookingSummaryDto.from(ticket.booking!!) else null
@@ -273,7 +273,7 @@ class SupportTicketService(
                 .addLimit(Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build())
                 .build()
         }!!
-        if (!bucket.tryConsume(1)) throw BusinessRuleException("Too many tickets, please try later")
+        if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много тикетов, попробуйте позже")
     }
 
     private fun checkReplyRateLimit(userId: UUID) {
@@ -282,6 +282,6 @@ class SupportTicketService(
                 .addLimit(Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofHours(1)).build())
                 .build()
         }!!
-        if (!bucket.tryConsume(1)) throw BusinessRuleException("Too many replies, please try later")
+        if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много ответов, попробуйте позже")
     }
 }

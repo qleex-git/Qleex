@@ -43,19 +43,19 @@ class ClientNoteService(
     @Transactional
     fun upsertNote(user: User, clientId: UUID, dto: UpsertClientNoteDto): ClientNoteDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         if (!userRepository.existsById(clientId)) {
-            throw NotFoundException("Client not found")
+            throw NotFoundException("Клиент не найден")
         }
 
         if (!bookingRepository.existsByMasterIdAndClientId(master.id!!, clientId)) {
-            throw BusinessRuleException("No booking history with this client")
+            throw BusinessRuleException("Нет истории записей с этим клиентом")
         }
 
         // Validate birthday not in future
         if (dto.birthday != null && dto.birthday.isAfter(LocalDate.now(clock))) {
-            throw BusinessRuleException("Birthday cannot be in the future")
+            throw BusinessRuleException("День рождения не может быть в будущем")
         }
 
         val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null ||
@@ -63,7 +63,7 @@ class ClientNoteService(
             dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true || dto.clearReferralSource == true
 
         if (!hasAnyField) {
-            throw BusinessRuleException("At least one field must be provided")
+            throw BusinessRuleException("Необходимо заполнить хотя бы одно поле")
         }
 
         val existing = clientNoteRepository.findByMasterIdAndClientId(master.id!!, clientId)
@@ -81,7 +81,7 @@ class ClientNoteService(
             clientNoteRepository.save(existing)
         } else {
             val client = userRepository.findById(clientId)
-                .orElseThrow { NotFoundException("Client not found") }
+                .orElseThrow { NotFoundException("Клиент не найден") }
             clientNoteRepository.save(
                 ClientNote(
                     master = master,
@@ -116,7 +116,7 @@ class ClientNoteService(
 
     fun getClientCard(user: User, clientId: UUID): ClientNoteDto? {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val note = clientNoteRepository.findByMasterIdAndClientId(master.id!!, clientId)
         val tags = clientTagAssignmentRepository.findAllByMasterIdAndClientId(master.id!!, clientId)
@@ -138,7 +138,7 @@ class ClientNoteService(
 
     fun getAllNotes(user: User): List<ClientNoteDto> {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val notes = clientNoteRepository.findAllByMasterIdOrderByUpdatedAtDesc(master.id!!)
         if (notes.isEmpty()) return emptyList()
@@ -169,10 +169,10 @@ class ClientNoteService(
     @Transactional
     fun deleteNote(user: User, clientId: UUID) {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val deleted = clientNoteRepository.deleteByMasterIdAndClientId(master.id!!, clientId)
-        if (deleted == 0L) throw NotFoundException("Client note not found")
+        if (deleted == 0L) throw NotFoundException("Заметка о клиенте не найдена")
 
         auditService.log("CLIENT_NOTE_DELETED", user.id, "CLIENT_NOTE", clientId.toString())
     }
@@ -187,7 +187,7 @@ class ClientNoteService(
         size: Int,
     ): Page<MasterClientDto> {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val jpaSort = when (sort) {
             ClientSort.LAST_VISIT_DESC -> Sort.unsorted() // default ORDER BY in query
@@ -250,7 +250,7 @@ class ClientNoteService(
 
     fun getUpcomingBirthdays(user: User, days: Int): List<BirthdayDto> {
         val master = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
         val notes = clientNoteRepository.findAllByMasterIdOrderByUpdatedAtDesc(master.id!!)
             .filter { it.birthday != null }

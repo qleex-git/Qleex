@@ -29,6 +29,7 @@ import java.util.UUID
 class ClientNoteController(
     private val clientNoteService: ClientNoteService,
     private val clientExportService: ClientExportService,
+    private val clock: java.time.Clock,
 ) {
     @PutMapping("/client-notes/{clientId}")
     fun upsertNote(
@@ -82,7 +83,7 @@ class ClientNoteController(
     @GetMapping("/clients/export", produces = ["text/csv"])
     fun exportClients(@AuthenticationPrincipal user: User): ResponseEntity<ByteArray> {
         val csv = clientExportService.export(user)
-        val date = java.time.LocalDate.now()
+        val date = java.time.LocalDate.now(clock)
         return ResponseEntity.ok()
             .header("Content-Type", "text/csv; charset=UTF-8")
             .header("Content-Disposition", "attachment; filename=\"clients_$date.csv\"")

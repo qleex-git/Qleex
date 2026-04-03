@@ -93,12 +93,12 @@ class BookingLifecycleCommandService(
     @Transactional
     fun cancelBooking(requestingUser: User, bookingId: UUID, dto: CancelBookingDto): BookingDto {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
         val cancelledBy = when {
             booking.client.id == requestingUser.id -> CancelledBy.CLIENT
             booking.master.user.id == requestingUser.id -> CancelledBy.MASTER
-            else -> throw AccessDeniedException("Not authorized to cancel this booking")
+            else -> throw AccessDeniedException("У вас нет прав для отмены этой записи")
         }
 
         val actor = when (cancelledBy) {
@@ -156,8 +156,8 @@ class BookingLifecycleCommandService(
     @Transactional
     fun completeBooking(masterUser: User, bookingId: UUID): BookingDto {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.COMPLETED, TransitionActor.MASTER)
         when (result) {
@@ -183,8 +183,8 @@ class BookingLifecycleCommandService(
     @Transactional
     fun markNoShow(masterUser: User, bookingId: UUID): BookingDto {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.NO_SHOW, TransitionActor.MASTER)
         when (result) {
@@ -212,8 +212,8 @@ class BookingLifecycleCommandService(
     @Transactional
     fun markClientArrived(masterUser: User, bookingId: UUID): BookingDto {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.CLIENT_ARRIVED, TransitionActor.MASTER)
         when (result) {
@@ -248,7 +248,7 @@ class BookingLifecycleCommandService(
     @Transactional
     fun adminCancelBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
         val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.CANCELLED, TransitionActor.SYSTEM)
@@ -324,7 +324,7 @@ class BookingLifecycleCommandService(
     @Transactional
     fun adminConfirmBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
         val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.CONFIRMED, TransitionActor.SYSTEM)
@@ -379,7 +379,7 @@ class BookingLifecycleCommandService(
     @Transactional
     fun adminCompleteBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
         val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.COMPLETED, TransitionActor.MASTER)
@@ -452,7 +452,7 @@ class BookingLifecycleCommandService(
     @Transactional
     fun adminMarkNoShow(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
         val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.NO_SHOW, TransitionActor.MASTER)
@@ -517,8 +517,8 @@ class BookingLifecycleCommandService(
 
     private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != masterUser.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
         return booking
     }
 }

@@ -276,7 +276,7 @@ class ChatServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Hello"))
         }
-        assertTrue(ex.message!!.contains("Too many messages"))
+        assertTrue(ex.message!!.contains("Слишком много сообщений"))
     }
 
     @Test

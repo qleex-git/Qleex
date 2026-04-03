@@ -42,9 +42,9 @@ class AdminMasterModerationService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun moderatePortfolioPhoto(photoId: UUID, dto: ModeratePortfolioDto, actor: User, request: HttpServletRequest) {
         val photo = portfolioPhotoRepository.findById(photoId)
-            .orElseThrow { NotFoundException("Photo not found") }
+            .orElseThrow { NotFoundException("Фото не найдено") }
         val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Reason must be at least 5 characters")
+        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
 
         val oldStatus = photo.moderationStatus.name
         photo.moderationStatus = dto.status

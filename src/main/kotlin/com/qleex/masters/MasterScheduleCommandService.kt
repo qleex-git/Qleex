@@ -23,11 +23,22 @@ import com.qleex.users.entity.User
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import com.qleex.masters.enums.DayOfWeek as QDayOfWeek
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+
+private fun QDayOfWeek.russianName(): String = when (this) {
+    QDayOfWeek.MONDAY -> "понедельник"
+    QDayOfWeek.TUESDAY -> "вторник"
+    QDayOfWeek.WEDNESDAY -> "среда"
+    QDayOfWeek.THURSDAY -> "четверг"
+    QDayOfWeek.FRIDAY -> "пятница"
+    QDayOfWeek.SATURDAY -> "суббота"
+    QDayOfWeek.SUNDAY -> "воскресенье"
+}
 
 @Service
 class MasterScheduleCommandService(
@@ -48,7 +59,7 @@ class MasterScheduleCommandService(
         val profile = masterProfileService.getMasterProfileByUser(user)
         dto.slots.forEach { slot ->
             if (!slot.endTime.isAfter(slot.startTime)) {
-                throw BusinessRuleException("End time must be after start time for ${slot.dayOfWeek}")
+                throw BusinessRuleException("Время окончания должно быть позже начала (${slot.dayOfWeek.russianName()})")
             }
         }
         masterScheduleRepository.deleteAllByMasterId(profile.id!!)
@@ -100,32 +111,32 @@ class MasterScheduleCommandService(
         // Validate: no past dates
         val today = LocalDate.now(clock.withZone(ZoneId.of(profile.timezone)))
         if (dto.date.isBefore(today)) {
-            throw BusinessRuleException("Cannot create exception for a past date")
+            throw BusinessRuleException("Нельзя создать исключение на прошедшую дату")
         }
 
         // Validate: max 365 exceptions
         val count = masterScheduleExceptionRepository.countByMasterId(profile.id!!)
         val existing = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(profile.id!!, dto.date)
         if (existing == null && count >= 365) {
-            throw BusinessRuleException("Maximum 365 schedule exceptions allowed")
+            throw BusinessRuleException("Максимум 365 исключений в расписании")
         }
 
         // Validate CUSTOM_HOURS
         if (dto.type == ScheduleExceptionType.CUSTOM_HOURS) {
             if (dto.startTime == null || dto.endTime == null) {
-                throw BusinessRuleException("Start time and end time are required for custom hours")
+                throw BusinessRuleException("Укажите время начала и окончания для особых часов")
             }
             if (!dto.endTime.isAfter(dto.startTime)) {
-                throw BusinessRuleException("End time must be after start time")
+                throw BusinessRuleException("Время окончания должно быть позже начала")
             }
             if (java.time.Duration.between(dto.startTime, dto.endTime).toMinutes() < 30) {
-                throw BusinessRuleException("Custom hours window must be at least 30 minutes")
+                throw BusinessRuleException("Минимальное окно особых часов — 30 минут")
             }
         }
 
         // Validate note length
         if (dto.note != null && dto.note.length > 200) {
-            throw BusinessRuleException("Note must not exceed 200 characters")
+            throw BusinessRuleException("Заметка не должна превышать 200 символов")
         }
 
         // Upsert: delete existing if present, then insert
@@ -151,7 +162,7 @@ class MasterScheduleCommandService(
     fun deleteScheduleException(user: User, exceptionId: UUID) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val deleted = masterScheduleExceptionRepository.deleteByMasterIdAndId(profile.id!!, exceptionId)
-        if (deleted == 0L) throw NotFoundException("Schedule exception not found")
+        if (deleted == 0L) throw NotFoundException("Исключение расписания не найдено")
     }
 
     // ── Vacation ────────────────────────────────────────────────────────────
@@ -171,10 +182,10 @@ class MasterScheduleCommandService(
         }
 
         if (dto.vacationStart == null || dto.vacationEnd == null) {
-            throw BusinessRuleException("Both vacationStart and vacationEnd must be provided, or both null to clear")
+            throw BusinessRuleException("Укажите обе даты отпуска или оставьте обе пустыми для сброса")
         }
         if (dto.vacationEnd.isBefore(dto.vacationStart)) {
-            throw BusinessRuleException("Vacation end must not be before start")
+            throw BusinessRuleException("Дата окончания отпуска не может быть раньше начала")
         }
 
         profile.vacationStart = dto.vacationStart

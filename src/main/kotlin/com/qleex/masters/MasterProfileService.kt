@@ -198,14 +198,14 @@ class MasterProfileService(
     @Cacheable("master-profile", key = "#masterId")
     fun getMasterProfile(masterId: UUID): MasterProfileDto {
         val profile = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
+            .orElseThrow { NotFoundException("Мастер не найден") }
         return buildProfileDto(profile, filterRejected = true)
     }
 
     // Master's own view: shows all photos including REJECTED
     fun getMyProfile(user: User): MasterProfileDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found. Create one first.")
+            ?: throw NotFoundException("Профиль мастера не найден. Сначала создайте его.")
         return buildProfileDto(profile)
     }
 
@@ -213,10 +213,10 @@ class MasterProfileService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         require(user.accountContext == AccountContext.MASTER) {
-            "Master profile requires MASTER account context"
+            "Для создания профиля мастера требуется контекст аккаунта MASTER"
         }
         if (masterProfileRepository.findByUserId(user.id!!) != null) {
-            throw BusinessRuleException("Master profile already exists")
+            throw BusinessRuleException("Профиль мастера уже существует")
         }
         validateGeoFields(dto)
         val resolved = resolveCity(dto)
@@ -253,7 +253,7 @@ class MasterProfileService(
         validateGeoFields(dto)
         val resolved = resolveCity(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
@@ -300,7 +300,7 @@ class MasterProfileService(
     fun updateService(user: User, serviceId: UUID, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
+            ?: throw NotFoundException("Услуга не найдена")
         service.name = dto.title
         service.priceKopecks = dto.price * 100
         service.durationMinutes = dto.durationMinutes
@@ -321,10 +321,10 @@ class MasterProfileService(
             .associateBy { it.id!! }
 
         if (dto.serviceIds.toSet().size != dto.serviceIds.size) {
-            throw BusinessRuleException("Duplicate service IDs in reorder request")
+            throw BusinessRuleException("Дублирующиеся ID услуг в запросе сортировки")
         }
         dto.serviceIds.forEach { id ->
-            if (id !in services) throw NotFoundException("Service $id not found")
+            if (id !in services) throw NotFoundException("Услуга $id не найдена")
         }
 
         dto.serviceIds.forEachIndexed { index, id ->
@@ -341,7 +341,7 @@ class MasterProfileService(
     fun deleteService(user: User, serviceId: UUID, force: Boolean = false) {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
+            ?: throw NotFoundException("Услуга не найдена")
 
         // Check future bookings
         val futureBookings = bookingRepository.findFutureByServiceId(
@@ -369,8 +369,8 @@ class MasterProfileService(
     fun createVariant(user: User, serviceId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
-        if (!service.isActive) throw BusinessRuleException("Service is not active")
+            ?: throw NotFoundException("Услуга не найдена")
+        if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
         if (serviceVariantRepository.countByServiceIdAndIsActiveTrue(service.id!!) >= 10)
             throw BusinessRuleException("Максимум 10 вариантов на услугу")
         val name = dto.name.trim()
@@ -393,9 +393,9 @@ class MasterProfileService(
     fun updateVariant(user: User, serviceId: UUID, variantId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
+            ?: throw NotFoundException("Услуга не найдена")
         val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
-            ?: throw NotFoundException("Variant not found")
+            ?: throw NotFoundException("Вариант не найден")
         variant.name = dto.name.trim()
         variant.priceKopecks = dto.price * 100
         variant.durationMinutes = dto.durationMinutes
@@ -412,9 +412,9 @@ class MasterProfileService(
     fun deleteVariant(user: User, serviceId: UUID, variantId: UUID) {
         val profile = getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
+            ?: throw NotFoundException("Услуга не найдена")
         val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
-            ?: throw NotFoundException("Variant not found")
+            ?: throw NotFoundException("Вариант не найден")
         variant.isActive = false
         serviceVariantRepository.save(variant)
     }
@@ -424,15 +424,15 @@ class MasterProfileService(
     fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
         val profile = getMasterProfileByUser(user)
         if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
-            throw BusinessRuleException("Portfolio photo limit reached (max 20)")
+            throw BusinessRuleException("Достигнут лимит фото портфолио (максимум 20)")
         }
         if (dto.storageKey != null && !storageService.verifyObjectExists(dto.storageKey)) {
-            throw BusinessRuleException("File not found in storage — upload to S3 may have failed or not completed")
+            throw BusinessRuleException("Файл не найден в хранилище — загрузка в S3 могла завершиться с ошибкой")
         }
         val linkedService = if (dto.serviceId != null) {
             val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
-                ?: throw NotFoundException("Service not found")
-            if (!svc.isActive) throw BusinessRuleException("Cannot link to inactive service")
+                ?: throw NotFoundException("Услуга не найдена")
+            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
             svc
         } else {
             null
@@ -467,11 +467,11 @@ class MasterProfileService(
     fun updatePortfolioPhoto(user: User, photoId: UUID, dto: UpdatePortfolioPhotoDto): PortfolioPhotoDto {
         val profile = getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Photo not found")
+            ?: throw NotFoundException("Фото не найдено")
         if (dto.serviceId != null) {
             val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
-                ?: throw NotFoundException("Service not found")
-            if (!svc.isActive) throw BusinessRuleException("Cannot link to inactive service")
+                ?: throw NotFoundException("Услуга не найдена")
+            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
             photo.service = svc
         } else {
             photo.service = null
@@ -482,7 +482,7 @@ class MasterProfileService(
 
     fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
         val profile = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
+            .orElseThrow { NotFoundException("Мастер не найден") }
         val photos = if (serviceId != null) {
             masterPortfolioPhotoRepository.findAllByMasterIdAndServiceIdOrderBySortOrderAsc(profile.id!!, serviceId)
         } else {
@@ -498,7 +498,7 @@ class MasterProfileService(
     fun deletePortfolioPhoto(user: User, photoId: UUID) {
         val profile = getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Photo not found")
+            ?: throw NotFoundException("Фото не найдено")
         // Best-effort S3 cleanup for S3-uploaded photos
         if (photo.storageKey != null) {
             runCatching {
@@ -520,7 +520,7 @@ class MasterProfileService(
         if (profile.slugChangedAt != null) {
             val nextAllowed = profile.slugChangedAt!!.plus(SLUG_CHANGE_COOLDOWN)
             if (Instant.now().isBefore(nextAllowed)) {
-                throw BusinessRuleException("Slug can be changed once every 7 days", ErrorCode.SLUG_COOLDOWN)
+                throw BusinessRuleException("Slug можно менять не чаще одного раза в 7 дней", ErrorCode.SLUG_COOLDOWN)
             }
         }
 
@@ -555,7 +555,7 @@ class MasterProfileService(
     fun getBySlug(slug: String): SlugLookupResult {
         val profile = masterProfileRepository.findBySlug(slug)
         if (profile != null) {
-            if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Master not found")
+            if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
             return SlugLookupResult.Found(buildProfileDto(profile, filterRejected = true))
         }
         // Slug resolution with historical redirects: if slug is not found among current profiles,
@@ -564,10 +564,10 @@ class MasterProfileService(
         val history = slugHistoryRepository.findBySlugAndActiveTrue(slug)
         if (history != null && history.replacedBy != null) {
             val master = history.master
-            if (!isMasterPubliclyVisible(master)) throw NotFoundException("Master not found")
+            if (!isMasterPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
             return SlugLookupResult.Redirect(history.replacedBy)
         }
-        throw NotFoundException("Master not found")
+        throw NotFoundException("Мастер не найден")
     }
 
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean = profile.isActive && profile.user.status == UserStatus.ACTIVE
@@ -645,10 +645,10 @@ class MasterProfileService(
     private fun validateGeoFields(dto: UpsertMasterProfileDto) {
         val hasLat = dto.latitude != null
         val hasLng = dto.longitude != null
-        require(hasLat == hasLng) { "latitude and longitude must be both set or both null" }
+        require(hasLat == hasLng) { "latitude и longitude должны быть оба заданы или оба null" }
         if (dto.latitude != null) {
-            require(dto.latitude in -90.0..90.0) { "latitude must be between -90 and 90" }
-            require(dto.longitude!! in -180.0..180.0) { "longitude must be between -180 and 180" }
+            require(dto.latitude in -90.0..90.0) { "latitude должна быть от -90 до 90" }
+            require(dto.longitude!! in -180.0..180.0) { "longitude должна быть от -180 до 180" }
         }
     }
 
@@ -673,12 +673,12 @@ class MasterProfileService(
 
     fun getMasterProfileByUser(user: User): MasterProfile =
         masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
 
     fun getMasterProfileEntity(masterId: UUID): MasterProfile {
         val profile = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
-        if (!profile.isActive) throw NotFoundException("Master not found")
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        if (!profile.isActive) throw NotFoundException("Мастер не найден")
         return profile
     }
 

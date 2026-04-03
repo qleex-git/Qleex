@@ -18,6 +18,7 @@ class OverviewQueries(
     private val analyticsEventRepository: AnalyticsEventRepository,
     private val funnelQueries: FunnelQueries,
     private val outcomeAggregator: BookingOutcomeAggregator,
+    private val clock: java.time.Clock,
 ) : AnalyticsQuerySupport(em) {
 
     fun getOverview(period: AnalyticsPeriod): OverviewDto {
@@ -25,8 +26,8 @@ class OverviewQueries(
         val newUsers = countInPeriod("users", period)
         val prevNewUsers = countInComparison("users", period)
 
-        val todayStart = LocalDate.now().atStartOfDay().toInstant(ZoneOffset.UTC)
-        val todayEnd = LocalDate.now().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+        val todayStart = LocalDate.now(clock).atStartOfDay().toInstant(ZoneOffset.UTC)
+        val todayEnd = LocalDate.now(clock).plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
         val activeUsersToday = analyticsEventRepository.countDistinctActiveUsers(todayStart, todayEnd)
 
         val totalBookings = queryLong("SELECT COUNT(*) FROM bookings")

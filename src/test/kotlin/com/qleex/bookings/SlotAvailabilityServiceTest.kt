@@ -237,7 +237,7 @@ class SlotAvailabilityServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             slotAvailabilityService.assertBookable(master, startsAt, endsAt)
         }
-        assertEquals("The selected time slot is already taken", ex.message)
+        assertEquals("Выбранный временной слот уже занят", ex.message)
     }
 
     @Test
@@ -253,6 +253,6 @@ class SlotAvailabilityServiceTest {
         val ex = assertThrows(BusinessRuleException::class.java) {
             slotAvailabilityService.assertBookable(master, startsAt, endsAt)
         }
-        assertEquals("Selected time is outside the master's working hours", ex.message)
+        assertEquals("Выбранное время вне рабочих часов мастера", ex.message)
     }
 }

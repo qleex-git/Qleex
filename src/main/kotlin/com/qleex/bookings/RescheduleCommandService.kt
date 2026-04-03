@@ -91,12 +91,12 @@ class RescheduleCommandService(
         now: Instant,
     ): Booking {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
-        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+        if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")
 
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
-            throw BusinessRuleException("Cannot reschedule a booking with status ${booking.status}")
+            throw BusinessRuleException("Невозможно перенести запись со статусом ${booking.status}")
         }
 
         if (booking.rescheduleCount >= BookingService.MAX_RESCHEDULES) {
@@ -112,13 +112,13 @@ class RescheduleCommandService(
 
         val master = booking.master
         validateBookingLeadTime(dto.startsAt, master, now)
-        if (!master.isActive) throw BusinessRuleException("Master is not active")
+        if (!master.isActive) throw BusinessRuleException("Мастер неактивен")
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
         }
 
         val service = booking.service
-        if (!service.isActive) throw BusinessRuleException("Service is not active")
+        if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
 
         return booking
     }

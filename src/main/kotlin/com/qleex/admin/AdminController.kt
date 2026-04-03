@@ -80,7 +80,7 @@ class AdminController(
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
-            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
         val cappedSize = size.coerceAtMost(100)
         return ResponseEntity.ok(ApiResponse.success(adminUserQueryService.listUsers(page, cappedSize)))
     }
@@ -232,7 +232,7 @@ class AdminController(
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<AdminPortfolioPhotoDto>>> {
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
-            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
         val cappedSize = size.coerceAtMost(100)
         val dtos = adminMasterQueryService.listPortfolio(status, page, cappedSize)
         return ResponseEntity.ok(ApiResponse.success(dtos))
@@ -259,7 +259,7 @@ class AdminController(
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<UncategorizedReportDto>> {
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
-            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
         return ResponseEntity.ok(ApiResponse.success(serviceCategoryAdminService.listUncategorized(page, size)))
     }
 
@@ -283,7 +283,7 @@ class AdminController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<BulkCategoryResultDto>> {
         if (dto.serviceIds.isEmpty() || dto.serviceIds.size > 100) return ResponseEntity.badRequest()
-            .body(ApiResponse.error("serviceIds must contain 1 to 100 elements"))
+            .body(ApiResponse.error("serviceIds должен содержать от 1 до 100 элементов"))
         val result = serviceCategoryAdminService.bulkSetCategory(dto.serviceIds, dto.category, dto.onlyIfNull, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }

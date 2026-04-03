@@ -39,37 +39,37 @@ class WaitlistService(
 
     @Transactional
     fun addToWaitlist(user: User, dto: AddToWaitlistDto): WaitlistEntryDto {
-        if (!properties.enabled) throw BusinessRuleException("Waitlist is currently disabled")
+        if (!properties.enabled) throw BusinessRuleException("Очередь ожидания временно отключена")
 
         val today = LocalDate.now(clock)
         if (dto.desiredDate.isBefore(today)) {
-            throw BusinessRuleException("Cannot join waitlist for a past date")
+            throw BusinessRuleException("Нельзя записаться в очередь на прошедшую дату")
         }
 
         val master = masterProfileRepository.findById(dto.masterId)
-            .orElseThrow { NotFoundException("Master not found") }
-        if (!master.isActive) throw BusinessRuleException("Master is not active")
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        if (!master.isActive) throw BusinessRuleException("Мастер неактивен")
 
         val service = masterServiceRepository.findById(dto.serviceId)
-            .orElseThrow { NotFoundException("Service not found") }
-        if (!service.isActive) throw BusinessRuleException("Service is not active")
-        if (service.master.id != master.id) throw BusinessRuleException("Service does not belong to this master")
+            .orElseThrow { NotFoundException("Услуга не найдена") }
+        if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
+        if (service.master.id != master.id) throw BusinessRuleException("Услуга не принадлежит этому мастеру")
 
         if (repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(
                 user.id!!, master.id!!, service.id!!, dto.desiredDate)) {
-            throw BusinessRuleException("You are already on the waitlist for this service and date")
+            throw BusinessRuleException("Вы уже в очереди ожидания на эту услугу и дату")
         }
 
         val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
         val clientCount = repository.countByClientIdAndStatusIn(user.id!!, activeStatuses)
         if (clientCount >= properties.maxEntriesPerClient) {
-            throw BusinessRuleException("Maximum ${properties.maxEntriesPerClient} active waitlist entries allowed")
+            throw BusinessRuleException("Максимум ${properties.maxEntriesPerClient} записей в очереди ожидания")
         }
 
         val masterServiceDateCount = repository.countByMasterIdAndServiceIdAndDesiredDateAndStatusIn(
             master.id!!, service.id!!, dto.desiredDate, activeStatuses)
         if (masterServiceDateCount >= properties.maxEntriesPerMasterServiceDate) {
-            throw BusinessRuleException("Waitlist is full for this service and date")
+            throw BusinessRuleException("Очередь заполнена для этой услуги и даты")
         }
 
         val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
@@ -96,12 +96,12 @@ class WaitlistService(
     @Transactional
     fun removeFromWaitlist(user: User, entryId: UUID) {
         val entry = repository.findById(entryId)
-            .orElseThrow { NotFoundException("Waitlist entry not found") }
+            .orElseThrow { NotFoundException("Запись в очереди не найдена") }
 
-        if (entry.client.id != user.id) throw AccessDeniedException("Not your waitlist entry")
+        if (entry.client.id != user.id) throw AccessDeniedException("Это не ваша запись в очереди")
 
         if (entry.status != WaitlistEntryStatus.ACTIVE && entry.status != WaitlistEntryStatus.OFFERED) {
-            throw BusinessRuleException("Cannot cancel a ${entry.status} waitlist entry")
+            throw BusinessRuleException("Невозможно отменить запись в очереди со статусом ${entry.status}")
         }
 
         entry.status = WaitlistEntryStatus.CANCELLED

@@ -53,7 +53,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
-            throw BusinessRuleException("CAPTCHA verification failed")
+            throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val response = authService.requestPhoneOtp(dto.phone, dto.channel ?: DeliveryChannel.TELEGRAM)
         return ResponseEntity.ok(ApiResponse.success(response, "OTP sent"))
@@ -77,7 +77,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
-            throw BusinessRuleException("CAPTCHA verification failed")
+            throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         authService.requestEmailOtp(dto.email)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
@@ -112,7 +112,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TelegramLoginIntentResponseDto>> {
         val service = telegramLoginService
-            ?: throw NotFoundException("Telegram login is not available")
+            ?: throw NotFoundException("Вход через Telegram недоступен")
         val context = resolveContext(contextHeader, request)
         val intent = service.createIntent(context)
         return ResponseEntity.ok(ApiResponse.success(intent))
@@ -121,7 +121,7 @@ class AuthController(
     @PostMapping("/telegram/verify")
     fun telegramLoginVerify(@Valid @RequestBody dto: TelegramLoginVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val service = telegramLoginService
-            ?: throw NotFoundException("Telegram login is not available")
+            ?: throw NotFoundException("Вход через Telegram недоступен")
         // CLIENT-only in A0: verify reads context from session in A1
         val tokens = service.verify(dto)
         return ResponseEntity.ok(ApiResponse.success(tokens))
@@ -162,7 +162,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
-            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val tokens = authService.staffLogin(dto.email, dto.password, dto.deviceId)
         return ResponseEntity.ok(ApiResponse.success(tokens))
@@ -175,7 +175,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
-            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         authService.requestStaffEmailOtp(dto.email)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
@@ -188,7 +188,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
-            throw com.qleex.common.exception.BusinessRuleException("CAPTCHA verification failed")
+            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val tokens = authService.staffEmailOtpLogin(dto.email, dto.code, dto.deviceId)
         return ResponseEntity.ok(ApiResponse.success(tokens))
@@ -196,7 +196,7 @@ class AuthController(
 
     private fun resolveContext(contextHeader: String?, request: HttpServletRequest): AccountContext {
         if (!contextHeader.isNullOrBlank() && AccountContext.fromHeader(contextHeader) == null) {
-            throw IllegalArgumentException("Invalid X-Registration-Context value")
+            throw IllegalArgumentException("Недопустимое значение X-Registration-Context")
         }
         val host = request.getHeader("X-Forwarded-Host") ?: request.getHeader("Host")
         val origin = request.getHeader("Origin")

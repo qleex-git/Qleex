@@ -59,13 +59,13 @@ class OtpCodeService(
         // Cooldown: prevent requesting too frequently
         val lastOtp = otpCodeRepository.findFirstByIdentifierAndTypeOrderByCreatedAtDesc(identifier, type)
         if (lastOtp != null && lastOtp.createdAt.plusSeconds(cooldownSeconds).isAfter(now)) {
-            throw BusinessRuleException("Please wait before requesting another code", ErrorCode.OTP_COOLDOWN)
+            throw BusinessRuleException("Подождите перед повторным запросом кода", ErrorCode.OTP_COOLDOWN)
         }
 
         val since = now.minusSeconds(requestLimitWindowSeconds)
         val recentCount = otpCodeRepository.countByIdentifierAndTypeAndCreatedAtAfter(identifier, type, since)
         if (recentCount >= requestLimit) {
-            throw BusinessRuleException("Too many OTP requests", ErrorCode.OTP_RATE_LIMITED)
+            throw BusinessRuleException("Слишком много запросов кода", ErrorCode.OTP_RATE_LIMITED)
         }
 
         val code = if (fixedCode.isNotBlank() && isTestIdentifier(identifier)) {
@@ -100,11 +100,11 @@ class OtpCodeService(
         ) ?: return false
 
         if (otpCode.expiresAt.isBefore(now)) {
-            throw BusinessRuleException("OTP expired or not found", ErrorCode.OTP_EXPIRED)
+            throw BusinessRuleException("Код истёк или не найден", ErrorCode.OTP_EXPIRED)
         }
 
         if (otpCode.attempts >= otpCode.maxAttempts) {
-            throw BusinessRuleException("Too many attempts", ErrorCode.OTP_MAX_ATTEMPTS)
+            throw BusinessRuleException("Слишком много попыток", ErrorCode.OTP_MAX_ATTEMPTS)
         }
 
         val inputHash = hashCode(rawCode)

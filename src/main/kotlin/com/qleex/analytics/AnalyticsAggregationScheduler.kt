@@ -27,6 +27,7 @@ class AnalyticsAggregationScheduler(
     private val em: EntityManager,
     private val objectMapper: ObjectMapper,
     private val executor: ScheduledJobExecutor,
+    private val clock: java.time.Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -40,7 +41,7 @@ class AnalyticsAggregationScheduler(
                 failureMode = FailureMode.FAIL_FAST,
             ),
         ) {
-            val yesterday = LocalDate.now().minusDays(1)
+            val yesterday = LocalDate.now(clock).minusDays(1)
             log.info("Aggregating analytics for {}", yesterday)
             aggregateDay(yesterday)
         }

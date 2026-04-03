@@ -33,6 +33,7 @@ class ClientNoteControllerTest {
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var clock: java.time.Clock
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000002")
 

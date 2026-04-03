@@ -79,10 +79,14 @@ class BookingFundingResolver(
                 throw BusinessRuleException("Сертификат недоступен")
             if (card.expiresAt.isBefore(Instant.now(clock)))
                 throw BusinessRuleException("Сертификат истёк")
-            if (card.master != null && card.master!!.id != masterId)
-                throw BusinessRuleException("Сертификат действует только у мастера ${card.master!!.displayName}")
-            if (card.redeemedBy != null && card.redeemedBy!!.id != user.id)
-                throw BusinessRuleException("Сертификат привязан к другому аккаунту")
+            card.master?.let { master ->
+                if (master.id != masterId)
+                    throw BusinessRuleException("Сертификат действует только у мастера ${master.displayName}")
+            }
+            card.redeemedBy?.let { redeemer ->
+                if (redeemer.id != user.id)
+                    throw BusinessRuleException("Сертификат привязан к другому аккаунту")
+            }
 
             // Auto-link if unredeemed
             if (card.redeemedBy == null) {

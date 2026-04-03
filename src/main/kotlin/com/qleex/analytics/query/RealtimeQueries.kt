@@ -14,12 +14,13 @@ import java.time.ZoneOffset
 class RealtimeQueries(
     em: EntityManager,
     private val analyticsEventRepository: AnalyticsEventRepository,
+    private val clock: java.time.Clock,
 ) : AnalyticsQuerySupport(em) {
 
     fun getRealtime(): RealtimeDto {
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val fiveMinAgo = now.minusSeconds(300)
-        val todayStart = LocalDate.now().atStartOfDay().toInstant(ZoneOffset.UTC)
+        val todayStart = LocalDate.now(clock).atStartOfDay().toInstant(ZoneOffset.UTC)
 
         val activeUsers = analyticsEventRepository.countDistinctActiveUsers(fiveMinAgo, now)
 

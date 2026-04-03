@@ -42,13 +42,13 @@ class IntakeFormService(
     @Transactional
     fun create(user: User, dto: CreateIntakeFormDto): IntakeFormDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
-        val serviceId = dto.serviceId ?: throw BusinessRuleException("serviceId is required")
+            ?: throw NotFoundException("Профиль мастера не найден")
+        val serviceId = dto.serviceId ?: throw BusinessRuleException("serviceId обязателен")
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Service not found")
-        val name = dto.name?.trim() ?: throw BusinessRuleException("name is required")
+            ?: throw NotFoundException("Услуга не найдена")
+        val name = dto.name?.trim() ?: throw BusinessRuleException("name обязателен")
         if (name.isEmpty() || name.length > 100)
-            throw BusinessRuleException("name must be 1-100 characters")
+            throw BusinessRuleException("name должен быть от 1 до 100 символов")
 
         validateQuestions(dto.questions)
 
@@ -62,7 +62,7 @@ class IntakeFormService(
         try {
             intakeFormRepository.save(form)
         } catch (e: DataIntegrityViolationException) {
-            throw BusinessRuleException("Intake form already exists for this service")
+            throw BusinessRuleException("Форма приёма уже существует для этой услуги")
         }
         return IntakeFormDto.from(form, objectMapper)
     }
@@ -70,12 +70,12 @@ class IntakeFormService(
     @Transactional
     fun update(user: User, formId: UUID, dto: CreateIntakeFormDto): IntakeFormDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         val form = intakeFormRepository.findByIdAndMasterId(formId, profile.id!!)
-            ?: throw NotFoundException("Intake form not found")
-        val name = dto.name?.trim() ?: throw BusinessRuleException("name is required")
+            ?: throw NotFoundException("Форма приёма не найдена")
+        val name = dto.name?.trim() ?: throw BusinessRuleException("name обязателен")
         if (name.isEmpty() || name.length > 100)
-            throw BusinessRuleException("name must be 1-100 characters")
+            throw BusinessRuleException("name должен быть от 1 до 100 символов")
 
         validateQuestions(dto.questions)
 
@@ -89,9 +89,9 @@ class IntakeFormService(
     @Transactional
     fun delete(user: User, formId: UUID) {
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         val form = intakeFormRepository.findByIdAndMasterId(formId, profile.id!!)
-            ?: throw NotFoundException("Intake form not found")
+            ?: throw NotFoundException("Форма приёма не найдена")
         form.isActive = false
         form.updatedAt = Instant.now(clock)
         intakeFormRepository.save(form)
@@ -100,7 +100,7 @@ class IntakeFormService(
     @Transactional(readOnly = true)
     fun list(user: User): List<IntakeFormDto> {
         val profile = masterProfileRepository.findByUserId(user.id!!)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         return intakeFormRepository.findByMasterIdAndIsActiveTrue(profile.id!!)
             .map { IntakeFormDto.from(it, objectMapper) }
     }
@@ -108,8 +108,8 @@ class IntakeFormService(
     @Transactional(readOnly = true)
     fun getFormForBooking(user: User, bookingId: UUID): IntakeFormDto? {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")
         val form = intakeFormRepository.findByServiceIdAndIsActiveTrue(booking.service.id!!)
             ?: return null
         return IntakeFormDto.from(form, objectMapper)
@@ -118,18 +118,18 @@ class IntakeFormService(
     @Transactional
     fun submitResponse(user: User, bookingId: UUID, dto: SubmitIntakeResponseDto): IntakeResponseDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")
         if (booking.status == BookingStatus.CANCELLED)
-            throw BusinessRuleException("Cannot submit intake for cancelled booking")
+            throw BusinessRuleException("Невозможно отправить форму для отменённой записи")
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED))
-            throw BusinessRuleException("Intake can only be submitted for pending or confirmed bookings")
+            throw BusinessRuleException("Форму можно отправить только для ожидающих или подтверждённых записей")
         val now = Instant.now(clock)
         if (!now.isBefore(booking.startsAt))
-            throw BusinessRuleException("Intake must be submitted before the appointment starts")
+            throw BusinessRuleException("Форму необходимо отправить до начала приёма")
 
         val form = intakeFormRepository.findByServiceIdAndIsActiveTrue(booking.service.id!!)
-            ?: throw NotFoundException("No intake form for this service")
+            ?: throw NotFoundException("Нет формы приёма для этой услуги")
 
         val questions: List<IntakeQuestionDto> = objectMapper.readValue(
             form.questions,
@@ -147,7 +147,7 @@ class IntakeFormService(
         try {
             intakeResponseRepository.save(response)
         } catch (e: DataIntegrityViolationException) {
-            throw BusinessRuleException("Intake response already submitted for this booking")
+            throw BusinessRuleException("Ответ уже отправлен для этой записи")
         }
         return IntakeResponseDto.from(response, objectMapper)
     }
@@ -155,43 +155,43 @@ class IntakeFormService(
     @Transactional(readOnly = true)
     fun getResponseForMaster(user: User, bookingId: UUID): IntakeResponseDto? {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != user.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
         val response = intakeResponseRepository.findByBookingId(bookingId) ?: return null
         return IntakeResponseDto.from(response, objectMapper)
     }
 
     private fun validateQuestions(questions: List<IntakeQuestionDto>) {
         if (questions.isEmpty() || questions.size > 10)
-            throw BusinessRuleException("Intake form must have 1-10 questions")
+            throw BusinessRuleException("Форма приёма должна содержать 1-10 вопросов")
 
         val ids = questions.mapNotNull { it.id }
         if (ids.size != ids.toSet().size)
-            throw BusinessRuleException("Question IDs must be unique")
+            throw BusinessRuleException("ID вопросов должны быть уникальными")
 
         for (q in questions) {
-            if (q.id.isNullOrBlank()) throw BusinessRuleException("Each question must have an id")
-            val text = q.text?.trim() ?: throw BusinessRuleException("Each question must have text")
+            if (q.id.isNullOrBlank()) throw BusinessRuleException("Каждый вопрос должен иметь id")
+            val text = q.text?.trim() ?: throw BusinessRuleException("Каждый вопрос должен иметь текст")
             if (text.isEmpty() || text.length > 300)
-                throw BusinessRuleException("Question text must be 1-300 characters")
-            val type = q.type ?: throw BusinessRuleException("Each question must have a type")
+                throw BusinessRuleException("Текст вопроса должен быть 1-300 символов")
+            val type = q.type ?: throw BusinessRuleException("Каждый вопрос должен иметь тип")
 
             when (type) {
                 IntakeQuestionType.TEXT -> {
                     if (q.maxLength != null && (q.maxLength < 1 || q.maxLength > 2000))
-                        throw BusinessRuleException("TEXT maxLength must be 1-2000")
+                        throw BusinessRuleException("TEXT maxLength должен быть 1-2000")
                 }
                 IntakeQuestionType.BOOLEAN -> {
-                    if (q.maxLength != null) throw BusinessRuleException("BOOLEAN questions cannot have maxLength")
-                    if (!q.options.isNullOrEmpty()) throw BusinessRuleException("BOOLEAN questions cannot have options")
+                    if (q.maxLength != null) throw BusinessRuleException("Вопросы типа BOOLEAN не могут иметь maxLength")
+                    if (!q.options.isNullOrEmpty()) throw BusinessRuleException("Вопросы типа BOOLEAN не могут иметь варианты ответов")
                 }
                 IntakeQuestionType.CHOICE -> {
                     if (q.options.isNullOrEmpty() || q.options.size < 2 || q.options.size > 10)
-                        throw BusinessRuleException("CHOICE questions must have 2-10 options")
+                        throw BusinessRuleException("Вопросы типа CHOICE должны иметь 2-10 вариантов")
                     if (q.options.any { it.isBlank() })
-                        throw BusinessRuleException("CHOICE options must not be empty")
+                        throw BusinessRuleException("Варианты CHOICE не должны быть пустыми")
                     if (q.options.size != q.options.toSet().size)
-                        throw BusinessRuleException("CHOICE options must be unique")
+                        throw BusinessRuleException("Варианты CHOICE должны быть уникальными")
                 }
             }
         }
@@ -203,29 +203,29 @@ class IntakeFormService(
         for (q in questions) {
             val answer = answerMap[q.id]
             if (q.required && answer == null)
-                throw BusinessRuleException("Required question '${q.id}' is missing an answer")
+                throw BusinessRuleException("На обязательный вопрос '${q.id}' не дан ответ")
             if (answer == null) continue
 
             when (q.type) {
                 IntakeQuestionType.TEXT -> {
                     val text = answer.textValue
                     if (q.required && text.isNullOrBlank())
-                        throw BusinessRuleException("Required TEXT question '${q.id}' must have a text value")
+                        throw BusinessRuleException("Обязательный вопрос TEXT '${q.id}' должен иметь текстовое значение")
                     if (text != null && q.maxLength != null && text.length > q.maxLength)
-                        throw BusinessRuleException("Answer for '${q.id}' exceeds maxLength ${q.maxLength}")
+                        throw BusinessRuleException("Ответ на '${q.id}' превышает максимальную длину ${q.maxLength}")
                 }
                 IntakeQuestionType.BOOLEAN -> {
                     if (answer.booleanValue == null)
-                        throw BusinessRuleException("BOOLEAN question '${q.id}' must have a boolean value")
+                        throw BusinessRuleException("Вопрос BOOLEAN '${q.id}' должен иметь булево значение")
                 }
                 IntakeQuestionType.CHOICE -> {
                     val value = answer.textValue
                     if (value.isNullOrBlank())
-                        throw BusinessRuleException("CHOICE question '${q.id}' must have a text value")
+                        throw BusinessRuleException("Вопрос CHOICE '${q.id}' должен иметь текстовое значение")
                     if (value !in (q.options ?: emptyList()))
-                        throw BusinessRuleException("Invalid option for CHOICE question '${q.id}'")
+                        throw BusinessRuleException("Недопустимый вариант для вопроса CHOICE '${q.id}'")
                 }
-                null -> throw BusinessRuleException("Question '${q.id}' has no type")
+                null -> throw BusinessRuleException("У вопроса '${q.id}' не указан тип")
             }
         }
     }

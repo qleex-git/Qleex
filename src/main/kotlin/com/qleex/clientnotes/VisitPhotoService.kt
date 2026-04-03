@@ -33,10 +33,10 @@ class VisitPhotoService(
     fun requestUpload(user: User, clientId: UUID, dto: CreateVisitPhotoDto): UploadUrlResponse {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val booking = bookingRepository.findById(dto.bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
 
-        if (booking.master.id != profile.id) throw NotFoundException("Booking not found")
-        if (booking.client.id != clientId) throw BusinessRuleException("Client mismatch")
+        if (booking.master.id != profile.id) throw NotFoundException("Запись не найдена")
+        if (booking.client.id != clientId) throw BusinessRuleException("Несоответствие клиента")
         if (booking.status !in listOf(BookingStatus.CONFIRMED, BookingStatus.CLIENT_ARRIVED, BookingStatus.COMPLETED))
             throw BusinessRuleException("Фото можно добавить только к подтверждённой или завершённой записи")
 
@@ -69,12 +69,12 @@ class VisitPhotoService(
     fun confirmUpload(user: User, clientId: UUID, photoId: UUID): VisitPhotoDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = visitPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Photo not found")
+            ?: throw NotFoundException("Фото не найдено")
         if (photo.status != VisitPhotoStatus.PENDING)
-            throw BusinessRuleException("Photo already confirmed")
+            throw BusinessRuleException("Фото уже подтверждено")
 
         if (!storageService.verifyObjectExists(photo.storageKey))
-            throw BusinessRuleException("Upload not completed")
+            throw BusinessRuleException("Загрузка не завершена")
 
         photo.status = VisitPhotoStatus.READY
         photo.photoUrl = storageService.getPublicUrl(photo.storageKey)
@@ -89,7 +89,7 @@ class VisitPhotoService(
     fun delete(user: User, clientId: UUID, photoId: UUID) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = visitPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Photo not found")
+            ?: throw NotFoundException("Фото не найдено")
         storageService.deleteObject(photo.storageKey)
         visitPhotoRepository.delete(photo)
     }

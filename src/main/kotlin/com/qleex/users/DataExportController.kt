@@ -13,12 +13,13 @@ import java.time.LocalDate
 @RequestMapping("/api/v1/app")
 class DataExportController(
     private val dataExportService: DataExportService,
+    private val clock: java.time.Clock,
 ) {
 
     @PostMapping("/me/data-export")
     fun exportData(@AuthenticationPrincipal user: User): ResponseEntity<ByteArray> {
         val zipBytes = dataExportService.export(user)
-        val date = LocalDate.now().toString()
+        val date = LocalDate.now(clock).toString()
         return ResponseEntity.ok()
             .header("Content-Disposition", "attachment; filename=\"qleex-data-export-$date.zip\"")
             .header("Cache-Control", "no-store, private")

@@ -68,14 +68,14 @@ class RecurringBookingService(
         options: RecurringBookingOptions,
     ): RecurringBooking {
         if (options.intervalWeeks !in 1..4) {
-            throw BusinessRuleException("Interval must be between 1 and 4 weeks")
+            throw BusinessRuleException("Интервал должен быть от 1 до 4 недель")
         }
 
         val activeCount = recurringBookingRepository.countByClientIdAndStatus(
             client.id!!, RecurringBookingStatus.ACTIVE,
         )
         if (activeCount >= RecurrencePolicy.MAX_ACTIVE_SERIES) {
-            throw BusinessRuleException("Maximum ${RecurrencePolicy.MAX_ACTIVE_SERIES} active recurring bookings allowed")
+            throw BusinessRuleException("Максимум ${RecurrencePolicy.MAX_ACTIVE_SERIES} активных периодических записей")
         }
 
         val (dayOfWeek, preferredTime) = RecurrencePolicy.extractLocalParts(startsAt, master.timezone)
@@ -85,7 +85,7 @@ class RecurringBookingService(
 
         if (options.endsOn != null) {
             if (!options.endsOn.isAfter(nextOccurrenceDate)) {
-                throw BusinessRuleException("End date must be after the next occurrence date")
+                throw BusinessRuleException("Дата окончания должна быть после следующего повторения")
             }
         }
 
@@ -124,12 +124,12 @@ class RecurringBookingService(
     @Transactional
     fun cancelByClient(user: User, seriesId: UUID): RecurringBookingDto {
         val series = recurringBookingRepository.findById(seriesId)
-            .orElseThrow { NotFoundException("Recurring booking not found") }
+            .orElseThrow { NotFoundException("Периодическая запись не найдена") }
         if (series.client.id != user.id) {
-            throw AccessDeniedException("Not authorized")
+            throw AccessDeniedException("Нет доступа")
         }
         if (series.status != RecurringBookingStatus.ACTIVE) {
-            throw BusinessRuleException("Series is already cancelled")
+            throw BusinessRuleException("Серия уже отменена")
         }
 
         cancelSeries(series, SeriesCancelledBy.CLIENT, SeriesCancellationReason.CLIENT_REQUEST)
@@ -148,12 +148,12 @@ class RecurringBookingService(
     @Transactional
     fun cancelByMaster(masterUser: User, seriesId: UUID): RecurringBookingDto {
         val series = recurringBookingRepository.findById(seriesId)
-            .orElseThrow { NotFoundException("Recurring booking not found") }
+            .orElseThrow { NotFoundException("Периодическая запись не найдена") }
         if (series.master.user.id != masterUser.id) {
-            throw NotFoundException("Recurring booking not found")
+            throw NotFoundException("Периодическая запись не найдена")
         }
         if (series.status != RecurringBookingStatus.ACTIVE) {
-            throw BusinessRuleException("Series is already cancelled")
+            throw BusinessRuleException("Серия уже отменена")
         }
 
         cancelSeries(series, SeriesCancelledBy.MASTER, SeriesCancellationReason.MASTER_REQUEST)

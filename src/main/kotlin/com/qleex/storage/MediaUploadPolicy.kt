@@ -17,7 +17,7 @@ object MediaUploadPolicy {
 
     fun validateKeyOwnership(key: String, userId: UUID) {
         if (!key.contains("/$userId/"))
-            throw BusinessRuleException("Invalid storage key ownership")
+            throw BusinessRuleException("Недопустимый владелец ключа хранилища")
     }
 
     fun extensionFromContentType(contentType: String): String = when (contentType) {

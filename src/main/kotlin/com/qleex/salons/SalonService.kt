@@ -22,14 +22,14 @@ class SalonService(
 
     fun getSalon(salonId: UUID): SalonDto {
         val salon = salonRepository.findById(salonId)
-            .orElseThrow { NotFoundException("Salon not found") }
+            .orElseThrow { NotFoundException("Салон не найден") }
         val count = masterProfileRepository.countBySalonId(salonId)
         return SalonDto.from(salon, count)
     }
 
     fun getMySalon(owner: User): SalonDto {
         val salon = salonRepository.findByOwnerId(owner.id!!)
-            ?: throw NotFoundException("Salon not found")
+            ?: throw NotFoundException("Салон не найден")
         val count = masterProfileRepository.countBySalonId(salon.id!!)
         return SalonDto.from(salon, count)
     }
@@ -37,7 +37,7 @@ class SalonService(
     @Transactional
     fun createSalon(owner: User, dto: CreateSalonDto): SalonDto {
         if (salonRepository.findByOwnerId(owner.id!!) != null) {
-            throw BusinessRuleException("Salon already exists for this user")
+            throw BusinessRuleException("Салон уже существует для этого пользователя")
         }
         val salon = salonRepository.save(
             Salon(
@@ -53,7 +53,7 @@ class SalonService(
     @Transactional
     fun updateSalon(owner: User, dto: UpdateSalonDto): SalonDto {
         val salon = salonRepository.findByOwnerId(owner.id!!)
-            ?: throw NotFoundException("Salon not found")
+            ?: throw NotFoundException("Салон не найден")
         dto.name?.let { salon.name = it }
         dto.logoUrl?.let { salon.logoUrl = it }
         dto.primaryColor?.let { salon.primaryColor = it }
@@ -66,11 +66,11 @@ class SalonService(
     @Transactional
     fun inviteMaster(owner: User, masterUserId: UUID) {
         val salon = salonRepository.findByOwnerId(owner.id!!)
-            ?: throw NotFoundException("Salon not found")
+            ?: throw NotFoundException("Салон не найден")
         val profile = masterProfileRepository.findByUserId(masterUserId)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         if (profile.salon != null) {
-            throw BusinessRuleException("Master already belongs to a salon")
+            throw BusinessRuleException("Мастер уже принадлежит салону")
         }
         profile.salon = salon
         profile.updatedAt = Instant.now()
@@ -80,11 +80,11 @@ class SalonService(
     @Transactional
     fun removeMaster(owner: User, masterUserId: UUID) {
         val salon = salonRepository.findByOwnerId(owner.id!!)
-            ?: throw NotFoundException("Salon not found")
+            ?: throw NotFoundException("Салон не найден")
         val profile = masterProfileRepository.findByUserId(masterUserId)
-            ?: throw NotFoundException("Master profile not found")
+            ?: throw NotFoundException("Профиль мастера не найден")
         if (profile.salon?.id != salon.id) {
-            throw BusinessRuleException("Master does not belong to this salon")
+            throw BusinessRuleException("Мастер не принадлежит этому салону")
         }
         profile.salon = null
         profile.updatedAt = Instant.now()

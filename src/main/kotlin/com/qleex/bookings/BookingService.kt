@@ -96,18 +96,18 @@ class BookingService(
         val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
         val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
-            throw BusinessRuleException("Booking temporarily unavailable due to frequent late cancellations")
+            throw BusinessRuleException("Запись временно недоступна из-за частых поздних отмен")
         }
 
         val noShowSince = Instant.now(clock).minus(NO_SHOW_BLOCK_WINDOW_DAYS, ChronoUnit.DAYS)
         val noShowCount = bookingRepository.countNoShowsByClientSince(client.id, noShowSince)
         if (noShowCount >= MAX_NO_SHOWS) {
-            throw BusinessRuleException("Booking temporarily unavailable due to frequent no-shows")
+            throw BusinessRuleException("Запись временно недоступна из-за частых неявок")
         }
 
         val master = masterProfileRepository.findById(dto.masterId)
-            .orElseThrow { NotFoundException("Master not found") }
-        if (!master.isActive) throw BusinessRuleException("Master is not active")
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        if (!master.isActive) throw BusinessRuleException("Мастер неактивен")
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
         }
@@ -116,7 +116,7 @@ class BookingService(
 
         // Multi-service: resolve bundle (validates all services)
         if (dto.recurring != null && !dto.additionalServiceIds.isNullOrEmpty()) {
-            throw BusinessRuleException("Multi-service bookings are not supported for recurring series")
+            throw BusinessRuleException("Запись с несколькими услугами не поддерживается для периодических серий")
         }
         val bundle = serviceBundleResolver.resolve(
             dto.serviceId, dto.additionalServiceIds, master.id!!,
@@ -133,7 +133,7 @@ class BookingService(
         // Resolve payment mode
         val paymentMode = dto.paymentMode ?: com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH
         if (paymentMode == com.qleex.payments.enums.PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
-            throw BusinessRuleException("Full card payment is not yet available")
+            throw BusinessRuleException("Полная оплата картой пока недоступна")
         }
 
         // Validate promo + FULL_CARD requirement
@@ -151,7 +151,7 @@ class BookingService(
 
         // Recurring + promo guard
         if (dto.recurring != null && dto.promoCode != null) {
-            throw BusinessRuleException("Promo codes not supported for recurring bookings")
+            throw BusinessRuleException("Промокоды не поддерживаются для периодических записей")
         }
 
         val primaryResolved = bundle.resolvedItems.first()
@@ -274,7 +274,7 @@ class BookingService(
         // Auto-convert matching booking intent
         runCatching {
             bookingIntentService.convertFromBooking(client.id!!, master.id!!, service.id!!, dto.startsAt, booking.id!!)
-        }
+        }.onFailure { log.warn("Failed to convert booking intent for booking {}", booking.id, it) }
 
         val bookingDate = dto.startsAt.atZone(ZoneId.of(master.timezone)).toLocalDate()
         waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)
@@ -290,19 +290,19 @@ class BookingService(
 
     fun getBookingEntity(user: User, bookingId: UUID): Booking {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
+            .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.client.id != user.id && booking.master.user.id != user.id)
-            throw NotFoundException("Booking not found")
+            throw NotFoundException("Запись не найдена")
         if (booking.status == BookingStatus.CANCELLED)
-            throw BusinessRuleException("Calendar export unavailable for cancelled bookings")
+            throw BusinessRuleException("Экспорт календаря недоступен для отменённых записей")
         return booking
     }
 
     @Transactional
     fun updateBookingNote(user: User, bookingId: UUID, dto: com.qleex.clientnotes.dto.UpdateBookingNoteDto): BookingDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.master.user.id != user.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
 
         booking.masterNote = dto.note?.ifEmpty { null }
         booking.updatedAt = Instant.now(clock)

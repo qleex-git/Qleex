@@ -34,22 +34,22 @@ class TipCommandService(
     @Transactional
     fun tipBooking(user: User, bookingId: UUID, dto: CreateTipDto): TipResultDto {
         val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Booking not found") }
-        if (booking.client.id != user.id) throw NotFoundException("Booking not found")
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")
         if (booking.status != BookingStatus.COMPLETED)
-            throw BusinessRuleException("Tips allowed only for completed bookings")
+            throw BusinessRuleException("Чаевые доступны только для завершённых записей")
 
         val tipDeadline = booking.endsAt.plus(TIP_WINDOW_DAYS, ChronoUnit.DAYS)
         if (Instant.now(clock).isAfter(tipDeadline))
-            throw BusinessRuleException("Tip window expired")
+            throw BusinessRuleException("Время для чаевых истекло")
 
-        val amount = dto.amountRubles ?: throw BusinessRuleException("Tip amount is required")
+        val amount = dto.amountRubles ?: throw BusinessRuleException("Укажите сумму чаевых")
         val bookingPriceRubles = booking.servicePriceSnapshotKopecks / 100
         val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
         if (amount < TIP_MIN_RUBLES)
-            throw BusinessRuleException("Minimum tip is $TIP_MIN_RUBLES₽")
+            throw BusinessRuleException("Минимальные чаевые — $TIP_MIN_RUBLES₽")
         if (amount > maxTip)
-            throw BusinessRuleException("Maximum tip is $maxTip₽")
+            throw BusinessRuleException("Максимальные чаевые — $maxTip₽")
 
         val amountKopecks = amount * 100
         val tipOptions = TipOptions(

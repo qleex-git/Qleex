@@ -32,12 +32,12 @@ class SubscriptionService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun subscribe(master: MasterProfile, plan: SubscriptionPlan): SubscriptionDto {
         if (plan == SubscriptionPlan.FREE) {
-            throw BusinessRuleException("Cannot subscribe to FREE plan")
+            throw BusinessRuleException("Невозможно подписаться на бесплатный план")
         }
 
         val existing = getActiveSubscription(master.id!!)
         if (existing != null && existing.plan == SubscriptionPlan.PREMIUM) {
-            throw BusinessRuleException("Already subscribed to PREMIUM")
+            throw BusinessRuleException("Вы уже подписаны на PREMIUM")
         }
 
         // Cancel any existing active subscription
@@ -62,7 +62,7 @@ class SubscriptionService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun cancel(masterId: UUID): SubscriptionDto {
         val subscription = getActiveSubscription(masterId)
-            ?: throw NotFoundException("No active subscription found")
+            ?: throw NotFoundException("Активная подписка не найдена")
 
         subscription.status = SubscriptionStatus.CANCELLED
         subscriptionRepository.save(subscription)

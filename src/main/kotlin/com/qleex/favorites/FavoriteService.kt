@@ -45,11 +45,11 @@ class FavoriteService(
         if (favoriteRepository.existsByUserIdAndMasterId(user.id!!, masterId)) return
 
         if (favoriteRepository.countByUserId(user.id!!) >= MAX_FAVORITES) {
-            throw BusinessRuleException("Maximum $MAX_FAVORITES favorites reached")
+            throw BusinessRuleException("Достигнут лимит избранных (максимум $MAX_FAVORITES)")
         }
 
         val master = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Master not found") }
+            .orElseThrow { NotFoundException("Мастер не найден") }
 
         val oldCount = master.favoritesCount
 

@@ -40,16 +40,16 @@ class ServiceBundleResolver(
         additionalVariantIds: List<UUID?>? = null,
     ): ServiceBundle {
         val primary = masterServiceRepository.findByIdAndMasterId(primaryServiceId, masterId)
-            ?: throw NotFoundException("Service not found for this master")
-        if (!primary.isActive) throw BusinessRuleException("Service is not active")
+            ?: throw NotFoundException("Услуга не найдена у этого мастера")
+        if (!primary.isActive) throw BusinessRuleException("Услуга неактивна")
 
         // Validate parallel array lengths
         if (!additionalVariantIds.isNullOrEmpty() && additionalServiceIds.isNullOrEmpty()) {
-            throw BusinessRuleException("additionalVariantIds provided without additionalServiceIds")
+            throw BusinessRuleException("additionalVariantIds указаны без additionalServiceIds")
         }
         if (!additionalVariantIds.isNullOrEmpty() && !additionalServiceIds.isNullOrEmpty() &&
             additionalVariantIds.size != additionalServiceIds.size) {
-            throw BusinessRuleException("additionalVariantIds must match additionalServiceIds length")
+            throw BusinessRuleException("Длина additionalVariantIds должна совпадать с additionalServiceIds")
         }
 
         if (additionalServiceIds.isNullOrEmpty()) {
@@ -64,21 +64,21 @@ class ServiceBundleResolver(
 
         val totalCount = 1 + additionalServiceIds.size
         if (totalCount > MAX_SERVICES_PER_BOOKING) {
-            throw BusinessRuleException("Maximum $MAX_SERVICES_PER_BOOKING services per booking")
+            throw BusinessRuleException("Максимум $MAX_SERVICES_PER_BOOKING услуг в одной записи")
         }
         if (additionalServiceIds.contains(primaryServiceId)) {
-            throw BusinessRuleException("Duplicate service in booking")
+            throw BusinessRuleException("Дублирующаяся услуга в записи")
         }
         if (additionalServiceIds.toSet().size != additionalServiceIds.size) {
-            throw BusinessRuleException("Duplicate services in booking")
+            throw BusinessRuleException("Дублирующиеся услуги в записи")
         }
 
         val primaryResolved = resolveVariant(primary, variantId)
 
         val additionalResolved = additionalServiceIds.mapIndexed { index, id ->
             val svc = masterServiceRepository.findByIdAndMasterId(id, masterId)
-                ?: throw NotFoundException("Service $id not found for this master")
-            if (!svc.isActive) throw BusinessRuleException("Service ${svc.name} is not active")
+                ?: throw NotFoundException("Услуга $id не найдена у этого мастера")
+            if (!svc.isActive) throw BusinessRuleException("Услуга ${svc.name} неактивна")
             val addVarId = additionalVariantIds?.getOrNull(index)
             resolveVariant(svc, addVarId)
         }
@@ -98,17 +98,17 @@ class ServiceBundleResolver(
         masterId: UUID,
         variantId: UUID? = null,
     ): ServiceBundle {
-        if (serviceIds.isEmpty()) throw BusinessRuleException("At least one serviceId is required")
+        if (serviceIds.isEmpty()) throw BusinessRuleException("Необходимо указать хотя бы одну услугу")
         if (serviceIds.size > MAX_SERVICES_PER_BOOKING) {
-            throw BusinessRuleException("Maximum $MAX_SERVICES_PER_BOOKING services per booking")
+            throw BusinessRuleException("Максимум $MAX_SERVICES_PER_BOOKING услуг в одной записи")
         }
         if (serviceIds.toSet().size != serviceIds.size) {
-            throw BusinessRuleException("Duplicate services in booking")
+            throw BusinessRuleException("Дублирующиеся услуги в записи")
         }
         val resolvedItems = serviceIds.mapIndexed { index, id ->
             val svc = masterServiceRepository.findByIdAndMasterId(id, masterId)
-                ?: throw NotFoundException("Service $id not found for this master")
-            if (!svc.isActive) throw BusinessRuleException("Service ${svc.name} is not active")
+                ?: throw NotFoundException("Услуга $id не найдена у этого мастера")
+            if (!svc.isActive) throw BusinessRuleException("Услуга ${svc.name} неактивна")
             // For slot calculation: only first service can have variant override;
             // others use base/max-variant duration
             val vid = if (index == 0) variantId else null
@@ -136,7 +136,7 @@ class ServiceBundleResolver(
         return when {
             hasVariants && variantId != null -> {
                 val variant = activeVariants.find { it.id == variantId }
-                    ?: throw NotFoundException("Variant not found for service ${service.name}")
+                    ?: throw NotFoundException("Вариант не найден для услуги ${service.name}")
                 ResolvedItem(service, variant.priceKopecks, variant.durationMinutes, variant)
             }
             hasVariants && variantId == null -> {
@@ -164,7 +164,7 @@ class ServiceBundleResolver(
         return when {
             variantId != null -> {
                 val variant = activeVariants.find { it.id == variantId }
-                    ?: throw NotFoundException("Variant not found for service ${service.name}")
+                    ?: throw NotFoundException("Вариант не найден для услуги ${service.name}")
                 ResolvedItem(service, variant.priceKopecks, variant.durationMinutes, variant)
             }
             hasVariants -> {
