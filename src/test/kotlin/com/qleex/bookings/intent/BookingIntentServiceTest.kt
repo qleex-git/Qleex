@@ -27,7 +27,9 @@ import java.util.*
 class BookingIntentServiceTest {
 
     @Mock lateinit var intentRepository: BookingIntentRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
 
     private lateinit var service: BookingIntentService

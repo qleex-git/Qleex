@@ -28,11 +28,17 @@ import java.util.UUID
 class WaitlistNotificationHandlerTest {
 
     @Mock lateinit var inboxService: InboxNotificationService
+
     @Mock lateinit var notificationService: NotificationService
+
     @Mock lateinit var pushContentBuilder: PushContentBuilder
+
     @Mock lateinit var pushOrchestrator: PushDeliveryOrchestrator
+
     @Mock lateinit var deliveryRepository: NotificationDeliveryRepository
+
     @Mock lateinit var preferenceService: NotificationPreferenceService
+
     @Mock lateinit var userRepository: UserRepository
 
     private val objectMapper = ObjectMapper()

@@ -23,12 +23,12 @@ import com.qleex.users.entity.User
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import com.qleex.masters.enums.DayOfWeek as QDayOfWeek
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import com.qleex.masters.enums.DayOfWeek as QDayOfWeek
 
 private fun QDayOfWeek.russianName(): String = when (this) {
     QDayOfWeek.MONDAY -> "понедельник"

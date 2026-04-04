@@ -12,8 +12,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.util.UUID
 import kotlin.random.Random
 
@@ -22,6 +22,7 @@ import kotlin.random.Random
 class SlugServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
 
     private lateinit var service: SlugService

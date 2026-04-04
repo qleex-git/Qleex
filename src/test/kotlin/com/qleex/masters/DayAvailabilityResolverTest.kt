@@ -35,7 +35,7 @@ class DayAvailabilityResolverTest {
         MasterSchedule(master = m, dayOfWeek = day, startTime = start, endTime = end)
 
     private fun exception(m: MasterProfile, date: LocalDate, type: ScheduleExceptionType,
-                          start: LocalTime? = null, end: LocalTime? = null) =
+        start: LocalTime? = null, end: LocalTime? = null) =
         MasterScheduleException(master = m, exceptionDate = date, type = type, startTime = start, endTime = end)
 
     @Test

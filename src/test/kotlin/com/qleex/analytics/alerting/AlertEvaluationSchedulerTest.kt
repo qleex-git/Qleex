@@ -1,10 +1,8 @@
 package com.qleex.analytics.alerting
 
-import com.qleex.analytics.dto.HealthIndicator
 import com.qleex.analytics.dto.OperationalHealthDto
 import com.qleex.analytics.health.HealthFactCollector
 import com.qleex.analytics.health.HealthPolicyEvaluator
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.junit.jupiter.api.BeforeEach
@@ -22,9 +20,13 @@ import java.time.Instant
 class AlertEvaluationSchedulerTest {
 
     @Mock lateinit var executor: ScheduledJobExecutor
+
     @Mock lateinit var collector: HealthFactCollector
+
     @Mock lateinit var evaluator: HealthPolicyEvaluator
+
     @Mock lateinit var stateMachine: AlertStateMachine
+
     @Mock lateinit var notificationSender: AlertNotificationSender
 
     private fun scheduler(enabled: Boolean = true): AlertEvaluationScheduler {

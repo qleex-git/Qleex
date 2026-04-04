@@ -21,6 +21,7 @@ import java.util.UUID
 class OtpCodeServiceTest {
 
     @Mock lateinit var otpCodeRepository: OtpCodeRepository
+
     @Mock lateinit var environment: Environment
 
     private lateinit var otpCodeService: OtpCodeService

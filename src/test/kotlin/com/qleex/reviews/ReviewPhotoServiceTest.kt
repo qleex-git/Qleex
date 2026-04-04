@@ -11,7 +11,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.dto.CreateReviewDto
-import com.qleex.reviews.dto.ReviewPhotoDto
 import com.qleex.reviews.entity.Review
 import com.qleex.reviews.entity.ReviewPhoto
 import com.qleex.reviews.repository.ReviewPhotoRepository
@@ -35,11 +34,17 @@ import java.util.*
 class ReviewPhotoServiceTest {
 
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var reviewPhotoRepository: ReviewPhotoRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var storageService: StorageService
 
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)

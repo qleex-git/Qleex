@@ -13,7 +13,6 @@ import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.enums.PayoutMethod
 import com.qleex.payments.payout.entity.Payout
-import com.qleex.payments.payout.enums.PayoutFlowType
 import com.qleex.payments.payout.enums.PayoutStatus
 import com.qleex.payments.payout.enums.VerificationStatus
 import com.qleex.payments.payout.repository.MasterPayoutSettingsRepository
@@ -39,10 +38,15 @@ import java.util.*
 class PayoutServiceTest {
 
     @Mock lateinit var payoutRepository: PayoutRepository
+
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var settingsRepository: MasterPayoutSettingsRepository
+
     @Mock lateinit var providerPort: PayoutProviderPort
+
     @Mock lateinit var encryptionService: PayoutEncryptionService
+
     @Mock lateinit var auditService: AuditService
 
     private val meterRegistry = SimpleMeterRegistry()

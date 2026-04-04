@@ -1,7 +1,7 @@
 package com.qleex.notifications.push.content
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.content.DeepLinkBuilder
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole

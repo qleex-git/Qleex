@@ -6,15 +6,13 @@ import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
-import com.qleex.users.enums.Role
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
-import org.springframework.security.access.AccessDeniedException
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
@@ -28,9 +26,13 @@ import java.util.UUID
 class ChatControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
+
     @MockitoBean lateinit var chatService: ChatService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")

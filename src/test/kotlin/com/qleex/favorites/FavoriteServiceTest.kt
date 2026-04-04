@@ -25,10 +25,15 @@ import java.util.*
 class FavoriteServiceTest {
 
     @Mock lateinit var favoriteRepository: FavoriteRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var outboxService: OutboxService
 
     private lateinit var favoriteService: FavoriteService

@@ -8,8 +8,6 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.masters.repository.MasterServiceRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.BeforeEach

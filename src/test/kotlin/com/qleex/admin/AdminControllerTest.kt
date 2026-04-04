@@ -1,12 +1,12 @@
 package com.qleex.admin
 
+import com.qleex.TestSecurityArgumentResolver
 import com.qleex.admin.dto.*
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
 import com.qleex.bookings.BookingLifecycleCommandService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
@@ -16,9 +16,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.enums.ServiceCategory
-import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -49,19 +47,33 @@ class AdminControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var authService: com.qleex.auth.AuthService
+
     @MockitoBean lateinit var adminAuditService: AdminAuditService
+
     @MockitoBean lateinit var adminUserCommandService: AdminUserCommandService
+
     @MockitoBean lateinit var adminUserQueryService: AdminUserQueryService
+
     @MockitoBean lateinit var adminMasterModerationService: AdminMasterModerationService
+
     @MockitoBean lateinit var adminMasterQueryService: AdminMasterQueryService
+
     @MockitoBean lateinit var adminBookingQueryService: AdminBookingQueryService
+
     @MockitoBean lateinit var adminAuditQueryService: AdminAuditQueryService
+
     @MockitoBean lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
+
     @MockitoBean lateinit var bookingQueryService: com.qleex.bookings.BookingQueryService
+
     @MockitoBean lateinit var reviewService: com.qleex.reviews.ReviewService
+
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")

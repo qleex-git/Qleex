@@ -1,7 +1,5 @@
 package com.qleex.payments.payout
 
-import com.qleex.payments.payout.dto.UpdatePayoutSettingsDto
-import com.qleex.payments.enums.PayoutMethod
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 

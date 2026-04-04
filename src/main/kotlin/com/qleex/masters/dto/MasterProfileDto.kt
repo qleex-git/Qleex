@@ -43,6 +43,7 @@ data class MasterProfileDto(
     val maxAdvanceDays: Int = 90,
     val avgResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
+    val profileType: String = "INDIVIDUAL",
 ) {
     companion object {
         fun from(
@@ -94,6 +95,7 @@ data class MasterProfileDto(
             maxAdvanceDays = profile.maxAdvanceDays,
             avgResponseMinutes = profile.avgResponseMinutes,
             lastActiveAt = profile.lastActiveAt,
+            profileType = profile.profileType.name,
         )
     }
 }

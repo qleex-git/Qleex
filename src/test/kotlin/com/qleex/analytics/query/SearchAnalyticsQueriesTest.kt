@@ -4,9 +4,9 @@ import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.catalog.*
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.Assertions.*
 import org.mockito.kotlin.*
 import java.time.LocalDate
 

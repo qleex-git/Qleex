@@ -1,32 +1,31 @@
 package com.qleex.bookings
 
+import com.qleex.TestSecurityArgumentResolver
 import com.qleex.bookings.dto.BookingClientDto
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.BookingMasterDto
 import com.qleex.bookings.dto.BookingServiceDto
 import com.qleex.bookings.dto.CancellationInfoDto
 import com.qleex.bookings.dto.RescheduleInfoDto
-import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
 import com.qleex.bookings.dto.RescheduleResultDto
-import com.qleex.payments.dto.TipResultDto
-import com.qleex.payments.enums.PaymentStatus
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.PagedResponse
-import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
+import com.qleex.payments.dto.TipResultDto
+import com.qleex.payments.enums.PaymentStatus
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
-import org.springframework.context.annotation.Import
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -43,15 +42,25 @@ class BookingControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var bookingService: BookingService
+
     @MockitoBean lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
+
     @MockitoBean lateinit var rescheduleCommandService: RescheduleCommandService
+
     @MockitoBean lateinit var bookingQueryService: BookingQueryService
+
     @MockitoBean lateinit var tipCommandService: TipCommandService
+
     @MockitoBean lateinit var iCalService: ICalService
+
     @MockitoBean lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
+
     @MockitoBean lateinit var rescheduleSuggestionService: RescheduleSuggestionService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
@@ -94,7 +103,7 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings returns list`() {
-        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
@@ -305,7 +314,7 @@ class BookingControllerTest {
                 actionHint = "Рекомендуем предоплату",
             )
         )
-        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(dto))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(listOf(dto))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.MASTER)))
             .andExpect(status().isOk)
@@ -315,14 +324,14 @@ class BookingControllerTest {
 
     @Test
     fun `GET my bookings without paginated param returns legacy list`() {
-        whenever(bookingQueryService.getMyBookings(any(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
+        whenever(bookingQueryService.getMyBookings(any(), anyOrNull(), anyOrNull(), anyOrNull())).thenReturn(listOf(sampleBookingDto()))
 
         mockMvc.perform(get("/api/v1/app/bookings").with(mockUser(Role.CLIENT)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
             .andExpect(jsonPath("$.data[0].id").value(bookingId.toString()))
 
-        verify(bookingQueryService).getMyBookings(any(), anyOrNull())
+        verify(bookingQueryService).getMyBookings(any(), anyOrNull(), anyOrNull(), anyOrNull())
         verify(bookingQueryService, never()).getMyBookingsPaged(any(), any(), any(), anyOrNull())
     }
 
@@ -352,7 +361,7 @@ class BookingControllerTest {
             .andExpect(jsonPath("$.data.totalPages").value(1))
             .andExpect(jsonPath("$.data.hasNext").value(false))
 
-        verify(bookingQueryService, never()).getMyBookings(any(), anyOrNull())
+        verify(bookingQueryService, never()).getMyBookings(any(), anyOrNull(), anyOrNull(), anyOrNull())
         verify(bookingQueryService).getMyBookingsPaged(any(), eq(0), eq(50), anyOrNull())
     }
 }

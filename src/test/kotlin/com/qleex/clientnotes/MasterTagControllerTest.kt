@@ -1,8 +1,8 @@
 package com.qleex.clientnotes
 
 import com.qleex.TestSecurityArgumentResolver
-import com.qleex.mockUser
 import com.qleex.clientnotes.dto.TagDto
+import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -28,8 +28,11 @@ class MasterTagControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var masterTagService: MasterTagService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val tagId = UUID.fromString("00000000-0000-0000-0000-000000000050")

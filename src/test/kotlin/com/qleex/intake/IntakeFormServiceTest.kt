@@ -4,7 +4,6 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.intake.dto.*
 import com.qleex.intake.entity.IntakeForm
 import com.qleex.intake.entity.IntakeResponse
@@ -37,9 +36,13 @@ import java.util.*
 class IntakeFormServiceTest {
 
     @Mock lateinit var intakeFormRepository: IntakeFormRepository
+
     @Mock lateinit var intakeResponseRepository: IntakeResponseRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
 
     private val objectMapper: ObjectMapper = JsonMapper.builder().build()

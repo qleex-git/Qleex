@@ -2,6 +2,7 @@ package com.qleex.masters.dto
 
 import com.qleex.common.validation.ValidPublicUrl
 import com.qleex.masters.enums.GeoSource
+import com.qleex.masters.enums.MasterProfileType
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -24,4 +25,5 @@ data class UpsertMasterProfileDto(
     @field:Size(max = 100) val socialTiktok: String? = null,
     @field:Min(0) @field:Max(10080) val minAdvanceMinutes: Int? = null,
     @field:Min(1) @field:Max(365) val maxAdvanceDays: Int? = null,
+    val profileType: MasterProfileType? = null,
 )

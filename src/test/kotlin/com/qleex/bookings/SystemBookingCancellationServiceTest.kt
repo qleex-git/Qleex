@@ -26,7 +26,9 @@ import java.util.*
 class SystemBookingCancellationServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var bookingFundingReversalService: BookingFundingReversalService
+
     @Mock lateinit var outboxService: OutboxService
 
     private val fixedInstant = Instant.parse("2026-03-23T12:00:00Z")

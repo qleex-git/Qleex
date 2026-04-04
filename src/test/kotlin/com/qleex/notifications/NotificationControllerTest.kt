@@ -20,6 +20,7 @@ import java.util.UUID
 class NotificationControllerTest {
 
     @Mock lateinit var service: InboxNotificationService
+
     @Mock lateinit var preferenceService: NotificationPreferenceService
 
     private lateinit var controller: NotificationController

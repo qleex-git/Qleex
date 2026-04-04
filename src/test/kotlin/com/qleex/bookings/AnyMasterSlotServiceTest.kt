@@ -1,7 +1,6 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.entity.*
 import com.qleex.masters.enums.DayOfWeek
@@ -27,12 +26,19 @@ import java.util.*
 class AnyMasterSlotServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var serviceVariantRepository: ServiceVariantRepository
+
     @Mock lateinit var reviewRepository: ReviewRepository
 
     // Monday 2026-03-16T08:00:00Z

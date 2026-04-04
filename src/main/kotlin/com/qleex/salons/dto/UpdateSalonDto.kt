@@ -8,4 +8,5 @@ data class UpdateSalonDto(
     @field:Size(max = 2048) @field:ValidPublicUrl
     val logoUrl: String? = null,
     val primaryColor: String? = null,
+    val description: String? = null,
 )

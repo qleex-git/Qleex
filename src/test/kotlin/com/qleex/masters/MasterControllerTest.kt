@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.TestSecurityArgumentResolver
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
@@ -7,26 +8,23 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
 import com.qleex.masters.dto.*
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.enums.MasterSort
-import com.qleex.masters.enums.ServiceCategory
-import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
-import java.time.Clock
-import org.springframework.context.annotation.Import
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -38,19 +36,33 @@ class MasterControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+
     @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
+
     @MockitoBean lateinit var masterAvailabilityQueryService: MasterAvailabilityQueryService
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
+
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+
     @MockitoBean lateinit var anyMasterSlotService: com.qleex.bookings.AnyMasterSlotService
+
     @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
+
     @MockitoBean lateinit var csvExportService: com.qleex.payments.CsvExportService
+
     @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
+
     @MockitoBean lateinit var favoriteService: com.qleex.favorites.FavoriteService
+
     @MockitoBean lateinit var qrCodeService: QrCodeService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
     @MockitoBean lateinit var clock: Clock
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")

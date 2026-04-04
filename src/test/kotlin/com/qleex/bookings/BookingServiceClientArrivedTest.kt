@@ -1,9 +1,9 @@
 package com.qleex.bookings
 
+import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.bot.dto.toNotificationData
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
@@ -15,17 +15,14 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
-import com.qleex.audit.AuditService
 import com.qleex.payments.PaymentAction
-import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
-import com.qleex.waitlist.WaitlistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.waitlist.WaitlistService
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -45,34 +42,62 @@ import java.util.UUID
 class BookingServiceClientArrivedTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var promoCodeService: PromoCodeService
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
+
     @Mock lateinit var waitlistService: WaitlistService
+
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+
     @Mock lateinit var bookingFundingResolver: BookingFundingResolver
+
     @Mock lateinit var bookingFundingReversalService: BookingFundingReversalService
+
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
+
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
+
     @Mock lateinit var packageService: com.qleex.packages.PackageService
+
     @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService

@@ -1,53 +1,50 @@
 package com.qleex.bookings
 
+import com.qleex.audit.AuditService
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.ReschedulePaymentAction
-import com.qleex.bookings.enums.RescheduleBlockedReason
-import com.qleex.common.response.ErrorCode
-import com.qleex.payments.PaymentAction
-import com.qleex.promo.PromoCodeService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.enums.RescheduleBlockedReason
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.ClientCountProjection
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
-import com.qleex.common.exception.NotFoundException
-import org.springframework.security.access.AccessDeniedException
+import com.qleex.common.response.ErrorCode
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
-import com.qleex.audit.AuditService
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentAction
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.subscriptions.SubscriptionService
-import com.qleex.waitlist.WaitlistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.waitlist.WaitlistService
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import org.mockito.Mockito.lenient
+import org.springframework.security.access.AccessDeniedException
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.*
@@ -56,32 +53,58 @@ import java.util.*
 class BookingServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var promoCodeService: PromoCodeService
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+
     @Mock lateinit var chatService: com.qleex.chat.ChatService
     private val chatPolicy = com.qleex.chat.BookingChatPolicy()
+
     @Mock lateinit var waitlistService: WaitlistService
+
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+
     @Mock lateinit var bookingFundingResolver: BookingFundingResolver
+
     @Mock lateinit var bookingFundingReversalService: BookingFundingReversalService
+
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
+
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
+
     @Mock lateinit var packageService: com.qleex.packages.PackageService
+
     @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
@@ -245,7 +268,6 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-
 
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
@@ -670,7 +692,6 @@ class BookingServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
-
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -705,7 +726,6 @@ class BookingServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
 
-
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
             setId(b, bookingId)
@@ -727,7 +747,6 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-
 
         whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
@@ -1301,8 +1320,6 @@ class BookingServiceTest {
             if (b.id == null) setId(b, newBookingId)
             b
         }
-
-
 
         return booking to dto
     }

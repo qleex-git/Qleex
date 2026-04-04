@@ -2,9 +2,9 @@ package com.qleex.analytics.query
 
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.Assertions.*
 import org.mockito.kotlin.*
 import java.util.UUID
 

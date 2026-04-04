@@ -2,10 +2,9 @@ package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.CaptureMode
 import com.qleex.payments.enums.PaymentMode
-import com.qleex.payments.entity.Payment
-import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test

@@ -19,8 +19,11 @@ import java.util.UUID
 class PhoneCodeDeliveryServiceTest {
 
     @Mock lateinit var telegramGateway: TelegramGatewayClient
+
     @Mock lateinit var smsSender: SmsSender
+
     @Mock lateinit var otpCodeRepository: OtpCodeRepository
+
     @Mock lateinit var transactionManager: PlatformTransactionManager
 
     private lateinit var meterRegistry: SimpleMeterRegistry

@@ -1,6 +1,5 @@
 package com.qleex.giftcards
 
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.junit.jupiter.api.BeforeEach
@@ -17,6 +16,7 @@ import org.mockito.quality.Strictness
 class GiftCardExpirySchedulerTest {
 
     @Mock lateinit var giftCardService: GiftCardService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: GiftCardExpiryScheduler

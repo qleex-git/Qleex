@@ -1,9 +1,6 @@
 package com.qleex.users
 
-import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
-import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.favorites.FavoriteRepository
 import com.qleex.favorites.entity.Favorite
@@ -14,8 +11,6 @@ import com.qleex.notifications.entity.InboxNotification
 import com.qleex.notifications.enums.NotificationType
 import com.qleex.notifications.repository.InboxNotificationRepository
 import com.qleex.notifications.repository.NotificationPreferenceRepository
-import com.qleex.payments.entity.Payment
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.payout.repository.PayoutRepository
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.reviews.repository.ReviewRepository
@@ -25,7 +20,6 @@ import com.qleex.support.enums.TicketType
 import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.support.repository.TicketReplyRepository
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import org.junit.jupiter.api.Assertions.*
@@ -37,7 +31,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
-import java.time.Instant
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -45,20 +38,35 @@ import java.util.UUID
 class DataExportCollectorTest {
 
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var favoriteRepository: FavoriteRepository
+
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var supportTicketRepository: SupportTicketRepository
+
     @Mock lateinit var ticketReplyRepository: TicketReplyRepository
+
     @Mock lateinit var inboxNotificationRepository: InboxNotificationRepository
+
     @Mock lateinit var notificationPreferenceRepository: NotificationPreferenceRepository
+
     @Mock lateinit var auditRepository: AuditRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var payoutRepository: PayoutRepository
 
     private lateinit var collector: DataExportCollector

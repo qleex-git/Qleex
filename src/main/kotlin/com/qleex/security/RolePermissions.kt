@@ -4,7 +4,6 @@ import com.qleex.security.Permission.CHANGE_PLATFORM_FEE
 import com.qleex.security.Permission.CHANGE_TICKET_STATUS
 import com.qleex.security.Permission.CHANGE_USER_ROLE
 import com.qleex.security.Permission.CHANGE_USER_STATUS
-import com.qleex.security.Permission.SET_STAFF_PASSWORD
 import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
 import com.qleex.security.Permission.MANAGE_BOOKINGS
@@ -14,6 +13,7 @@ import com.qleex.security.Permission.MODERATE_REVIEWS
 import com.qleex.security.Permission.REJECT_PAYOUT_SETTINGS
 import com.qleex.security.Permission.REPLY_TICKET
 import com.qleex.security.Permission.RETRY_PAYOUT
+import com.qleex.security.Permission.SET_STAFF_PASSWORD
 import com.qleex.security.Permission.TOGGLE_FEATURED
 import com.qleex.security.Permission.VERIFY_PAYOUT_SETTINGS
 import com.qleex.security.Permission.VIEW_ACTUATOR

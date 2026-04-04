@@ -1,12 +1,12 @@
 package com.qleex.auth.sender
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
-import org.hamcrest.Matchers.containsString
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.*
 import org.springframework.test.web.client.response.MockRestResponseCreators.*

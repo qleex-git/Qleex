@@ -6,7 +6,6 @@ import com.qleex.bookings.intent.repository.BookingIntentRepository
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
@@ -33,13 +32,21 @@ import java.util.*
 class AbandonedBookingSchedulerTest {
 
     @Mock lateinit var intentRepository: BookingIntentRepository
+
     @Mock lateinit var intentService: BookingIntentService
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var executor: ScheduledJobExecutor
+
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var suppressionRepository: NotificationCategoryOptOutRepository
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var scheduler: AbandonedBookingScheduler

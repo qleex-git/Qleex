@@ -22,6 +22,7 @@ import java.util.*
 class WaitlistEventHandlerTest {
 
     @Mock lateinit var waitlistService: WaitlistService
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     private val objectMapper = ObjectMapper()

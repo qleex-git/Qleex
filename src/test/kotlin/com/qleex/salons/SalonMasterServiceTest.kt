@@ -1,0 +1,257 @@
+package com.qleex.salons
+
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.enums.DayOfWeek
+import com.qleex.salons.dto.CreateSalonMasterDto
+import com.qleex.salons.dto.SalonMasterScheduleDto
+import com.qleex.salons.dto.SalonMasterServiceDto
+import com.qleex.salons.dto.UpdateSalonMasterDto
+import com.qleex.salons.entity.Salon
+import com.qleex.salons.entity.SalonMaster
+import com.qleex.salons.entity.SalonMasterSchedule
+import com.qleex.salons.repository.SalonMasterRepository
+import com.qleex.salons.repository.SalonMasterScheduleRepository
+import com.qleex.salons.repository.SalonMasterServiceRepository
+import com.qleex.salons.repository.SalonRepository
+import com.qleex.testUser
+import com.qleex.users.enums.Role
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.*
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.*
+import com.qleex.salons.entity.SalonMasterService as SalonMasterServiceEntity
+
+@ExtendWith(MockitoExtension::class)
+class SalonMasterServiceTest {
+
+    @Mock lateinit var salonRepository: SalonRepository
+
+    @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
+    @Mock lateinit var scheduleRepository: SalonMasterScheduleRepository
+
+    @Mock lateinit var serviceRepository: SalonMasterServiceRepository
+
+    private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)
+    private lateinit var service: SalonMasterService
+
+    private val ownerId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000060")
+
+    private fun setId(entity: Any, id: UUID) {
+        val field = entity.javaClass.getDeclaredField("id")
+        field.isAccessible = true
+        field.set(entity, id)
+    }
+
+    private fun testOwner() = testUser(id = ownerId, role = Role.MASTER)
+
+    private fun testSalon(): Salon {
+        val salon = Salon(name = "Test Salon", owner = testOwner())
+        setId(salon, salonId)
+        return salon
+    }
+
+    private fun testSalonMaster(salon: Salon = testSalon()): SalonMaster {
+        val master = SalonMaster(salon = salon, displayName = "Анна", bio = "Колорист", sortOrder = 0)
+        setId(master, masterId)
+        return master
+    }
+
+    @BeforeEach
+    fun setUp() {
+        service = SalonMasterService(salonRepository, salonMasterRepository, scheduleRepository, serviceRepository, fixedClock)
+    }
+
+    @Test
+    fun `createMaster creates and returns new salon master`() {
+        val salon = testSalon()
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.countBySalonId(salonId)).thenReturn(0)
+        whenever(salonMasterRepository.save(any<SalonMaster>())).thenAnswer { invocation ->
+            val saved = invocation.getArgument<SalonMaster>(0)
+            setId(saved, masterId)
+            saved
+        }
+
+        val dto = CreateSalonMasterDto(displayName = "Мария", bio = "Парикмахер")
+        val result = service.createMaster(owner, dto)
+
+        assertEquals("Мария", result.displayName)
+        assertEquals("Парикмахер", result.bio)
+        assertTrue(result.schedule.isEmpty())
+        assertTrue(result.services.isEmpty())
+    }
+
+    @Test
+    fun `createMaster throws when max masters reached`() {
+        val salon = testSalon()
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.countBySalonId(salonId)).thenReturn(20)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.createMaster(owner, CreateSalonMasterDto(displayName = "Extra"))
+        }
+        assertTrue(ex.message!!.contains("20"))
+    }
+
+    @Test
+    fun `createMaster throws NotFoundException when owner has no salon`() {
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(null)
+
+        assertThrows(NotFoundException::class.java) {
+            service.createMaster(owner, CreateSalonMasterDto(displayName = "Test"))
+        }
+    }
+
+    @Test
+    fun `updateMaster updates fields`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(scheduleRepository.findAllBySalonMasterId(masterId)).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+
+        val result = service.updateMaster(owner, masterId, UpdateSalonMasterDto(displayName = "Анна+", bio = "Стилист"))
+
+        assertEquals("Анна+", result.displayName)
+        assertEquals("Стилист", result.bio)
+    }
+
+    @Test
+    fun `updateMaster throws when master belongs to different salon`() {
+        val salon = testSalon()
+        val otherSalon = Salon(name = "Other", owner = testOwner())
+        setId(otherSalon, UUID.randomUUID())
+        val master = testSalonMaster(otherSalon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+
+        assertThrows(NotFoundException::class.java) {
+            service.updateMaster(owner, masterId, UpdateSalonMasterDto(displayName = "X"))
+        }
+    }
+
+    @Test
+    fun `deactivateMaster sets isActive to false`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+
+        service.deactivateMaster(owner, masterId)
+
+        assertFalse(master.isActive)
+    }
+
+    @Test
+    fun `replaceSchedule replaces all slots`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(scheduleRepository.save(any<SalonMasterSchedule>())).thenAnswer { it.getArgument(0) }
+
+        val slots = listOf(
+            SalonMasterScheduleDto(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(18, 0)),
+            SalonMasterScheduleDto(DayOfWeek.TUESDAY, LocalTime.of(10, 0), LocalTime.of(19, 0)),
+        )
+        val result = service.replaceSchedule(owner, masterId, slots)
+
+        assertEquals(2, result.size)
+        verify(scheduleRepository).deleteAllBySalonMasterId(masterId)
+    }
+
+    @Test
+    fun `replaceSchedule throws when endTime not after startTime`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+
+        val slots = listOf(
+            SalonMasterScheduleDto(DayOfWeek.MONDAY, LocalTime.of(18, 0), LocalTime.of(9, 0)),
+        )
+        assertThrows(BusinessRuleException::class.java) {
+            service.replaceSchedule(owner, masterId, slots)
+        }
+    }
+
+    @Test
+    fun `replaceServices deactivates old and creates new`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(serviceRepository.save(any<SalonMasterServiceEntity>())).thenAnswer { it.getArgument(0) }
+
+        val services = listOf(
+            SalonMasterServiceDto(name = "Стрижка", priceKopecks = 150000, durationMinutes = 60),
+        )
+        val result = service.replaceServices(owner, masterId, services)
+
+        assertEquals(1, result.size)
+        assertEquals("Стрижка", result[0].name)
+        assertEquals(150000, result[0].priceKopecks)
+    }
+
+    @Test
+    fun `listMasters returns active masters with schedules and services`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(listOf(master))
+        whenever(scheduleRepository.findAllBySalonMasterId(masterId)).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+
+        val result = service.listMasters(salonId)
+
+        assertEquals(1, result.size)
+        assertEquals("Анна", result[0].displayName)
+    }
+
+    @Test
+    fun `listPublicMasters throws NotFoundException for inactive salon`() {
+        val salon = testSalon()
+        salon.isActive = false
+        whenever(salonRepository.findById(salonId)).thenReturn(Optional.of(salon))
+
+        assertThrows(NotFoundException::class.java) {
+            service.listPublicMasters(salonId)
+        }
+    }
+
+    @Test
+    fun `listPublicMasters returns masters for active salon`() {
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        whenever(salonRepository.findById(salonId)).thenReturn(Optional.of(salon))
+        whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(listOf(master))
+        whenever(scheduleRepository.findAllBySalonMasterId(masterId)).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+
+        val result = service.listPublicMasters(salonId)
+
+        assertEquals(1, result.size)
+    }
+}

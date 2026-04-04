@@ -8,7 +8,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.enums.PaymentMode
-import com.qleex.promo.dto.PromoValidationResultDto
 import com.qleex.promo.entity.PromoCode
 import com.qleex.promo.entity.PromoUsage
 import com.qleex.promo.enums.*
@@ -21,9 +20,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import org.mockito.Mockito.lenient
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -33,8 +32,11 @@ import java.util.UUID
 class PromoCodeServiceTest {
 
     @Mock lateinit var promoCodeRepository: PromoCodeRepository
+
     @Mock lateinit var promoUsageRepository: PromoUsageRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var auditService: AuditService
 
     private lateinit var service: PromoCodeService

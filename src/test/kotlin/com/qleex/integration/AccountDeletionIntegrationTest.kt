@@ -1,14 +1,9 @@
 package com.qleex.integration
 
 import com.qleex.auth.otp.OtpCodeService
-import com.qleex.auth.otp.OtpType
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.masters.dto.CreateMasterServiceDto
-import com.qleex.masters.dto.ScheduleSlotDto
-import com.qleex.masters.dto.UpsertMasterProfileDto
-import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.users.AccountDeletionService
 import com.qleex.users.dto.UserDto
@@ -21,12 +16,11 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
-import java.time.DayOfWeek as JavaDayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek as JavaDayOfWeek
 
 class AccountDeletionIntegrationTest : AbstractIntegrationTest() {
 

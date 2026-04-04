@@ -48,17 +48,31 @@ class BookingQueryService(
 ) {
 
     @Transactional(readOnly = true)
-    fun getMyBookings(user: User, status: BookingStatus? = null): List<BookingDto> {
+    fun getMyBookings(
+        user: User,
+        status: BookingStatus? = null,
+        from: Instant? = null,
+        to: Instant? = null,
+    ): List<BookingDto> {
         val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
         val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
         val allBookings = when {
+            // Date-range mode (calendar): intersect semantics [from, to)
+            from != null && to != null && isMaster -> {
+                master ?: return emptyList()
+                bookingRepository.findIntersectingRange(master.id!!, from, to, status)
+            }
+            from != null && to != null -> {
+                bookingRepository.findClientIntersectingRange(user.id!!, from, to, status)
+            }
+            // Legacy mode: all bookings
             isMaster -> {
                 master ?: return emptyList()
                 bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
             }
             else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
         }
-        val bookings = if (status != null) allBookings.filter { it.status == status } else allBookings
+        val bookings = if (from != null || status == null) allBookings else allBookings.filter { it.status == status }
         if (bookings.isEmpty()) return emptyList()
 
         val bookingIds = bookings.map { it.id!! }

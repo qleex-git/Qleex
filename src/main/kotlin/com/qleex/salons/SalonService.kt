@@ -45,6 +45,7 @@ class SalonService(
                 owner = owner,
                 logoUrl = dto.logoUrl,
                 primaryColor = dto.primaryColor ?: "#000000",
+                description = dto.description,
             )
         )
         return SalonDto.from(salon, 0)
@@ -57,6 +58,7 @@ class SalonService(
         dto.name?.let { salon.name = it }
         dto.logoUrl?.let { salon.logoUrl = it }
         dto.primaryColor?.let { salon.primaryColor = it }
+        dto.description?.let { salon.description = it }
         salon.updatedAt = Instant.now()
         salonRepository.save(salon)
         val count = masterProfileRepository.countBySalonId(salon.id!!)

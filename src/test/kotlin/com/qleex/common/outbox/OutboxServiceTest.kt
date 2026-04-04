@@ -15,6 +15,7 @@ import java.util.UUID
 class OutboxServiceTest {
 
     @Mock lateinit var outboxRepository: OutboxRepository
+
     @Mock lateinit var objectMapper: ObjectMapper
 
     @InjectMocks lateinit var outboxService: OutboxService

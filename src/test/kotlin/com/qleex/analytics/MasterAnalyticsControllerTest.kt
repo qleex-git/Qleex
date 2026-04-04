@@ -45,10 +45,15 @@ class MasterAnalyticsControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+
     @MockitoBean lateinit var queries: MasterSelfAnalyticsQueries
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
     @Autowired lateinit var guardrails: QueryGuardrailProperties
 
     @BeforeEach

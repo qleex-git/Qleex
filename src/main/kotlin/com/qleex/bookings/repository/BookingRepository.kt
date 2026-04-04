@@ -338,4 +338,38 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("rangeStart") rangeStart: Instant,
         @Param("rangeEnd") rangeEnd: Instant,
     ): List<Booking>
+
+    // --- Calendar: intersect range [from, to) for master ---
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.master.id = :masterId
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND (:status IS NULL OR b.status = :status)
+        ORDER BY b.startsAt
+    """)
+    fun findIntersectingRange(
+        @Param("masterId") masterId: UUID,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+        @Param("status") status: BookingStatus?,
+    ): List<Booking>
+
+    // --- Calendar: intersect range [from, to) for client ---
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.client.id = :clientId
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND (:status IS NULL OR b.status = :status)
+        ORDER BY b.startsAt
+    """)
+    fun findClientIntersectingRange(
+        @Param("clientId") clientId: UUID,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+        @Param("status") status: BookingStatus?,
+    ): List<Booking>
 }

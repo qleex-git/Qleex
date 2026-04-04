@@ -2,11 +2,9 @@ package com.qleex.clientnotes
 
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.CreateTagDto
-import com.qleex.clientnotes.dto.UpdateTagDto
 import com.qleex.clientnotes.entity.ClientTagAssignment
 import com.qleex.clientnotes.entity.MasterTag
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
@@ -26,9 +24,13 @@ import java.util.*
 class MasterTagServiceTest {
 
     @Mock lateinit var masterTagRepository: MasterTagRepository
+
     @Mock lateinit var clientTagAssignmentRepository: ClientTagAssignmentRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var userRepository: UserRepository
 
     private lateinit var service: MasterTagService

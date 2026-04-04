@@ -1,6 +1,5 @@
 package com.qleex.notifications.delivery
 
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.notifications.entity.NotificationDelivery
@@ -19,7 +18,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import org.springframework.data.domain.PageRequest
 import java.time.Instant
 import java.util.UUID
 
@@ -27,8 +25,11 @@ import java.util.UUID
 class NotificationDeliveryRetryProcessorTest {
 
     @Mock lateinit var deliveryRepository: NotificationDeliveryRepository
+
     @Mock lateinit var emailDeliveryService: EmailDeliveryService
+
     @Mock lateinit var smsDeliveryService: SmsDeliveryService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

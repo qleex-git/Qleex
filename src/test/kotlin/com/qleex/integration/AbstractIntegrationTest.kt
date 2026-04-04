@@ -3,8 +3,6 @@ package com.qleex.integration
 import com.qleex.auth.AccountContext
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.SmsSender
-import com.qleex.bookings.BookingService
-import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bot.NotificationService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService

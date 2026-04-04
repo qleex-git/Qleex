@@ -1,7 +1,7 @@
 package com.qleex.notifications.handler
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
@@ -33,9 +33,13 @@ import java.util.UUID
 class BookingPushNotificationHandlerTest {
 
     @Mock lateinit var deliveryRepository: NotificationDeliveryRepository
+
     @Mock lateinit var preferenceService: NotificationPreferenceService
+
     @Mock lateinit var pushContentBuilder: PushContentBuilder
+
     @Mock lateinit var pushOrchestrator: PushDeliveryOrchestrator
+
     @Mock lateinit var userRepository: UserRepository
 
     private val objectMapper = ObjectMapper()

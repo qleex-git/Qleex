@@ -2,8 +2,8 @@ package com.qleex.auth
 
 import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
-import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
+import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpIssue
@@ -12,9 +12,10 @@ import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.DeliveryResult
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.security.JwtService
 import com.qleex.testUser
-import tools.jackson.databind.ObjectMapper
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
@@ -22,6 +23,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -29,11 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import org.springframework.security.authentication.BadCredentialsException
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
@@ -42,15 +41,25 @@ import java.util.UUID
 class AuthServiceTest {
 
     @Mock lateinit var consentService: com.qleex.consent.ConsentService
+
     @Mock lateinit var otpCodeService: OtpCodeService
+
     @Mock lateinit var phoneCodeDeliveryService: PhoneCodeDeliveryService
+
     @Mock lateinit var emailSender: EmailSender
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var jwtService: JwtService
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+
     @Mock lateinit var refreshTokenReuseService: RefreshTokenReuseService
+
     @Mock lateinit var passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder
 
     private lateinit var authService: AuthService

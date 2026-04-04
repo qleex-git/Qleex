@@ -27,8 +27,11 @@ import java.time.Instant
 class TelegramUpdateHandlerTest {
 
     @Mock lateinit var telegramBotClient: TelegramBotClient
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var telegramLinkTokenRepository: TelegramLinkTokenRepository
 
     private lateinit var handler: TelegramUpdateHandler

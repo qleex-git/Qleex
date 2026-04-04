@@ -5,7 +5,6 @@ import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
 import com.qleex.consent.ConsentProperties
 import com.qleex.consent.ConsentService
-import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -13,18 +12,22 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class AnalyticsEventServiceTest {
 
     @Mock lateinit var analyticsEventRepository: AnalyticsEventRepository
+
     @Mock lateinit var eventValidator: com.qleex.analytics.catalog.EventValidator
+
     @Mock lateinit var consentService: ConsentService
 
     private val objectMapper = ObjectMapper()
     private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
     private val reducer = AnalyticsEventReducer()
+
     // enforceOnAnalytics=false: existing tests bypass consent gate
     private val consentProperties = ConsentProperties(enabled = true, policyVersion = 1, enforceOnAnalytics = false)
 
@@ -69,16 +72,16 @@ class AnalyticsEventServiceTest {
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
-            e.eventName == "page_view"
-                    && e.userId == userId
-                    && e.sessionId == "sess1"
-                    && e.pageUrl == "/masters"
-                    && e.referrer == "https://google.com"
-                    && e.deviceType == "mobile"
-                    && e.platform == "tg_mini_app"
-                    && e.ipAddress == "1.2.3.4"
-                    && e.userAgent == "Chrome"
-                    && e.properties != null && e.properties!!.contains("value")
+            e.eventName == "page_view" &&
+                e.userId == userId &&
+                e.sessionId == "sess1" &&
+                e.pageUrl == "/masters" &&
+                e.referrer == "https://google.com" &&
+                e.deviceType == "mobile" &&
+                e.platform == "tg_mini_app" &&
+                e.ipAddress == "1.2.3.4" &&
+                e.userAgent == "Chrome" &&
+                e.properties != null && e.properties!!.contains("value")
         })
     }
 

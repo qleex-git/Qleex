@@ -26,4 +26,5 @@ interface MasterSearchProjection {
     fun getAvgResponseMinutes(): Double?
     fun getLastActiveAt(): Instant?
     fun getCreatedAt(): Instant
+    fun getProfileType(): String
 }

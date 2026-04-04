@@ -1,11 +1,9 @@
 package com.qleex.bookings
 
-import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
@@ -34,10 +32,15 @@ import java.util.*
 class SlotAvailabilityServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
 
     private lateinit var slotEngine: SlotEngine

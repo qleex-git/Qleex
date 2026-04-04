@@ -1,6 +1,5 @@
 package com.qleex.auth
 
-import tools.jackson.databind.json.JsonMapper
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.bot.TelegramBotProperties
@@ -20,6 +19,7 @@ import org.mockito.quality.Strictness
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import org.springframework.security.authentication.BadCredentialsException
+import tools.jackson.databind.json.JsonMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -31,9 +31,13 @@ import javax.crypto.spec.SecretKeySpec
 class TelegramAuthServiceTest {
 
     @Mock lateinit var authService: AuthService
+
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
+
     @Mock lateinit var meterRegistry: MeterRegistry
+
     @Mock lateinit var counter: Counter
 
     private lateinit var telegramAuthService: TelegramAuthService

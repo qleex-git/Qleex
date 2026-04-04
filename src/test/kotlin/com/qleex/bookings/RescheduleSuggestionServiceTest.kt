@@ -20,8 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.*
 import java.util.*
 
@@ -30,8 +30,11 @@ import java.util.*
 class RescheduleSuggestionServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
 
     // Monday 2026-03-16T08:00:00Z

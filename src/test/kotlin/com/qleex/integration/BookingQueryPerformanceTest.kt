@@ -5,7 +5,6 @@ import com.qleex.bookings.BookingService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.masters.enums.DayOfWeek as QleeDay
 import com.qleex.test.QueryCountAssert
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
@@ -13,12 +12,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import java.time.DayOfWeek
-import java.time.Duration
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
+import com.qleex.masters.enums.DayOfWeek as QleeDay
 
 class BookingQueryPerformanceTest : AbstractIntegrationTest() {
 

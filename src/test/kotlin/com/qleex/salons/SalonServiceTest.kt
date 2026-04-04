@@ -21,6 +21,7 @@ import java.util.*
 class SalonServiceTest {
 
     @Mock lateinit var salonRepository: SalonRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     private lateinit var service: SalonService

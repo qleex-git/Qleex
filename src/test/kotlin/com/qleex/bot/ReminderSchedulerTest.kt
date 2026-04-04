@@ -5,7 +5,6 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
@@ -28,8 +27,11 @@ import java.util.UUID
 class ReminderSchedulerTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: ReminderScheduler

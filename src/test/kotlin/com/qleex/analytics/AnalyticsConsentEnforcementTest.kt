@@ -22,7 +22,9 @@ import java.util.UUID
 class AnalyticsConsentEnforcementTest {
 
     @Mock lateinit var analyticsEventRepository: AnalyticsEventRepository
+
     @Mock lateinit var eventValidator: com.qleex.analytics.catalog.EventValidator
+
     @Mock lateinit var consentService: ConsentService
 
     private val objectMapper = ObjectMapper()

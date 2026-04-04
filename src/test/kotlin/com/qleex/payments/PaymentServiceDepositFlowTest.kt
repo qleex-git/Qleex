@@ -1,7 +1,9 @@
 package com.qleex.payments
 
+import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -9,13 +11,11 @@ import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.SavedPaymentMethod
 import com.qleex.payments.enums.*
 import com.qleex.payments.provider.*
-import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
-import com.qleex.audit.AuditService
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import com.qleex.common.config.AppUrlProperties
+import com.qleex.payments.repository.PaymentRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,12 +35,19 @@ import java.util.UUID
 class PaymentServiceDepositFlowTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var refundRepository: com.qleex.payments.repository.RefundRepository
+
     @Mock lateinit var providerPort: PaymentProviderPort
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
+
     @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
+
     @Mock lateinit var auditService: AuditService
 
     private val autopayProperties = AutopayProperties()

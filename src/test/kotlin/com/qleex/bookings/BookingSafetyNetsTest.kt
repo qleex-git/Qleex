@@ -3,12 +3,9 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.recurring.entity.RecurringBooking
-import com.qleex.bookings.recurring.enums.RecurringBookingStatus
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bookings.recurring.enums.SeriesCancelledBy
 import com.qleex.bookings.recurring.repository.RecurringBookingRepository
@@ -17,7 +14,6 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
-import com.qleex.masters.dto.MasterScheduleDto
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.UpsertScheduleDto
@@ -41,8 +37,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import org.springframework.dao.DataIntegrityViolationException
 import java.time.*
 import java.util.*
@@ -54,47 +50,85 @@ class BookingSafetyNetsTest {
     // ── BookingService mocks ─────────────────────────────────────────────────
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var promoCodeService: com.qleex.promo.PromoCodeService
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var auditService: com.qleex.audit.AuditService
+
     @Mock lateinit var recurringBookingService: RecurringBookingService
+
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+
     @Mock lateinit var bookingServiceItemRepository: com.qleex.bookings.repository.BookingServiceItemRepository
+
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+
     @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+
     @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+
     @Mock lateinit var chatService: com.qleex.chat.ChatService
+
     @Mock lateinit var waitlistService: com.qleex.waitlist.WaitlistService
+
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+
     @Mock lateinit var bookingFundingResolver: BookingFundingResolver
+
     @Mock lateinit var bookingFundingReversalService: BookingFundingReversalService
+
     @Mock lateinit var giftCardService: com.qleex.giftcards.GiftCardService
+
     @Mock lateinit var giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository
+
     @Mock lateinit var packageService: com.qleex.packages.PackageService
+
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+
     @Mock lateinit var slotAvailabilityService: com.qleex.bookings.SlotAvailabilityService
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+
     @Mock lateinit var bookingIntentService: com.qleex.bookings.intent.BookingIntentService
 
     // ── MasterProfileService mocks ───────────────────────────────────────────
 
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var serviceVariantRepository: ServiceVariantRepository
+
     @Mock lateinit var storageService: StorageService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var slugService: com.qleex.masters.SlugService
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+
     @Mock lateinit var systemCancellationService: SystemBookingCancellationService
+
     @Mock lateinit var recurringBookingRepository: RecurringBookingRepository
+
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+
     @Mock lateinit var masterIntakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private val fixedInstant = Instant.parse("2026-03-23T08:00:00Z")
@@ -203,6 +237,7 @@ class BookingSafetyNetsTest {
             masterIntakeFormRepository,
             systemCancellationService,
             bookingOutcomeAggregator,
+            mock<com.qleex.salons.repository.SalonRepository>(),
             fixedClock,
         )
         masterScheduleCommandService = MasterScheduleCommandService(

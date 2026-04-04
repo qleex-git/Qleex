@@ -31,9 +31,13 @@ class SavedPaymentMethodControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @MockitoBean lateinit var deviceTrustService: DeviceTrustService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val methodId = UUID.fromString("00000000-0000-0000-0000-000000000001")

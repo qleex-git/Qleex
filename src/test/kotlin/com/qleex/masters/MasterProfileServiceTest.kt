@@ -2,18 +2,18 @@ package com.qleex.masters
 
 import com.qleex.auth.AccountContext
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
-import com.qleex.masters.dto.*
+import com.qleex.common.outbox.OutboxService
 import com.qleex.common.response.ErrorCode
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
+import com.qleex.masters.dto.*
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
-import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
@@ -22,17 +22,14 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterSearchProjection
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
-import com.qleex.common.outbox.OutboxService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.fixtures.MasterTestFixtures
-import com.qleex.fixtures.TestIdHelper
 import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
+import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserAuthIdentityRepository
-import com.qleex.testUser
-import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -40,12 +37,11 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.*
 
@@ -54,22 +50,39 @@ import java.util.*
 class MasterProfileServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var storageService: StorageService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var slugService: SlugService
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
+
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
@@ -140,6 +153,10 @@ class MasterProfileServiceTest {
         on { getTimezone() } doReturn "UTC"
         on { getBufferMinutes() } doReturn 0
         on { getDistanceMeters() } doReturn distanceMeters
+        on { getAvgResponseMinutes() } doReturn null
+        on { getLastActiveAt() } doReturn null
+        on { getCreatedAt() } doReturn java.time.Instant.now()
+        on { getProfileType() } doReturn "INDIVIDUAL"
     }
 
     @BeforeEach
@@ -166,6 +183,7 @@ class MasterProfileServiceTest {
             intakeFormRepository,
             systemCancellationService,
             bookingOutcomeAggregator,
+            mock<com.qleex.salons.repository.SalonRepository>(),
             fixedClock,
         )
     }

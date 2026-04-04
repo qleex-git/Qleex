@@ -1,7 +1,6 @@
 package com.qleex.bookings.recurring
 
 import com.qleex.bookings.recurring.entity.RecurringBooking
-import com.qleex.bookings.recurring.enums.RecurringBookingStatus
 import com.qleex.bookings.recurring.repository.RecurringBookingRepository
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
@@ -23,7 +22,9 @@ import java.util.*
 class RecurringBookingSchedulerTest {
 
     @Mock lateinit var recurringBookingService: RecurringBookingService
+
     @Mock lateinit var recurringBookingRepository: RecurringBookingRepository
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: RecurringBookingScheduler

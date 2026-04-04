@@ -1,6 +1,5 @@
 package com.qleex.packages
 
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.junit.jupiter.api.BeforeEach
@@ -17,6 +16,7 @@ import org.mockito.quality.Strictness
 class PackageExpirySchedulerTest {
 
     @Mock lateinit var packageService: PackageService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: PackageExpiryScheduler

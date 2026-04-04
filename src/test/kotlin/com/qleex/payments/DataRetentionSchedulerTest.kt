@@ -19,6 +19,7 @@ import org.mockito.quality.Strictness
 class DataRetentionSchedulerTest {
 
     @Mock lateinit var webhookEventRepository: WebhookEventRepository
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

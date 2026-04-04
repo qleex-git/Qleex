@@ -21,8 +21,11 @@ import org.mockito.kotlin.*
 class RebookOptOutTest {
 
     @Mock lateinit var prefRepository: NotificationPreferenceRepository
+
     @Mock lateinit var contactResolver: UserContactResolver
+
     @Mock lateinit var pushEndpointService: PushEndpointService
+
     @Mock lateinit var optOutRepository: NotificationCategoryOptOutRepository
 
     private lateinit var service: NotificationPreferenceService

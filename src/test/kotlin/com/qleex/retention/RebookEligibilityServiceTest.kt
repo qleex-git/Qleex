@@ -22,6 +22,7 @@ import java.util.UUID
 class RebookEligibilityServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var crmAssembler: ClientCrmAssembler
 
     private lateinit var service: RebookEligibilityService
@@ -29,6 +30,7 @@ class RebookEligibilityServiceTest {
 
     private val clientId = UUID.randomUUID()
     private val masterId = UUID.randomUUID()
+
     // Fixed clock at 14:00 Moscow (within quiet hours 10-20)
     private val fixedNow = Instant.parse("2026-03-22T11:00:00Z") // 14:00 Europe/Moscow
     private val clock = Clock.fixed(fixedNow, ZoneOffset.UTC)

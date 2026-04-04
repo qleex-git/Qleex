@@ -3,23 +3,15 @@ package com.qleex.masters
 import com.qleex.bookings.BookingReadEnrichmentService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.ServiceBundleResolver
-import com.qleex.bookings.SlotEngine
-import com.qleex.bookings.dto.CreateBookingDto
-import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.CreateServiceVariantDto
-import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.ServiceVariant
-import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.*
-import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
@@ -38,8 +30,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.*
 
@@ -47,30 +37,55 @@ import java.util.*
 class ServiceVariantTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var serviceVariantRepository: ServiceVariantRepository
+
     @Mock lateinit var reviewRepository: com.qleex.reviews.repository.ReviewRepository
+
     @Mock lateinit var outboxService: com.qleex.common.outbox.OutboxService
+
     @Mock lateinit var storageService: com.qleex.storage.StorageService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var slugService: SlugService
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+
     @Mock lateinit var bookingServiceItemRepository: BookingServiceItemRepository
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var promoCodeService: PromoCodeService
+
     @Mock lateinit var auditService: com.qleex.audit.AuditService
+
     @Mock lateinit var waitlistService: com.qleex.waitlist.WaitlistService
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
+
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var profileService: MasterProfileService
@@ -126,7 +141,8 @@ class ServiceVariantTest {
             reviewRepository, outboxService, storageService, subscriptionService,
             slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
             userAuthIdentityRepository, nextSlotService, intakeFormRepository,
-            systemCancellationService, bookingOutcomeAggregator, fixedClock,
+            systemCancellationService, bookingOutcomeAggregator,
+            mock<com.qleex.salons.repository.SalonRepository>(), fixedClock,
         )
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)

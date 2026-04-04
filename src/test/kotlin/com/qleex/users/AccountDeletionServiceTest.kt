@@ -37,15 +37,25 @@ import java.util.UUID
 class AccountDeletionServiceTest {
 
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var storageService: StorageService
+
     @Mock lateinit var notificationService: NotificationService
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
 
     private lateinit var service: AccountDeletionService

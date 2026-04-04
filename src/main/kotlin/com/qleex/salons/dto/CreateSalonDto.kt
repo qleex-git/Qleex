@@ -12,4 +12,6 @@ data class CreateSalonDto(
     val logoUrl: String? = null,
     @field:Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "primaryColor must be a hex color (#RRGGBB)")
     val primaryColor: String? = null,
+    @field:Size(max = 2000)
+    val description: String? = null,
 )

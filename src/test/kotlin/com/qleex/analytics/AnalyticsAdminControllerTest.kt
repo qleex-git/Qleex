@@ -1,28 +1,28 @@
 package com.qleex.analytics
 
+import com.qleex.TestSecurityArgumentResolver
 import com.qleex.analytics.alerting.AlertingService
 import com.qleex.analytics.alerting.dto.AlertIncidentDto
 import com.qleex.analytics.dto.*
-import com.qleex.TestSecurityArgumentResolver
-import java.time.Instant
-import java.time.LocalDate
-import java.util.UUID
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
-import org.springframework.context.annotation.Import
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
 
 @WebMvcTest(AnalyticsAdminController::class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -41,21 +41,37 @@ class AnalyticsAdminControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var analyticsService: AnalyticsService
+
     @MockitoBean lateinit var perMasterQueries: com.qleex.analytics.query.PerMasterQueries
+
     @MockitoBean lateinit var revenueQueries: com.qleex.analytics.query.RevenueQueries
+
     @MockitoBean lateinit var onboardingQueries: com.qleex.analytics.query.OnboardingQueries
+
     @MockitoBean lateinit var clientInsightsQueries: com.qleex.analytics.query.ClientInsightsQueries
+
     @MockitoBean lateinit var notificationAnalyticsQueries: com.qleex.analytics.query.NotificationAnalyticsQueries
+
     @MockitoBean lateinit var healthQueries: com.qleex.analytics.query.HealthQueries
+
     @MockitoBean lateinit var supportAnalyticsQueries: com.qleex.analytics.query.SupportAnalyticsQueries
+
     @MockitoBean lateinit var geographicQueries: com.qleex.analytics.query.GeographicQueries
+
     @MockitoBean lateinit var subscriptionQueries: com.qleex.analytics.query.SubscriptionQueries
+
     @MockitoBean lateinit var searchAnalyticsQueries: com.qleex.analytics.query.SearchAnalyticsQueries
+
     @MockitoBean lateinit var alertingService: AlertingService
+
     @MockitoBean lateinit var eventQualityMetrics: com.qleex.analytics.catalog.EventQualityMetrics
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
     @Autowired lateinit var guardrails: QueryGuardrailProperties
 
     private fun withDates(builder: org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder) =

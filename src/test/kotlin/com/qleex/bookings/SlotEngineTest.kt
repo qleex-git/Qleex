@@ -1,6 +1,5 @@
 package com.qleex.bookings
 
-import com.qleex.bookings.dto.SlotDto
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterScheduleException

@@ -16,7 +16,9 @@ import java.time.*
 class WaitlistSchedulerTest {
 
     @Mock lateinit var repository: WaitlistEntryRepository
+
     @Mock lateinit var waitlistService: WaitlistService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

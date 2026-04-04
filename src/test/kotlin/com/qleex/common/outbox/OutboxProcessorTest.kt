@@ -18,8 +18,11 @@ import java.util.UUID
 class OutboxProcessorTest {
 
     @Mock lateinit var outboxRepository: OutboxRepository
+
     @Mock lateinit var handler: DomainEventHandler
+
     @Mock lateinit var objectMapper: ObjectMapper
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var meterRegistry: SimpleMeterRegistry

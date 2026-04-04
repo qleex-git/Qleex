@@ -2,30 +2,21 @@ package com.qleex.users
 
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditService
-import com.qleex.auth.AccountContext
-import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
-import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.notifications.entity.InboxNotification
-import com.qleex.notifications.entity.NotificationPreference
-import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.enums.NotificationType
-import com.qleex.payments.entity.Payment
-import com.qleex.payments.enums.PaymentMode
 import com.qleex.testUser
 import com.qleex.users.dto.DataExportDto
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
-import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -50,7 +41,9 @@ import java.util.zip.ZipInputStream
 class DataExportServiceTest {
 
     @Mock lateinit var collector: DataExportCollector
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var auditService: AuditService
 
     private lateinit var service: DataExportService

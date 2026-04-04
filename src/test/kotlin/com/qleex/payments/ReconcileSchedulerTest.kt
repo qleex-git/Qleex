@@ -16,6 +16,7 @@ import org.mockito.quality.Strictness
 class ReconcileSchedulerTest {
 
     @Mock lateinit var reconciliationService: PaymentReconciliationService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: ReconcileScheduler

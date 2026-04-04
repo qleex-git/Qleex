@@ -1,13 +1,11 @@
 package com.qleex.clientnotes
 
-import com.qleex.auth.AccountContext
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
@@ -31,10 +29,15 @@ import java.util.*
 class ClientExportServiceTest {
 
     @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
+
     @Mock lateinit var masterProfileService: MasterProfileService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var service: ClientExportService

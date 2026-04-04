@@ -55,6 +55,10 @@ class MasterProfile(
     @JoinColumn(name = "salon_id")
     var salon: Salon? = null,
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "profile_type", nullable = false)
+    var profileType: com.qleex.masters.enums.MasterProfileType = com.qleex.masters.enums.MasterProfileType.INDIVIDUAL,
+
     @Column(name = "slug")
     var slug: String? = null,
 

@@ -25,6 +25,7 @@ import java.util.*
 class InboxNotificationServiceTest {
 
     @Mock lateinit var repository: InboxNotificationRepository
+
     @Mock lateinit var userRepository: UserRepository
 
     private lateinit var meterRegistry: MeterRegistry

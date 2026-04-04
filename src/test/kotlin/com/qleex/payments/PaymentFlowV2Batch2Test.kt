@@ -1,21 +1,21 @@
 package com.qleex.payments
 
+import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.CaptureMode
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
-import com.qleex.payments.entity.Payment
 import com.qleex.payments.provider.*
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.payments.repository.RefundRepository
-import com.qleex.common.config.AppUrlProperties
-import com.qleex.common.outbox.OutboxService
-import com.qleex.audit.AuditService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -38,12 +38,19 @@ import java.util.UUID
 class PaymentFlowV2Batch2Test {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var refundRepository: RefundRepository
+
     @Mock lateinit var providerPort: PaymentProviderPort
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
+
     @Mock lateinit var reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository
+
     @Mock lateinit var auditService: AuditService
 
     private val meterRegistry = SimpleMeterRegistry()

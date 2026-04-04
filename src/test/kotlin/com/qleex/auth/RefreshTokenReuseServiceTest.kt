@@ -16,6 +16,7 @@ import java.util.UUID
 class RefreshTokenReuseServiceTest {
 
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOperations: ValueOperations<String, String>
 
     private lateinit var service: RefreshTokenReuseService

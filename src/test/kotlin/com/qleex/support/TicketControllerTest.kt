@@ -30,8 +30,11 @@ class TicketControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var supportTicketService: SupportTicketService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")

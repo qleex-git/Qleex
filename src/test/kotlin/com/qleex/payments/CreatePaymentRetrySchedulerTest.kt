@@ -22,7 +22,9 @@ import java.time.temporal.ChronoUnit
 class CreatePaymentRetrySchedulerTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

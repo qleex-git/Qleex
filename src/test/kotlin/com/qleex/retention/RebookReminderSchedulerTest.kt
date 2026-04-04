@@ -30,11 +30,17 @@ import java.util.*
 class RebookReminderSchedulerTest {
 
     @Mock lateinit var candidateService: RebookCandidateService
+
     @Mock lateinit var eligibilityService: RebookEligibilityService
+
     @Mock lateinit var recommendationService: RebookRecommendationService
+
     @Mock lateinit var dispatchService: RebookDispatchService
+
     @Mock lateinit var executor: ScheduledJobExecutor
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     private val meterRegistry = SimpleMeterRegistry()

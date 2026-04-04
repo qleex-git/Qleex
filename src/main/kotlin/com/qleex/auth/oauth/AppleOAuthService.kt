@@ -27,6 +27,7 @@ class AppleOAuthService(
     private val auditService: AuditService,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AppleOAuthService::class.java)
+
     @Transactional
     fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.apple.enabled) {

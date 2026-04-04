@@ -13,13 +13,13 @@ import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.consent.ConsentService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
-import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.RefreshTokenRepository

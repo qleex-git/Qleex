@@ -16,7 +16,9 @@ import java.util.UUID
 class FavoriteNotificationHandlerTest {
 
     @Mock lateinit var notificationService: NotificationService
+
     @Mock lateinit var objectMapper: ObjectMapper
+
     @InjectMocks lateinit var handler: FavoriteNotificationHandler
 
     @Test

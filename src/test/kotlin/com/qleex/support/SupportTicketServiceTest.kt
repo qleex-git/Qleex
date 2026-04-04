@@ -2,7 +2,6 @@ package com.qleex.support
 
 import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -12,9 +11,9 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.support.dto.CreateReplyDto
 import com.qleex.support.dto.CreateTicketDto
-import com.qleex.support.enums.*
 import com.qleex.support.entity.SupportTicket
 import com.qleex.support.entity.TicketReply
+import com.qleex.support.enums.*
 import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.support.repository.TicketReplyRepository
 import com.qleex.testUser
@@ -28,7 +27,6 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.data.domain.PageImpl
-import org.springframework.data.domain.Pageable
 import java.time.Instant
 import java.util.*
 
@@ -36,10 +34,15 @@ import java.util.*
 class SupportTicketServiceTest {
 
     @Mock lateinit var ticketRepository: SupportTicketRepository
+
     @Mock lateinit var replyRepository: TicketReplyRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var auditService: AuditService
 
     private lateinit var service: SupportTicketService

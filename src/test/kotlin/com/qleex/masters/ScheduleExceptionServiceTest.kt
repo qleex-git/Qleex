@@ -19,8 +19,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -33,15 +33,23 @@ import java.util.*
 class ScheduleExceptionServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
+
     @Mock lateinit var masterProfileService: MasterProfileService
 
     private lateinit var service: MasterScheduleCommandService
+
     // Fixed at 2026-03-18 12:00 UTC
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-18T12:00:00Z"), ZoneOffset.UTC)
 

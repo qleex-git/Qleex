@@ -12,6 +12,7 @@ import org.mockito.kotlin.*
 class PayoutSchedulerTest {
 
     @Mock lateinit var payoutService: PayoutService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val properties = PayoutProperties(enabled = true, batchSize = 50)

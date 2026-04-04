@@ -20,6 +20,7 @@ import java.util.UUID
 class UserContactResolverTest {
 
     @Mock lateinit var identityRepository: UserAuthIdentityRepository
+
     @InjectMocks lateinit var resolver: UserContactResolver
 
     private val userId = UUID.randomUUID()

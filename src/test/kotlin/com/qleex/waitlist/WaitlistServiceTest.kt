@@ -1,7 +1,6 @@
 package com.qleex.waitlist
 
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.common.lock.SchedulerLockService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -31,10 +30,15 @@ import java.util.*
 class WaitlistServiceTest {
 
     @Mock lateinit var repository: WaitlistEntryRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var matchingService: WaitlistMatchingService
+
     @Mock lateinit var offerService: WaitlistOfferService
+
     @Mock lateinit var lockService: SchedulerLockService
 
     private val meterRegistry = SimpleMeterRegistry()

@@ -28,8 +28,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import java.time.Clock
@@ -43,11 +43,17 @@ import java.util.*
 class ReviewServiceTest {
 
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var reviewPhotoRepository: com.qleex.reviews.repository.ReviewPhotoRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var storageService: com.qleex.storage.StorageService
 
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)

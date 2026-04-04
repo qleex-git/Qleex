@@ -22,6 +22,7 @@ import java.time.Instant
 class NotificationServiceTest {
 
     @Mock lateinit var clientBot: TelegramBotClient
+
     @Mock lateinit var masterBot: TelegramBotClient
 
     private val urlProperties = AppUrlProperties(

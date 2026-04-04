@@ -1,12 +1,14 @@
 package com.qleex.users
 
 import com.qleex.TestSecurityArgumentResolver
+import com.qleex.analytics.dto.ClientSelfStatsDto
+import com.qleex.analytics.query.ClientSelfStatsQueries
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import com.qleex.testUser
-import org.springframework.context.annotation.Import
+import com.qleex.users.AccountDeletionService
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
@@ -18,6 +20,7 @@ import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
@@ -26,10 +29,6 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
-import com.qleex.analytics.dto.ClientSelfStatsDto
-import com.qleex.analytics.query.ClientSelfStatsQueries
-import com.qleex.users.AccountDeletionService
-import com.qleex.users.enums.UserStatus
 
 @WebMvcTest(WhoamiController::class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -39,11 +38,17 @@ class WhoamiControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @MockitoBean lateinit var userRepository: UserRepository
+
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
+
     @MockitoBean lateinit var clientSelfStatsQueries: ClientSelfStatsQueries
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     @Test

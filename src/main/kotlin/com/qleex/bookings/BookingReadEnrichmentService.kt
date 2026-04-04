@@ -5,8 +5,8 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.BookingReceiptDto
 import com.qleex.bookings.dto.BookingReviewDto
 import com.qleex.bookings.dto.BookingServiceItemDto
-import com.qleex.bookings.dto.ReceiptLineDto
 import com.qleex.bookings.dto.CancellationInfoDto
+import com.qleex.bookings.dto.ReceiptLineDto
 import com.qleex.bookings.dto.RescheduleInfoDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.entity.BookingServiceItem
@@ -24,7 +24,6 @@ import com.qleex.intake.repository.IntakeResponseRepository
 import com.qleex.masters.MasterBadgeService
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.payments.entity.Payment
-import com.qleex.payments.enums.PaymentRole
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.dto.BookingPromoDto
 import com.qleex.reviews.ReviewPolicy

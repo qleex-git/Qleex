@@ -1,7 +1,7 @@
 package com.qleex.notifications.handler
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.contact.UserContactResolver
@@ -36,10 +36,15 @@ import java.util.UUID
 class BookingEmailSmsNotificationHandlerTest {
 
     @Mock lateinit var deliveryRepository: NotificationDeliveryRepository
+
     @Mock lateinit var emailDeliveryService: EmailDeliveryService
+
     @Mock lateinit var smsDeliveryService: SmsDeliveryService
+
     @Mock lateinit var contactResolver: UserContactResolver
+
     @Mock lateinit var preferenceService: NotificationPreferenceService
+
     @Mock lateinit var userRepository: UserRepository
 
     private val objectMapper = ObjectMapper()
@@ -426,9 +431,9 @@ class BookingEmailSmsNotificationHandlerTest {
         handler.handle(DomainEventType.BOOKING_CREATED, payload, aggregateId)
 
         verify(deliveryRepository).save(argThat<NotificationDelivery> {
-            status == DeliveryStatus.PENDING
-                && nextRetryAt != null
-                && nextRetryAt!!.isAfter(Instant.now())
+            status == DeliveryStatus.PENDING &&
+                nextRetryAt != null &&
+                nextRetryAt!!.isAfter(Instant.now())
         })
     }
 }

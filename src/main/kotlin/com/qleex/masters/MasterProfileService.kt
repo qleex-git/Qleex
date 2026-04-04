@@ -82,6 +82,7 @@ class MasterProfileService(
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     @Lazy private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
+    private val salonRepository: com.qleex.salons.repository.SalonRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -241,8 +242,15 @@ class MasterProfileService(
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
+                profileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL,
             )
         )
+
+        // Auto-create or reactivate salon for SALON_OWNER
+        if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER) {
+            ensureSalonForOwner(user, profile.displayName)
+        }
+
         updateCompleteness(profile)
         return buildProfileDto(profile)
     }
@@ -267,10 +275,43 @@ class MasterProfileService(
         if (dto.minAdvanceMinutes != null) profile.minAdvanceMinutes = dto.minAdvanceMinutes
         if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
         applyGeoFields(profile, dto)
+
+        // Handle profile type switch
+        val newType = dto.profileType
+        if (newType != null && newType != profile.profileType) {
+            profile.profileType = newType
+            when (newType) {
+                com.qleex.masters.enums.MasterProfileType.SALON_OWNER ->
+                    ensureSalonForOwner(user, profile.displayName)
+                com.qleex.masters.enums.MasterProfileType.INDIVIDUAL -> {
+                    val salon = salonRepository.findByOwnerId(user.id!!)
+                    if (salon != null && salon.isActive) {
+                        salon.isActive = false
+                        salon.updatedAt = Instant.now(clock)
+                    }
+                }
+            }
+        }
+
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
         updateCompleteness(profile)
         return buildProfileDto(profile)
+    }
+
+    /**
+     * Idempotent: create salon if missing, reactivate if deactivated.
+     */
+    private fun ensureSalonForOwner(user: User, displayName: String) {
+        val existing = salonRepository.findByOwnerId(user.id!!)
+        if (existing == null) {
+            salonRepository.save(
+                com.qleex.salons.entity.Salon(name = displayName, owner = user)
+            )
+        } else if (!existing.isActive) {
+            existing.isActive = true
+            existing.updatedAt = Instant.now(clock)
+        }
     }
 
     @Transactional

@@ -29,8 +29,13 @@ class SalonControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var salonService: SalonService
+
+    @MockitoBean lateinit var salonMasterService: SalonMasterService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
@@ -39,6 +44,7 @@ class SalonControllerTest {
     private fun sampleSalonDto() = SalonDto(
         id = salonId,
         name = "Beauty Studio",
+        description = null,
         logoUrl = null,
         primaryColor = "#FF69B4",
         masterCount = 3,

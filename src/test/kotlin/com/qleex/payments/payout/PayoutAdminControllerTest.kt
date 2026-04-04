@@ -31,10 +31,15 @@ import java.util.UUID
 class PayoutAdminControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
+
     @MockitoBean lateinit var payoutService: PayoutService
+
     @MockitoBean lateinit var adminAuditService: AdminAuditService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000099")

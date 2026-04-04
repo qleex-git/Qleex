@@ -1,9 +1,6 @@
 package com.qleex.clientnotes
 
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.bookings.repository.ClientCountProjection
-import com.qleex.clientnotes.dto.LastVisitNoteProjection
-import com.qleex.clientnotes.dto.VisitDateProjection
 import com.qleex.clientnotes.enums.ClientRiskLevel
 import com.qleex.clientnotes.enums.ClientSegment
 import org.junit.jupiter.api.Assertions.*
@@ -16,13 +13,14 @@ import org.mockito.kotlin.*
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class ClientCrmAssemblerTest {
 
     @Mock lateinit var clientNoteRepository: ClientNoteRepository
+
     @Mock lateinit var clientTagAssignmentRepository: ClientTagAssignmentRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
 
     private lateinit var assembler: ClientCrmAssembler

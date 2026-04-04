@@ -6,16 +6,14 @@ import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
-import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.CaptureMode
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.payments.provider.PaymentProviderPort
-import com.qleex.payments.repository.PaymentRepository
-import com.qleex.payments.webhook.*
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
+import com.qleex.payments.repository.PaymentRepository
+import com.qleex.payments.webhook.*
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -38,13 +36,21 @@ class PaymentFlowV2Batch6Test {
     // --- WebhookProcessor tests ---
 
     @Mock lateinit var webhookEventRepository: WebhookEventRepository
+
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var providerPort: PaymentProviderPort
+
     @Mock lateinit var executor: ScheduledJobExecutor
+
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
+
     @Mock lateinit var cardBindingIntentRepository: CardBindingIntentRepository
+
     @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
 
     private val meterRegistry = SimpleMeterRegistry()

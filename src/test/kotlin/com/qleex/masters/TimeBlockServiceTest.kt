@@ -10,7 +10,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterTimeBlock
 import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -19,7 +18,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import org.springframework.dao.DataIntegrityViolationException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -29,7 +27,9 @@ import java.util.UUID
 class TimeBlockServiceTest {
 
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
+
     @Mock lateinit var masterProfileService: MasterProfileService
+
     @Mock lateinit var bookingRepository: BookingRepository
 
     private val fixedInstant = Instant.parse("2026-03-22T08:00:00Z")

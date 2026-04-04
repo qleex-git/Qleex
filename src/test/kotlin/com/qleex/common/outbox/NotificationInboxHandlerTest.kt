@@ -1,12 +1,12 @@
 package com.qleex.common.outbox
 
-import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bookings.enums.CancelledBy
-import com.qleex.payments.enums.PaymentMode
+import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
 import com.qleex.payments.dto.TipEventData
+import com.qleex.payments.enums.PaymentMode
 import com.qleex.reviews.dto.ReviewReplyEventData
 import com.qleex.support.enums.TicketCategory
 import com.qleex.support.enums.TicketSeverity
@@ -27,6 +27,7 @@ import java.util.UUID
 class NotificationInboxHandlerTest {
 
     @Mock lateinit var inboxService: InboxNotificationService
+
     @Mock lateinit var objectMapper: ObjectMapper
 
     private lateinit var handler: NotificationInboxHandler

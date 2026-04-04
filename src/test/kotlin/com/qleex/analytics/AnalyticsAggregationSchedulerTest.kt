@@ -7,11 +7,11 @@ import com.qleex.analytics.repository.HourlyBookingStatRepository
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
-import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 class AnalyticsAggregationSchedulerTest {

@@ -25,6 +25,7 @@ import java.util.*
 class WaitlistOfferServiceTest {
 
     @Mock lateinit var repository: WaitlistEntryRepository
+
     @Mock lateinit var outboxService: OutboxService
 
     private val meterRegistry = SimpleMeterRegistry()

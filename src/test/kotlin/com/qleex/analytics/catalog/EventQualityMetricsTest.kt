@@ -14,6 +14,7 @@ import org.mockito.kotlin.*
 class EventQualityMetricsTest {
 
     @Mock lateinit var em: EntityManager
+
     @Mock lateinit var query: Query
 
     private lateinit var metrics: EventQualityMetrics

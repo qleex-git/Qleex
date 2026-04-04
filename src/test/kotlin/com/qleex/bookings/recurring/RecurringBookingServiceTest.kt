@@ -3,19 +3,17 @@ package com.qleex.bookings.recurring
 import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.recurring.dto.RecurringBookingOptions
 import com.qleex.bookings.recurring.entity.RecurringBooking
 import com.qleex.bookings.recurring.enums.RecurringBookingStatus
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bookings.recurring.enums.SeriesCancelledBy
-import com.qleex.bookings.recurring.dto.RecurringBookingOptions
 import com.qleex.bookings.recurring.repository.RecurringBookingRepository
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
-import com.qleex.masters.DayAvailability
-import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
@@ -26,15 +24,14 @@ import com.qleex.payments.PaymentFlowProperties
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
-import com.qleex.users.enums.UserStatus
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import org.mockito.Mockito.lenient
 import org.springframework.dao.DataIntegrityViolationException
 import java.time.*
 import java.util.*
@@ -43,11 +40,17 @@ import java.util.*
 class RecurringBookingServiceTest {
 
     @Mock lateinit var recurringBookingRepository: RecurringBookingRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var auditService: AuditService
 
     private lateinit var service: RecurringBookingService

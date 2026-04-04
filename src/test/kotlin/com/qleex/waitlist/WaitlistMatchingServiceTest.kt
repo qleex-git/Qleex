@@ -5,9 +5,7 @@ import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
-import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
@@ -32,12 +30,19 @@ import java.util.*
 class WaitlistMatchingServiceTest {
 
     @Mock lateinit var waitlistRepository: WaitlistEntryRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
+
     @Mock lateinit var slotEngine: SlotEngine
 
     private val clock = Clock.fixed(Instant.parse("2026-03-22T10:00:00Z"), ZoneId.of("UTC"))

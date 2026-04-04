@@ -19,6 +19,7 @@ import java.util.UUID
 class BookingNotificationHandlerTest {
 
     @Mock lateinit var notificationService: NotificationService
+
     @Mock lateinit var objectMapper: ObjectMapper
 
     private lateinit var handler: BookingNotificationHandler

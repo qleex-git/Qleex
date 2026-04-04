@@ -23,8 +23,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.*
 import java.util.*
 
@@ -33,10 +33,15 @@ import java.util.*
 class NextSlotServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
 
     // Monday 2026-03-16T08:00:00Z

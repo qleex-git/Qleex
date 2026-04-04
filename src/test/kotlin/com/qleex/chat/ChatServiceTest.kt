@@ -7,13 +7,10 @@ import com.qleex.chat.dto.SendChatMessageDto
 import com.qleex.chat.entity.BookingChatThread
 import com.qleex.chat.entity.ChatMessage
 import com.qleex.chat.entity.ChatReadCursor
-import com.qleex.chat.enums.ChatMessageType
-import com.qleex.chat.enums.ChatThreadStatus
 import com.qleex.chat.repository.BookingChatThreadRepository
 import com.qleex.chat.repository.ChatMessageRepository
 import com.qleex.chat.repository.ChatReadCursorRepository
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -25,8 +22,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
-import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.Mockito.lenient
+import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.redis.core.StringRedisTemplate
@@ -41,12 +38,19 @@ import java.util.*
 class ChatServiceTest {
 
     @Mock lateinit var threadRepository: BookingChatThreadRepository
+
     @Mock lateinit var messageRepository: ChatMessageRepository
+
     @Mock lateinit var cursorRepository: ChatReadCursorRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var supportTicketService: SupportTicketService
+
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
@@ -427,10 +431,10 @@ class ChatServiceTest {
         chatService.reportMessage(clientUser, bookingId, messageId)
 
         verify(supportTicketService).createTicket(eq(clientUser), argThat {
-            this.type == com.qleex.support.enums.TicketType.COMPLAINT
-                && this.bookingId == bookingId
-                && this.message.contains("Bad message")
-                && this.category == com.qleex.support.enums.TicketCategory.SAFETY
+            this.type == com.qleex.support.enums.TicketType.COMPLAINT &&
+                this.bookingId == bookingId &&
+                this.message.contains("Bad message") &&
+                this.category == com.qleex.support.enums.TicketCategory.SAFETY
         })
     }
 

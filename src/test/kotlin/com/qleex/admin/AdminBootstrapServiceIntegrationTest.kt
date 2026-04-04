@@ -1,12 +1,12 @@
 package com.qleex.admin
 
 import com.qleex.audit.AuditRepository
+import com.qleex.auth.AccountContext
 import com.qleex.integration.AbstractIntegrationTest
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
-import com.qleex.auth.AccountContext
 import com.qleex.users.repository.UserAuthIdentityRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test

@@ -2,7 +2,6 @@ package com.qleex.integration
 
 import com.qleex.auth.AccountContext
 import com.qleex.masters.dto.MasterCatalogFilters
-import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.MasterSort

@@ -27,8 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -39,24 +39,43 @@ import java.util.*
 class PortfolioServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterScheduleRepository: MasterScheduleRepository
+
     @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var masterScheduleExceptionRepository: com.qleex.masters.repository.MasterScheduleExceptionRepository
+
     @Mock lateinit var serviceVariantRepository: com.qleex.masters.repository.ServiceVariantRepository
+
     @Mock lateinit var reviewRepository: ReviewRepository
+
     @Mock lateinit var outboxService: OutboxService
+
     @Mock lateinit var storageService: StorageService
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var slugService: SlugService
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+
     @Mock lateinit var systemCancellationService: com.qleex.bookings.SystemBookingCancellationService
+
     @Mock lateinit var recurringBookingRepository: com.qleex.bookings.recurring.repository.RecurringBookingRepository
+
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
@@ -119,6 +138,7 @@ class PortfolioServiceTest {
             intakeFormRepository,
             systemCancellationService,
             bookingOutcomeAggregator,
+            mock<com.qleex.salons.repository.SalonRepository>(),
             fixedClock,
         )
     }

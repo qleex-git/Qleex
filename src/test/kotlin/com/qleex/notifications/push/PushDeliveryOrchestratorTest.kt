@@ -2,7 +2,6 @@ package com.qleex.notifications.push
 
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
-import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.push.entity.PushDeliveryAttempt
@@ -29,8 +28,11 @@ import java.util.UUID
 class PushDeliveryOrchestratorTest {
 
     @Mock lateinit var endpointService: PushEndpointService
+
     @Mock lateinit var transport: PushTransport
+
     @Mock lateinit var payloadMapper: WebPushPayloadMapper
+
     @Mock lateinit var attemptRepository: PushDeliveryAttemptRepository
 
     private lateinit var orchestrator: PushDeliveryOrchestrator

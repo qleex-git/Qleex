@@ -15,6 +15,7 @@ import java.time.Duration
 class SchedulerLockServiceTest {
 
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var lockService: SchedulerLockService

@@ -2,7 +2,6 @@ package com.qleex.clientnotes
 
 import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.clientnotes.dto.TagDto
 import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.entity.ClientNote
 import com.qleex.clientnotes.entity.ClientTagAssignment
@@ -12,7 +11,6 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
@@ -32,11 +30,17 @@ import java.util.*
 class ClientNoteServiceTest {
 
     @Mock lateinit var clientNoteRepository: ClientNoteRepository
+
     @Mock lateinit var clientTagAssignmentRepository: ClientTagAssignmentRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
 
     private lateinit var service: ClientNoteService

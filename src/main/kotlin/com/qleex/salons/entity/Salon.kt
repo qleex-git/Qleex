@@ -29,6 +29,9 @@ class Salon(
     @Column(name = "primary_color")
     var primaryColor: String = "#000000",
 
+    @Column
+    var description: String? = null,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

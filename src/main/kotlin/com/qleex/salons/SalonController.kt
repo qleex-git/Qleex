@@ -2,8 +2,13 @@ package com.qleex.salons
 
 import com.qleex.common.response.ApiResponse
 import com.qleex.salons.dto.CreateSalonDto
+import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonDto
+import com.qleex.salons.dto.SalonMasterDto
+import com.qleex.salons.dto.SalonMasterScheduleDto
+import com.qleex.salons.dto.SalonMasterServiceDto
 import com.qleex.salons.dto.UpdateSalonDto
+import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -22,6 +27,7 @@ import java.util.UUID
 @RestController
 class SalonController(
     private val salonService: SalonService,
+    private val salonMasterService: SalonMasterService,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
 
@@ -74,4 +80,69 @@ class SalonController(
         salonService.removeMaster(user, userId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    // ── Salon Masters (virtual) ─────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/salon-masters")
+    @PreAuthorize("hasRole('MASTER')")
+    fun listSalonMasters(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<SalonMasterDto>>> {
+        val salon = salonService.getMySalon(user)
+        return ResponseEntity.ok(ApiResponse.success(salonMasterService.listMasters(salon.id)))
+    }
+
+    @PostMapping("/api/v1/app/salons/me/salon-masters")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createSalonMaster(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateSalonMasterDto,
+    ): ResponseEntity<ApiResponse<SalonMasterDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(salonMasterService.createMaster(user, dto)))
+
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateSalonMaster(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: UpdateSalonMasterDto,
+    ): ResponseEntity<ApiResponse<SalonMasterDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterService.updateMaster(user, id, dto)))
+
+    @DeleteMapping("/api/v1/app/salons/me/salon-masters/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deactivateSalonMaster(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        salonMasterService.deactivateMaster(user, id)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/schedule")
+    @PreAuthorize("hasRole('MASTER')")
+    fun replaceSalonMasterSchedule(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody slots: List<SalonMasterScheduleDto>,
+    ): ResponseEntity<ApiResponse<List<SalonMasterScheduleDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterService.replaceSchedule(user, id, slots)))
+
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/services")
+    @PreAuthorize("hasRole('MASTER')")
+    fun replaceSalonMasterServices(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody services: List<SalonMasterServiceDto>,
+    ): ResponseEntity<ApiResponse<List<SalonMasterServiceDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterService.replaceServices(user, id, services)))
+
+    // ── Public salon masters ────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/salons/{salonId}/masters")
+    fun getPublicSalonMasters(
+        @PathVariable salonId: UUID,
+    ): ResponseEntity<ApiResponse<List<SalonMasterDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterService.listPublicMasters(salonId)))
 }

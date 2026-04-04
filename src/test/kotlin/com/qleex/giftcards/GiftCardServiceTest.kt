@@ -29,7 +29,9 @@ import java.util.*
 class GiftCardServiceTest {
 
     @Mock lateinit var giftCardRepository: GiftCardRepository
+
     @Mock lateinit var giftCardUsageRepository: GiftCardUsageRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     private lateinit var service: GiftCardService

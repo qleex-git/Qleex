@@ -1,8 +1,8 @@
 package com.qleex.clientnotes
 
 import com.qleex.TestSecurityArgumentResolver
-import com.qleex.mockUser
 import com.qleex.clientnotes.dto.ClientNoteDto
+import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -29,10 +29,15 @@ class ClientNoteControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var clientNoteService: ClientNoteService
+
     @MockitoBean lateinit var clientExportService: ClientExportService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
     @MockitoBean lateinit var clock: java.time.Clock
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000002")

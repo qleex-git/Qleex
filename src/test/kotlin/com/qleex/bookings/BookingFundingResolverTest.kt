@@ -1,7 +1,6 @@
 package com.qleex.bookings
 
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.giftcards.entity.GiftCard
 import com.qleex.giftcards.enums.GiftCardStatus
 import com.qleex.giftcards.repository.GiftCardRepository
@@ -29,6 +28,7 @@ import java.util.UUID
 class BookingFundingResolverTest {
 
     @Mock lateinit var giftCardRepository: GiftCardRepository
+
     @Mock lateinit var clientPackageRepository: ClientPackageRepository
 
     private val fixedInstant = Instant.parse("2025-06-01T08:00:00Z")

@@ -1,6 +1,5 @@
 package com.qleex.consent
 
-import com.qleex.consent.dto.BulkConsentDto
 import com.qleex.consent.dto.UpdateConsentDto
 import com.qleex.consent.enums.AnalyticsConsentMode
 import com.qleex.consent.enums.ConsentDecision

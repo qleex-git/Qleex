@@ -1,6 +1,5 @@
 package com.qleex.payments
 
-import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.junit.jupiter.api.Test
@@ -13,8 +12,11 @@ import org.mockito.kotlin.*
 class SchedulerTests {
 
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     // --- BindingExpirationScheduler ---

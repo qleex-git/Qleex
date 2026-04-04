@@ -24,7 +24,9 @@ import java.util.UUID
 class CsvExportServiceTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var userRepository: UserRepository
+
     @Mock lateinit var auditService: AuditService
 
     private lateinit var csvExportService: CsvExportService

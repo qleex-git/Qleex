@@ -35,8 +35,11 @@ import java.util.UUID
 class PaymentReconciliationServiceTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var providerPort: PaymentProviderPort
+
     @Mock lateinit var refundRepository: RefundRepository
 
     private val meterRegistry = SimpleMeterRegistry()

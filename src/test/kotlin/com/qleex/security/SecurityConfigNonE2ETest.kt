@@ -37,23 +37,33 @@ import java.util.UUID
 class SecurityConfigNonE2ETest {
 
     @Autowired lateinit var context: WebApplicationContext
+
     @Autowired lateinit var securityFilterChain: SecurityFilterChain
 
     lateinit var mockMvc: MockMvc
 
     // SecurityConfig deps
     @MockitoBean lateinit var corsProperties: CorsProperties
+
     // JwtAuthFilter deps (real filter bean)
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var userRepository: UserRepository
+
     @MockitoBean lateinit var masterActivityService: MasterActivityService
+
     // RateLimitFilter deps (real filter bean); mock props.enabled returns false → passes through
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
+
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver
+
     @MockitoBean lateinit var meterRegistry: MeterRegistry
+
     // WhoamiController deps
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
+
     @MockitoBean lateinit var clientSelfStatsQueries: com.qleex.analytics.query.ClientSelfStatsQueries
 
     @BeforeEach

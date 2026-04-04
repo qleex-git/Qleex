@@ -29,11 +29,17 @@ import java.time.Instant
 class TelegramLoginServiceTest {
 
     @Mock lateinit var telegramLoginSessionRepository: TelegramLoginSessionRepository
+
     @Mock lateinit var otpCodeService: OtpCodeService
+
     @Mock lateinit var clientBotClient: TelegramBotClient
+
     @Mock lateinit var masterBotClient: TelegramBotClient
+
     @Mock lateinit var authService: AuthService
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var userRepository: UserRepository
 
     private lateinit var telegramLoginService: TelegramLoginService

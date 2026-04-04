@@ -1,8 +1,8 @@
 package com.qleex.payments.webhook
 
+import com.qleex.bookings.entity.Booking
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
-import com.qleex.bookings.entity.Booking
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.PaymentService
 import com.qleex.payments.SavedPaymentMethodService
@@ -22,7 +22,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
-import java.time.Instant
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -30,13 +29,21 @@ import java.util.UUID
 class WebhookProcessorTest {
 
     @Mock lateinit var webhookEventRepository: WebhookEventRepository
+
     @Mock lateinit var paymentRepository: PaymentRepository
+
     @Mock lateinit var paymentService: PaymentService
+
     @Mock lateinit var providerPort: PaymentProviderPort
+
     @Mock lateinit var executor: ScheduledJobExecutor
+
     @Mock lateinit var savedPaymentMethodService: SavedPaymentMethodService
+
     @Mock lateinit var deviceTrustService: DeviceTrustService
+
     @Mock lateinit var cardBindingIntentRepository: CardBindingIntentRepository
+
     @Mock lateinit var reconfirmationIntentRepository: PaymentReconfirmationIntentRepository
 
     private val meterRegistry = SimpleMeterRegistry()

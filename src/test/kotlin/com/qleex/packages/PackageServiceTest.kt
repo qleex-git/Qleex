@@ -32,8 +32,11 @@ import java.util.*
 class PackageServiceTest {
 
     @Mock lateinit var servicePackageRepository: ServicePackageRepository
+
     @Mock lateinit var clientPackageRepository: ClientPackageRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var masterProfileService: MasterProfileService
 
     private lateinit var service: PackageService

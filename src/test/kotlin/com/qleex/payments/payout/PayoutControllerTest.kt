@@ -4,13 +4,13 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.WithMockQleeUser
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.entity.MasterProfile
+import com.qleex.payments.enums.PayoutMethod
 import com.qleex.payments.payout.dto.PayoutDto
 import com.qleex.payments.payout.dto.PayoutSettingsDto
 import com.qleex.payments.payout.dto.PayoutSummaryDto
 import com.qleex.payments.payout.enums.PayoutFlowType
 import com.qleex.payments.payout.enums.PayoutStatus
 import com.qleex.payments.payout.enums.VerificationStatus
-import com.qleex.payments.enums.PayoutMethod
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -37,10 +37,15 @@ import java.util.UUID
 class PayoutControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
+
     @MockitoBean lateinit var payoutService: PayoutService
+
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")

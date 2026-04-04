@@ -9,6 +9,7 @@ data class SalonDto(
     val name: String,
     val logoUrl: String?,
     val primaryColor: String,
+    val description: String?,
     val masterCount: Int,
     val createdAt: Instant,
 ) {
@@ -18,6 +19,7 @@ data class SalonDto(
             name = salon.name,
             logoUrl = salon.logoUrl,
             primaryColor = salon.primaryColor,
+            description = salon.description,
             masterCount = masterCount,
             createdAt = salon.createdAt,
         )

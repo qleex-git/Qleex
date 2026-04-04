@@ -1,6 +1,5 @@
 package com.qleex.auth
 
-import tools.jackson.databind.ObjectMapper
 import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
@@ -35,23 +34,34 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import tools.jackson.databind.ObjectMapper
 
 @WebMvcTest(AuthController::class)
 @AutoConfigureMockMvc(addFilters = false)
 class AuthControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
+
     @Autowired lateinit var objectMapper: ObjectMapper
 
     @MockitoBean lateinit var authService: AuthService
+
     @MockitoBean lateinit var telegramAuthService: TelegramAuthService
+
     @MockitoBean lateinit var googleOAuthService: GoogleOAuthService
+
     @MockitoBean lateinit var appleOAuthService: AppleOAuthService
+
     @MockitoBean lateinit var telegramLoginService: TelegramLoginService
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
     @MockitoBean lateinit var turnstileService: TurnstileService
+
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     @BeforeEach

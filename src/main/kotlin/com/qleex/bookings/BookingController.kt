@@ -30,6 +30,8 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @RestController
@@ -59,9 +61,23 @@ class BookingController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         @RequestParam(required = false) status: BookingStatus?,
+        @RequestParam(required = false) from: Instant?,
+        @RequestParam(required = false) to: Instant?,
     ): ResponseEntity<ApiResponse<*>> {
+        // Validate date-range params: both or neither, from < to, max 90 days
+        if ((from == null) != (to == null)) {
+            throw BusinessRuleException("Параметры from и to должны быть указаны вместе")
+        }
+        if (from != null && to != null) {
+            if (!from.isBefore(to)) {
+                throw BusinessRuleException("Параметр from должен быть раньше to")
+            }
+            if (ChronoUnit.DAYS.between(from, to) > 90) {
+                throw BusinessRuleException("Максимальный диапазон — 90 дней")
+            }
+        }
         if (!paginated) {
-            return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookings(user, status)))
+            return ResponseEntity.ok(ApiResponse.success(bookingQueryService.getMyBookings(user, status, from, to)))
         }
         val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
         val clampedPage = page.coerceAtLeast(0)

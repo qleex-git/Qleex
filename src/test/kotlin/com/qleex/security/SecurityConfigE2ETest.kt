@@ -41,27 +41,41 @@ import org.springframework.web.context.WebApplicationContext
 class SecurityConfigE2ETest {
 
     @Autowired lateinit var context: WebApplicationContext
+
     @Autowired lateinit var securityFilterChain: SecurityFilterChain
 
     lateinit var mockMvc: MockMvc
 
     // SecurityConfig deps
     @MockitoBean lateinit var corsProperties: CorsProperties
+
     // TestDataController deps
     @MockitoBean lateinit var jdbcTemplate: JdbcTemplate
+
     @MockitoBean lateinit var userRepository: UserRepository
+
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+
     @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
+
     @MockitoBean lateinit var masterProfileRepository: MasterProfileRepository
+
     @MockitoBean lateinit var masterServiceRepository: MasterServiceRepository
+
     @MockitoBean lateinit var cacheManager: CacheManager
+
     // JwtAuthFilter deps (real filter bean) — also used by TestDataController
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var masterActivityService: MasterActivityService
+
     // RateLimitFilter deps (real filter bean); mock props.enabled returns false → passes through
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
+
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver
+
     @MockitoBean lateinit var meterRegistry: MeterRegistry
 
     @BeforeEach

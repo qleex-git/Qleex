@@ -15,7 +15,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.storage.StorageService
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -32,8 +31,11 @@ import java.util.*
 class VisitPhotoServiceTest {
 
     @Mock lateinit var visitPhotoRepository: VisitPhotoRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var masterProfileService: MasterProfileService
+
     @Mock lateinit var storageService: StorageService
 
     private lateinit var service: VisitPhotoService

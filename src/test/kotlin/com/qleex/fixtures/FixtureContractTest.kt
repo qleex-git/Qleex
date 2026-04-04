@@ -1,7 +1,6 @@
 package com.qleex.fixtures
 
 import com.qleex.testUser
-import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.util.UUID

@@ -35,13 +35,13 @@ class AuditServiceTest {
         )
 
         verify(auditRepository).save(argThat<AuditEvent> {
-            action == "BOOKING_CREATED"
-                    && this.actorId == actorId
-                    && entityType == "Booking"
-                    && entityId == "booking-123"
-                    && metadata == """{"price":2000}"""
-                    && ipAddress == "127.0.0.1"
-                    && userAgent == "Mozilla/5.0"
+            action == "BOOKING_CREATED" &&
+                this.actorId == actorId &&
+                entityType == "Booking" &&
+                entityId == "booking-123" &&
+                metadata == """{"price":2000}""" &&
+                ipAddress == "127.0.0.1" &&
+                userAgent == "Mozilla/5.0"
         })
     }
 
@@ -50,9 +50,9 @@ class AuditServiceTest {
         auditService.log(action = "USER_LOGIN")
 
         verify(auditRepository).save(argThat<AuditEvent> {
-            action == "USER_LOGIN"
-                    && actorId == null
-                    && entityType == null
+            action == "USER_LOGIN" &&
+                actorId == null &&
+                entityType == null
         })
     }
 
