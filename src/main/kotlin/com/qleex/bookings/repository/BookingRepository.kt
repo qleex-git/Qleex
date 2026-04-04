@@ -356,6 +356,40 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("status") status: BookingStatus?,
     ): List<Booking>
 
+    // --- Calendar: intersect range [from, to) for salon (fetch-join salonMaster to avoid N+1) ---
+
+    @Query("""
+        SELECT b FROM Booking b
+        LEFT JOIN FETCH b.salonMaster
+        WHERE b.master.id = :masterId
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND (:status IS NULL OR b.status = :status)
+        ORDER BY b.startsAt
+    """)
+    fun findSalonIntersectingRange(
+        @Param("masterId") masterId: UUID,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+        @Param("status") status: BookingStatus?,
+    ): List<Booking>
+
+    // --- Slot overlap check by salon master ---
+
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.salonMaster.id = :salonMasterId
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND b.status <> 'CANCELLED'
+        ORDER BY b.startsAt
+    """)
+    fun findBySalonMasterInRange(
+        @Param("salonMasterId") salonMasterId: UUID,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+    ): List<Booking>
+
     // --- Calendar: intersect range [from, to) for client ---
 
     @Query("""

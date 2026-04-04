@@ -178,7 +178,7 @@ class BookingServiceTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
-            bookingReadEnrichmentService, meterRegistry, fixedClock,
+            bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentService,

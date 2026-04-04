@@ -280,6 +280,7 @@ class QuickFieldsTest {
                 slotAvailabilityService,
                 bookingIntentService,
                 bookingReadEnrichmentService,
+                salonMasterRepository = mock(),
                 meterRegistry,
                 fixedClock,
             )

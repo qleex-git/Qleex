@@ -204,6 +204,7 @@ class BookingSafetyNetsTest {
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService,
             bookingIntentService,
             bookingReadEnrichmentService,
+            salonMasterRepository = mock(),
             meterRegistry,
             fixedClock,
         )

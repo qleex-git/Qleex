@@ -193,6 +193,8 @@ class BookingReadEnrichmentService(
             intakeResponseSubmitted = intakeResponseSubmitted,
             review = review,
             receipt = receipt,
+            salonMasterId = booking.salonMaster?.id,
+            salonMasterName = booking.salonMaster?.displayName,
         )
     }
 

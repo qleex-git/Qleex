@@ -175,7 +175,8 @@ class BookingServicePromoTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
-            slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService, meterRegistry, fixedClock,
+            slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService,
+            salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,

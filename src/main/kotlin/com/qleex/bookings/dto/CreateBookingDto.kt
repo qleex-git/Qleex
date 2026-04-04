@@ -24,4 +24,5 @@ data class CreateBookingDto(
     @field:Size(max = 500) val clientRequest: String? = null,
     val giftCardCode: String? = null,
     val clientPackageId: UUID? = null,
+    val salonMasterId: UUID? = null,
 )

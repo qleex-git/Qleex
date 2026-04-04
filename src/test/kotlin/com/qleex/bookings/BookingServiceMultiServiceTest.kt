@@ -159,7 +159,9 @@ class BookingServiceMultiServiceTest {
         slotEngine = SlotEngine(fixedClock)
         slotAvailabilityService = SlotAvailabilityService(
             masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
-            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine, fixedClock,
+            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
+            salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
+            fixedClock,
         )
         bookingReadEnrichmentService = BookingReadEnrichmentService(
             reviewRepository, clientNoteRepository, clientTagAssignmentRepository,
@@ -174,7 +176,7 @@ class BookingServiceMultiServiceTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, bookingIntentService,
-            bookingReadEnrichmentService, meterRegistry, fixedClock,
+            bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentService,

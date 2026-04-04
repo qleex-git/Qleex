@@ -1,8 +1,13 @@
 package com.qleex.salons
 
+import com.qleex.bookings.SlotAvailabilityService
+import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.salons.dto.CreateSalonDto
 import com.qleex.salons.dto.CreateSalonMasterDto
+import com.qleex.salons.dto.SalonCalendarDto
 import com.qleex.salons.dto.SalonDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -21,13 +26,18 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @RestController
 class SalonController(
     private val salonService: SalonService,
     private val salonMasterService: SalonMasterService,
+    private val salonCalendarQueryService: SalonCalendarQueryService,
+    private val slotAvailabilityService: SlotAvailabilityService,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
 
@@ -80,6 +90,18 @@ class SalonController(
         salonService.removeMaster(user, userId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    // ── Salon Calendar ────────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/calendar")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonCalendar(
+        @AuthenticationPrincipal user: User,
+        @RequestParam from: Instant,
+        @RequestParam to: Instant,
+        @RequestParam(required = false) status: BookingStatus?,
+    ): ResponseEntity<ApiResponse<SalonCalendarDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonCalendarQueryService.getSalonCalendar(user, from, to, status)))
 
     // ── Salon Masters (virtual) ─────────────────────────────────────────────────
 
@@ -145,4 +167,21 @@ class SalonController(
         @PathVariable salonId: UUID,
     ): ResponseEntity<ApiResponse<List<SalonMasterDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonMasterService.listPublicMasters(salonId)))
+
+    @GetMapping("/api/v1/public/salons/{salonId}/masters/{salonMasterId}/slots")
+    fun getSalonMasterSlots(
+        @PathVariable salonId: UUID,
+        @PathVariable salonMasterId: UUID,
+        @RequestParam date: LocalDate,
+        @RequestParam serviceId: UUID,
+    ): ResponseEntity<ApiResponse<List<SlotDto>>> {
+        // Validate salon master belongs to the requested salon
+        val masters = salonMasterService.listPublicMasters(salonId)
+        if (masters.none { it.id == salonMasterId }) {
+            throw NotFoundException("Мастер не найден в этом салоне")
+        }
+        return ResponseEntity.ok(
+            ApiResponse.success(slotAvailabilityService.getAvailableSlotsForSalonMaster(salonMasterId, date, serviceId)),
+        )
+    }
 }

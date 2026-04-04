@@ -154,7 +154,9 @@ class BookingServiceScheduleExceptionTest {
         slotEngine = SlotEngine(fixedClock)
         slotAvailabilityService = SlotAvailabilityService(
             masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
-            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine, fixedClock,
+            bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
+            salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
+            fixedClock,
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
@@ -164,7 +166,7 @@ class BookingServiceScheduleExceptionTest {
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
-            meterRegistry, fixedClock,
+            salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

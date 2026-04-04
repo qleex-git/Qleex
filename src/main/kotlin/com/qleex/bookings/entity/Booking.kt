@@ -10,6 +10,7 @@ import com.qleex.masters.entity.ServiceVariant
 import com.qleex.packages.entity.ClientPackage
 import com.qleex.payments.enums.PaymentMode
 import com.qleex.promo.entity.PromoCode
+import com.qleex.salons.entity.SalonMaster
 import com.qleex.users.entity.User
 import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
@@ -134,6 +135,10 @@ class Booking(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_package_id")
     var clientPackage: ClientPackage? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salon_master_id")
+    var salonMaster: SalonMaster? = null,
 
     @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC")

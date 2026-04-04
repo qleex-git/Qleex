@@ -14,6 +14,9 @@ import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.masters.resolveDayAvailability
+import com.qleex.salons.repository.SalonMasterRepository
+import com.qleex.salons.repository.SalonMasterScheduleRepository
+import com.qleex.salons.repository.SalonMasterServiceRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -43,6 +46,9 @@ class SlotAvailabilityService(
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val serviceBundleResolver: ServiceBundleResolver,
     private val slotEngine: SlotEngine,
+    private val salonMasterRepository: SalonMasterRepository,
+    private val salonMasterScheduleRepository: SalonMasterScheduleRepository,
+    private val salonMasterServiceRepository: SalonMasterServiceRepository,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -74,6 +80,53 @@ class SlotAvailabilityService(
 
         // 2. Check no overlap with existing bookings + buffer
         checkNoOverlap(master, zone, date, startsAt, endsAt)
+    }
+
+    /**
+     * Slot generation for a virtual salon master.
+     * Uses SalonMasterSchedule (no exceptions, no buffer, no vacation — deferred to Batch E).
+     */
+    fun getAvailableSlotsForSalonMaster(
+        salonMasterId: UUID,
+        date: LocalDate,
+        serviceId: UUID,
+    ): List<SlotDto> {
+        val salonMaster = salonMasterRepository.findById(salonMasterId)
+            .orElseThrow { NotFoundException("Мастер салона не найден") }
+        if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
+
+        val salonService = salonMasterServiceRepository
+            .findAllBySalonMasterIdAndIsActiveTrue(salonMasterId)
+            .firstOrNull { it.id == serviceId }
+            ?: throw NotFoundException("Услуга не найдена у мастера салона")
+
+        val durationSeconds = salonService.durationMinutes * 60L
+
+        // Resolve timezone from salon owner's master profile
+        val ownerProfile = masterProfileRepository.findByUserId(salonMaster.salon.owner.id!!)
+            ?: throw BusinessRuleException("Профиль владельца салона не найден")
+        val zone = resolveZone(ownerProfile.timezone)
+
+        val schedules = salonMasterScheduleRepository.findAllBySalonMasterId(salonMasterId)
+        val dayStart = date.atStartOfDay(zone).toInstant()
+        val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val existingBookings = bookingRepository.findBySalonMasterInRange(salonMasterId, dayStart, dayEnd)
+
+        val ctx = SlotEngine.SlotSearchContext(
+            zone = zone,
+            now = Instant.now(clock),
+            durationSeconds = durationSeconds,
+            bufferSeconds = 0L, // SalonMaster has no buffer yet
+            vacationStart = null,
+            vacationEnd = null,
+            schedulesByDow = schedules.groupBy { DayOfWeek.valueOf(it.dayOfWeek.name) }
+                .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
+            exceptionsByDate = emptyMap(),
+            bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
+            timeBlocks = emptyList(),
+        )
+
+        return slotEngine.findSlotsForDay(ctx, date)
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────

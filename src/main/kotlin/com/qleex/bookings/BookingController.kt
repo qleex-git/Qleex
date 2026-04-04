@@ -1,5 +1,6 @@
 package com.qleex.bookings
 
+import com.qleex.bookings.dto.AssignSalonMasterDto
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
@@ -178,6 +179,14 @@ class BookingController(
             throw BusinessRuleException("Предложения доступны только для активных записей")
         return ResponseEntity.ok(ApiResponse.success(rescheduleSuggestionService.getSuggestions(booking)))
     }
+
+    @PutMapping("/{bookingId}/assign-master")
+    fun assignSalonMaster(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @RequestBody dto: AssignSalonMasterDto,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingService.assignSalonMaster(user, bookingId, dto)))
 
     @GetMapping("/{bookingId}/calendar", produces = ["text/calendar"])
     fun getBookingCalendar(

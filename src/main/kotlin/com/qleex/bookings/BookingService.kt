@@ -17,8 +17,10 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.giftcards.entity.GiftCardUsage
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentFlowProperties
@@ -58,6 +60,7 @@ class BookingService(
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingIntentService: BookingIntentService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
+    private val salonMasterRepository: SalonMasterRepository,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -179,6 +182,17 @@ class BookingService(
             throw ex
         }
 
+        // Assign salon master for SALON_OWNER bookings
+        if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            val salonMaster = salonMasterRepository.findById(dto.salonMasterId)
+                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
+            if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
+            if (salonMaster.salon.owner.id != master.user.id) {
+                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
+            }
+            booking.salonMaster = salonMaster
+        }
+
         // Create service line items through aggregate (cascade will persist)
         bundle.resolvedItems.forEachIndexed { index, resolved ->
             booking.serviceItems.add(
@@ -286,6 +300,46 @@ class BookingService(
             requiresReconfirmation = depositResult.requiresReconfirmation,
             reconfirmationIntentId = depositResult.reconfirmationIntentId,
         )
+    }
+
+    @Transactional
+    fun assignSalonMaster(user: User, bookingId: UUID, dto: com.qleex.bookings.dto.AssignSalonMasterDto): BookingDto {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
+        if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
+            throw BusinessRuleException("Назначение мастера доступно только для активных записей")
+        }
+
+        val oldSalonMasterId = booking.salonMaster?.id
+
+        if (dto.salonMasterId != null) {
+            val salonMaster = salonMasterRepository.findById(dto.salonMasterId)
+                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
+            if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
+            if (salonMaster.salon.owner.id != user.id) {
+                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
+            }
+            booking.salonMaster = salonMaster
+        } else {
+            booking.salonMaster = null
+        }
+
+        booking.updatedAt = Instant.now(clock)
+        bookingRepository.save(booking)
+
+        outboxService.publish(
+            DomainEvent.BookingReassigned(
+                aggregateId = booking.id!!,
+                data = com.qleex.common.outbox.BookingReassignedEventData(
+                    bookingId = booking.id!!,
+                    oldSalonMasterId = oldSalonMasterId,
+                    newSalonMasterId = dto.salonMasterId,
+                ),
+            ),
+        )
+
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 
     fun getBookingEntity(user: User, bookingId: UUID): Booking {

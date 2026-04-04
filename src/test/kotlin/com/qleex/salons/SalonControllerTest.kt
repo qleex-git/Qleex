@@ -1,6 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.TestSecurityArgumentResolver
+import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.mockUser
 import com.qleex.salons.dto.SalonDto
 import com.qleex.security.JwtAuthFilter
@@ -31,6 +32,10 @@ class SalonControllerTest {
     @MockitoBean lateinit var salonService: SalonService
 
     @MockitoBean lateinit var salonMasterService: SalonMasterService
+
+    @MockitoBean lateinit var salonCalendarQueryService: SalonCalendarQueryService
+
+    @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
     @MockitoBean lateinit var jwtService: JwtService
 

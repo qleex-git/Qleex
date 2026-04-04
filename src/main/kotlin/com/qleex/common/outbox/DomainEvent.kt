@@ -261,6 +261,14 @@ sealed class DomainEvent {
     ) : DomainEvent() {
         override val type = DomainEventType.ABANDONED_BOOKING_RECOVERY
     }
+
+    data class BookingReassigned(
+        override val aggregateId: UUID,
+        val data: BookingReassignedEventData,
+        override val occurredAt: Instant = Instant.now(),
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_REASSIGNED
+    }
 }
 
 data class ImageProcessingData(
@@ -369,4 +377,10 @@ data class AbandonedBookingRecoveryEventData(
     val intentId: UUID,
     val masterId: UUID,
     val serviceId: UUID,
+)
+
+data class BookingReassignedEventData(
+    val bookingId: UUID,
+    val oldSalonMasterId: UUID?,
+    val newSalonMasterId: UUID?,
 )
