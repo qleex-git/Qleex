@@ -1,5 +1,7 @@
 package com.qleex.salons
 
+import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.analytics.QueryGuardrailProperties
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.enums.BookingStatus
@@ -8,6 +10,7 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.salons.dto.CreateSalonDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonCalendarDto
+import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -16,6 +19,7 @@ import com.qleex.salons.dto.UpdateSalonDto
 import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -38,6 +42,8 @@ class SalonController(
     private val salonMasterService: SalonMasterService,
     private val salonCalendarQueryService: SalonCalendarQueryService,
     private val slotAvailabilityService: SlotAvailabilityService,
+    private val salonAnalyticsQueries: SalonAnalyticsQueries,
+    private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
 
@@ -89,6 +95,32 @@ class SalonController(
     ): ResponseEntity<ApiResponse<Unit>> {
         salonService.removeMaster(user, userId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    // ── Salon Analytics ─────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/stats")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonStats(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonDashboardDto>> {
+        val salon = salonService.getMySalon(user)
+        val masters = salonMasterService.listMasters(salon.id)
+        val masterIds = masters.map { it.id }
+        val period = salonPeriod(from, to)
+        val dashboard = salonAnalyticsQueries.getDashboard(masterIds, masters.size, period)
+        return ResponseEntity.ok(ApiResponse.success(dashboard))
+    }
+
+    private fun salonPeriod(from: LocalDate?, to: LocalDate?): AnalyticsPeriod {
+        if ((from == null) != (to == null)) {
+            throw IllegalArgumentException("Both 'from' and 'to' must be provided, or both omitted")
+        }
+        return (if (from != null && to != null) AnalyticsPeriod(from, to)
+        else AnalyticsPeriod.lastNDays(guardrails.defaultRangeDays.toLong()))
+            .validated(guardrails)
     }
 
     // ── Salon Calendar ────────────────────────────────────────────────────────────
