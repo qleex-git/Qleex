@@ -21,7 +21,10 @@ import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
 import com.qleex.salons.dto.SalonClientMixDto
+import com.qleex.salons.dto.SalonAnySlotDto
+import com.qleex.salons.dto.SalonCatalogServiceDto
 import com.qleex.salons.dto.SalonDashboardDto
+import com.qleex.salons.dto.SalonServiceOfferingDto
 import com.qleex.salons.dto.SalonOccupancyDto
 import com.qleex.salons.dto.SalonPeakTimesDto
 import com.qleex.salons.dto.SalonServiceBreakdownDto
@@ -63,6 +66,7 @@ class SalonController(
     private val salonAnalyticsQueries: SalonAnalyticsQueries,
     private val salonMasterScheduleService: SalonMasterScheduleService,
     private val salonClientService: SalonClientService,
+    private val salonCatalogService: SalonCatalogService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -411,7 +415,6 @@ class SalonController(
         @RequestParam date: LocalDate,
         @RequestParam serviceId: UUID,
     ): ResponseEntity<ApiResponse<List<SlotDto>>> {
-        // Validate salon master belongs to the requested salon
         val masters = salonMasterService.listPublicMasters(salonId)
         if (masters.none { it.id == salonMasterId }) {
             throw NotFoundException("Мастер не найден в этом салоне")
@@ -420,4 +423,27 @@ class SalonController(
             ApiResponse.success(slotAvailabilityService.getAvailableSlotsForSalonMaster(salonMasterId, date, serviceId)),
         )
     }
+
+    // ── Public salon catalog + booking ──────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/salons/{salonId}/services")
+    fun getSalonServices(
+        @PathVariable salonId: UUID,
+    ): ResponseEntity<ApiResponse<List<SalonCatalogServiceDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getServiceCatalog(salonId)))
+
+    @GetMapping("/api/v1/public/salons/{salonId}/services/{serviceKey}/masters")
+    fun getSalonServiceMasters(
+        @PathVariable salonId: UUID,
+        @PathVariable serviceKey: String,
+    ): ResponseEntity<ApiResponse<List<SalonServiceOfferingDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getServiceMasters(salonId, serviceKey)))
+
+    @GetMapping("/api/v1/public/salons/{salonId}/any-slots")
+    fun getSalonAnySlots(
+        @PathVariable salonId: UUID,
+        @RequestParam date: LocalDate,
+        @RequestParam serviceKey: String,
+    ): ResponseEntity<ApiResponse<List<SalonAnySlotDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey)))
 }
