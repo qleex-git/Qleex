@@ -92,4 +92,9 @@ class SalonService(
         profile.updatedAt = Instant.now()
         masterProfileRepository.save(profile)
     }
+
+    fun resolveOwnerTimezone(owner: User): String {
+        val profile = masterProfileRepository.findByUserId(owner.id!!)
+        return profile?.timezone ?: "UTC"
+    }
 }

@@ -20,7 +20,11 @@ import com.qleex.clientnotes.dto.ClientVisitDto
 import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
+import com.qleex.salons.dto.SalonClientMixDto
 import com.qleex.salons.dto.SalonDashboardDto
+import com.qleex.salons.dto.SalonOccupancyDto
+import com.qleex.salons.dto.SalonPeakTimesDto
+import com.qleex.salons.dto.SalonServiceBreakdownDto
 import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SetBufferDto
 import com.qleex.salons.dto.SetSalonMasterVacationResultDto
@@ -154,6 +158,62 @@ class SalonController(
         val period = salonPeriod(from, to)
         val stats = salonAnalyticsQueries.getMasterDetail(id, master.displayName, period)
         return ResponseEntity.ok(ApiResponse.success(stats))
+    }
+
+    @GetMapping("/api/v1/app/salons/me/analytics/services")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonServiceBreakdown(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonServiceBreakdownDto>> {
+        val (masterIds, ownerTz) = resolveSalonContext(user)
+        val period = salonPeriod(from, to)
+        return ResponseEntity.ok(ApiResponse.success(salonAnalyticsQueries.getServiceBreakdown(masterIds, ownerTz, period)))
+    }
+
+    @GetMapping("/api/v1/app/salons/me/analytics/peak-times")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonPeakTimes(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonPeakTimesDto>> {
+        val (masterIds, ownerTz) = resolveSalonContext(user)
+        val period = salonPeriod(from, to)
+        return ResponseEntity.ok(ApiResponse.success(salonAnalyticsQueries.getPeakTimes(masterIds, ownerTz, period)))
+    }
+
+    @GetMapping("/api/v1/app/salons/me/analytics/client-mix")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonClientMix(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonClientMixDto>> {
+        val (masterIds, _) = resolveSalonContext(user)
+        val period = salonPeriod(from, to)
+        return ResponseEntity.ok(ApiResponse.success(salonAnalyticsQueries.getClientMix(masterIds, period)))
+    }
+
+    @GetMapping("/api/v1/app/salons/me/analytics/occupancy")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonOccupancy(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonOccupancyDto>> {
+        val (masterIds, _) = resolveSalonContext(user)
+        val period = salonPeriod(from, to)
+        return ResponseEntity.ok(ApiResponse.success(salonAnalyticsQueries.getOccupancy(masterIds, period)))
+    }
+
+    private fun resolveSalonContext(user: User): Pair<List<UUID>, String> {
+        val salon = salonService.getMySalon(user)
+        val masters = salonMasterService.listMasters(salon.id)
+        val masterIds = masters.map { it.id }
+        val ownerTz = salonService.resolveOwnerTimezone(user)
+        return masterIds to ownerTz
     }
 
     // ── Salon CRM ─────────────────────────────────────────────────────────────────

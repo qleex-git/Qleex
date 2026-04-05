@@ -7,9 +7,18 @@ import com.qleex.analytics.dto.TimelinePoint
 import com.qleex.analytics.nativeQueryNullableRows
 import com.qleex.analytics.nativeQueryRows
 import com.qleex.analytics.query.AnalyticsQuerySupport
+import com.qleex.analytics.dto.DayCount
+import com.qleex.analytics.dto.HourCount
+import com.qleex.analytics.dto.ServiceBreakdownItem
+import com.qleex.salons.dto.MasterOccupancyRow
+import com.qleex.salons.dto.SalonClientMixDto
 import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SalonMasterStatsRow
+import com.qleex.salons.dto.SalonOccupancyDto
+import com.qleex.salons.dto.SalonPeakTimesDto
+import com.qleex.salons.dto.SalonServiceBreakdownDto
+import com.qleex.salons.dto.WorkloadState
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import java.time.Instant
@@ -183,6 +192,255 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         )
     }
 
+    // ── Service Breakdown ──────────────────────────────────────────────────────
+
+    fun getServiceBreakdown(
+        salonMasterIds: List<UUID>,
+        ownerTimezone: String,
+        period: AnalyticsPeriod,
+    ): SalonServiceBreakdownDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        if (salonMasterIds.isEmpty()) return SalonServiceBreakdownDto(meta, emptyList())
+
+        val ids = salonMasterIds.toTypedArray()
+        val rows = em.nativeQueryNullableRows(
+            """SELECT b.service_id, ms.name,
+                 COUNT(b.id),
+                 COUNT(b.id) FILTER (WHERE b.status = 'COMPLETED'),
+                 COUNT(b.id) FILTER (WHERE b.status = 'CANCELLED'),
+                 COALESCE(SUM(p.captured_amount_kopecks) FILTER (WHERE p.status = 'CAPTURED'), 0),
+                 AVG(r.rating)
+               FROM bookings b
+               JOIN master_services ms ON ms.id = b.service_id
+               LEFT JOIN payments p ON p.booking_id = b.id
+               LEFT JOIN reviews r ON r.booking_id = b.id
+               WHERE b.salon_master_id = ANY(?1) AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY b.service_id, ms.name
+               ORDER BY COALESCE(SUM(p.captured_amount_kopecks) FILTER (WHERE p.status = 'CAPTURED'), 0) DESC""".trimIndent(),
+            ids, period.fromInstant, period.toInstant,
+        )
+
+        val services = rows.map { row ->
+            val bookings = (row[2] as Number).toLong()
+            val completed = (row[3] as Number).toLong()
+            val cancelled = (row[4] as Number).toLong()
+            ServiceBreakdownItem(
+                serviceId = row[0] as UUID,
+                name = (row[1] as? String) ?: "Unknown",
+                bookings = bookings,
+                completed = completed,
+                cancelled = cancelled,
+                revenueKopecks = (row[5] as Number).toLong(),
+                avgRating = (row[6] as? Number)?.toDouble(),
+                completionRate = safePercent(completed, completed + cancelled, minSample = 5),
+            )
+        }
+
+        return SalonServiceBreakdownDto(meta, services)
+    }
+
+    // ── Peak Times ──────────────────────────────────────────────────────────
+
+    fun getPeakTimes(
+        salonMasterIds: List<UUID>,
+        ownerTimezone: String,
+        period: AnalyticsPeriod,
+    ): SalonPeakTimesDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        if (salonMasterIds.isEmpty()) return SalonPeakTimesDto(meta, emptyList(), emptyList())
+
+        val ids = salonMasterIds.toTypedArray()
+        val hours = salonQueryRowsTz(
+            """SELECT EXTRACT(HOUR FROM b.starts_at AT TIME ZONE ?4)::INT AS hour, COUNT(*)
+               FROM bookings b
+               WHERE b.salon_master_id = ANY(?1) AND b.status != 'CANCELLED'
+                 AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY hour ORDER BY count DESC""",
+            ids, period.fromInstant, period.toInstant, ownerTimezone,
+        ).map { HourCount((it[0] as Number).toInt(), (it[1] as Number).toLong()) }
+
+        val dayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        val days = salonQueryRowsTz(
+            """SELECT EXTRACT(DOW FROM b.starts_at AT TIME ZONE ?4)::INT AS dow, COUNT(*)
+               FROM bookings b
+               WHERE b.salon_master_id = ANY(?1) AND b.status != 'CANCELLED'
+                 AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY dow ORDER BY count DESC""",
+            ids, period.fromInstant, period.toInstant, ownerTimezone,
+        ).map { DayCount(dayNames[(it[0] as Number).toInt()], (it[1] as Number).toLong()) }
+
+        return SalonPeakTimesDto(meta, hours, days)
+    }
+
+    // ── Client Mix ──────────────────────────────────────────────────────────
+
+    fun getClientMix(
+        salonMasterIds: List<UUID>,
+        period: AnalyticsPeriod,
+    ): SalonClientMixDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        if (salonMasterIds.isEmpty()) {
+            return SalonClientMixDto(meta, 0, 0, 0, 0, 0, null)
+        }
+
+        val ids = salonMasterIds.toTypedArray()
+
+        // Get distinct clients with completed bookings in period + their total completed count (all time)
+        @Suppress("UNCHECKED_CAST")
+        val rows = em.createNativeQuery(
+            """SELECT sub.client_id, sub.total_completed, sub.last_visit
+               FROM (
+                 SELECT b.client_id,
+                        COUNT(*) FILTER (WHERE b.status = 'COMPLETED') AS total_completed,
+                        MAX(b.starts_at) FILTER (WHERE b.status = 'COMPLETED') AS last_visit
+                 FROM bookings b
+                 WHERE b.salon_master_id = ANY(?1) AND b.status = 'COMPLETED'
+                 GROUP BY b.client_id
+               ) sub
+               WHERE sub.client_id IN (
+                 SELECT DISTINCT b2.client_id FROM bookings b2
+                 WHERE b2.salon_master_id = ANY(?1) AND b2.status = 'COMPLETED'
+                   AND b2.starts_at >= ?2 AND b2.starts_at < ?3
+               )""".trimIndent(),
+        ).apply {
+            setParameter(1, ids)
+            setParameter(2, period.fromInstant)
+            setParameter(3, period.toInstant)
+        }.resultList as List<Array<Any?>>
+
+        var newClients = 0L
+        var returning = 0L
+        var loyal = 0L
+        var lapsed = 0L
+        val now = Instant.now()
+        val lapsedThreshold = 60L
+
+        for (row in rows) {
+            val totalCompleted = (row[1] as Number).toLong()
+            val lastVisit = row[2] as? Instant
+
+            val daysSinceLast = lastVisit?.let {
+                java.time.temporal.ChronoUnit.DAYS.between(it, now)
+            }
+
+            if (daysSinceLast != null && daysSinceLast >= lapsedThreshold) {
+                lapsed++
+            } else when {
+                totalCompleted <= 1 -> newClients++
+                totalCompleted in 2..3 -> returning++
+                else -> loyal++
+            }
+        }
+
+        val totalClients = newClients + returning + loyal + lapsed
+
+        // Repeat rate: clients with 2+ visits in current period / total clients in period
+        val clientsWithRepeatInPeriod = salonQueryLong(
+            """SELECT COUNT(*) FROM (
+                 SELECT b.client_id FROM bookings b
+                 WHERE b.salon_master_id = ANY(?1) AND b.status = 'COMPLETED'
+                   AND b.starts_at >= ?2 AND b.starts_at < ?3
+                 GROUP BY b.client_id HAVING COUNT(*) >= 2
+               ) sub""",
+            ids, period.fromInstant, period.toInstant,
+        )
+        val repeatRate = if (totalClients > 0) clientsWithRepeatInPeriod.toDouble() / totalClients * 100 else null
+
+        return SalonClientMixDto(meta, newClients, returning, loyal, lapsed, totalClients, repeatRate)
+    }
+
+    // ── Occupancy ───────────────────────────────────────────────────────────
+
+    fun getOccupancy(
+        salonMasterIds: List<UUID>,
+        period: AnalyticsPeriod,
+    ): SalonOccupancyDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        if (salonMasterIds.isEmpty()) return SalonOccupancyDto(meta, null, emptyList())
+
+        val ids = salonMasterIds.toTypedArray()
+
+        // Per-master available minutes from schedule × days in period
+        // Simple approximation: schedule hours × number of matching weekdays in period
+        @Suppress("UNCHECKED_CAST")
+        val scheduleRows = em.createNativeQuery(
+            """SELECT sms.salon_master_id, sm.display_name,
+                      SUM(EXTRACT(EPOCH FROM (sms.end_time - sms.start_time)) / 60) AS daily_minutes,
+                      sms.day_of_week
+               FROM salon_master_schedules sms
+               JOIN salon_masters sm ON sm.id = sms.salon_master_id
+               WHERE sms.salon_master_id = ANY(?1)
+               GROUP BY sms.salon_master_id, sm.display_name, sms.day_of_week""".trimIndent(),
+        ).apply { setParameter(1, ids) }.resultList as List<Array<Any?>>
+
+        // Count weekdays in period
+        val daysInPeriod = period.days
+        val periodStart = period.from
+        val weekdayCounts = mutableMapOf<String, Long>()
+        var d = periodStart
+        while (!d.isAfter(period.to)) {
+            val dow = d.dayOfWeek.name
+            weekdayCounts[dow] = (weekdayCounts[dow] ?: 0) + 1
+            d = d.plusDays(1)
+        }
+
+        // Build available minutes per master
+        data class MasterScheduleInfo(val displayName: String, var availableMinutes: Long = 0)
+        val masterInfo = mutableMapOf<UUID, MasterScheduleInfo>()
+        for (row in scheduleRows) {
+            val smId = row[0] as UUID
+            val name = (row[1] as? String) ?: ""
+            val dailyMinutes = (row[2] as Number).toLong()
+            val dow = (row[3] as String)
+            val daysCount = weekdayCounts[dow] ?: 0
+            val info = masterInfo.getOrPut(smId) { MasterScheduleInfo(name) }
+            info.availableMinutes += dailyMinutes * daysCount
+        }
+
+        // Per-master booked minutes
+        @Suppress("UNCHECKED_CAST")
+        val bookedRows = em.createNativeQuery(
+            """SELECT b.salon_master_id,
+                      COALESCE(SUM(EXTRACT(EPOCH FROM (b.ends_at - b.starts_at)) / 60), 0)
+               FROM bookings b
+               WHERE b.salon_master_id = ANY(?1) AND b.status != 'CANCELLED'
+                 AND b.starts_at >= ?2 AND b.starts_at < ?3
+               GROUP BY b.salon_master_id""".trimIndent(),
+        ).apply {
+            setParameter(1, ids)
+            setParameter(2, period.fromInstant)
+            setParameter(3, period.toInstant)
+        }.resultList as List<Array<Any?>>
+
+        val bookedMap = bookedRows.associate {
+            (it[0] as UUID) to (it[1] as Number).toLong()
+        }
+
+        // Also include masters with no schedule but in the salon
+        for (smId in salonMasterIds) {
+            masterInfo.putIfAbsent(smId, MasterScheduleInfo(""))
+        }
+
+        val masterRows = masterInfo.map { (smId, info) ->
+            val booked = bookedMap[smId] ?: 0
+            val pct = if (info.availableMinutes > 0) booked.toDouble() / info.availableMinutes * 100 else null
+            MasterOccupancyRow(
+                salonMasterId = smId,
+                displayName = info.displayName,
+                availableMinutes = info.availableMinutes,
+                bookedMinutes = booked,
+                occupancyPercent = pct,
+                workloadState = WorkloadState.from(pct),
+            )
+        }.sortedByDescending { it.occupancyPercent ?: 0.0 }
+
+        val totalAvailable = masterRows.sumOf { it.availableMinutes }
+        val totalBooked = masterRows.sumOf { it.bookedMinutes }
+        val salonPct = if (totalAvailable > 0) totalBooked.toDouble() / totalAvailable * 100 else null
+
+        return SalonOccupancyDto(meta, salonPct, masterRows)
+    }
+
     // ── Private query helpers ────────────────────────────────────────────────────
 
     private data class BookingOutcomeSummary(
@@ -335,5 +593,15 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         q.setParameter(2, from)
         q.setParameter(3, to)
         return (q.singleResult as Number).toLong()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun salonQueryRowsTz(sql: String, ids: Array<UUID>, from: Instant, to: Instant, timezone: String): List<Array<Any>> {
+        val q = em.createNativeQuery(sql.trimIndent())
+        q.setParameter(1, ids)
+        q.setParameter(2, from)
+        q.setParameter(3, to)
+        q.setParameter(4, timezone)
+        return q.resultList as List<Array<Any>>
     }
 }
