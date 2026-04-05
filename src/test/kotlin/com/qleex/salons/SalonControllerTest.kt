@@ -1,6 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.TestSecurityArgumentResolver
+import com.qleex.analytics.QueryGuardrailProperties
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.mockUser
 import com.qleex.salons.dto.SalonDto
@@ -35,7 +36,13 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var salonCalendarQueryService: SalonCalendarQueryService
 
+    @MockitoBean lateinit var salonMasterScheduleService: SalonMasterScheduleService
+
+    @MockitoBean lateinit var salonAnalyticsQueries: SalonAnalyticsQueries
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
+
+    @MockitoBean lateinit var guardrails: QueryGuardrailProperties
 
     @MockitoBean lateinit var jwtService: JwtService
 

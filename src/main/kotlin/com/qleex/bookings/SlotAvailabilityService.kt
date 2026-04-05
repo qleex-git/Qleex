@@ -15,8 +15,10 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.masters.resolveDayAvailability
 import com.qleex.salons.repository.SalonMasterRepository
+import com.qleex.salons.repository.SalonMasterScheduleExceptionRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
+import com.qleex.salons.repository.SalonMasterTimeBlockRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -49,6 +51,8 @@ class SlotAvailabilityService(
     private val salonMasterRepository: SalonMasterRepository,
     private val salonMasterScheduleRepository: SalonMasterScheduleRepository,
     private val salonMasterServiceRepository: SalonMasterServiceRepository,
+    private val salonMasterExceptionRepository: SalonMasterScheduleExceptionRepository,
+    private val salonMasterTimeBlockRepository: SalonMasterTimeBlockRepository,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -84,7 +88,7 @@ class SlotAvailabilityService(
 
     /**
      * Slot generation for a virtual salon master.
-     * Uses SalonMasterSchedule (no exceptions, no buffer, no vacation — deferred to Batch E).
+     * Uses SalonMasterSchedule, buffer, vacation, exceptions, and time blocks.
      */
     fun getAvailableSlotsForSalonMaster(
         salonMasterId: UUID,
@@ -111,19 +115,21 @@ class SlotAvailabilityService(
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existingBookings = bookingRepository.findBySalonMasterInRange(salonMasterId, dayStart, dayEnd)
+        val exception = salonMasterExceptionRepository.findBySalonMasterIdAndExceptionDate(salonMasterId, date)
+        val blocks = salonMasterTimeBlockRepository.findOverlappingRange(salonMasterId, dayStart, dayEnd)
 
         val ctx = SlotEngine.SlotSearchContext(
             zone = zone,
             now = Instant.now(clock),
             durationSeconds = durationSeconds,
-            bufferSeconds = 0L, // SalonMaster has no buffer yet
-            vacationStart = null,
-            vacationEnd = null,
+            bufferSeconds = salonMaster.bufferMinutes * 60L,
+            vacationStart = salonMaster.vacationStart,
+            vacationEnd = salonMaster.vacationEnd,
             schedulesByDow = schedules.groupBy { DayOfWeek.valueOf(it.dayOfWeek.name) }
                 .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
-            exceptionsByDate = emptyMap(),
+            exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
             bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-            timeBlocks = emptyList(),
+            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
         )
 
         return slotEngine.findSlotsForDay(ctx, date)

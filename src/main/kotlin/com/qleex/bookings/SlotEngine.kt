@@ -3,7 +3,7 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.masters.DayAvailability
 import com.qleex.masters.TimeWindow
-import com.qleex.masters.entity.MasterScheduleException
+import com.qleex.masters.ScheduleExceptionData
 import com.qleex.masters.enums.DayOfWeek
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -30,7 +30,7 @@ class SlotEngine(private val clock: Clock) {
         val vacationStart: LocalDate?,
         val vacationEnd: LocalDate?,
         val schedulesByDow: Map<DayOfWeek, List<TimeWindow>>,
-        val exceptionsByDate: Map<LocalDate, MasterScheduleException>,
+        val exceptionsByDate: Map<LocalDate, ScheduleExceptionData>,
         val bookings: List<BookingSlice>,
         val timeBlocks: List<TimeBlockSlice> = emptyList(),
     )

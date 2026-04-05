@@ -46,6 +46,8 @@ class SalonStatsControllerTest {
 
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
+    @MockitoBean lateinit var salonMasterScheduleService: SalonMasterScheduleService
+
     @MockitoBean lateinit var salonAnalyticsQueries: SalonAnalyticsQueries
 
     @MockitoBean lateinit var jwtService: JwtService
@@ -85,6 +87,10 @@ class SalonStatsControllerTest {
         schedule = emptyList(),
         services = emptyList(),
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
+        bufferMinutes = 0,
+        vacationStart = null,
+        vacationEnd = null,
+        onVacation = false,
     )
 
     @BeforeEach

@@ -161,6 +161,7 @@ class BookingServiceMultiServiceTest {
             masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
             bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
             salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
+            salonMasterExceptionRepository = mock(), salonMasterTimeBlockRepository = mock(),
             fixedClock,
         )
         bookingReadEnrichmentService = BookingReadEnrichmentService(

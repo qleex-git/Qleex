@@ -1,5 +1,6 @@
 package com.qleex.masters.entity
 
+import com.qleex.masters.ScheduleExceptionData
 import com.qleex.masters.enums.ScheduleExceptionType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -29,13 +30,13 @@ class MasterScheduleException(
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    val type: ScheduleExceptionType,
+    override val type: ScheduleExceptionType,
 
     @Column(name = "start_time")
-    val startTime: LocalTime? = null,
+    override val startTime: LocalTime? = null,
 
     @Column(name = "end_time")
-    val endTime: LocalTime? = null,
+    override val endTime: LocalTime? = null,
 
     @Column
     val note: String? = null,
@@ -46,4 +47,4 @@ class MasterScheduleException(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
-)
+) : ScheduleExceptionData

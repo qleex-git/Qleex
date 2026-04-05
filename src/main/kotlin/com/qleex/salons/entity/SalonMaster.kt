@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -30,6 +31,15 @@ class SalonMaster(
 
     @Column(name = "sort_order", nullable = false)
     var sortOrder: Int = 0,
+
+    @Column(name = "buffer_minutes", nullable = false)
+    var bufferMinutes: Int = 0,
+
+    @Column(name = "vacation_start")
+    var vacationStart: LocalDate? = null,
+
+    @Column(name = "vacation_end")
+    var vacationEnd: LocalDate? = null,
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,

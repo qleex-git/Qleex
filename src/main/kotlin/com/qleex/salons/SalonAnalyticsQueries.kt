@@ -8,6 +8,7 @@ import com.qleex.analytics.nativeQueryNullableRows
 import com.qleex.analytics.nativeQueryRows
 import com.qleex.analytics.query.AnalyticsQuerySupport
 import com.qleex.salons.dto.SalonDashboardDto
+import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SalonMasterStatsRow
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
@@ -114,6 +115,71 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             bookingTimeline = bookingTimeline,
             revenueTimeline = revenueTimeline,
             masters = masters,
+        )
+    }
+
+    fun getMasterDetail(
+        salonMasterId: UUID,
+        displayName: String,
+        period: AnalyticsPeriod,
+    ): SalonMasterDetailStatsDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        val ids = arrayOf(salonMasterId)
+
+        val outcome = bookingOutcome(ids, period.fromInstant, period.toInstant)
+
+        val (gmv, _) = revenue(ids, period.fromInstant, period.toInstant)
+
+        val uniqueClients = salonQueryLong(
+            """SELECT COUNT(DISTINCT client_id) FROM bookings
+               WHERE salon_master_id = ANY(?1) AND starts_at >= ?2 AND starts_at < ?3""",
+            ids, period.fromInstant, period.toInstant,
+        )
+
+        val reviewRow = salonQueryNullableRow(
+            """SELECT AVG(r.rating), COUNT(r.id)
+               FROM reviews r JOIN bookings b ON r.booking_id = b.id
+               WHERE b.salon_master_id = ANY(?1) AND b.starts_at >= ?2 AND b.starts_at < ?3""",
+            ids, period.fromInstant, period.toInstant,
+        )
+        val avgRating = (reviewRow?.get(0) as? Number)?.toDouble()
+        val reviewCount = (reviewRow?.get(1) as? Number)?.toLong() ?: 0L
+
+        val bookingTimelineRaw = salonQueryRows(
+            """SELECT DATE(starts_at AT TIME ZONE 'UTC'), COUNT(*)
+               FROM bookings
+               WHERE salon_master_id = ANY(?1) AND starts_at >= ?2 AND starts_at < ?3
+               GROUP BY DATE(starts_at AT TIME ZONE 'UTC')""",
+            ids, period.fromInstant, period.toInstant,
+        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        val bookingTimeline = zeroFilledTimeline(bookingTimelineRaw, period)
+            .map { TimelinePoint(it.first, it.second) }
+
+        val revenueTimelineRaw = salonQueryRows(
+            """SELECT DATE(p.captured_at), COALESCE(SUM(p.captured_amount_kopecks), 0)
+               FROM payments p JOIN bookings b ON p.booking_id = b.id
+               WHERE b.salon_master_id = ANY(?1)
+                 AND p.captured_at >= ?2 AND p.captured_at < ?3
+                 AND p.status = 'CAPTURED'
+               GROUP BY DATE(p.captured_at)""",
+            ids, period.fromInstant, period.toInstant,
+        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period)
+            .map { TimelinePoint(it.first, it.second) }
+
+        return SalonMasterDetailStatsDto(
+            meta = meta,
+            salonMasterId = salonMasterId,
+            displayName = displayName,
+            totalBookings = outcome.total,
+            completedBookings = outcome.completed,
+            completionRate = completionRate(outcome.completed, outcome.cancelledByMaster, outcome.noShow),
+            gmvKopecks = gmv,
+            uniqueClients = uniqueClients,
+            avgRating = avgRating,
+            reviewCount = reviewCount,
+            bookingTimeline = bookingTimeline,
+            revenueTimeline = revenueTimeline,
         )
     }
 

@@ -82,6 +82,7 @@ class SlotAvailabilityServiceTest {
             masterProfileRepository, masterScheduleRepository, masterScheduleExceptionRepository,
             bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
             salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
+            salonMasterExceptionRepository = mock(), salonMasterTimeBlockRepository = mock(),
             fixedClock,
         )
     }

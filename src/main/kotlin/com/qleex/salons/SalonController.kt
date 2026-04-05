@@ -10,7 +10,15 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.salons.dto.CreateSalonDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonCalendarDto
+import com.qleex.masters.dto.CreateScheduleExceptionDto
+import com.qleex.masters.dto.CreateTimeBlockDto
+import com.qleex.masters.dto.ScheduleExceptionDto
+import com.qleex.masters.dto.SetVacationDto
+import com.qleex.masters.dto.TimeBlockDto
 import com.qleex.salons.dto.SalonDashboardDto
+import com.qleex.salons.dto.SalonMasterDetailStatsDto
+import com.qleex.salons.dto.SetBufferDto
+import com.qleex.salons.dto.SetSalonMasterVacationResultDto
 import com.qleex.salons.dto.SalonDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -43,6 +51,7 @@ class SalonController(
     private val salonCalendarQueryService: SalonCalendarQueryService,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val salonAnalyticsQueries: SalonAnalyticsQueries,
+    private val salonMasterScheduleService: SalonMasterScheduleService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -123,6 +132,23 @@ class SalonController(
             .validated(guardrails)
     }
 
+    @GetMapping("/api/v1/app/salons/me/salon-masters/{id}/stats")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonMasterStats(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<SalonMasterDetailStatsDto>> {
+        val salon = salonService.getMySalon(user)
+        val masters = salonMasterService.listMasters(salon.id)
+        val master = masters.find { it.id == id }
+            ?: throw NotFoundException("Мастер салона не найден")
+        val period = salonPeriod(from, to)
+        val stats = salonAnalyticsQueries.getMasterDetail(id, master.displayName, period)
+        return ResponseEntity.ok(ApiResponse.success(stats))
+    }
+
     // ── Salon Calendar ────────────────────────────────────────────────────────────
 
     @GetMapping("/api/v1/app/salons/me/calendar")
@@ -191,6 +217,85 @@ class SalonController(
         @Valid @RequestBody services: List<SalonMasterServiceDto>,
     ): ResponseEntity<ApiResponse<List<SalonMasterServiceDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonMasterService.replaceServices(user, id, services)))
+
+    // ── Salon Master Schedule Management ────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/salon-masters/{id}/schedule-exceptions")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonMasterExceptions(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<List<ScheduleExceptionDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.getScheduleExceptions(user, id)))
+
+    @PostMapping("/api/v1/app/salons/me/salon-masters/{id}/schedule-exceptions")
+    @PreAuthorize("hasRole('MASTER')")
+    fun upsertSalonMasterException(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: CreateScheduleExceptionDto,
+    ): ResponseEntity<ApiResponse<ScheduleExceptionDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.upsertScheduleException(user, id, dto)))
+
+    @DeleteMapping("/api/v1/app/salons/me/salon-masters/{id}/schedule-exceptions/{excId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteSalonMasterException(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @PathVariable excId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        salonMasterScheduleService.deleteScheduleException(user, id, excId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/vacation")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setSalonMasterVacation(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: SetVacationDto,
+    ): ResponseEntity<ApiResponse<SetSalonMasterVacationResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.setVacation(user, id, dto)))
+
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/buffer")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setSalonMasterBuffer(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: SetBufferDto,
+    ): ResponseEntity<ApiResponse<SalonMasterDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.setBuffer(user, id, dto.bufferMinutes)))
+
+    @GetMapping("/api/v1/app/salons/me/salon-masters/{id}/time-blocks")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonMasterTimeBlocks(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @RequestParam from: Instant,
+        @RequestParam to: Instant,
+    ): ResponseEntity<ApiResponse<List<TimeBlockDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.getTimeBlocks(user, id, from, to)))
+
+    @PostMapping("/api/v1/app/salons/me/salon-masters/{id}/time-blocks")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createSalonMasterTimeBlock(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: CreateTimeBlockDto,
+    ): ResponseEntity<ApiResponse<TimeBlockDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(salonMasterScheduleService.createTimeBlock(user, id, dto)))
+
+    @DeleteMapping("/api/v1/app/salons/me/salon-masters/{id}/time-blocks/{blockId}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteSalonMasterTimeBlock(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @PathVariable blockId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        salonMasterScheduleService.deleteTimeBlock(user, id, blockId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
 
     // ── Public salon masters ────────────────────────────────────────────────────
 
