@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.BirthdayDto
 import com.qleex.clientnotes.dto.ClientNoteDto
+import com.qleex.clientnotes.dto.ClientVisitDto
 import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.dto.MasterClientProjection
 import com.qleex.clientnotes.dto.TagDto
@@ -274,5 +275,24 @@ class ClientNoteService(
                 null
             }
         }.sortedBy { it.daysUntil }
+    }
+
+    fun getClientVisits(user: User, clientId: UUID): List<ClientVisitDto> {
+        val master = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден")
+
+        return bookingRepository.findCompletedByClientAndMasters(clientId, listOf(master.id!!))
+            .map { b ->
+                ClientVisitDto(
+                    bookingId = b.id!!,
+                    startsAt = b.startsAt,
+                    endsAt = b.endsAt,
+                    serviceTitle = b.service.name,
+                    priceRubles = b.servicePriceSnapshotKopecks / 100,
+                    status = b.status.name,
+                    masterNote = b.masterNote,
+                    salonMasterName = b.salonMaster?.displayName,
+                )
+            }
     }
 }

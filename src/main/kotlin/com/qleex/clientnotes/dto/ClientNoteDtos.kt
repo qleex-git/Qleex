@@ -74,6 +74,7 @@ data class MasterClientDto(
     val overdueByDays: Int?,
     val lastVisitAt: Instant?,
     val lastVisitNotes: String?,
+    val lastSalonMasterName: String? = null,
 )
 
 data class BirthdayDto(
@@ -81,6 +82,17 @@ data class BirthdayDto(
     val name: String?,
     val birthday: LocalDate,
     val daysUntil: Int,
+)
+
+data class ClientVisitDto(
+    val bookingId: UUID,
+    val startsAt: Instant,
+    val endsAt: Instant,
+    val serviceTitle: String,
+    val priceRubles: Int,
+    val status: String,
+    val masterNote: String?,
+    val salonMasterName: String?,
 )
 
 // --- Projections ---

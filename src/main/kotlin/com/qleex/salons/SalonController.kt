@@ -15,6 +15,11 @@ import com.qleex.masters.dto.CreateTimeBlockDto
 import com.qleex.masters.dto.ScheduleExceptionDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.TimeBlockDto
+import com.qleex.clientnotes.dto.BirthdayDto
+import com.qleex.clientnotes.dto.ClientVisitDto
+import com.qleex.clientnotes.dto.MasterClientDto
+import com.qleex.clientnotes.enums.ClientSegment
+import com.qleex.clientnotes.enums.ClientSort
 import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SetBufferDto
@@ -28,6 +33,7 @@ import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.data.domain.Page
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -52,6 +58,7 @@ class SalonController(
     private val slotAvailabilityService: SlotAvailabilityService,
     private val salonAnalyticsQueries: SalonAnalyticsQueries,
     private val salonMasterScheduleService: SalonMasterScheduleService,
+    private val salonClientService: SalonClientService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -148,6 +155,38 @@ class SalonController(
         val stats = salonAnalyticsQueries.getMasterDetail(id, master.displayName, period)
         return ResponseEntity.ok(ApiResponse.success(stats))
     }
+
+    // ── Salon CRM ─────────────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/clients")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonClients(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) salonMasterId: UUID?,
+        @RequestParam(required = false) tagId: UUID?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false) segment: ClientSegment?,
+        @RequestParam(defaultValue = "LAST_VISIT_DESC") sort: ClientSort,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<Page<MasterClientDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonClientService.getClientList(user, salonMasterId, tagId, q, segment, sort, page, size)))
+
+    @GetMapping("/api/v1/app/salons/me/clients/birthdays")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonBirthdays(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "7") days: Int,
+    ): ResponseEntity<ApiResponse<List<BirthdayDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonClientService.getBirthdays(user, days)))
+
+    @GetMapping("/api/v1/app/salons/me/clients/{clientId}/visits")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getSalonClientVisits(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+    ): ResponseEntity<ApiResponse<List<ClientVisitDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonClientService.getClientVisits(user, clientId)))
 
     // ── Salon Calendar ────────────────────────────────────────────────────────────
 

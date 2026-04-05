@@ -227,6 +227,131 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     """)
     fun findLastMasterNoteByClientIdsAndMaster(@Param("clientIds") clientIds: List<UUID>, @Param("masterId") masterId: UUID): List<com.qleex.clientnotes.dto.LastVisitNoteProjection>
 
+    // --- Salon CRM: salon-scoped client discovery ---
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               COUNT(b) AS totalVisits,
+               COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
+               MAX(b.startsAt) AS lastVisitAt
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+    """)
+    fun findDistinctClientsBySalonMasters(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               COUNT(b) AS totalVisits,
+               COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
+               MAX(b.startsAt) AS lastVisitAt
+        FROM Booking b
+        WHERE b.salonMaster.id = :salonMasterId AND b.status = 'COMPLETED'
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.salonMaster.id = :salonMasterId AND b.status = 'COMPLETED'
+    """)
+    fun findDistinctClientsBySingleSalonMaster(
+        @Param("salonMasterId") salonMasterId: UUID,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               COUNT(b) AS totalVisits,
+               COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
+               MAX(b.startsAt) AS lastVisitAt
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+          AND b.client.id IN (
+              SELECT cta.client.id FROM com.qleex.clientnotes.entity.ClientTagAssignment cta
+              WHERE cta.master.id = :ownerMasterId AND cta.tag.id = :tagId
+          )
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+          AND b.client.id IN (
+              SELECT cta.client.id FROM com.qleex.clientnotes.entity.ClientTagAssignment cta
+              WHERE cta.master.id = :ownerMasterId AND cta.tag.id = :tagId
+          )
+    """)
+    fun findDistinctClientsBySalonMastersAndTag(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        @Param("ownerMasterId") ownerMasterId: UUID,
+        @Param("tagId") tagId: UUID,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               COUNT(b) AS totalVisits,
+               COALESCE(SUM(b.servicePriceSnapshotKopecks), 0) AS totalSpendKopecks,
+               MAX(b.startsAt) AS lastVisitAt
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+          AND LOWER(b.client.name) LIKE LOWER(CONCAT('%', :q, '%'))
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED'
+          AND LOWER(b.client.name) LIKE LOWER(CONCAT('%', :q, '%'))
+    """)
+    fun findDistinctClientsBySalonMastersAndName(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        @Param("q") q: String,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    @Query("SELECT b.client.id AS clientId, b.startsAt AS startsAt FROM Booking b WHERE b.client.id IN :clientIds AND b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt")
+    fun findCompletedVisitDatesByClientIdsAndSalonMasters(
+        @Param("clientIds") clientIds: List<UUID>,
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+    ): List<com.qleex.clientnotes.dto.VisitDateProjection>
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.masterNote AS masterNote
+        FROM Booking b
+        WHERE b.client.id IN :clientIds AND b.salonMaster.id IN :salonMasterIds
+          AND b.status = 'COMPLETED' AND b.masterNote IS NOT NULL
+          AND b.startsAt = (
+              SELECT MAX(b2.startsAt) FROM Booking b2
+              WHERE b2.client.id = b.client.id AND b2.salonMaster.id IN :salonMasterIds
+                AND b2.status = 'COMPLETED' AND b2.masterNote IS NOT NULL
+          )
+    """)
+    fun findLastMasterNoteByClientIdsAndSalonMasters(
+        @Param("clientIds") clientIds: List<UUID>,
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+    ): List<com.qleex.clientnotes.dto.LastVisitNoteProjection>
+
+    // --- Salon CRM: visit history for a client across all salon masters ---
+
+    @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")
+    fun findCompletedByClientAndSalonMasters(
+        @Param("clientId") clientId: UUID,
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+    ): List<Booking>
+
     // --- Favorites enriched ---
 
     @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.master.id IN :masterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")

@@ -112,6 +112,72 @@ class ClientCrmAssembler(
         }
     }
 
+    /**
+     * Salon-scoped assembly: notes/tags by ownerMasterId, visit data by salonMasterIds.
+     */
+    fun assembleBatchForSalon(
+        ownerMasterId: UUID,
+        salonMasterIds: List<UUID>,
+        projections: List<MasterClientProjection>,
+        now: Instant,
+    ): Map<UUID, ClientCrmSummary> {
+        val clientIds = projections.map { it.getClientId() }
+        if (clientIds.isEmpty()) return emptyMap()
+
+        val noteMap = clientNoteRepository.findAllByMasterIdAndClientIdIn(ownerMasterId, clientIds)
+            .associateBy { it.client.id!! }
+        val tagAssignments = clientTagAssignmentRepository.findAllByMasterIdAndClientIdIn(ownerMasterId, clientIds)
+            .groupBy { it.client.id!! }
+        val visitDates = bookingRepository.findCompletedVisitDatesByClientIdsAndSalonMasters(clientIds, salonMasterIds)
+            .groupBy { it.getClientId() }
+        val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndSalonMasters(clientIds, salonMasterIds)
+            .associateBy { it.getClientId() }
+
+        return projections.associate { proj ->
+            val cid = proj.getClientId()
+            val note = noteMap[cid]
+            val tags = tagAssignments[cid]?.map {
+                TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color)
+            } ?: emptyList()
+            val dates = visitDates[cid]?.map { it.getStartsAt() }?.sorted() ?: emptyList()
+            val lastNote = lastNotes[cid]?.getMasterNote()
+
+            val totalVisits = proj.getTotalVisits().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val totalSpendKopecks = proj.getTotalSpendKopecks()
+            val totalSpendRubles = (totalSpendKopecks / 100).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0
+            val avgInterval = computeInterval(dates)
+            val predicted = computePrediction(proj.getLastVisitAt(), avgInterval)
+            val overdueByDays = computeOverdue(predicted, now)
+
+            val segment = computeSegment(totalVisits, proj.getLastVisitAt(), now)
+            val riskLevel = computeRiskLevel(totalVisits, proj.getLastVisitAt(), predicted, overdueByDays, now)
+
+            cid to ClientCrmSummary(
+                clientId = cid,
+                name = proj.getClientName(),
+                avatarUrl = proj.getClientAvatarUrl(),
+                note = note?.note,
+                noteExcerpt = note?.note?.let { truncate(it, NOTE_EXCERPT_MAX) },
+                alert = note?.alert,
+                tags = tags,
+                internalRating = note?.internalRating?.toInt(),
+                birthday = note?.birthday,
+                referralSource = note?.referralSource,
+                segment = segment,
+                riskLevel = riskLevel,
+                totalVisits = totalVisits,
+                totalSpendRubles = totalSpendRubles,
+                avgSpendRubles = avgSpendRubles,
+                avgVisitIntervalDays = avgInterval,
+                predictedNextVisit = predicted,
+                overdueByDays = overdueByDays,
+                lastVisitAt = proj.getLastVisitAt(),
+                lastVisitNotes = lastNote,
+            )
+        }
+    }
+
     fun assembleSlim(
         masterId: UUID,
         clientId: UUID,

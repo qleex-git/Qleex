@@ -2,6 +2,7 @@ package com.qleex.clientnotes
 
 import com.qleex.clientnotes.dto.BirthdayDto
 import com.qleex.clientnotes.dto.ClientNoteDto
+import com.qleex.clientnotes.dto.ClientVisitDto
 import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.enums.ClientSegment
@@ -79,6 +80,13 @@ class ClientNoteController(
         @RequestParam(defaultValue = "7") days: Int,
     ): ResponseEntity<ApiResponse<List<BirthdayDto>>> =
         ResponseEntity.ok(ApiResponse.success(clientNoteService.getUpcomingBirthdays(user, days)))
+
+    @GetMapping("/clients/{clientId}/visits")
+    fun getClientVisits(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+    ): ResponseEntity<ApiResponse<List<ClientVisitDto>>> =
+        ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientVisits(user, clientId)))
 
     @GetMapping("/clients/export", produces = ["text/csv"])
     fun exportClients(@AuthenticationPrincipal user: User): ResponseEntity<ByteArray> {

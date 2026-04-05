@@ -40,6 +40,8 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var salonAnalyticsQueries: SalonAnalyticsQueries
 
+    @MockitoBean lateinit var salonClientService: SalonClientService
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
     @MockitoBean lateinit var guardrails: QueryGuardrailProperties

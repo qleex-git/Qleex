@@ -50,6 +50,8 @@ class SalonStatsControllerTest {
 
     @MockitoBean lateinit var salonAnalyticsQueries: SalonAnalyticsQueries
 
+    @MockitoBean lateinit var salonClientService: SalonClientService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
