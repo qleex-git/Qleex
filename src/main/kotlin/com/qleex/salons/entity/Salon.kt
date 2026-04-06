@@ -35,6 +35,18 @@ class Salon(
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 
+    @Column(name = "deletion_requested_at")
+    var deletionRequestedAt: Instant? = null,
+
+    @Column(name = "deletion_finalized_at")
+    var deletionFinalizedAt: Instant? = null,
+
+    @Column(name = "deletion_previously_active")
+    var deletionPreviouslyActive: Boolean? = null,
+
+    @Column(name = "deletion_last_restored_at")
+    var deletionLastRestoredAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

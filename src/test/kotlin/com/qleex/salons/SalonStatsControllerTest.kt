@@ -64,6 +64,8 @@ class SalonStatsControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var salonLifecycleService: SalonLifecycleService
+
     private val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
     private val masterId1 = UUID.fromString("00000000-0000-0000-0000-000000000061")
     private val masterId2 = UUID.fromString("00000000-0000-0000-0000-000000000062")

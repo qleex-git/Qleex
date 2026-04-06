@@ -57,6 +57,8 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var qrCodeService: QrCodeService
 
+    @MockitoBean lateinit var masterProfileLifecycleService: MasterProfileLifecycleService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

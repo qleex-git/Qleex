@@ -178,4 +178,6 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("lng") lng: Double? = null,
         @Param("radiusMeters") radiusMeters: Int? = null,
     ): List<MasterSearchProjection>
+
+    fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>
 }

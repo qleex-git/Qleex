@@ -64,6 +64,7 @@ import java.util.UUID
 @RestController
 class MasterController(
     private val masterProfileService: MasterProfileService,
+    private val masterProfileLifecycleService: MasterProfileLifecycleService,
     private val masterScheduleCommandService: MasterScheduleCommandService,
     private val masterAvailabilityQueryService: MasterAvailabilityQueryService,
     private val slotAvailabilityService: SlotAvailabilityService,
@@ -376,6 +377,28 @@ class MasterController(
         @RequestParam(required = false) serviceId: UUID?,
     ): ResponseEntity<ApiResponse<List<PortfolioPhotoDto>>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getPortfolioForMaster(masterId, serviceId)))
+
+    // ── Profile Lifecycle ────────────────────────────────────────────────────────
+
+    @PutMapping("/api/v1/app/masters/me/deactivate")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deactivateProfile(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileLifecycleService.deactivate(user)))
+
+    @PutMapping("/api/v1/app/masters/me/activate")
+    @PreAuthorize("hasRole('MASTER')")
+    fun activateProfile(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileLifecycleService.activate(user)))
+
+    @DeleteMapping("/api/v1/app/masters/me")
+    @PreAuthorize("hasRole('MASTER')")
+    fun requestProfileDeletion(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileLifecycleService.requestDeletion(user)))
+
+    @PostMapping("/api/v1/app/masters/me/restore")
+    @PreAuthorize("hasRole('MASTER')")
+    fun restoreProfile(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileLifecycleService.restore(user)))
 
     // ── Schedule Exceptions ─────────────────────────────────────────────────────
 

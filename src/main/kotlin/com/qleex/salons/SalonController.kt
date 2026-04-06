@@ -70,6 +70,7 @@ class SalonController(
     private val salonCatalogService: SalonCatalogService,
     private val crossMasterRecoveryService: CrossMasterRecoveryService,
     private val teamChatService: com.qleex.salons.teamchat.TeamChatService,
+    private val salonLifecycleService: SalonLifecycleService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -123,6 +124,28 @@ class SalonController(
         salonService.removeMaster(user, userId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    // ── Salon Lifecycle ────────────────────────────────────────────────────────
+
+    @PutMapping("/api/v1/app/salons/me/deactivate")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deactivateSalon(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<SalonDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonLifecycleService.deactivate(user)))
+
+    @PutMapping("/api/v1/app/salons/me/activate")
+    @PreAuthorize("hasRole('MASTER')")
+    fun activateSalon(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<SalonDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonLifecycleService.activate(user)))
+
+    @DeleteMapping("/api/v1/app/salons/me")
+    @PreAuthorize("hasRole('MASTER')")
+    fun requestSalonDeletion(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<SalonDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonLifecycleService.requestDeletion(user)))
+
+    @PostMapping("/api/v1/app/salons/me/restore")
+    @PreAuthorize("hasRole('MASTER')")
+    fun restoreSalon(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<SalonDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonLifecycleService.restore(user)))
 
     // ── Salon Analytics ─────────────────────────────────────────────────────────
 

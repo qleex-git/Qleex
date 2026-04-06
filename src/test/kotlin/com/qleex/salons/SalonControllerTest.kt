@@ -50,6 +50,8 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
+    @MockitoBean lateinit var salonLifecycleService: SalonLifecycleService
+
     @MockitoBean lateinit var guardrails: QueryGuardrailProperties
 
     @MockitoBean lateinit var jwtService: JwtService
