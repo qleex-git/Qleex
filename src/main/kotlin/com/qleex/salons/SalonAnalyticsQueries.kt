@@ -93,12 +93,12 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
         // ── Revenue timeline ──
         val revenueTimelineRaw = salonQueryRows(
-            """SELECT DATE(p.captured_at), COALESCE(SUM(p.captured_amount_kopecks), 0)
+            """SELECT DATE(p.captured_at AT TIME ZONE 'UTC'), COALESCE(SUM(p.captured_amount_kopecks), 0)
                FROM payments p JOIN bookings b ON p.booking_id = b.id
                WHERE b.salon_master_id = ANY(?1)
                  AND p.captured_at >= ?2 AND p.captured_at < ?3
                  AND p.status = 'CAPTURED'
-               GROUP BY DATE(p.captured_at)""",
+               GROUP BY DATE(p.captured_at AT TIME ZONE 'UTC')""",
             ids, period.fromInstant, period.toInstant,
         ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
         val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period)
@@ -165,12 +165,12 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             .map { TimelinePoint(it.first, it.second) }
 
         val revenueTimelineRaw = salonQueryRows(
-            """SELECT DATE(p.captured_at), COALESCE(SUM(p.captured_amount_kopecks), 0)
+            """SELECT DATE(p.captured_at AT TIME ZONE 'UTC'), COALESCE(SUM(p.captured_amount_kopecks), 0)
                FROM payments p JOIN bookings b ON p.booking_id = b.id
                WHERE b.salon_master_id = ANY(?1)
                  AND p.captured_at >= ?2 AND p.captured_at < ?3
                  AND p.status = 'CAPTURED'
-               GROUP BY DATE(p.captured_at)""",
+               GROUP BY DATE(p.captured_at AT TIME ZONE 'UTC')""",
             ids, period.fromInstant, period.toInstant,
         ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
         val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period)
@@ -208,6 +208,7 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
                  COUNT(b.id),
                  COUNT(b.id) FILTER (WHERE b.status = 'COMPLETED'),
                  COUNT(b.id) FILTER (WHERE b.status = 'CANCELLED'),
+                 COUNT(b.id) FILTER (WHERE b.status = 'NO_SHOW'),
                  COALESCE(SUM(p.captured_amount_kopecks) FILTER (WHERE p.status = 'CAPTURED'), 0),
                  AVG(r.rating)
                FROM bookings b
@@ -224,15 +225,16 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             val bookings = (row[2] as Number).toLong()
             val completed = (row[3] as Number).toLong()
             val cancelled = (row[4] as Number).toLong()
+            val noShow = (row[5] as Number).toLong()
             ServiceBreakdownItem(
                 serviceId = row[0] as UUID,
                 name = (row[1] as? String) ?: "Unknown",
                 bookings = bookings,
                 completed = completed,
                 cancelled = cancelled,
-                revenueKopecks = (row[5] as Number).toLong(),
-                avgRating = (row[6] as? Number)?.toDouble(),
-                completionRate = safePercent(completed, completed + cancelled, minSample = 5),
+                revenueKopecks = (row[6] as Number).toLong(),
+                avgRating = (row[7] as? Number)?.toDouble(),
+                completionRate = safePercent(completed, completed + cancelled + noShow, minSample = 5),
             )
         }
 
@@ -415,6 +417,9 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         val bookedMap = bookedRows.associate {
             (it[0] as UUID) to (it[1] as Number).toLong()
         }
+
+        // TODO: subtract vacation days from availableMinutes per master
+        // (requires loading SalonMaster.vacationStart/vacationEnd via SalonMasterRepository)
 
         // Also include masters with no schedule but in the salon
         for (smId in salonMasterIds) {

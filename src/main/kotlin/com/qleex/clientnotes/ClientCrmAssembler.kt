@@ -298,12 +298,11 @@ class ClientCrmAssembler(
         val result = mutableListOf<ClientExportRow>()
         val pageSize = cap.coerceAtMost(200)
         var pageNum = 0
+        val now = Instant.now()
 
         while (result.size < cap) {
             val page = bookingRepository.findDistinctClientsByMaster(masterId, PageRequest.of(pageNum, pageSize))
             if (page.isEmpty) break
-
-            val now = Instant.now()
             val summaries = assembleBatch(masterId, page.content, now)
 
             for (proj in page.content) {

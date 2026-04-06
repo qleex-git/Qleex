@@ -50,6 +50,7 @@ class TeamChatService(
             ?: threadRepository.save(TeamChatThread(salon = salon))
 
         if (dto.message.isBlank()) throw BusinessRuleException("Сообщение не может быть пустым")
+        if (dto.message.length > 2000) throw BusinessRuleException("Максимум 2000 символов")
 
         val isOwner = salon.owner.id == user.id
         val senderRole = if (isOwner) "OWNER" else "MASTER"

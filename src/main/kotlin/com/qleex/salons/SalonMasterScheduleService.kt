@@ -173,6 +173,9 @@ class SalonMasterScheduleService(
     fun createTimeBlock(user: User, smId: UUID, dto: CreateTimeBlockDto): TimeBlockDto {
         val sm = loadOwnedSalonMaster(user, smId)
 
+        if (dto.startsAt.isBefore(Instant.now(clock))) {
+            throw BusinessRuleException("Нельзя создать блок в прошлом")
+        }
         if (!dto.endsAt.isAfter(dto.startsAt)) {
             throw BusinessRuleException("Время окончания должно быть позже начала")
         }

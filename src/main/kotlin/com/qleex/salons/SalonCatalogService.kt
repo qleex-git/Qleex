@@ -31,9 +31,13 @@ class SalonCatalogService(
         val masters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
         if (masters.isEmpty()) return emptyList()
 
+        val masterIds = masters.map { it.id!! }
+        val servicesByMasterId = salonMasterServiceRepository
+            .findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
+            .groupBy { it.salonMaster.id!! }
+
         val allServices = masters.flatMap { master ->
-            salonMasterServiceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
-                .map { master to it }
+            (servicesByMasterId[master.id!!] ?: emptyList()).map { master to it }
         }
 
         return allServices
@@ -64,8 +68,13 @@ class SalonCatalogService(
         val masters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
         val today = LocalDate.now(clock)
 
+        val masterIds = masters.map { it.id!! }
+        val servicesByMasterId = salonMasterServiceRepository
+            .findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
+            .groupBy { it.salonMaster.id!! }
+
         return masters.flatMap { master ->
-            salonMasterServiceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
+            (servicesByMasterId[master.id!!] ?: emptyList())
                 .filter { it.name.trim().lowercase() == serviceKey }
                 .map { svc ->
                     val onVacation = master.vacationStart != null && master.vacationEnd != null &&
