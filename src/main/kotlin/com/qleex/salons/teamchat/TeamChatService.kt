@@ -54,7 +54,10 @@ class TeamChatService(
         val isOwner = salon.owner.id == user.id
         val senderRole = if (isOwner) "OWNER" else "MASTER"
 
-        val bookingRef = dto.bookingRefId?.let { bookingRepository.findById(it).orElse(null) }
+        val bookingRef = dto.bookingRefId?.let { refId ->
+            bookingRepository.findById(refId).orElse(null)
+                ?.takeIf { it.salonMaster?.salon?.id == salon.id }
+        }
 
         val msg = messageRepository.save(
             TeamChatMessage(

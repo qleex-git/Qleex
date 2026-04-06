@@ -57,15 +57,15 @@ class CrossMasterRecoveryService(
         val booking = bookingRepository.findById(bookingId)
             .orElseThrow { NotFoundException("Бронирование не найдено") }
 
+        // Ownership check first — hide booking existence for non-salon or non-owned bookings
+        val salonMaster = booking.salonMaster
+            ?: throw NotFoundException("Бронирование не найдено")
+        val salon = salonMaster.salon
+        if (salon.owner.id != user.id) throw NotFoundException("Бронирование не найдено")
+
         if (booking.status != BookingStatus.PENDING && booking.status != BookingStatus.CONFIRMED) {
             throw BusinessRuleException("Перезапись доступна только для активных бронирований")
         }
-
-        val salonMaster = booking.salonMaster
-            ?: throw BusinessRuleException("Перезапись доступна только для салонных бронирований")
-
-        val salon = salonMaster.salon
-        if (salon.owner.id != user.id) throw NotFoundException("Бронирование не найдено")
 
         // Get all active salon masters except current
         val otherMasters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)

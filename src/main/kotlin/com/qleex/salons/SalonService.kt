@@ -95,6 +95,7 @@ class SalonService(
 
     fun resolveOwnerTimezone(owner: User): String {
         val profile = masterProfileRepository.findByUserId(owner.id!!)
-        return profile?.timezone ?: "UTC"
+        val tz = profile?.timezone ?: "UTC"
+        return try { java.time.ZoneId.of(tz); tz } catch (_: Exception) { "UTC" }
     }
 }
