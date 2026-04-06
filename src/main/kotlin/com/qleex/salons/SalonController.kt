@@ -69,6 +69,7 @@ class SalonController(
     private val salonClientService: SalonClientService,
     private val salonCatalogService: SalonCatalogService,
     private val crossMasterRecoveryService: CrossMasterRecoveryService,
+    private val teamChatService: com.qleex.salons.teamchat.TeamChatService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -401,6 +402,33 @@ class SalonController(
         salonMasterScheduleService.deleteTimeBlock(user, id, blockId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    // ── Team Chat ─────────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/team-chat")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getTeamMessages(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<com.qleex.salons.teamchat.TeamChatMessageDto>>> =
+        ResponseEntity.ok(ApiResponse.success(teamChatService.getMessages(user, page, size)))
+
+    @PostMapping("/api/v1/app/salons/me/team-chat")
+    @PreAuthorize("hasRole('MASTER')")
+    fun sendTeamMessage(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: com.qleex.salons.teamchat.SendTeamMessageDto,
+    ): ResponseEntity<ApiResponse<com.qleex.salons.teamchat.TeamChatMessageDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(teamChatService.sendMessage(user, dto)))
+
+    @GetMapping("/api/v1/app/salons/me/team-chat/unread")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getTeamUnreadCount(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<Long>> =
+        ResponseEntity.ok(ApiResponse.success(teamChatService.getUnreadCount(user)))
 
     // ── Cross-master recovery ──────────────────────────────────────────────────
 

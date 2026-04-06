@@ -83,6 +83,9 @@ data class BookingDto(
     val receipt: BookingReceiptDto? = null,
     val salonMasterId: UUID? = null,
     val salonMasterName: String? = null,
+    val arrivedAt: Instant? = null,
+    val elapsedMinutes: Int? = null,
+    @get:JsonProperty("overdue") val isOverdue: Boolean = false,
 ) {
     companion object {
         private const val TIP_WINDOW_DAYS = 30L
@@ -185,6 +188,14 @@ data class BookingDto(
             receipt = receipt,
             salonMasterId = salonMasterId,
             salonMasterName = salonMasterName,
+            arrivedAt = b.arrivedAt,
+            elapsedMinutes = if (b.status == com.qleex.bookings.enums.BookingStatus.CLIENT_ARRIVED && b.arrivedAt != null)
+                ChronoUnit.MINUTES.between(b.arrivedAt, Instant.now()).toInt().coerceAtLeast(0) else null,
+            isOverdue = if (b.status == com.qleex.bookings.enums.BookingStatus.CLIENT_ARRIVED && b.arrivedAt != null) {
+                val elapsed = ChronoUnit.MINUTES.between(b.arrivedAt, Instant.now())
+                val planned = ChronoUnit.MINUTES.between(b.startsAt, b.endsAt)
+                elapsed > planned
+            } else false,
         )
     }
 }

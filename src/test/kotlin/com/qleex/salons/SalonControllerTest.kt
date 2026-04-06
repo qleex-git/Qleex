@@ -46,6 +46,8 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var crossMasterRecoveryService: CrossMasterRecoveryService
 
+    @MockitoBean lateinit var teamChatService: com.qleex.salons.teamchat.TeamChatService
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
     @MockitoBean lateinit var guardrails: QueryGuardrailProperties

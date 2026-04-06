@@ -229,6 +229,7 @@ class BookingLifecycleCommandService(
         }
 
         booking.status = BookingStatus.CLIENT_ARRIVED
+        if (booking.arrivedAt == null) booking.arrivedAt = Instant.now(clock)
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 

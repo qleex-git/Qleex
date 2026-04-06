@@ -56,6 +56,8 @@ class SalonStatsControllerTest {
 
     @MockitoBean lateinit var crossMasterRecoveryService: CrossMasterRecoveryService
 
+    @MockitoBean lateinit var teamChatService: com.qleex.salons.teamchat.TeamChatService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
