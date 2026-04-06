@@ -1,10 +1,12 @@
 package com.qleex.salons
 
 import com.qleex.bookings.SlotAvailabilityService
+import com.qleex.bookings.SlotScoring
 import com.qleex.common.exception.NotFoundException
 import com.qleex.salons.dto.SalonAnySlotDto
 import com.qleex.salons.dto.SalonCatalogServiceDto
 import com.qleex.salons.dto.SalonServiceOfferingDto
+import com.qleex.salons.dto.SlotSortMode
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
@@ -81,13 +83,14 @@ class SalonCatalogService(
         }
     }
 
-    fun getAnyMasterSlots(salonId: UUID, date: LocalDate, serviceKey: String): List<SalonAnySlotDto> {
+    fun getAnyMasterSlots(salonId: UUID, date: LocalDate, serviceKey: String, sortMode: SlotSortMode = SlotSortMode.EARLIEST): List<SalonAnySlotDto> {
         val offerings = getServiceMasters(salonId, serviceKey)
             .filter { !it.onVacation }
 
         if (offerings.isEmpty()) return emptyList()
 
-        return offerings.flatMap { offering ->
+        val now = java.time.Instant.now(clock)
+        val allSlots = offerings.flatMap { offering ->
             val slots = slotAvailabilityService.getAvailableSlotsForSalonMaster(
                 offering.salonMasterId, date, offering.serviceId,
             )
@@ -99,8 +102,18 @@ class SalonCatalogService(
                     salonMasterName = offering.salonMasterName,
                     priceKopecks = offering.priceKopecks,
                     durationMinutes = offering.durationMinutes,
+                    reason = if (sortMode == SlotSortMode.RECOMMENDED) {
+                        val minutesFromNow = java.time.temporal.ChronoUnit.MINUTES.between(now, slot.startsAt).coerceAtLeast(0)
+                        SlotScoring.determineReason(minutesFromNow, 50, null) // simplified — full scoring later
+                    } else null,
                 )
             }
-        }.sortedWith(compareBy({ it.startsAt }, { it.priceKopecks }, { it.salonMasterName }))
+        }
+
+        return when (sortMode) {
+            SlotSortMode.EARLIEST -> allSlots.sortedWith(compareBy({ it.startsAt }, { it.priceKopecks }, { it.salonMasterName }))
+            SlotSortMode.CHEAPEST -> allSlots.sortedWith(compareBy({ it.priceKopecks }, { it.startsAt }, { it.salonMasterName }))
+            SlotSortMode.RECOMMENDED -> allSlots.sortedWith(compareBy({ it.startsAt }, { it.priceKopecks }, { it.salonMasterName }))
+        }
     }
 }

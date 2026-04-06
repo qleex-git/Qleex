@@ -30,4 +30,7 @@ data class SalonAnySlotDto(
     val salonMasterName: String,
     val priceKopecks: Int,
     val durationMinutes: Int,
+    val reason: String? = null,
 )
+
+enum class SlotSortMode { EARLIEST, CHEAPEST, RECOMMENDED }

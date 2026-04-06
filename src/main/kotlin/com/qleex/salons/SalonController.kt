@@ -25,6 +25,7 @@ import com.qleex.salons.dto.SalonAnySlotDto
 import com.qleex.salons.dto.SalonCatalogServiceDto
 import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonServiceOfferingDto
+import com.qleex.salons.dto.SlotSortMode
 import com.qleex.salons.dto.SalonOccupancyDto
 import com.qleex.salons.dto.SalonPeakTimesDto
 import com.qleex.salons.dto.SalonServiceBreakdownDto
@@ -67,6 +68,7 @@ class SalonController(
     private val salonMasterScheduleService: SalonMasterScheduleService,
     private val salonClientService: SalonClientService,
     private val salonCatalogService: SalonCatalogService,
+    private val crossMasterRecoveryService: CrossMasterRecoveryService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -400,6 +402,16 @@ class SalonController(
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
+    // ── Cross-master recovery ──────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/bookings/{bookingId}/alternative-masters")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getAlternativeMasters(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<CrossMasterRecoveryDto>> =
+        ResponseEntity.ok(ApiResponse.success(crossMasterRecoveryService.suggestAlternatives(bookingId, user)))
+
     // ── Public salon masters ────────────────────────────────────────────────────
 
     @GetMapping("/api/v1/public/salons/{salonId}/masters")
@@ -444,6 +456,7 @@ class SalonController(
         @PathVariable salonId: UUID,
         @RequestParam date: LocalDate,
         @RequestParam serviceKey: String,
+        @RequestParam(defaultValue = "EARLIEST") sort: SlotSortMode,
     ): ResponseEntity<ApiResponse<List<SalonAnySlotDto>>> =
-        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey)))
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey, sort)))
 }

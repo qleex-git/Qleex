@@ -44,6 +44,8 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var salonCatalogService: SalonCatalogService
 
+    @MockitoBean lateinit var crossMasterRecoveryService: CrossMasterRecoveryService
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
     @MockitoBean lateinit var guardrails: QueryGuardrailProperties
