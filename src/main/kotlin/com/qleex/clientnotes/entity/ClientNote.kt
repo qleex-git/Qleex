@@ -41,6 +41,12 @@ class ClientNote(
     @Column(name = "referral_source")
     var referralSource: String? = null,
 
+    @Column
+    var formula: String? = null,
+
+    @Column(name = "formula_updated_at")
+    var formulaUpdatedAt: Instant? = null,
+
     @Column(name = "last_birthday_greeting_year")
     var lastBirthdayGreetingYear: Int? = null,
 

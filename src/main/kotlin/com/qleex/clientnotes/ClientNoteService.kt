@@ -60,8 +60,9 @@ class ClientNoteService(
         }
 
         val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null ||
-            dto.internalRating != null || dto.referralSource != null ||
-            dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true || dto.clearReferralSource == true
+            dto.internalRating != null || dto.referralSource != null || dto.formula != null ||
+            dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true ||
+            dto.clearReferralSource == true || dto.clearFormula == true
 
         if (!hasAnyField) {
             throw BusinessRuleException("Необходимо заполнить хотя бы одно поле")
@@ -78,6 +79,8 @@ class ClientNoteService(
             if (dto.clearInternalRating == true) existing.internalRating = null
             if (dto.referralSource != null) existing.referralSource = dto.referralSource.trim().ifEmpty { null }
             if (dto.clearReferralSource == true) existing.referralSource = null
+            if (dto.formula != null) { existing.formula = dto.formula.trim().ifEmpty { null }; existing.formulaUpdatedAt = Instant.now(clock) }
+            if (dto.clearFormula == true) { existing.formula = null; existing.formulaUpdatedAt = null }
             existing.updatedAt = Instant.now(clock)
             clientNoteRepository.save(existing)
         } else {
@@ -92,6 +95,8 @@ class ClientNoteService(
                     birthday = dto.birthday,
                     internalRating = dto.internalRating?.toShort(),
                     referralSource = dto.referralSource?.trim()?.ifEmpty { null },
+                    formula = dto.formula?.trim()?.ifEmpty { null },
+                    formulaUpdatedAt = if (dto.formula != null) Instant.now(clock) else null,
                     createdAt = Instant.now(clock),
                     updatedAt = Instant.now(clock),
                 )
@@ -111,6 +116,8 @@ class ClientNoteService(
             birthday = note.birthday,
             internalRating = note.internalRating?.toInt(),
             referralSource = note.referralSource,
+            formula = note.formula,
+            formulaUpdatedAt = note.formulaUpdatedAt,
             updatedAt = note.updatedAt,
         )
     }
@@ -133,6 +140,8 @@ class ClientNoteService(
             birthday = note?.birthday,
             internalRating = note?.internalRating?.toInt(),
             referralSource = note?.referralSource,
+            formula = note?.formula,
+            formulaUpdatedAt = note?.formulaUpdatedAt,
             updatedAt = note?.updatedAt ?: Instant.now(clock),
         )
     }
@@ -162,6 +171,8 @@ class ClientNoteService(
                 birthday = note.birthday,
                 internalRating = note.internalRating?.toInt(),
                 referralSource = note.referralSource,
+                formula = note.formula,
+                formulaUpdatedAt = note.formulaUpdatedAt,
                 updatedAt = note.updatedAt,
             )
         }
@@ -230,6 +241,8 @@ class ClientNoteService(
                     overdueByDays = summary.overdueByDays,
                     lastVisitAt = summary.lastVisitAt,
                     lastVisitNotes = summary.lastVisitNotes,
+                    smartLabels = summary.smartLabels,
+                    hasFormula = summary.hasFormula,
                 )
             }
         }

@@ -51,6 +51,8 @@ class ClientNoteControllerTest {
         internalRating = null,
         referralSource = null,
         updatedAt = Instant.parse("2025-06-01T10:00:00Z"),
+        formula = null,
+        formulaUpdatedAt = null,
     )
 
     @Test

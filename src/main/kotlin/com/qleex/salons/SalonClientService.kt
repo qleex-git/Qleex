@@ -100,6 +100,8 @@ class SalonClientService(
                 overdueByDays = summary.overdueByDays,
                 lastVisitAt = summary.lastVisitAt,
                 lastVisitNotes = summary.lastVisitNotes,
+                smartLabels = summary.smartLabels,
+                hasFormula = summary.hasFormula,
             )
         }
 

@@ -18,6 +18,8 @@ data class ClientNoteDto(
     val birthday: LocalDate?,
     val internalRating: Int?,
     val referralSource: String?,
+    val formula: String?,
+    val formulaUpdatedAt: Instant?,
     val updatedAt: Instant,
 )
 
@@ -27,10 +29,12 @@ data class UpsertClientNoteDto(
     val birthday: LocalDate? = null,
     @field:Min(1) @field:Max(5) val internalRating: Int? = null,
     @field:Size(max = 100) val referralSource: String? = null,
+    @field:Size(max = 5000) val formula: String? = null,
     val clearAlert: Boolean? = false,
     val clearBirthday: Boolean? = false,
     val clearInternalRating: Boolean? = false,
     val clearReferralSource: Boolean? = false,
+    val clearFormula: Boolean? = false,
 )
 
 data class TagDto(
@@ -75,6 +79,8 @@ data class MasterClientDto(
     val lastVisitAt: Instant?,
     val lastVisitNotes: String?,
     val lastSalonMasterName: String? = null,
+    val smartLabels: List<String> = emptyList(),
+    val hasFormula: Boolean = false,
 )
 
 data class BirthdayDto(

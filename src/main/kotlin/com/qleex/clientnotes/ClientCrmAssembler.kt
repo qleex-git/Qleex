@@ -34,6 +34,8 @@ data class ClientCrmSummary(
     val overdueByDays: Int?,
     val lastVisitAt: Instant?,
     val lastVisitNotes: String?,
+    val hasFormula: Boolean = false,
+    val smartLabels: List<String> = emptyList(),
 )
 
 @Component
@@ -108,6 +110,8 @@ class ClientCrmAssembler(
                 overdueByDays = overdueByDays,
                 lastVisitAt = proj.getLastVisitAt(),
                 lastVisitNotes = lastNote,
+                hasFormula = note?.formula != null,
+                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, note?.birthday, now),
             )
         }
     }
@@ -174,6 +178,8 @@ class ClientCrmAssembler(
                 overdueByDays = overdueByDays,
                 lastVisitAt = proj.getLastVisitAt(),
                 lastVisitNotes = lastNote,
+                hasFormula = note?.formula != null,
+                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, note?.birthday, now),
             )
         }
     }
@@ -208,6 +214,30 @@ class ClientCrmAssembler(
             lastVisitNotes = lastNote,
             totalVisits = totalVisits,
         )
+    }
+
+    fun computeSmartLabels(
+        internalRating: Int?,
+        totalVisits: Int,
+        totalSpendRubles: Int,
+        riskLevel: ClientRiskLevel,
+        birthday: LocalDate?,
+        now: Instant,
+    ): List<String> {
+        val labels = mutableListOf<String>()
+        if (internalRating != null && internalRating >= 4 && totalVisits >= 5) labels += "VIP"
+        if (riskLevel == ClientRiskLevel.HIGH) labels += "AT_RISK"
+        if (birthday != null && isBirthdaySoon(birthday, now)) labels += "BIRTHDAY_SOON"
+        if (totalVisits <= 1) labels += "NEW"
+        if (totalSpendRubles >= 10000) labels += "HIGH_SPENDER"
+        return labels
+    }
+
+    private fun isBirthdaySoon(birthday: LocalDate, now: Instant): Boolean {
+        val today = now.atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        val thisYearBd = birthday.withYear(today.year)
+        val nextBd = if (thisYearBd.isBefore(today)) thisYearBd.plusYears(1) else thisYearBd
+        return java.time.temporal.ChronoUnit.DAYS.between(today, nextBd) in 0..7
     }
 
     fun computeSegment(totalVisits: Int, lastVisitAt: Instant?, now: Instant): ClientSegment {
