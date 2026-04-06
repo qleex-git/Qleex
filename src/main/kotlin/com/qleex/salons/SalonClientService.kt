@@ -67,7 +67,11 @@ class SalonClientService(
         val pageable = PageRequest.of(page, size, sortBy)
 
         val projectionPage: Page<MasterClientProjection> = when {
-            salonMasterId != null -> bookingRepository.findDistinctClientsBySingleSalonMaster(salonMasterId, pageable)
+            salonMasterId != null -> {
+                // Validate salonMasterId belongs to this salon
+                if (salonMasterId !in allSalonMasterIds) throw NotFoundException("Мастер салона не найден")
+                bookingRepository.findDistinctClientsBySingleSalonMaster(salonMasterId, pageable)
+            }
             tagId != null -> bookingRepository.findDistinctClientsBySalonMastersAndTag(allSalonMasterIds, ownerMasterId, tagId, pageable)
             !q.isNullOrBlank() -> bookingRepository.findDistinctClientsBySalonMastersAndName(allSalonMasterIds, q.trim(), pageable)
             else -> bookingRepository.findDistinctClientsBySalonMasters(allSalonMasterIds, pageable)

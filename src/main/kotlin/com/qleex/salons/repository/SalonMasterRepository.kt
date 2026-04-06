@@ -6,5 +6,6 @@ import java.util.UUID
 
 interface SalonMasterRepository : JpaRepository<SalonMaster, UUID> {
     fun findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId: UUID): List<SalonMaster>
+    fun findAllBySalonId(salonId: UUID): List<SalonMaster>
     fun countBySalonId(salonId: UUID): Int
 }

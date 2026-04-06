@@ -132,7 +132,7 @@ class SalonMasterScheduleService(
 
         sm.vacationStart = dto.vacationStart
         sm.vacationEnd = dto.vacationEnd
-        sm.updatedAt = Instant.now()
+        sm.updatedAt = Instant.now(clock)
         salonMasterRepository.save(sm)
 
         val zone = resolveOwnerZone(sm)

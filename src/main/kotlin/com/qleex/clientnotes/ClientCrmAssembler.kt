@@ -111,7 +111,7 @@ class ClientCrmAssembler(
                 lastVisitAt = proj.getLastVisitAt(),
                 lastVisitNotes = lastNote,
                 hasFormula = note?.formula != null,
-                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, note?.birthday, now),
+                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, segment, note?.birthday, now),
             )
         }
     }
@@ -179,7 +179,7 @@ class ClientCrmAssembler(
                 lastVisitAt = proj.getLastVisitAt(),
                 lastVisitNotes = lastNote,
                 hasFormula = note?.formula != null,
-                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, note?.birthday, now),
+                smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, segment, note?.birthday, now),
             )
         }
     }
@@ -221,6 +221,7 @@ class ClientCrmAssembler(
         totalVisits: Int,
         totalSpendRubles: Int,
         riskLevel: ClientRiskLevel,
+        segment: ClientSegment,
         birthday: LocalDate?,
         now: Instant,
     ): List<String> {
@@ -228,7 +229,7 @@ class ClientCrmAssembler(
         if (internalRating != null && internalRating >= 4 && totalVisits >= 5) labels += "VIP"
         if (riskLevel == ClientRiskLevel.HIGH) labels += "AT_RISK"
         if (birthday != null && isBirthdaySoon(birthday, now)) labels += "BIRTHDAY_SOON"
-        if (totalVisits <= 1) labels += "NEW"
+        if (totalVisits <= 1 && segment != ClientSegment.LAPSED) labels += "NEW"
         if (totalSpendRubles >= 10000) labels += "HIGH_SPENDER"
         return labels
     }

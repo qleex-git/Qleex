@@ -80,12 +80,13 @@ class SalonLifecycleService(
         }
 
         // Block if any salon master has blocking bookings
+        val now = Instant.now(clock)
         val salonMasters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
         for (sm in salonMasters) {
             val bookings = bookingRepository.findBySalonMasterInRange(
                 sm.id!!,
-                Instant.now(clock),
-                Instant.now(clock).plus(365, ChronoUnit.DAYS),
+                now,
+                now.plus(365, ChronoUnit.DAYS),
             ).filter { it.status in BLOCKING_STATUSES }
             if (bookings.isNotEmpty()) {
                 throw BusinessRuleException("Невозможно удалить салон при наличии активных записей у мастера ${sm.displayName}")
@@ -154,8 +155,8 @@ class SalonLifecycleService(
             salon.updatedAt = Instant.now(clock)
             salonRepository.save(salon)
 
-            // Deactivate all salon masters permanently
-            val masters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
+            // Deactivate and anonymize ALL salon masters (including already-inactive)
+            val masters = salonMasterRepository.findAllBySalonId(salon.id!!)
             for (sm in masters) {
                 sm.isActive = false
                 sm.updatedAt = Instant.now(clock)

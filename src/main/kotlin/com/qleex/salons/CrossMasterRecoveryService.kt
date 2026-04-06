@@ -86,9 +86,10 @@ class CrossMasterRecoveryService(
             val service: com.qleex.salons.entity.SalonMasterService,
         )
 
+        val bookingServiceName = booking.service.name.trim().lowercase()
         val offerings = otherMasters.flatMap { master ->
             salonMasterServiceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
-                .filter { it.durationMinutes == bookingDuration } // exact duration match
+                .filter { it.durationMinutes == bookingDuration && it.name.trim().lowercase() == bookingServiceName }
                 .map { MasterOffering(master, it) }
         }
 

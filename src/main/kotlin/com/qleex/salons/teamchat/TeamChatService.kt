@@ -88,10 +88,10 @@ class TeamChatService(
         )
     }
 
+    // TODO: implement per-user read cursor (last_read_message_id) for real unread tracking
     fun getUnreadCount(user: User): Long {
-        val salon = findUserSalon(user)
-        val thread = threadRepository.findBySalonId(salon.id!!) ?: return 0
-        return messageRepository.countByThreadId(thread.id!!)
+        findUserSalon(user) // validate access
+        return 0L // return 0 until read-tracking is implemented
     }
 
     private fun findUserSalon(user: User): com.qleex.salons.entity.Salon {
