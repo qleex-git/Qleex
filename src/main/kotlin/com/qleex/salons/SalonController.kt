@@ -3,6 +3,7 @@ package com.qleex.salons
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.QueryGuardrailProperties
 import com.qleex.bookings.SlotAvailabilityService
+import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.NotFoundException
@@ -71,6 +72,7 @@ class SalonController(
     private val crossMasterRecoveryService: CrossMasterRecoveryService,
     private val teamChatService: com.qleex.salons.teamchat.TeamChatService,
     private val salonLifecycleService: SalonLifecycleService,
+    private val salonBookingService: SalonBookingService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -510,4 +512,14 @@ class SalonController(
         @RequestParam(defaultValue = "EARLIEST") sort: SlotSortMode,
     ): ResponseEntity<ApiResponse<List<SalonAnySlotDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey, sort)))
+
+    // ── Salon Booking Creation ──────────────────────────────────────────────────
+
+    @PostMapping("/api/v1/app/salons/book")
+    fun createSalonBooking(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: com.qleex.salons.dto.CreateSalonBookingDto,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(salonBookingService.createSalonBooking(user, dto)))
 }
