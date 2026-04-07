@@ -25,6 +25,9 @@ enum class Permission {
     // Reviews
     MODERATE_REVIEWS,
 
+    // Salons
+    MANAGE_SALONS, OVERRIDE_SALON_LIFECYCLE,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
 
@@ -40,6 +43,7 @@ enum class Permission {
         val DANGEROUS_PERMISSIONS = setOf(
             CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD, CHANGE_PLATFORM_FEE,
             FORCE_CAPTURE, FORCE_CANCEL, RETRY_PAYOUT, REJECT_PAYOUT_SETTINGS, MANAGE_BOOKINGS,
+            OVERRIDE_SALON_LIFECYCLE,
         )
     }
 }

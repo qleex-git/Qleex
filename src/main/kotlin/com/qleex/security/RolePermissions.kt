@@ -7,9 +7,11 @@ import com.qleex.security.Permission.CHANGE_USER_STATUS
 import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
 import com.qleex.security.Permission.MANAGE_BOOKINGS
+import com.qleex.security.Permission.MANAGE_SALONS
 import com.qleex.security.Permission.MANAGE_SERVICE_CATEGORIES
 import com.qleex.security.Permission.MODERATE_PORTFOLIO
 import com.qleex.security.Permission.MODERATE_REVIEWS
+import com.qleex.security.Permission.OVERRIDE_SALON_LIFECYCLE
 import com.qleex.security.Permission.REJECT_PAYOUT_SETTINGS
 import com.qleex.security.Permission.REPLY_TICKET
 import com.qleex.security.Permission.RETRY_PAYOUT
@@ -49,6 +51,7 @@ object RolePermissions {
             VIEW_USERS, CHANGE_USER_STATUS,
             VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
             VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
+            MANAGE_SALONS,
             VIEW_PAYMENTS, VIEW_STUCK_PAYMENTS,
             VIEW_PAYOUTS, VERIFY_PAYOUT_SETTINGS, VIEW_PAYOUT_STATS,
             VIEW_ANALYTICS,
@@ -60,6 +63,7 @@ object RolePermissions {
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
             VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
             VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
+            MANAGE_SALONS, OVERRIDE_SALON_LIFECYCLE,
             VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,
             VIEW_PAYOUTS, RETRY_PAYOUT, VERIFY_PAYOUT_SETTINGS, REJECT_PAYOUT_SETTINGS, VIEW_PAYOUT_STATS,
             VIEW_ANALYTICS,
