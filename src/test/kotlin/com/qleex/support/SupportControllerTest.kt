@@ -51,6 +51,8 @@ class SupportControllerTest {
 
     @MockitoBean lateinit var supportTicketService: SupportTicketService
 
+    @MockitoBean lateinit var supportSalonService: SupportSalonService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

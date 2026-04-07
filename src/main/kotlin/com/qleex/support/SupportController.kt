@@ -41,6 +41,7 @@ class SupportController(
     private val identityRepository: UserAuthIdentityRepository,
     private val assembler: AdminUserDtoAssembler,
     private val supportTicketService: SupportTicketService,
+    private val supportSalonService: SupportSalonService,
 ) {
 
     @GetMapping("/bookings")
@@ -127,4 +128,22 @@ class SupportController(
         @Valid @RequestBody dto: UpdateTicketStatusDto,
     ): ResponseEntity<ApiResponse<SupportTicketDto>> =
         ResponseEntity.ok(ApiResponse.success(supportTicketService.changeStatus(user, id, dto.status)))
+
+    // ── Salon support ───────────────────────────────────────────────────────────
+
+    @GetMapping("/salons/{salonId}")
+    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
+    fun getSalonDetail(
+        @PathVariable salonId: UUID,
+    ): ResponseEntity<ApiResponse<SupportSalonDetailDto>> =
+        ResponseEntity.ok(ApiResponse.success(supportSalonService.getSalonDetail(salonId)))
+
+    @GetMapping("/salons/{salonId}/team-chat")
+    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
+    fun getSalonTeamChat(
+        @PathVariable salonId: UUID,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<com.qleex.salons.teamchat.TeamChatMessageDto>>> =
+        ResponseEntity.ok(ApiResponse.success(supportSalonService.getTeamChat(salonId, page, size)))
 }
