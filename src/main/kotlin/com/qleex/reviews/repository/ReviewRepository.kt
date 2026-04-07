@@ -127,6 +127,22 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED' AND r.text IS NOT NULL AND TRIM(r.text) <> ''")
     fun countApprovedWithText(@Param("masterId") masterId: UUID): Long
 
+    // --- Salon aggregate ---
+
+    @Query("""
+        SELECT r FROM Review r
+        WHERE r.booking.salonMaster.salon.id = :salonId
+          AND r.moderationStatus = 'APPROVED'
+        ORDER BY r.createdAt DESC, r.id DESC
+    """)
+    fun findApprovedBySalonId(@Param("salonId") salonId: UUID, pageable: Pageable): Page<Review>
+
+    @Query("SELECT AVG(r.rating) FROM Review r WHERE r.booking.salonMaster.salon.id = :salonId AND r.moderationStatus = 'APPROVED'")
+    fun averageRatingBySalonId(@Param("salonId") salonId: UUID): Double?
+
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.booking.salonMaster.salon.id = :salonId AND r.moderationStatus = 'APPROVED'")
+    fun countApprovedBySalonId(@Param("salonId") salonId: UUID): Long
+
     // --- Admin ---
 
     fun findByModerationStatus(status: ReviewModerationStatus, pageable: Pageable): Page<Review>

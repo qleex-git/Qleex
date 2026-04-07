@@ -4,7 +4,10 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.salons.entity.Salon
+import com.qleex.salons.repository.SalonMasterRepository
+import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
@@ -23,6 +26,12 @@ class SalonServiceTest {
     @Mock lateinit var salonRepository: SalonRepository
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
+    @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
+    @Mock lateinit var salonMasterServiceRepository: SalonMasterServiceRepository
+
+    @Mock lateinit var reviewRepository: ReviewRepository
 
     private lateinit var service: SalonService
 
@@ -52,7 +61,7 @@ class SalonServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonService(salonRepository, masterProfileRepository)
+        service = SalonService(salonRepository, masterProfileRepository, salonMasterRepository, salonMasterServiceRepository, reviewRepository)
     }
 
     // --- getSalon ---
@@ -62,12 +71,16 @@ class SalonServiceTest {
         val salon = testSalon()
         whenever(salonRepository.findById(salonId)).thenReturn(Optional.of(salon))
         whenever(masterProfileRepository.countBySalonId(salonId)).thenReturn(3)
+        whenever(reviewRepository.averageRatingBySalonId(salonId)).thenReturn(4.5)
+        whenever(reviewRepository.countApprovedBySalonId(salonId)).thenReturn(10)
 
         val result = service.getSalon(salonId)
 
         assertEquals(salonId, result.id)
         assertEquals("Test Salon", result.name)
         assertEquals(3, result.masterCount)
+        assertEquals(4.5, result.avgRating)
+        assertEquals(10, result.reviewCount)
     }
 
     @Test

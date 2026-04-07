@@ -34,6 +34,7 @@ import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SetBufferDto
 import com.qleex.salons.dto.SetSalonMasterVacationResultDto
 import com.qleex.salons.dto.SalonDto
+import com.qleex.salons.dto.SalonListingDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
 import com.qleex.salons.dto.SalonMasterServiceDto
@@ -76,6 +77,15 @@ class SalonController(
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/salons")
+    fun listPublicSalons(
+        @RequestParam(required = false) city: String?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<List<SalonListingDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonService.listPublicSalons(city, q, page, size)))
 
     @GetMapping("/api/v1/public/salons/{salonId}")
     fun getSalon(@PathVariable salonId: UUID): ResponseEntity<ApiResponse<SalonDto>> =
@@ -512,6 +522,16 @@ class SalonController(
         @RequestParam(defaultValue = "EARLIEST") sort: SlotSortMode,
     ): ResponseEntity<ApiResponse<List<SalonAnySlotDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey, sort)))
+
+    // ── Salon Reviews (public) ─────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/public/salons/{salonId}/reviews")
+    fun getSalonReviews(
+        @PathVariable salonId: UUID,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<com.qleex.salons.dto.SalonReviewsPageDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonService.getSalonReviews(salonId, page, size)))
 
     // ── Salon Booking Creation ──────────────────────────────────────────────────
 
