@@ -67,3 +67,26 @@ class TeamChatMessage(
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
 )
+
+@Entity
+@Table(name = "team_chat_reads")
+class TeamChatRead(
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    val user: User,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "thread_id", nullable = false)
+    val thread: TeamChatThread,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "last_read_message_id")
+    var lastReadMessage: TeamChatMessage? = null,
+
+    @Column(name = "last_read_at", nullable = false)
+    var lastReadAt: Instant = Instant.now(),
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
+)

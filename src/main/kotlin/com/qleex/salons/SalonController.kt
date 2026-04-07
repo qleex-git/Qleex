@@ -465,6 +465,15 @@ class SalonController(
     ): ResponseEntity<ApiResponse<Long>> =
         ResponseEntity.ok(ApiResponse.success(teamChatService.getUnreadCount(user)))
 
+    @PostMapping("/api/v1/app/salons/me/team-chat/mark-read")
+    @PreAuthorize("hasRole('MASTER')")
+    fun markTeamChatRead(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        teamChatService.markRead(user)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
     // ── Cross-master recovery ──────────────────────────────────────────────────
 
     @GetMapping("/api/v1/app/bookings/{bookingId}/alternative-masters")

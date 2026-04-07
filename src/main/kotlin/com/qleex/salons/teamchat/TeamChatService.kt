@@ -15,6 +15,7 @@ class TeamChatService(
     private val salonRepository: SalonRepository,
     private val threadRepository: TeamChatThreadRepository,
     private val messageRepository: TeamChatMessageRepository,
+    private val readRepository: TeamChatReadRepository,
     private val bookingRepository: BookingRepository,
 ) {
 
@@ -89,10 +90,38 @@ class TeamChatService(
         )
     }
 
-    // TODO: implement per-user read cursor (last_read_message_id) for real unread tracking
     fun getUnreadCount(user: User): Long {
-        findUserSalon(user) // validate access
-        return 0L // return 0 until read-tracking is implemented
+        val salon = findUserSalon(user)
+        val thread = threadRepository.findBySalonId(salon.id!!) ?: return 0L
+        val readCursor = readRepository.findByUserIdAndThreadId(user.id!!, thread.id!!)
+        if (readCursor?.lastReadMessage == null) {
+            return messageRepository.countByThreadId(thread.id!!)
+        }
+        val lastReadAt = readCursor.lastReadMessage!!.createdAt
+        return messageRepository.countByThreadIdAfter(thread.id!!, lastReadAt)
+    }
+
+    @Transactional
+    fun markRead(user: User) {
+        val salon = findUserSalon(user)
+        val thread = threadRepository.findBySalonId(salon.id!!) ?: return
+        val lastMsg = messageRepository.findAllByThreadIdOrderByCreatedAtDesc(thread.id!!, PageRequest.of(0, 1))
+            .firstOrNull() ?: return
+
+        val existing = readRepository.findByUserIdAndThreadId(user.id!!, thread.id!!)
+        if (existing != null) {
+            existing.lastReadMessage = lastMsg
+            existing.lastReadAt = java.time.Instant.now()
+            readRepository.save(existing)
+        } else {
+            readRepository.save(
+                TeamChatRead(
+                    user = user,
+                    thread = thread,
+                    lastReadMessage = lastMsg,
+                ),
+            )
+        }
     }
 
     private fun findUserSalon(user: User): com.qleex.salons.entity.Salon {

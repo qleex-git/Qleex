@@ -19,9 +19,11 @@ import com.qleex.salons.dto.SalonOccupancyDto
 import com.qleex.salons.dto.SalonPeakTimesDto
 import com.qleex.salons.dto.SalonServiceBreakdownDto
 import com.qleex.salons.dto.WorkloadState
+import com.qleex.salons.repository.SalonMasterRepository
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -32,7 +34,10 @@ import java.util.UUID
  * which operates on `master_id`.
  */
 @Component
-class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
+class SalonAnalyticsQueries(
+    em: EntityManager,
+    private val salonMasterRepository: SalonMasterRepository,
+) : AnalyticsQuerySupport(em) {
 
     companion object {
         private const val COMPLETION_RATE_MIN_SAMPLE = 10L
@@ -418,8 +423,28 @@ class SalonAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             (it[0] as UUID) to (it[1] as Number).toLong()
         }
 
-        // TODO: subtract vacation days from availableMinutes per master
-        // (requires loading SalonMaster.vacationStart/vacationEnd via SalonMasterRepository)
+        // Subtract vacation days from available minutes per master
+        val salonMasters = salonMasterRepository.findAllById(salonMasterIds)
+        for (sm in salonMasters) {
+            val vStart = sm.vacationStart ?: continue
+            val vEnd = sm.vacationEnd ?: continue
+            val info = masterInfo[sm.id] ?: continue
+            // Count vacation days that overlap with the period
+            val overlapStart = maxOf(vStart, periodStart)
+            val overlapEnd = minOf(vEnd, period.to)
+            if (!overlapStart.isAfter(overlapEnd)) {
+                var vacDay = overlapStart
+                while (!vacDay.isAfter(overlapEnd)) {
+                    val dow = vacDay.dayOfWeek.name
+                    // Find daily minutes for this weekday from schedule
+                    val dailyMin = scheduleRows
+                        .filter { (it[0] as UUID) == sm.id && (it[3] as String) == dow }
+                        .sumOf { (it[2] as Number).toLong() }
+                    info.availableMinutes = maxOf(0, info.availableMinutes - dailyMin)
+                    vacDay = vacDay.plusDays(1)
+                }
+            }
+        }
 
         // Also include masters with no schedule but in the salon
         for (smId in salonMasterIds) {

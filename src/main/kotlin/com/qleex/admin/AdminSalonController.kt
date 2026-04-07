@@ -1,6 +1,8 @@
 package com.qleex.admin
 
 import com.qleex.common.response.ApiResponse
+import com.qleex.salons.SalonHealthService
+import com.qleex.salons.dto.SalonHealthDto
 import com.qleex.users.entity.User
 import org.springframework.data.domain.Page
 import org.springframework.http.ResponseEntity
@@ -19,6 +21,7 @@ import java.util.UUID
 @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
 class AdminSalonController(
     private val adminSalonService: AdminSalonService,
+    private val salonHealthService: SalonHealthService,
 ) {
 
     @GetMapping
@@ -67,6 +70,11 @@ class AdminSalonController(
         adminSalonService.forceDelete(admin, id)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
+
+    @GetMapping("/{id}/health")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
+    fun getSalonHealth(@PathVariable id: UUID): ResponseEntity<ApiResponse<SalonHealthDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonHealthService.computeHealth(id)))
 }
 
 data class AdminSalonActionDto(

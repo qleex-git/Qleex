@@ -515,6 +515,21 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("rangeEnd") rangeEnd: Instant,
     ): List<Booking>
 
+    // --- Salon health ---
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.salonMaster.id IN :salonMasterIds AND b.createdAt > :after")
+    fun countBySalonMasterIdInAndCreatedAtAfter(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        @Param("after") after: Instant,
+    ): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.salonMaster.id IN :salonMasterIds AND b.status = :status AND b.createdAt > :after")
+    fun countBySalonMasterIdInAndStatusAndCreatedAtAfter(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        @Param("status") status: String,
+        @Param("after") after: Instant,
+    ): Long
+
     // --- Calendar: intersect range [from, to) for client ---
 
     @Query("""

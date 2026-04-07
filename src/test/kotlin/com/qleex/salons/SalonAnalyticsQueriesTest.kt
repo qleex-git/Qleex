@@ -1,6 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.analytics.AnalyticsPeriod
+import com.qleex.salons.repository.SalonMasterRepository
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
 import org.junit.jupiter.api.Assertions.*
@@ -14,6 +15,7 @@ import java.util.UUID
 class SalonAnalyticsQueriesTest {
 
     private lateinit var em: EntityManager
+    private lateinit var salonMasterRepository: SalonMasterRepository
     private lateinit var queries: SalonAnalyticsQueries
 
     private val masterId1 = UUID.fromString("00000000-0000-0000-0000-000000000061")
@@ -23,7 +25,8 @@ class SalonAnalyticsQueriesTest {
     @BeforeEach
     fun setUp() {
         em = mock()
-        queries = SalonAnalyticsQueries(em)
+        salonMasterRepository = mock()
+        queries = SalonAnalyticsQueries(em, salonMasterRepository)
     }
 
     private fun mockSingleRowQuery(vararg values: Any?): Query {
