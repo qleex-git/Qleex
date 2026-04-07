@@ -1,7 +1,9 @@
 package com.qleex.admin
 
 import com.qleex.common.response.ApiResponse
+import com.qleex.salons.SalonAlertService
 import com.qleex.salons.SalonHealthService
+import com.qleex.salons.dto.SalonAlertDto
 import com.qleex.salons.dto.SalonHealthDto
 import com.qleex.users.entity.User
 import org.springframework.data.domain.Page
@@ -22,6 +24,7 @@ import java.util.UUID
 class AdminSalonController(
     private val adminSalonService: AdminSalonService,
     private val salonHealthService: SalonHealthService,
+    private val salonAlertService: SalonAlertService,
 ) {
 
     @GetMapping
@@ -75,6 +78,16 @@ class AdminSalonController(
     @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
     fun getSalonHealth(@PathVariable id: UUID): ResponseEntity<ApiResponse<SalonHealthDto>> =
         ResponseEntity.ok(ApiResponse.success(salonHealthService.computeHealth(id)))
+
+    @GetMapping("/{id}/alerts")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
+    fun getSalonAlerts(@PathVariable id: UUID): ResponseEntity<ApiResponse<List<SalonAlertDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonAlertService.getAlertsForSalon(id)))
+
+    @GetMapping("/alerts")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
+    fun getAllSalonAlerts(): ResponseEntity<ApiResponse<List<SalonAlertDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonAlertService.getAlertsForAllSalons()))
 }
 
 data class AdminSalonActionDto(
