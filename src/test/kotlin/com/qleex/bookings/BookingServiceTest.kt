@@ -366,7 +366,7 @@ class BookingServiceTest {
     @Test
     fun `confirmBooking changes status to CONFIRMED`() {
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         val result = bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
@@ -378,7 +378,7 @@ class BookingServiceTest {
     @Test
     fun `confirmBooking on already CONFIRMED is idempotent no-op`() {
         val booking = testBooking(BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         // AlreadyInState → returns current DTO, no side effects
         val result = bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
@@ -389,7 +389,7 @@ class BookingServiceTest {
     fun `confirmBooking throws when master is not the owner`() {
         val otherUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.MASTER)
         val booking = testBooking(BookingStatus.PENDING)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         assertThrows(NotFoundException::class.java) { bookingLifecycleCommandService.confirmBooking(otherUser, bookingId) }
     }
@@ -1462,18 +1462,16 @@ class BookingServiceTest {
         val dto = RescheduleBookingDto(startsAt = newStartsAt)
 
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        // Slot is taken — SlotAvailabilityService rejects
+        // Slot is taken — SlotAvailabilityService rejects BEFORE cancel (bug fix: assert slot first)
         whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
-        // In a real @Transactional, this would rollback. We verify the exception is thrown.
         assertThrows(BusinessRuleException::class.java) {
             rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
-        // In unit tests without real transactions, we can't verify rollback,
-        // but we verify the exception type ensures @Transactional will rollback.
+        // Old booking status is unchanged — assertBookable throws before cancel
+        assertEquals(BookingStatus.PENDING, booking.status)
     }
 
     // --- reschedule count limit ---
@@ -1536,17 +1534,16 @@ class BookingServiceTest {
         val dto = RescheduleBookingDto(startsAt = newStartsAt)
 
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
-        // Slot is taken — SlotAvailabilityService rejects
+        // Slot is taken — SlotAvailabilityService rejects BEFORE cancel (bug fix: assert slot first)
         whenever(slotAvailabilityService.assertBookable(any(), any(), any()))
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
             rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
         }
-        // In a real @Transactional, the old booking status change would be rolled back.
-        // The rescheduleCount on the old booking itself was never mutated.
+        // Old booking unchanged — assertBookable throws before cancel
+        assertEquals(BookingStatus.PENDING, booking.status)
         assertEquals(1, booking.rescheduleCount)
     }
 

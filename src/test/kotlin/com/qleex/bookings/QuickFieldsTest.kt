@@ -516,7 +516,7 @@ class QuickFieldsTest {
                 master = master,
                 createdAt = fixedInstant.minus(10, ChronoUnit.MINUTES),
             )
-            whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+            whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
             whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
             bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)
@@ -539,7 +539,7 @@ class QuickFieldsTest {
                 master = master,
                 createdAt = fixedInstant.minus(20, ChronoUnit.MINUTES),
             )
-            whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+            whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
             whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
             bookingLifecycleCommandService.confirmBooking(masterUser, bookingId)

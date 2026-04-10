@@ -17,6 +17,8 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -35,7 +37,9 @@ class WebhookProcessor(
     private val reconfirmationIntentRepository: PaymentReconfirmationIntentRepository,
     private val tBankNormalizer: TBankNotificationNormalizer,
     private val tBankProperties: TBankProperties,
+    transactionManager: PlatformTransactionManager,
 ) {
+    private val txTemplate = TransactionTemplate(transactionManager)
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
@@ -114,7 +118,13 @@ class WebhookProcessor(
             return
         }
 
-        val payment = paymentRepository.findByExternalId(externalId)
+        txTemplate.execute {
+            processTBankEventInTransaction(event, externalId)
+        }
+    }
+
+    private fun processTBankEventInTransaction(event: WebhookEvent, externalId: String) {
+        val payment = paymentRepository.findByExternalIdForUpdate(externalId)
         if (payment == null) {
             log.warn("T-Bank webhook: payment not found for PaymentId {}", externalId)
             return

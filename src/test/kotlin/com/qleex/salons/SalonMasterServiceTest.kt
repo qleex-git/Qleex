@@ -234,8 +234,8 @@ class SalonMasterServiceTest {
         val salon = testSalon()
         val master = testSalonMaster(salon)
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(listOf(master))
-        whenever(scheduleRepository.findAllBySalonMasterId(masterId)).thenReturn(emptyList())
-        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(scheduleRepository.findAllBySalonMasterIdIn(listOf(masterId))).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listMasters(salonId)
 
@@ -260,8 +260,8 @@ class SalonMasterServiceTest {
         val master = testSalonMaster(salon)
         whenever(salonRepository.findById(salonId)).thenReturn(Optional.of(salon))
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(listOf(master))
-        whenever(scheduleRepository.findAllBySalonMasterId(masterId)).thenReturn(emptyList())
-        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(scheduleRepository.findAllBySalonMasterIdIn(listOf(masterId))).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = service.listPublicMasters(salonId)
 

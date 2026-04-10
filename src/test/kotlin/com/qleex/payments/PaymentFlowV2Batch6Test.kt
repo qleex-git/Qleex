@@ -103,6 +103,8 @@ class PaymentFlowV2Batch6Test {
 
     @BeforeEach
     fun setUp() {
+        val transactionManager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager::class.java)
+        org.mockito.Mockito.lenient().`when`(transactionManager.getTransaction(org.mockito.kotlin.any())).thenReturn(org.mockito.Mockito.mock(org.springframework.transaction.TransactionStatus::class.java))
         webhookProcessor = WebhookProcessor(
             webhookEventRepository,
             paymentRepository,
@@ -116,6 +118,7 @@ class PaymentFlowV2Batch6Test {
             reconfirmationIntentRepository,
             tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            transactionManager = transactionManager,
         )
     }
 
@@ -134,7 +137,7 @@ class PaymentFlowV2Batch6Test {
         TestIdHelper.setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 
@@ -164,7 +167,7 @@ class PaymentFlowV2Batch6Test {
         TestIdHelper.setId(event, UUID.randomUUID())
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any<WebhookEvent>())).thenAnswer { it.arguments[0] }
 

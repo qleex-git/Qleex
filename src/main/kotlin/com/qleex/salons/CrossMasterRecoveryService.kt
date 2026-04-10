@@ -44,6 +44,7 @@ class CrossMasterRecoveryService(
     private val slotAvailabilityService: SlotAvailabilityService,
     private val clock: Clock,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
 
     companion object {
         private const val LOOKAHEAD_DAYS = 3
@@ -122,7 +123,8 @@ class CrossMasterRecoveryService(
 
                 val slots = try {
                     slotAvailabilityService.getAvailableSlotsForSalonMaster(master.id!!, date, offering.service.salonService.id!!)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    log.warn("Failed to load slots for salon master {} on {}: {}", master.id, date, e.message)
                     emptyList()
                 }
 

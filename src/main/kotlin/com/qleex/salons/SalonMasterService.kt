@@ -38,10 +38,18 @@ class SalonMasterService(
 
     fun listMasters(salonId: UUID): List<SalonMasterDto> {
         val masters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)
+        if (masters.isEmpty()) return emptyList()
+
+        val masterIds = masters.map { it.id!! }
+        val allSchedules = scheduleRepository.findAllBySalonMasterIdIn(masterIds).groupBy { it.salonMaster.id }
+        val allServices = serviceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds).groupBy { it.salonMaster.id }
+
         return masters.map { master ->
-            val schedules = scheduleRepository.findAllBySalonMasterId(master.id!!)
-            val services = serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
-            SalonMasterDto.from(master, schedules, services)
+            SalonMasterDto.from(
+                master,
+                allSchedules[master.id] ?: emptyList(),
+                allServices[master.id] ?: emptyList(),
+            )
         }
     }
 

@@ -29,6 +29,10 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     fun findByExternalId(externalId: String): Payment?
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.externalId = :externalId")
+    fun findByExternalIdForUpdate(@Param("externalId") externalId: String): Payment?
+
     fun findByIdempotencyKey(idempotencyKey: UUID?): Payment?
 
     @Query(

@@ -114,7 +114,7 @@ class OtpCodeServiceTest {
 
         // Mock the find for verify
         whenever(
-            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+            otpCodeRepository.findLatestUnverifiedForUpdate(
                 "+79991234567", OtpType.PHONE
             )
         ).thenReturn(capturedOtp)
@@ -137,7 +137,7 @@ class OtpCodeServiceTest {
         )
 
         whenever(
-            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+            otpCodeRepository.findLatestUnverifiedForUpdate(
                 "+79991234567", OtpType.PHONE
             )
         ).thenReturn(otpCode)
@@ -159,7 +159,7 @@ class OtpCodeServiceTest {
         )
 
         whenever(
-            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+            otpCodeRepository.findLatestUnverifiedForUpdate(
                 "+79991234567", OtpType.PHONE
             )
         ).thenReturn(otpCode)
@@ -182,7 +182,7 @@ class OtpCodeServiceTest {
         )
 
         whenever(
-            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+            otpCodeRepository.findLatestUnverifiedForUpdate(
                 "+79991234567", OtpType.PHONE
             )
         ).thenReturn(otpCode)
@@ -196,7 +196,7 @@ class OtpCodeServiceTest {
     @Test
     fun `verify already-verified code returns false (not found)`() {
         whenever(
-            otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+            otpCodeRepository.findLatestUnverifiedForUpdate(
                 "+79991234567", OtpType.PHONE
             )
         ).thenReturn(null)

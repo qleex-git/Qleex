@@ -65,7 +65,9 @@ class BookingLifecycleCommandService(
 
     @Transactional
     fun confirmBooking(masterUser: User, bookingId: UUID): BookingDto {
-        val booking = getBookingOwnedByMaster(masterUser, bookingId)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.CONFIRMED, TransitionActor.MASTER)
         when (result) {
@@ -76,7 +78,6 @@ class BookingLifecycleCommandService(
 
         booking.status = BookingStatus.CONFIRMED
         booking.updatedAt = Instant.now(clock)
-        bookingRepository.save(booking)
 
         // Update running average response time (only manual confirmations)
         val responseMinutes = Duration.between(booking.createdAt, Instant.now(clock)).toMinutes().toDouble()
@@ -85,6 +86,7 @@ class BookingLifecycleCommandService(
         master.avgResponseMinutes = ((master.avgResponseMinutes ?: 0.0) * master.confirmCount + responseMinutes) / newCount
         master.confirmCount = newCount
 
+        bookingRepository.save(booking)
         outboxService.publish(DomainEvent.BookingConfirmed(booking.id!!, booking.toNotificationData()))
 
         return bookingReadEnrichmentService.assembleDto(booking)

@@ -65,11 +65,14 @@ class WebhookProcessorTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
+        val txManager = mock<org.springframework.transaction.PlatformTransactionManager>()
+        whenever(txManager.getTransaction(any())).thenReturn(mock())
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, executor,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            transactionManager = txManager,
         )
     }
 
@@ -97,7 +100,7 @@ class WebhookProcessorTest {
         val event = makeEvent("TBANK", "tbank.confirmed", "ext-123")
         val payment = makePayment("ext-123", PaymentStatus.PENDING, amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -113,7 +116,7 @@ class WebhookProcessorTest {
         val event = makeEvent("TBANK", "tbank.confirmed", "ext-123")
         val payment = makePayment("ext-123", PaymentStatus.CAPTURED, amountKopecks = 20000)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -130,7 +133,7 @@ class WebhookProcessorTest {
         val event = makeEvent("TBANK", "tbank.authorized", "ext-123")
         val payment = makePayment("ext-123", PaymentStatus.PENDING)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -148,7 +151,7 @@ class WebhookProcessorTest {
         val event = makeEvent("TBANK", "tbank.canceled", "ext-456")
         val payment = makePayment("ext-456", PaymentStatus.PENDING)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-456")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-456")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -165,7 +168,7 @@ class WebhookProcessorTest {
         val event = makeEvent("TBANK", "tbank.canceled", "ext-456")
         val payment = makePayment("ext-456", PaymentStatus.CAPTURED)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-456")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-456")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -216,8 +219,8 @@ class WebhookProcessorTest {
         val payment2 = makePayment("ext-ok", PaymentStatus.PENDING, amountKopecks = 20000)
 
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event1, event2))
-        whenever(paymentRepository.findByExternalId("ext-fail")).thenThrow(RuntimeException("Provider down"))
-        whenever(paymentRepository.findByExternalId("ext-ok")).thenReturn(payment2)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-fail")).thenThrow(RuntimeException("Provider down"))
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-ok")).thenReturn(payment2)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -242,7 +245,7 @@ class WebhookProcessorTest {
             it.attempts = WebhookProcessor.MAX_ATTEMPTS - 1
         }
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-fail")).thenThrow(RuntimeException("Persistent failure"))
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-fail")).thenThrow(RuntimeException("Persistent failure"))
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
         processor.processWebhooks()

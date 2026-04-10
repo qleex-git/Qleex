@@ -78,7 +78,8 @@ class GiftCardService(
             throw BusinessRuleException("Сертификат недоступен")
         if (card.expiresAt.isBefore(Instant.now(clock)))
             throw BusinessRuleException("Сертификат истёк")
-        if (card.redeemedBy != null && card.redeemedBy!!.id != user.id)
+        val existingRedeemer = card.redeemedBy
+        if (existingRedeemer != null && existingRedeemer.id != user.id)
             throw BusinessRuleException("Сертификат уже привязан к другому аккаунту")
         if (card.redeemedBy == null) {
             card.redeemedBy = user
@@ -102,6 +103,7 @@ class GiftCardService(
         if (deductAmount <= 0) throw BusinessRuleException("Недостаточно средств на сертификате")
         card.balanceKopecks -= deductAmount
         card.status = if (card.balanceKopecks == 0) GiftCardStatus.FULLY_USED else GiftCardStatus.PARTIALLY_USED
+        giftCardRepository.save(card)
         return deductAmount
     }
 
@@ -118,6 +120,7 @@ class GiftCardService(
             card.balanceKopecks > 0 -> GiftCardStatus.PARTIALLY_USED
             else -> card.status
         }
+        giftCardRepository.save(card)
     }
 
     /**
@@ -147,8 +150,9 @@ class GiftCardService(
             throw BusinessRuleException("Сертификат недоступен")
         if (card.expiresAt.isBefore(Instant.now(clock)))
             throw BusinessRuleException("Сертификат истёк")
-        if (card.master != null && card.master!!.id != masterId)
-            throw BusinessRuleException("Сертификат действует только у мастера ${card.master!!.displayName}")
+        val cardMaster = card.master
+        if (cardMaster != null && cardMaster.id != masterId)
+            throw BusinessRuleException("Сертификат действует только у мастера ${cardMaster.displayName}")
     }
 
     private fun generateCode(): String {

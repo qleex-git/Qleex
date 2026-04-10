@@ -395,7 +395,7 @@ class PaymentService(
 
     @Transactional
     fun markDepositCaptured(externalId: String) {
-        val payment = paymentRepository.findByExternalId(externalId) ?: return
+        val payment = paymentRepository.findByExternalIdForUpdate(externalId) ?: return
         if (payment.status == PaymentStatus.CAPTURED) return  // idempotent
         payment.status = PaymentStatus.CAPTURED
         payment.capturedAmountKopecks = payment.amountKopecks
@@ -723,8 +723,11 @@ class PaymentService(
             p
         } ?: return
 
+        val externalId = requireNotNull(payment.externalId) {
+            "Cannot capture payment ${payment.id}: externalId is null"
+        }
         try {
-            val result = providerPort.capturePayment(payment.externalId!!, amountKopecks, payment.captureIdempotencyKey.toString())
+            val result = providerPort.capturePayment(externalId, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks ?: payment.amountKopecks
@@ -757,8 +760,11 @@ class PaymentService(
             p
         } ?: return
 
+        val externalId = requireNotNull(payment.externalId) {
+            "Cannot void payment ${payment.id}: externalId is null"
+        }
         try {
-            providerPort.cancelPayment(payment.externalId!!, payment.cancelIdempotencyKey.toString())
+            providerPort.cancelPayment(externalId, payment.cancelIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CANCELED
                 payment.holdExpiresAt = null
@@ -788,8 +794,11 @@ class PaymentService(
             p
         } ?: return
 
+        val partialCaptureExternalId = requireNotNull(payment.externalId) {
+            "Cannot partially capture payment ${payment.id}: externalId is null"
+        }
         try {
-            providerPort.capturePayment(payment.externalId!!, amountKopecks, payment.captureIdempotencyKey.toString())
+            providerPort.capturePayment(partialCaptureExternalId, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks
@@ -878,9 +887,14 @@ class PaymentService(
     }
 
     private fun recoverFromCaptureFailure(payment: Payment, cause: Exception) {
+        val recoveryExternalId = payment.externalId
+        if (recoveryExternalId == null) {
+            log.error("Cannot recover capture for payment {}: externalId is null", payment.id)
+            return
+        }
         log.warn("Capture failed for payment {}, querying provider for actual status: {}", payment.id, cause.message)
         try {
-            val providerStatus = providerPort.getPaymentStatus(payment.externalId!!)
+            val providerStatus = providerPort.getPaymentStatus(recoveryExternalId)
             when (providerStatus) {
                 ProviderPaymentStatus.SUCCEEDED -> {
                     txNew.execute {

@@ -95,7 +95,7 @@ class OtpCodeService(
     @Transactional
     fun verify(identifier: String, type: OtpType, rawCode: String): Boolean {
         val now = Instant.now(clock)
-        val otpCode = otpCodeRepository.findFirstByIdentifierAndTypeAndVerifiedAtIsNullOrderByCreatedAtDesc(
+        val otpCode = otpCodeRepository.findLatestUnverifiedForUpdate(
             identifier, type,
         ) ?: return false
 

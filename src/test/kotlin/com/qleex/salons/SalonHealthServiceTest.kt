@@ -63,7 +63,7 @@ class SalonHealthServiceTest {
             .thenReturn(listOf(master))
         whenever(bookingRepository.countBySalonMasterIdInAndCreatedAtAfter(eq(listOf(masterId)), any()))
             .thenReturn(10L)
-        whenever(bookingRepository.countBySalonMasterIdInAndStatusAndCreatedAtAfter(eq(listOf(masterId)), eq("CANCELLED"), any()))
+        whenever(bookingRepository.countCancelledBySalonMasterIdsAndCancelledByAfter(eq(listOf(masterId)), eq(com.qleex.bookings.enums.CancelledBy.MASTER), any()))
             .thenReturn(1L)
         whenever(threadRepository.findBySalonId(salonId)).thenReturn(null)
 

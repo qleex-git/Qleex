@@ -70,11 +70,14 @@ class WebhookProcessorExtendedTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
+        val txManager = mock<org.springframework.transaction.PlatformTransactionManager>()
+        whenever(txManager.getTransaction(any())).thenReturn(mock())
         processor = WebhookProcessor(
             webhookEventRepository, paymentRepository, paymentService, providerPort, meterRegistry, executor,
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            transactionManager = txManager,
         )
     }
 
@@ -134,7 +137,7 @@ class WebhookProcessorExtendedTest {
         val event = makeEvent("tbank.confirmed", "ext-reconf-1")
         val payment = makePayment("ext-reconf-1", amountKopecks = 20000, reconfirmationIntent = intent)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-reconf-1")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-reconf-1")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -151,7 +154,7 @@ class WebhookProcessorExtendedTest {
         val event = makeEvent("tbank.confirmed", "ext-noreconf-1")
         val payment = makePayment("ext-noreconf-1", amountKopecks = 20000, reconfirmationIntent = null)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-noreconf-1")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-noreconf-1")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -169,7 +172,7 @@ class WebhookProcessorExtendedTest {
         val event = makeEvent("tbank.canceled", "ext-cancel-1")
         val payment = makePayment("ext-cancel-1", PaymentStatus.PENDING, reconfirmationIntent = intent)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-cancel-1")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-cancel-1")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -185,7 +188,7 @@ class WebhookProcessorExtendedTest {
         val event = makeEvent("tbank.canceled", "ext-cancel-2")
         val payment = makePayment("ext-cancel-2", PaymentStatus.PENDING, reconfirmationIntent = null)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-cancel-2")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-cancel-2")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -203,7 +206,7 @@ class WebhookProcessorExtendedTest {
         val event = makeEvent("tbank.form_showed", "ext-form-1")
         val payment = makePayment("ext-form-1", PaymentStatus.PENDING)
         whenever(webhookEventRepository.findReadyForProcessing(any())).thenReturn(listOf(event))
-        whenever(paymentRepository.findByExternalId("ext-form-1")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-form-1")).thenReturn(payment)
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(webhookEventRepository.save(any())).thenAnswer { it.arguments[0] }
 

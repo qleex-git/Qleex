@@ -66,13 +66,14 @@ class RescheduleCommandService(
 
         val (totalDurationSeconds, totalPriceKopecks, oldServiceItems) = snapshotServiceItems(booking)
 
-        val isLate = cancelOriginalForReschedule(booking, master, now)
-
+        // Assert new slot BEFORE cancelling old booking to avoid losing slot on failure
         val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
 
+        val isLate = cancelOriginalForReschedule(booking, master, now)
+
         val newBooking = createReplacementBooking(
-            user, booking, master, service, dto, endsAt, totalPriceKopecks, oldServiceItems,
+            user, booking, master, service, dto, dto.startsAt.plusSeconds(totalDurationSeconds), totalPriceKopecks, oldServiceItems,
         )
 
         val depositResult = initiateFunding(newBooking)

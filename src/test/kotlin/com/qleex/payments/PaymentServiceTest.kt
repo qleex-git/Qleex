@@ -356,7 +356,7 @@ class PaymentServiceTest {
         val payment = testPayment(booking, PaymentStatus.PENDING, "ext-123",
             platformFeePercentSnapshot = BigDecimal("10.00"))
 
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
         paymentService.markDepositCaptured("ext-123")
@@ -371,7 +371,7 @@ class PaymentServiceTest {
     @Test
     fun `markDepositCaptured is idempotent - does not save when already CAPTURED`() {
         val payment = testPayment(status = PaymentStatus.CAPTURED, externalId = "ext-123")
-        whenever(paymentRepository.findByExternalId("ext-123")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-123")).thenReturn(payment)
 
         paymentService.markDepositCaptured("ext-123")
 
@@ -380,7 +380,7 @@ class PaymentServiceTest {
 
     @Test
     fun `markDepositCaptured does nothing when payment not found`() {
-        whenever(paymentRepository.findByExternalId("unknown")).thenReturn(null)
+        whenever(paymentRepository.findByExternalIdForUpdate("unknown")).thenReturn(null)
 
         paymentService.markDepositCaptured("unknown")
 
@@ -709,7 +709,7 @@ class PaymentServiceTest {
         // Snapshot simulates a corrupted/imported record with invalid fee
         val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad",
             platformFeePercentSnapshot = BigDecimal("-5.00"))
-        whenever(paymentRepository.findByExternalId("ext-bad")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-bad")).thenReturn(payment)
 
         assertThrows(IllegalArgumentException::class.java) {
             paymentService.markDepositCaptured("ext-bad")
@@ -721,7 +721,7 @@ class PaymentServiceTest {
         val booking = testBooking()
         val payment = testPayment(booking, PaymentStatus.PENDING, "ext-bad2",
             platformFeePercentSnapshot = BigDecimal("101.00"))
-        whenever(paymentRepository.findByExternalId("ext-bad2")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-bad2")).thenReturn(payment)
 
         assertThrows(IllegalArgumentException::class.java) {
             paymentService.markDepositCaptured("ext-bad2")
@@ -911,7 +911,7 @@ class PaymentServiceTest {
             role = PaymentRole.TIP,
         )
         TestIdHelper.setId(tipPayment, paymentId)
-        whenever(paymentRepository.findByExternalId("ext-tip-cap")).thenReturn(tipPayment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-tip-cap")).thenReturn(tipPayment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
         paymentService.markDepositCaptured("ext-tip-cap")
@@ -922,7 +922,7 @@ class PaymentServiceTest {
     @Test
     fun `markDepositCaptured does not fire TIP_RECEIVED event for DEPOSIT role`() {
         val payment = testPayment(status = PaymentStatus.PENDING, externalId = "ext-dep")
-        whenever(paymentRepository.findByExternalId("ext-dep")).thenReturn(payment)
+        whenever(paymentRepository.findByExternalIdForUpdate("ext-dep")).thenReturn(payment)
         whenever(paymentRepository.save(any<Payment>())).thenAnswer { it.arguments[0] }
 
         paymentService.markDepositCaptured("ext-dep")

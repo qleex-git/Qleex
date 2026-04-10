@@ -6,5 +6,6 @@ import java.util.UUID
 
 interface SalonMasterScheduleRepository : JpaRepository<SalonMasterSchedule, UUID> {
     fun findAllBySalonMasterId(salonMasterId: UUID): List<SalonMasterSchedule>
+    fun findAllBySalonMasterIdIn(salonMasterIds: Collection<UUID>): List<SalonMasterSchedule>
     fun deleteAllBySalonMasterId(salonMasterId: UUID)
 }

@@ -530,6 +530,13 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("after") after: Instant,
     ): Long
 
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.salonMaster.id IN :salonMasterIds AND b.status = 'CANCELLED' AND b.cancelledBy = :cancelledBy AND b.createdAt > :after")
+    fun countCancelledBySalonMasterIdsAndCancelledByAfter(
+        @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        @Param("cancelledBy") cancelledBy: com.qleex.bookings.enums.CancelledBy,
+        @Param("after") after: Instant,
+    ): Long
+
     // --- Calendar: intersect range [from, to) for client ---
 
     @Query("""

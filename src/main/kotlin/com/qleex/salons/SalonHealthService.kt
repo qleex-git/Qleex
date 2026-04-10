@@ -53,9 +53,9 @@ class SalonHealthService(
 
         // 3. Cancellation pressure (cancelled by master / total)
         if (recentBookings > 5) {
-            val cancelledByMaster = bookingRepository.countBySalonMasterIdInAndStatusAndCreatedAtAfter(
+            val cancelledByMaster = bookingRepository.countCancelledBySalonMasterIdsAndCancelledByAfter(
                 masters.map { it.id!! },
-                "CANCELLED",
+                com.qleex.bookings.enums.CancelledBy.MASTER,
                 thirtyDaysAgo,
             )
             val cancellationRate = cancelledByMaster.toDouble() / recentBookings
