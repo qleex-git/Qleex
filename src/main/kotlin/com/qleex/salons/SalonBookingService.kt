@@ -46,11 +46,13 @@ class SalonBookingService(
         val ownerProfile = masterProfileRepository.findByUserId(salon.owner.id!!)
             ?: throw BusinessRuleException("Профиль владельца салона не найден")
 
-        // Find matching MasterService on the owner's profile (by name + duration)
-        val serviceName = assignment.name().trim().lowercase()
-        val effectiveDuration = assignment.effectiveDurationMinutes()
+        // Find matching MasterService on the owner's profile by catalog name + catalog duration
+        // (not effective/overridden duration — owner profile should match the canonical catalog entry)
+        val catalogService = assignment.salonService
+        val serviceName = catalogService.name.trim().lowercase()
+        val catalogDuration = catalogService.durationMinutes
         val ownerService = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(ownerProfile.id!!)
-            .find { it.name.trim().lowercase() == serviceName && it.durationMinutes == effectiveDuration }
+            .find { it.name.trim().lowercase() == serviceName && it.durationMinutes == catalogDuration }
             ?: throw BusinessRuleException("Услуга не настроена для записи через салон. Обратитесь к администратору салона.")
 
         return bookingService.createBooking(
