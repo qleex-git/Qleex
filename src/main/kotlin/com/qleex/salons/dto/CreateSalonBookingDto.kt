@@ -8,7 +8,7 @@ import java.util.UUID
 data class CreateSalonBookingDto(
     @field:NotNull val salonId: UUID,
     @field:NotNull val salonMasterId: UUID,
-    @field:NotNull val salonMasterServiceId: UUID,
+    @field:NotNull val salonServiceId: UUID,
     @field:NotNull @field:Future val startsAt: Instant,
     val clientRequest: String? = null,
 )

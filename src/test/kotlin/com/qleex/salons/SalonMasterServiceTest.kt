@@ -3,6 +3,7 @@ package com.qleex.salons
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.enums.DayOfWeek
+import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
 import com.qleex.salons.dto.SalonMasterServiceDto
@@ -10,10 +11,12 @@ import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.salons.entity.Salon
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.entity.SalonMasterSchedule
+import com.qleex.salons.entity.SalonService as SalonServiceEntity
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
+import com.qleex.salons.repository.SalonServiceRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -40,6 +43,8 @@ class SalonMasterServiceTest {
     @Mock lateinit var scheduleRepository: SalonMasterScheduleRepository
 
     @Mock lateinit var serviceRepository: SalonMasterServiceRepository
+
+    @Mock lateinit var salonServiceRepository: SalonServiceRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)
     private lateinit var service: SalonMasterService
@@ -70,7 +75,7 @@ class SalonMasterServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonMasterService(salonRepository, salonMasterRepository, scheduleRepository, serviceRepository, fixedClock)
+        service = SalonMasterService(salonRepository, salonMasterRepository, scheduleRepository, serviceRepository, salonServiceRepository, fixedClock)
     }
 
     @Test
@@ -197,23 +202,31 @@ class SalonMasterServiceTest {
     }
 
     @Test
-    fun `replaceServices deactivates old and creates new`() {
+    fun `replaceServices deactivates old and creates new from catalog`() {
         val salon = testSalon()
         val master = testSalonMaster(salon)
         val owner = testOwner()
+        val catalogServiceId = UUID.fromString("00000000-0000-0000-0000-000000000070")
+        val catalogService = SalonServiceEntity(
+            salon = salon, name = "Стрижка", priceKopecks = 150000, durationMinutes = 60,
+        )
+        setId(catalogService, catalogServiceId)
+
         whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
         whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
         whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(salonServiceRepository.findById(catalogServiceId)).thenReturn(Optional.of(catalogService))
         whenever(serviceRepository.save(any<SalonMasterServiceEntity>())).thenAnswer { it.getArgument(0) }
 
-        val services = listOf(
-            SalonMasterServiceDto(name = "Стрижка", priceKopecks = 150000, durationMinutes = 60),
+        val assignments = listOf(
+            AssignSalonServiceDto(salonServiceId = catalogServiceId),
         )
-        val result = service.replaceServices(owner, masterId, services)
+        val result = service.replaceServices(owner, masterId, assignments)
 
         assertEquals(1, result.size)
         assertEquals("Стрижка", result[0].name)
         assertEquals(150000, result[0].priceKopecks)
+        assertEquals(catalogServiceId, result[0].salonServiceId)
     }
 
     @Test

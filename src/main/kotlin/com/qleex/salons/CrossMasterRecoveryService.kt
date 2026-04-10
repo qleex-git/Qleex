@@ -1,9 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.bookings.SlotAvailabilityService
-import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.SlotDto
-import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
@@ -14,7 +12,6 @@ import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -57,7 +54,6 @@ class CrossMasterRecoveryService(
         val booking = bookingRepository.findById(bookingId)
             .orElseThrow { NotFoundException("Бронирование не найдено") }
 
-        // Ownership check first — hide booking existence for non-salon or non-owned bookings
         val salonMaster = booking.salonMaster
             ?: throw NotFoundException("Бронирование не найдено")
         val salon = salonMaster.salon
@@ -76,20 +72,35 @@ class CrossMasterRecoveryService(
         }
 
         val bookingDate = booking.startsAt.atZone(ZoneOffset.UTC).toLocalDate()
-        val bookingDuration = java.time.Duration.between(booking.startsAt, booking.endsAt).toMinutes().toInt()
         val bookingPrice = booking.servicePriceSnapshotKopecks
         val today = LocalDate.now(clock)
 
-        // Find matching service offerings from other masters
+        // Find the catalog service ID from the original booking's assignment
+        val originalAssignment = salonMasterServiceRepository
+            .findAllBySalonMasterIdAndIsActiveTrue(salonMaster.id!!)
+            .firstOrNull { it.name().trim().lowercase() == booking.service.name.trim().lowercase() }
+
+        val catalogServiceId = originalAssignment?.salonService?.id
+
+        // Find matching service offerings from other masters (by catalog service ID or fallback to name+duration)
         data class MasterOffering(
             val master: com.qleex.salons.entity.SalonMaster,
             val service: com.qleex.salons.entity.SalonMasterService,
         )
 
+        val bookingDuration = java.time.Duration.between(booking.startsAt, booking.endsAt).toMinutes().toInt()
         val bookingServiceName = booking.service.name.trim().lowercase()
+
         val offerings = otherMasters.flatMap { master ->
             salonMasterServiceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
-                .filter { it.durationMinutes == bookingDuration && it.name.trim().lowercase() == bookingServiceName }
+                .filter { assignment ->
+                    if (catalogServiceId != null) {
+                        assignment.salonService.id == catalogServiceId
+                    } else {
+                        assignment.effectiveDurationMinutes() == bookingDuration &&
+                            assignment.name().trim().lowercase() == bookingServiceName
+                    }
+                }
                 .map { MasterOffering(master, it) }
         }
 
@@ -104,7 +115,6 @@ class CrossMasterRecoveryService(
         for (date in dates) {
             for (offering in offerings) {
                 val master = offering.master
-                // Skip vacation masters
                 if (master.vacationStart != null && master.vacationEnd != null &&
                     !date.isBefore(master.vacationStart) && !date.isAfter(master.vacationEnd)
                 ) continue
@@ -122,10 +132,10 @@ class CrossMasterRecoveryService(
                             salonMasterName = master.displayName,
                             salonMasterAvatarUrl = master.avatarUrl,
                             serviceId = offering.service.id!!,
-                            priceKopecks = offering.service.priceKopecks,
-                            durationMinutes = offering.service.durationMinutes,
+                            priceKopecks = offering.service.effectivePriceKopecks(),
+                            durationMinutes = offering.service.effectiveDurationMinutes(),
                             slot = slot,
-                            workloadState = WorkloadState.BALANCED, // simplified for now
+                            workloadState = WorkloadState.BALANCED,
                             reason = "",
                         ),
                     )
@@ -137,7 +147,6 @@ class CrossMasterRecoveryService(
             return CrossMasterRecoveryDto(emptyList(), null, emptyList(), null)
         }
 
-        // Categorize into buckets
         val sameDayOptions = allSuggestions
             .filter { it.slot.startsAt.atZone(ZoneOffset.UTC).toLocalDate() == bookingDate }
             .sortedBy { it.slot.startsAt }

@@ -10,6 +10,7 @@ import com.qleex.salons.dto.SlotSortMode
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
+import com.qleex.salons.repository.SalonServiceRepository
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.LocalDate
@@ -20,6 +21,7 @@ class SalonCatalogService(
     private val salonRepository: SalonRepository,
     private val salonMasterRepository: SalonMasterRepository,
     private val salonMasterServiceRepository: SalonMasterServiceRepository,
+    private val salonServiceRepository: SalonServiceRepository,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val clock: Clock,
 ) {
@@ -28,40 +30,37 @@ class SalonCatalogService(
         val salon = salonRepository.findById(salonId)
             .orElseThrow { NotFoundException("Салон не найден") }
 
+        val catalogServices = salonServiceRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
+        if (catalogServices.isEmpty()) return emptyList()
+
+        // Count how many active masters offer each catalog service
         val masters = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
-        if (masters.isEmpty()) return emptyList()
-
         val masterIds = masters.map { it.id!! }
-        val servicesByMasterId = salonMasterServiceRepository
-            .findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
-            .groupBy { it.salonMaster.id!! }
+        val assignments = if (masterIds.isNotEmpty()) {
+            salonMasterServiceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
+        } else emptyList()
 
-        val allServices = masters.flatMap { master ->
-            (servicesByMasterId[master.id!!] ?: emptyList()).map { master to it }
+        val assignmentsByCatalogId = assignments.groupBy { it.salonService.id!! }
+
+        return catalogServices.map { svc ->
+            val assigned = assignmentsByCatalogId[svc.id!!] ?: emptyList()
+            val prices = if (assigned.isNotEmpty()) assigned.map { it.effectivePriceKopecks() } else listOf(svc.priceKopecks)
+            val durations = if (assigned.isNotEmpty()) assigned.map { it.effectiveDurationMinutes() } else listOf(svc.durationMinutes)
+
+            SalonCatalogServiceDto(
+                id = svc.id!!,
+                key = svc.name.trim().lowercase(),
+                name = svc.name,
+                minPriceKopecks = prices.min(),
+                maxPriceKopecks = prices.max(),
+                minDurationMinutes = durations.min(),
+                maxDurationMinutes = durations.max(),
+                masterCount = assigned.map { it.salonMaster.id }.distinct().size,
+            )
         }
-
-        return allServices
-            .groupBy { (_, svc) -> svc.name.trim().lowercase() }
-            .map { (key, items) ->
-                val prices = items.map { it.second.priceKopecks }
-                val durations = items.map { it.second.durationMinutes }
-                val masterIds = items.map { it.first.id }.distinct()
-                val displayName = items.first().second.name.trim()
-
-                SalonCatalogServiceDto(
-                    key = key,
-                    name = displayName,
-                    minPriceKopecks = prices.min(),
-                    maxPriceKopecks = prices.max(),
-                    minDurationMinutes = durations.min(),
-                    maxDurationMinutes = durations.max(),
-                    masterCount = masterIds.size,
-                )
-            }
-            .sortedByDescending { it.masterCount }
     }
 
-    fun getServiceMasters(salonId: UUID, serviceKey: String): List<SalonServiceOfferingDto> {
+    fun getServiceMasters(salonId: UUID, serviceId: UUID): List<SalonServiceOfferingDto> {
         val salon = salonRepository.findById(salonId)
             .orElseThrow { NotFoundException("Салон не найден") }
 
@@ -69,31 +68,31 @@ class SalonCatalogService(
         val today = LocalDate.now(clock)
 
         val masterIds = masters.map { it.id!! }
-        val servicesByMasterId = salonMasterServiceRepository
-            .findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
-            .groupBy { it.salonMaster.id!! }
+        val assignments = if (masterIds.isNotEmpty()) {
+            salonMasterServiceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
+        } else emptyList()
 
         return masters.flatMap { master ->
-            (servicesByMasterId[master.id!!] ?: emptyList())
-                .filter { it.name.trim().lowercase() == serviceKey }
-                .map { svc ->
+            assignments
+                .filter { it.salonMaster.id == master.id && it.salonService.id == serviceId }
+                .map { assignment ->
                     val onVacation = master.vacationStart != null && master.vacationEnd != null &&
                         !today.isBefore(master.vacationStart) && !today.isAfter(master.vacationEnd)
                     SalonServiceOfferingDto(
                         salonMasterId = master.id!!,
                         salonMasterName = master.displayName,
                         salonMasterAvatarUrl = master.avatarUrl,
-                        serviceId = svc.id!!,
-                        priceKopecks = svc.priceKopecks,
-                        durationMinutes = svc.durationMinutes,
+                        serviceId = assignment.id!!,
+                        priceKopecks = assignment.effectivePriceKopecks(),
+                        durationMinutes = assignment.effectiveDurationMinutes(),
                         onVacation = onVacation,
                     )
                 }
         }
     }
 
-    fun getAnyMasterSlots(salonId: UUID, date: LocalDate, serviceKey: String, sortMode: SlotSortMode = SlotSortMode.EARLIEST): List<SalonAnySlotDto> {
-        val offerings = getServiceMasters(salonId, serviceKey)
+    fun getAnyMasterSlots(salonId: UUID, date: LocalDate, serviceId: UUID, sortMode: SlotSortMode = SlotSortMode.EARLIEST): List<SalonAnySlotDto> {
+        val offerings = getServiceMasters(salonId, serviceId)
             .filter { !it.onVacation }
 
         if (offerings.isEmpty()) return emptyList()
@@ -113,7 +112,7 @@ class SalonCatalogService(
                     durationMinutes = offering.durationMinutes,
                     reason = if (sortMode == SlotSortMode.RECOMMENDED) {
                         val minutesFromNow = java.time.temporal.ChronoUnit.MINUTES.between(now, slot.startsAt).coerceAtLeast(0)
-                        SlotScoring.determineReason(minutesFromNow, 50, null) // simplified — full scoring later
+                        SlotScoring.determineReason(minutesFromNow, 50, null)
                     } else null,
                 )
             }

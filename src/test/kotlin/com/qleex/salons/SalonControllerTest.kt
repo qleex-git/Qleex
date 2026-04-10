@@ -44,6 +44,8 @@ class SalonControllerTest {
 
     @MockitoBean lateinit var salonCatalogService: SalonCatalogService
 
+    @MockitoBean lateinit var salonServiceCatalogService: SalonServiceCatalogService
+
     @MockitoBean lateinit var crossMasterRecoveryService: CrossMasterRecoveryService
 
     @MockitoBean lateinit var teamChatService: com.qleex.salons.teamchat.TeamChatService

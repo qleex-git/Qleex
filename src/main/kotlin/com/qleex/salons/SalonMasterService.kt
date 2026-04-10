@@ -2,6 +2,7 @@ package com.qleex.salons
 
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -14,6 +15,7 @@ import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
+import com.qleex.salons.repository.SalonServiceRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -27,6 +29,7 @@ class SalonMasterService(
     private val salonMasterRepository: SalonMasterRepository,
     private val scheduleRepository: SalonMasterScheduleRepository,
     private val serviceRepository: SalonMasterServiceRepository,
+    private val salonServiceRepository: SalonServiceRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -103,19 +106,31 @@ class SalonMasterService(
     }
 
     @Transactional
-    fun replaceServices(owner: User, masterId: UUID, services: List<SalonMasterServiceDto>): List<SalonMasterServiceDto> {
+    fun replaceServices(owner: User, masterId: UUID, assignments: List<AssignSalonServiceDto>): List<SalonMasterServiceDto> {
         val master = getOwnedMaster(owner, masterId)
-        // Deactivate old
+        val salon = master.salon
+
+        // Validate all referenced catalog services exist and belong to this salon
+        val catalogServices = assignments.map { dto ->
+            val svc = salonServiceRepository.findById(dto.salonServiceId)
+                .orElseThrow { BusinessRuleException("Услуга каталога не найдена: ${dto.salonServiceId}") }
+            if (svc.salon.id != salon.id) throw BusinessRuleException("Услуга не принадлежит этому салону")
+            if (!svc.isActive) throw BusinessRuleException("Услуга «${svc.name}» деактивирована")
+            dto to svc
+        }
+
+        // Deactivate old assignments
         val existing = serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
         existing.forEach { it.isActive = false; it.updatedAt = Instant.now(clock) }
-        // Create new
-        val saved = services.mapIndexed { idx, dto ->
+
+        // Create new assignments
+        val saved = catalogServices.mapIndexed { idx, (dto, catalogSvc) ->
             serviceRepository.save(
                 SalonMasterService(
                     salonMaster = master,
-                    name = dto.name,
-                    priceKopecks = dto.priceKopecks,
-                    durationMinutes = dto.durationMinutes,
+                    salonService = catalogSvc,
+                    priceKopecksOverride = dto.priceOverride?.let { it * 100 },
+                    durationMinutesOverride = dto.durationOverride,
                     sortOrder = idx,
                 )
             )

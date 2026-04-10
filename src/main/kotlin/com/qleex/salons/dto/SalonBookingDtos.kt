@@ -4,6 +4,7 @@ import java.time.Instant
 import java.util.UUID
 
 data class SalonCatalogServiceDto(
+    val id: UUID,
     val key: String,
     val name: String,
     val minPriceKopecks: Int,

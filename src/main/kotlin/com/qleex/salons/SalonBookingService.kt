@@ -25,11 +25,6 @@ class SalonBookingService(
     private val bookingService: BookingService,
 ) {
 
-    /**
-     * Create a booking through a salon.
-     * Resolves the salon owner's MasterProfile + matching MasterService
-     * to bridge into the standard booking creation flow.
-     */
     @Transactional
     fun createSalonBooking(client: User, dto: CreateSalonBookingDto): BookingDto {
         val salon = salonRepository.findById(dto.salonId)
@@ -41,22 +36,23 @@ class SalonBookingService(
         if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
         if (salonMaster.salon.id != salon.id) throw NotFoundException("Мастер не принадлежит этому салону")
 
-        // Validate service exists on this salon master
-        val salonService = salonMasterServiceRepository.findById(dto.salonMasterServiceId)
-            .orElseThrow { NotFoundException("Услуга не найдена") }
-        if (salonService.salonMaster.id != salonMaster.id) throw NotFoundException("Услуга не найдена у этого мастера")
+        // Find the assignment: this master + this catalog service
+        val assignment = salonMasterServiceRepository
+            .findBySalonMasterIdAndSalonServiceId(dto.salonMasterId, dto.salonServiceId)
+            ?: throw NotFoundException("Услуга не найдена у этого мастера")
+        if (!assignment.isActive) throw BusinessRuleException("Услуга деактивирована у этого мастера")
 
         // Resolve salon owner's MasterProfile (booking FK must reference master_profiles)
         val ownerProfile = masterProfileRepository.findByUserId(salon.owner.id!!)
             ?: throw BusinessRuleException("Профиль владельца салона не найден")
 
-        // Find or create a matching MasterService on the owner's profile
-        // (service with same name + duration for slot/booking compatibility)
+        // Find matching MasterService on the owner's profile (by name + duration)
+        val serviceName = assignment.name().trim().lowercase()
+        val effectiveDuration = assignment.effectiveDurationMinutes()
         val ownerService = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(ownerProfile.id!!)
-            .find { it.name.trim().lowercase() == salonService.name.trim().lowercase() && it.durationMinutes == salonService.durationMinutes }
+            .find { it.name.trim().lowercase() == serviceName && it.durationMinutes == effectiveDuration }
             ?: throw BusinessRuleException("Услуга не настроена для записи через салон. Обратитесь к администратору салона.")
 
-        // Delegate to standard booking creation with salonMasterId
         return bookingService.createBooking(
             client,
             CreateBookingDto(

@@ -135,7 +135,7 @@ class SalonService(
             val profile = ownerProfiles[salon.owner.id!!]
             val masters = mastersByS[salon.id!!].orEmpty()
             val topServices = masters.flatMap { m ->
-                servicesByMaster[m.id!!].orEmpty().map { it.name }
+                servicesByMaster[m.id!!].orEmpty().map { it.name() }
             }.distinct().take(5)
             val avgRating = reviewRepository.averageRatingBySalonId(salon.id!!)
             val reviewCount = reviewRepository.countApprovedBySalonId(salon.id!!)

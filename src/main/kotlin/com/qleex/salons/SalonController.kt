@@ -38,6 +38,10 @@ import com.qleex.salons.dto.SalonListingDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
 import com.qleex.salons.dto.SalonMasterServiceDto
+import com.qleex.salons.dto.SalonServiceDto
+import com.qleex.salons.dto.CreateSalonServiceDto
+import com.qleex.salons.dto.UpdateSalonServiceDto
+import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.UpdateSalonDto
 import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.users.entity.User
@@ -70,6 +74,7 @@ class SalonController(
     private val salonMasterScheduleService: SalonMasterScheduleService,
     private val salonClientService: SalonClientService,
     private val salonCatalogService: SalonCatalogService,
+    private val salonServiceCatalogService: SalonServiceCatalogService,
     private val crossMasterRecoveryService: CrossMasterRecoveryService,
     private val teamChatService: com.qleex.salons.teamchat.TeamChatService,
     private val salonLifecycleService: SalonLifecycleService,
@@ -355,9 +360,46 @@ class SalonController(
     fun replaceSalonMasterServices(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,
-        @Valid @RequestBody services: List<SalonMasterServiceDto>,
+        @Valid @RequestBody assignments: List<AssignSalonServiceDto>,
     ): ResponseEntity<ApiResponse<List<SalonMasterServiceDto>>> =
-        ResponseEntity.ok(ApiResponse.success(salonMasterService.replaceServices(user, id, services)))
+        ResponseEntity.ok(ApiResponse.success(salonMasterService.replaceServices(user, id, assignments)))
+
+    // ── Salon Service Catalog ──────────────────────────────────────────────────
+
+    @GetMapping("/api/v1/app/salons/me/services")
+    @PreAuthorize("hasRole('MASTER')")
+    fun listSalonServices(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<SalonServiceDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonServiceCatalogService.listServices(user)))
+
+    @PostMapping("/api/v1/app/salons/me/services")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createSalonService(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: CreateSalonServiceDto,
+    ): ResponseEntity<ApiResponse<SalonServiceDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(salonServiceCatalogService.createService(user, dto)))
+
+    @PutMapping("/api/v1/app/salons/me/services/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateSalonService(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: UpdateSalonServiceDto,
+    ): ResponseEntity<ApiResponse<SalonServiceDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonServiceCatalogService.updateService(user, id, dto)))
+
+    @DeleteMapping("/api/v1/app/salons/me/services/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteSalonService(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        salonServiceCatalogService.deleteService(user, id)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
 
     // ── Salon Master Schedule Management ────────────────────────────────────────
 
@@ -516,21 +558,21 @@ class SalonController(
     ): ResponseEntity<ApiResponse<List<SalonCatalogServiceDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonCatalogService.getServiceCatalog(salonId)))
 
-    @GetMapping("/api/v1/public/salons/{salonId}/services/{serviceKey}/masters")
+    @GetMapping("/api/v1/public/salons/{salonId}/services/{serviceId}/masters")
     fun getSalonServiceMasters(
         @PathVariable salonId: UUID,
-        @PathVariable serviceKey: String,
+        @PathVariable serviceId: UUID,
     ): ResponseEntity<ApiResponse<List<SalonServiceOfferingDto>>> =
-        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getServiceMasters(salonId, serviceKey)))
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getServiceMasters(salonId, serviceId)))
 
     @GetMapping("/api/v1/public/salons/{salonId}/any-slots")
     fun getSalonAnySlots(
         @PathVariable salonId: UUID,
         @RequestParam date: LocalDate,
-        @RequestParam serviceKey: String,
+        @RequestParam serviceId: UUID,
         @RequestParam(defaultValue = "EARLIEST") sort: SlotSortMode,
     ): ResponseEntity<ApiResponse<List<SalonAnySlotDto>>> =
-        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceKey, sort)))
+        ResponseEntity.ok(ApiResponse.success(salonCatalogService.getAnyMasterSlots(salonId, date, serviceId, sort)))
 
     // ── Salon Reviews (public) ─────────────────────────────────────────────────
 

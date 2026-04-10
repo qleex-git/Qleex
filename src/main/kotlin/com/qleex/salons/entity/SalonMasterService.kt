@@ -12,6 +12,10 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Join table: links a SalonMaster to a SalonService (catalog entry)
+ * with optional price/duration overrides.
+ */
 @Entity
 @Table(name = "salon_master_services")
 class SalonMasterService(
@@ -19,14 +23,15 @@ class SalonMasterService(
     @JoinColumn(name = "salon_master_id", nullable = false)
     val salonMaster: SalonMaster,
 
-    @Column(nullable = false)
-    var name: String,
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salon_service_id", nullable = false)
+    val salonService: SalonService,
 
-    @Column(name = "price_kopecks", nullable = false)
-    var priceKopecks: Int,
+    @Column(name = "price_kopecks_override")
+    var priceKopecksOverride: Int? = null,
 
-    @Column(name = "duration_minutes", nullable = false)
-    var durationMinutes: Int = 60,
+    @Column(name = "duration_minutes_override")
+    var durationMinutesOverride: Int? = null,
 
     @Column(name = "sort_order", nullable = false)
     var sortOrder: Int = 0,
@@ -43,4 +48,13 @@ class SalonMasterService(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
-)
+) {
+    /** Effective price: override if set, otherwise catalog price. */
+    fun effectivePriceKopecks(): Int = priceKopecksOverride ?: salonService.priceKopecks
+
+    /** Effective duration: override if set, otherwise catalog duration. */
+    fun effectiveDurationMinutes(): Int = durationMinutesOverride ?: salonService.durationMinutes
+
+    /** Service name from catalog. */
+    fun name(): String = salonService.name
+}

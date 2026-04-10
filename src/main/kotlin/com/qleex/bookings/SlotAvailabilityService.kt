@@ -104,7 +104,7 @@ class SlotAvailabilityService(
             .firstOrNull { it.id == serviceId }
             ?: throw NotFoundException("Услуга не найдена у мастера салона")
 
-        val durationSeconds = salonService.durationMinutes * 60L
+        val durationSeconds = salonService.effectiveDurationMinutes() * 60L
 
         // Resolve timezone from salon owner's master profile
         val ownerProfile = masterProfileRepository.findByUserId(salonMaster.salon.owner.id!!)
