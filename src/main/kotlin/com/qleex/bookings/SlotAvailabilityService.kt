@@ -40,6 +40,7 @@ import java.util.UUID
  * **Never**: Booking creation, lifecycle transitions, payment.
  */
 @Service
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 class SlotAvailabilityService(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
@@ -99,9 +100,10 @@ class SlotAvailabilityService(
             .orElseThrow { NotFoundException("Мастер салона не найден") }
         if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
 
+        // serviceId is the catalog SalonService UUID — look up the assignment by salonService FK
         val salonService = salonMasterServiceRepository
             .findAllBySalonMasterIdAndIsActiveTrue(salonMasterId)
-            .firstOrNull { it.id == serviceId }
+            .firstOrNull { it.salonService.id == serviceId }
             ?: throw NotFoundException("Услуга не найдена у мастера салона")
 
         val durationSeconds = salonService.effectiveDurationMinutes() * 60L

@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 @Service
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 class SalonCatalogService(
     private val salonRepository: SalonRepository,
     private val salonMasterRepository: SalonMasterRepository,
@@ -82,7 +83,7 @@ class SalonCatalogService(
                         salonMasterId = master.id!!,
                         salonMasterName = master.displayName,
                         salonMasterAvatarUrl = master.avatarUrl,
-                        serviceId = assignment.id!!,
+                        serviceId = assignment.salonService.id!!,
                         priceKopecks = assignment.effectivePriceKopecks(),
                         durationMinutes = assignment.effectiveDurationMinutes(),
                         onVacation = onVacation,

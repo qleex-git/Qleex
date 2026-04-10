@@ -36,6 +36,7 @@ data class CrossMasterRecoveryDto(
 )
 
 @Service
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 class CrossMasterRecoveryService(
     private val bookingRepository: BookingRepository,
     private val salonMasterRepository: SalonMasterRepository,
@@ -120,7 +121,7 @@ class CrossMasterRecoveryService(
                 ) continue
 
                 val slots = try {
-                    slotAvailabilityService.getAvailableSlotsForSalonMaster(master.id!!, date, offering.service.id!!)
+                    slotAvailabilityService.getAvailableSlotsForSalonMaster(master.id!!, date, offering.service.salonService.id!!)
                 } catch (_: Exception) {
                     emptyList()
                 }
@@ -131,7 +132,7 @@ class CrossMasterRecoveryService(
                             salonMasterId = master.id!!,
                             salonMasterName = master.displayName,
                             salonMasterAvatarUrl = master.avatarUrl,
-                            serviceId = offering.service.id!!,
+                            serviceId = offering.service.salonService.id!!,
                             priceKopecks = offering.service.effectivePriceKopecks(),
                             durationMinutes = offering.service.effectiveDurationMinutes(),
                             slot = slot,
