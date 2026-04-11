@@ -224,8 +224,10 @@ class SupportTicketService(
         return SupportTicketDto.from(ticket)
     }
 
-    fun assignTicket(ticketId: UUID, assigneeId: UUID?): SupportTicketDto {
+    @Transactional
+    fun assignTicket(actor: User, ticketId: UUID, assigneeId: UUID?): SupportTicketDto {
         val ticket = findTicketOrThrow(ticketId)
+        val previousAssigneeId = ticket.assignedTo?.id
         ticket.assignedTo = if (assigneeId != null) {
             val user = userRepository.findById(assigneeId)
                 .orElseThrow { NotFoundException("Пользователь не найден: $assigneeId") }
@@ -238,6 +240,10 @@ class SupportTicketService(
         }
         ticket.updatedAt = Instant.now()
         ticketRepository.save(ticket)
+        auditService.log(
+            "TICKET_ASSIGNED", actor.id, "TICKET", ticketId.toString(),
+            """{"assignedTo":${assigneeId?.let { "\"$it\"" } ?: "null"},"previousAssignee":${previousAssigneeId?.let { "\"$it\"" } ?: "null"}}""",
+        )
         return SupportTicketDto.from(ticket)
     }
 

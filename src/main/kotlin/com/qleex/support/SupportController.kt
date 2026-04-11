@@ -50,8 +50,11 @@ class SupportController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
     ): ResponseEntity<ApiResponse<List<BookingDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
         val bookings = bookingRepository
-            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
+            .findAll(PageRequest.of(page, cappedSize, Sort.by(Sort.Direction.DESC, "createdAt")))
             .map { BookingDto.from(it) }
             .toList()
         return ResponseEntity.ok(ApiResponse.success(bookings))
@@ -91,8 +94,12 @@ class SupportController(
         @RequestParam(required = false) bookingId: UUID?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
-    ): ResponseEntity<ApiResponse<List<SupportTicketDto>>> =
-        ResponseEntity.ok(ApiResponse.success(supportTicketService.listAllTickets(status, type, authorId, bookingId, page, size)))
+    ): ResponseEntity<ApiResponse<List<SupportTicketDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        return ResponseEntity.ok(ApiResponse.success(supportTicketService.listAllTickets(status, type, authorId, bookingId, page, cappedSize)))
+    }
 
     @GetMapping("/tickets/{id}")
     @PreAuthorize("hasAuthority('PERM_VIEW_TICKETS')")
@@ -115,10 +122,11 @@ class SupportController(
     @PostMapping("/tickets/{id}/assign")
     @PreAuthorize("hasAuthority('PERM_CHANGE_TICKET_STATUS')")
     fun assignTicket(
+        @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,
-        @RequestBody body: AssignTicketDto,
+        @Valid @RequestBody body: AssignTicketDto,
     ): ResponseEntity<ApiResponse<SupportTicketDto>> =
-        ResponseEntity.ok(ApiResponse.success(supportTicketService.assignTicket(id, body.assigneeId)))
+        ResponseEntity.ok(ApiResponse.success(supportTicketService.assignTicket(user, id, body.assigneeId)))
 
     @PatchMapping("/tickets/{id}/status")
     @PreAuthorize("hasAuthority('PERM_CHANGE_TICKET_STATUS')")
@@ -144,6 +152,10 @@ class SupportController(
         @PathVariable salonId: UUID,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
-    ): ResponseEntity<ApiResponse<List<com.qleex.salons.teamchat.TeamChatMessageDto>>> =
-        ResponseEntity.ok(ApiResponse.success(supportSalonService.getTeamChat(salonId, page, size)))
+    ): ResponseEntity<ApiResponse<List<com.qleex.salons.teamchat.TeamChatMessageDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        return ResponseEntity.ok(ApiResponse.success(supportSalonService.getTeamChat(salonId, page, cappedSize)))
+    }
 }

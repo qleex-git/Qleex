@@ -29,6 +29,7 @@ class SupportAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     companion object {
         private const val MIN_PERCENTILE_SAMPLE = 5L
+        private val ALLOWED_BREAKDOWN_COLUMNS = setOf("type", "category", "severity", "status")
     }
 
     fun getSupportAnalytics(period: AnalyticsPeriod): SupportAnalyticsDto {
@@ -129,6 +130,7 @@ class SupportAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
     }
 
     private fun breakdown(column: String, period: AnalyticsPeriod): Map<String, Long> {
+        require(column in ALLOWED_BREAKDOWN_COLUMNS) { "Invalid breakdown column: $column" }
         val rows = em.nativeQueryRows(
             "SELECT $column, COUNT(*) FROM support_tickets WHERE created_at >= ?1 AND created_at < ?2 GROUP BY $column",
             period.fromInstant, period.toInstant,

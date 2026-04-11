@@ -681,7 +681,7 @@ class SupportTicketServiceTest {
         whenever(userRepository.findById(supportUserId)).thenReturn(Optional.of(supportUser))
         whenever(ticketRepository.save(any<SupportTicket>())).thenAnswer { it.arguments[0] }
 
-        val result = service.assignTicket(ticketId, supportUserId)
+        val result = service.assignTicket(supportUser, ticketId, supportUserId)
 
         assertEquals(supportUserId, ticket.assignedTo?.id)
         assertNotNull(result)
@@ -694,7 +694,7 @@ class SupportTicketServiceTest {
         whenever(userRepository.findById(clientId)).thenReturn(Optional.of(clientUser))
 
         assertThrows(IllegalArgumentException::class.java) {
-            service.assignTicket(ticketId, clientId)
+            service.assignTicket(supportUser, ticketId, clientId)
         }
     }
 
