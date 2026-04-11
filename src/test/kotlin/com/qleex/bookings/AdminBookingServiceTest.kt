@@ -165,7 +165,7 @@ class AdminBookingServiceTest {
             bookingRepository, paymentService, outboxService, auditService,
             promoCodeService, giftCardService, packageService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
-            meterRegistry, fixedClock,
+            meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
         lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())

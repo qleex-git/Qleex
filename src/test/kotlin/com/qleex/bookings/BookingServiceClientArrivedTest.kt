@@ -152,7 +152,7 @@ class BookingServiceClientArrivedTest {
             promoCodeService, giftCardService, packageService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, clock),
             com.qleex.bookings.policy.BookingLifecyclePolicy(),
-            meterRegistry, clock,
+            meterRegistry, clock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
     }
 

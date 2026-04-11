@@ -288,7 +288,7 @@ class QuickFieldsTest {
                 bookingRepository, paymentService, outboxService, auditService,
                 promoCodeService, giftCardService, packageService,
                 bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
-                meterRegistry, fixedClock,
+                meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
             )
             bookingQueryService = BookingQueryService(
                 bookingRepository, masterProfileRepository, paymentService,

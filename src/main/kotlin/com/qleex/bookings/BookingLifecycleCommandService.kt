@@ -22,6 +22,7 @@ import com.qleex.payments.PaymentService
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
 import com.qleex.users.entity.User
+import tools.jackson.databind.ObjectMapper
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.security.access.AccessDeniedException
@@ -60,6 +61,7 @@ class BookingLifecycleCommandService(
     private val bookingLifecyclePolicy: BookingLifecyclePolicy,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    private val objectMapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -309,7 +311,15 @@ class BookingLifecycleCommandService(
 
         auditService.log(
             "ADMIN_CANCEL_BOOKING", actor.id, "BOOKING", bookingId.toString(),
-            """{"oldStatus":"${oldStatus.name}","newStatus":"CANCELLED","reason":"$trimmedReason","paymentOutcome":"$paymentOutcome","promoOutcome":"$promoOutcome"}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "oldStatus" to oldStatus.name,
+                    "newStatus" to "CANCELLED",
+                    "reason" to trimmedReason,
+                    "paymentOutcome" to paymentOutcome,
+                    "promoOutcome" to promoOutcome,
+                ),
+            ),
         )
         meterRegistry.counter("admin.booking.cancel", "oldStatus", oldStatus.name).increment()
 

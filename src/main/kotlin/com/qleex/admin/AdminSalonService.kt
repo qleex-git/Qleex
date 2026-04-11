@@ -22,6 +22,7 @@ class AdminSalonService(
     private val clock: Clock,
 ) {
 
+    @Transactional(readOnly = true)
     fun listSalons(page: Int, size: Int, q: String?): Page<AdminSalonSummaryDto> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
         val salons = if (!q.isNullOrBlank()) {
@@ -29,8 +30,14 @@ class AdminSalonService(
         } else {
             salonRepository.findAll(pageable)
         }
+        val salonIds = salons.content.mapNotNull { it.id }
+        val countsMap: Map<UUID, Int> = if (salonIds.isEmpty()) {
+            emptyMap()
+        } else {
+            salonMasterRepository.countsBySalonIds(salonIds)
+                .associate { row -> (row[0] as UUID) to (row[1] as Number).toInt() }
+        }
         return salons.map { salon ->
-            val masterCount = salonMasterRepository.countBySalonId(salon.id!!)
             AdminSalonSummaryDto(
                 id = salon.id!!,
                 name = salon.name,
@@ -38,12 +45,13 @@ class AdminSalonService(
                 logoUrl = salon.logoUrl,
                 isActive = salon.isActive,
                 deletionRequested = salon.deletionRequestedAt != null,
-                masterCount = masterCount,
+                masterCount = countsMap[salon.id!!] ?: 0,
                 createdAt = salon.createdAt,
             )
         }
     }
 
+    @Transactional(readOnly = true)
     fun getSalonDetail(id: UUID): AdminSalonDetailDto {
         val salon = salonRepository.findById(id)
             .orElseThrow { NotFoundException("Салон не найден") }
