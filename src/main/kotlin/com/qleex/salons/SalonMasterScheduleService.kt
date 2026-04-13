@@ -115,7 +115,7 @@ class SalonMasterScheduleService(
         if (dto.vacationStart == null && dto.vacationEnd == null) {
             sm.vacationStart = null
             sm.vacationEnd = null
-            sm.updatedAt = Instant.now()
+            sm.updatedAt = Instant.now(clock)
             salonMasterRepository.save(sm)
             return SetSalonMasterVacationResultDto(
                 salonMaster = buildDto(sm),
@@ -156,7 +156,7 @@ class SalonMasterScheduleService(
             throw BusinessRuleException("Буфер должен быть от 0 до 120 минут")
         }
         sm.bufferMinutes = bufferMinutes
-        sm.updatedAt = Instant.now()
+        sm.updatedAt = Instant.now(clock)
         salonMasterRepository.save(sm)
         return buildDto(sm)
     }

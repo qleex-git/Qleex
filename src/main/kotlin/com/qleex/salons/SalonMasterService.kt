@@ -89,6 +89,7 @@ class SalonMasterService(
         val master = getOwnedMaster(owner, masterId)
         master.isActive = false
         master.updatedAt = Instant.now(clock)
+        salonMasterRepository.save(master)
     }
 
     @Transactional

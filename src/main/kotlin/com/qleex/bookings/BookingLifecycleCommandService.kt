@@ -395,7 +395,7 @@ class BookingLifecycleCommandService(
             .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
-        val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.COMPLETED, TransitionActor.MASTER)
+        val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.COMPLETED, TransitionActor.SYSTEM)
         when (policyResult) {
             is TransitionResult.Allowed -> { /* proceed */ }
             is TransitionResult.AlreadyInState -> {
@@ -468,7 +468,7 @@ class BookingLifecycleCommandService(
             .orElseThrow { NotFoundException("Запись не найдена") }
         val oldStatus = booking.status
 
-        val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.NO_SHOW, TransitionActor.MASTER)
+        val policyResult = bookingLifecyclePolicy.validateTransition(oldStatus, BookingStatus.NO_SHOW, TransitionActor.SYSTEM)
         when (policyResult) {
             is TransitionResult.Allowed -> { /* proceed */ }
             is TransitionResult.AlreadyInState -> {

@@ -111,6 +111,8 @@ class SalonClientService(
 
         if (segment != null) {
             clients = clients.filter { it.segment == segment }
+            // Approximate total: in-memory filter may reduce count vs DB page total
+            return PageImpl(clients, pageable, clients.size.toLong())
         }
 
         return PageImpl(clients, pageable, projectionPage.totalElements)

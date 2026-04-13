@@ -15,6 +15,7 @@ import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.users.entity.User
+import org.springframework.cache.annotation.Cacheable
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -105,6 +106,8 @@ class SalonService(
         masterProfileRepository.save(profile)
     }
 
+    // TODO: replace full table scan with paginated DB query (city/q filters in SQL)
+    @Cacheable("public-salons")
     fun listPublicSalons(city: String?, q: String?, page: Int, size: Int): List<SalonListingDto> {
         val salons = salonRepository.findAllByIsActiveTrue()
         val ownerIds = salons.map { it.owner.id!! }

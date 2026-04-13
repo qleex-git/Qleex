@@ -93,8 +93,17 @@ class SalonLifecycleService(
             }
         }
 
-        // Track provenance: mark active salon masters as deactivated by salon
+        // Block if the owner's own master profile has blocking bookings
         val ownerProfile = masterProfileRepository.findByUserId(user.id!!)
+        if (ownerProfile != null) {
+            val ownerBookings = bookingRepository.findAllByMasterIdOrderByStartsAtDesc(ownerProfile.id!!)
+                .filter { it.status in BLOCKING_STATUSES && it.startsAt.isAfter(now) }
+            if (ownerBookings.isNotEmpty()) {
+                throw BusinessRuleException("Невозможно удалить салон при наличии активных записей у владельца")
+            }
+        }
+
+        // Track provenance: mark active salon masters as deactivated by salon
         if (ownerProfile != null && ownerProfile.isActive) {
             ownerProfile.deactivatedBySalon = true
             ownerProfile.isActive = false
