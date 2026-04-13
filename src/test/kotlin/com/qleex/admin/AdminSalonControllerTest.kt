@@ -41,11 +41,15 @@ class AdminSalonControllerTest {
     @Autowired lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var adminSalonService: AdminSalonService
+
     @MockitoBean lateinit var salonHealthService: SalonHealthService
+
     @MockitoBean lateinit var salonAlertService: SalonAlertService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val adminId = UUID.fromString("00000000-0000-0000-0000-000000000099")

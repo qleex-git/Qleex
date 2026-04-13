@@ -4,10 +4,9 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
-import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.MasterProfileDto
-import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
+import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service

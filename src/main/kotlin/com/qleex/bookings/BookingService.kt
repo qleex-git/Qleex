@@ -20,12 +20,12 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
-import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
+import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.waitlist.WaitlistService
@@ -134,27 +134,35 @@ class BookingService(
         val autoConfirm = shouldAutoConfirm(service, master.id!!)
 
         // Resolve payment mode
-        val paymentMode = dto.paymentMode ?: com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH
-        if (paymentMode == com.qleex.payments.enums.PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
-            throw BusinessRuleException("Полная оплата картой пока недоступна")
+        val paymentsEnabled = paymentFlowProperties.enabled
+        val paymentMode = if (paymentsEnabled) {
+            (dto.paymentMode ?: com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH).also { mode ->
+                if (mode == com.qleex.payments.enums.PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {
+                    throw BusinessRuleException("Полная оплата картой пока недоступна")
+                }
+            }
+        } else {
+            com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH
         }
 
-        // Validate promo + FULL_CARD requirement
-        if (dto.promoCode != null && paymentMode != com.qleex.payments.enums.PaymentMode.FULL_CARD) {
-            throw BusinessRuleException("Промокод доступен только при полной оплате картой")
-        }
+        if (paymentsEnabled) {
+            // Validate promo + FULL_CARD requirement
+            if (dto.promoCode != null && paymentMode != com.qleex.payments.enums.PaymentMode.FULL_CARD) {
+                throw BusinessRuleException("Промокод доступен только при полной оплате картой")
+            }
 
-        // Package + promo/gift card mutual exclusion
-        if (dto.clientPackageId != null && dto.promoCode != null) {
-            throw BusinessRuleException("Пакет нельзя комбинировать с промокодом")
-        }
-        if (dto.clientPackageId != null && dto.giftCardCode != null) {
-            throw BusinessRuleException("Пакет нельзя комбинировать с сертификатом")
-        }
+            // Package + promo/gift card mutual exclusion
+            if (dto.clientPackageId != null && dto.promoCode != null) {
+                throw BusinessRuleException("Пакет нельзя комбинировать с промокодом")
+            }
+            if (dto.clientPackageId != null && dto.giftCardCode != null) {
+                throw BusinessRuleException("Пакет нельзя комбинировать с сертификатом")
+            }
 
-        // Recurring + promo guard
-        if (dto.recurring != null && dto.promoCode != null) {
-            throw BusinessRuleException("Промокоды не поддерживаются для периодических записей")
+            // Recurring + promo guard
+            if (dto.recurring != null && dto.promoCode != null) {
+                throw BusinessRuleException("Промокоды не поддерживаются для периодических записей")
+            }
         }
 
         val primaryResolved = bundle.resolvedItems.first()
@@ -209,70 +217,75 @@ class BookingService(
         }
         bookingRepository.save(booking)
 
-        // Apply promo code after booking is persisted (needs id for usage row)
-        if (dto.promoCode != null) {
-            val promoResult = promoCodeService.applyToBooking(
-                client.id, dto.promoCode, booking, bundle.totalPriceKopecks,
+        // Payment processing (skipped when payments disabled)
+        val depositResult = if (paymentsEnabled) {
+            // Apply promo code after booking is persisted (needs id for usage row)
+            if (dto.promoCode != null) {
+                val promoResult = promoCodeService.applyToBooking(
+                    client.id, dto.promoCode, booking, bundle.totalPriceKopecks,
+                )
+                booking.promoCode = promoResult.promoCode
+                booking.discountAmountKopecks = promoResult.discountKopecks
+                bookingRepository.save(booking)
+            }
+
+            // Resolve funding source (gift card, package, or standard payment)
+            val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
+            val funding = bookingFundingResolver.resolve(
+                effectivePriceKopecks = effectivePrice,
+                giftCardCode = dto.giftCardCode,
+                clientPackageId = dto.clientPackageId,
+                user = client,
+                masterId = master.id!!,
+                serviceId = service.id!!,
+                hasPromo = dto.promoCode != null,
             )
-            booking.promoCode = promoResult.promoCode
-            booking.discountAmountKopecks = promoResult.discountKopecks
-            bookingRepository.save(booking)
-        }
 
-        // Resolve funding source (gift card, package, or standard payment)
-        val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
-        val funding = bookingFundingResolver.resolve(
-            effectivePriceKopecks = effectivePrice,
-            giftCardCode = dto.giftCardCode,
-            clientPackageId = dto.clientPackageId,
-            user = client,
-            masterId = master.id!!,
-            serviceId = service.id!!,
-            hasPromo = dto.promoCode != null,
-        )
-
-        val depositResult = when (funding) {
-            is BookingFunding.StandardPayment -> {
-                val depositOptions = DepositOptions(
-                    savedPaymentMethodId = dto.savedPaymentMethodId,
-                    savePaymentMethod = dto.savePaymentMethod == true,
-                    deviceId = dto.deviceId,
-                    userId = client.id,
-                )
-                paymentService.initiateDeposit(booking, depositOptions)
+            when (funding) {
+                is BookingFunding.StandardPayment -> {
+                    val depositOptions = DepositOptions(
+                        savedPaymentMethodId = dto.savedPaymentMethodId,
+                        savePaymentMethod = dto.savePaymentMethod == true,
+                        deviceId = dto.deviceId,
+                        userId = client.id,
+                    )
+                    paymentService.initiateDeposit(booking, depositOptions)
+                }
+                is BookingFunding.GiftCardOnly -> {
+                    giftCardService.reserveBalance(funding.giftCard.id!!, funding.amountKopecks, master.id!!)
+                    giftCardUsageRepository.save(
+                        GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.amountKopecks),
+                    )
+                    booking.giftCard = funding.giftCard
+                    booking.giftCardAmountKopecks = funding.amountKopecks
+                    bookingRepository.save(booking)
+                    InitiateDepositResult(UUID.randomUUID(), null)
+                }
+                is BookingFunding.GiftCardPlusCard -> {
+                    giftCardService.reserveBalance(funding.giftCard.id!!, funding.giftCardAmountKopecks, master.id!!)
+                    giftCardUsageRepository.save(
+                        GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.giftCardAmountKopecks),
+                    )
+                    booking.giftCard = funding.giftCard
+                    booking.giftCardAmountKopecks = funding.giftCardAmountKopecks
+                    bookingRepository.save(booking)
+                    val depositOptions = DepositOptions(
+                        savedPaymentMethodId = dto.savedPaymentMethodId,
+                        savePaymentMethod = dto.savePaymentMethod == true,
+                        deviceId = dto.deviceId,
+                        userId = client.id,
+                    )
+                    paymentService.initiateDeposit(booking, depositOptions)
+                }
+                is BookingFunding.PackageSession -> {
+                    packageService.consumeSession(funding.clientPackage.id!!, master.id!!, service.id!!)
+                    booking.clientPackage = funding.clientPackage
+                    bookingRepository.save(booking)
+                    InitiateDepositResult(UUID.randomUUID(), null)
+                }
             }
-            is BookingFunding.GiftCardOnly -> {
-                giftCardService.reserveBalance(funding.giftCard.id!!, funding.amountKopecks, master.id!!)
-                giftCardUsageRepository.save(
-                    GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.amountKopecks),
-                )
-                booking.giftCard = funding.giftCard
-                booking.giftCardAmountKopecks = funding.amountKopecks
-                bookingRepository.save(booking)
-                InitiateDepositResult(UUID.randomUUID(), null)
-            }
-            is BookingFunding.GiftCardPlusCard -> {
-                giftCardService.reserveBalance(funding.giftCard.id!!, funding.giftCardAmountKopecks, master.id!!)
-                giftCardUsageRepository.save(
-                    GiftCardUsage(giftCard = funding.giftCard, booking = booking, amountKopecks = funding.giftCardAmountKopecks),
-                )
-                booking.giftCard = funding.giftCard
-                booking.giftCardAmountKopecks = funding.giftCardAmountKopecks
-                bookingRepository.save(booking)
-                val depositOptions = DepositOptions(
-                    savedPaymentMethodId = dto.savedPaymentMethodId,
-                    savePaymentMethod = dto.savePaymentMethod == true,
-                    deviceId = dto.deviceId,
-                    userId = client.id,
-                )
-                paymentService.initiateDeposit(booking, depositOptions)
-            }
-            is BookingFunding.PackageSession -> {
-                packageService.consumeSession(funding.clientPackage.id!!, master.id!!, service.id!!)
-                booking.clientPackage = funding.clientPackage
-                bookingRepository.save(booking)
-                InitiateDepositResult(UUID.randomUUID(), null)
-            }
+        } else {
+            InitiateDepositResult(UUID.randomUUID(), null)
         }
 
         // Create recurring series if requested

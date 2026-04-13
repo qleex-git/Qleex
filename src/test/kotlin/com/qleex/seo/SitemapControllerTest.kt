@@ -25,7 +25,9 @@ class SitemapControllerTest {
     @MockitoBean lateinit var sitemapService: SitemapService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     @Test

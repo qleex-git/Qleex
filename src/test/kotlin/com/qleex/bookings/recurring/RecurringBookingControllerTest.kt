@@ -35,7 +35,9 @@ class RecurringBookingControllerTest {
     @MockitoBean lateinit var recurringBookingService: RecurringBookingService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")

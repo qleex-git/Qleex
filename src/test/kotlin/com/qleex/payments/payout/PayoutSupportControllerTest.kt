@@ -2,9 +2,6 @@ package com.qleex.payments.payout
 
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.mockUser
-import com.qleex.payments.payout.dto.PayoutDto
-import com.qleex.payments.payout.enums.PayoutFlowType
-import com.qleex.payments.payout.enums.PayoutStatus
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -24,7 +21,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
-import java.time.Instant
 import java.util.UUID
 
 @WebMvcTest(PayoutSupportController::class)
@@ -37,7 +33,9 @@ class PayoutSupportControllerTest {
     @MockitoBean lateinit var payoutService: PayoutService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val supportUserId = UUID.fromString("00000000-0000-0000-0000-000000000099")

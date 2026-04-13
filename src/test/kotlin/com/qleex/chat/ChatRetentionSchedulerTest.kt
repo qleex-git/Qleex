@@ -18,7 +18,9 @@ import java.time.Instant
 class ChatRetentionSchedulerTest {
 
     @Mock lateinit var messageRepository: ChatMessageRepository
+
     @Mock lateinit var threadRepository: BookingChatThreadRepository
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: ChatRetentionScheduler

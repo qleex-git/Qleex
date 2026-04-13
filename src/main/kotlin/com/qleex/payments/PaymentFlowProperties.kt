@@ -8,6 +8,7 @@ import org.springframework.validation.annotation.Validated
 @Validated
 @ConfigurationProperties(prefix = "app.payments")
 data class PaymentFlowProperties(
+    val enabled: Boolean = true,
     val fullCardEnabled: Boolean = false,
     @field:Min(1) @field:Max(100)
     val depositPercent: Int = 20,

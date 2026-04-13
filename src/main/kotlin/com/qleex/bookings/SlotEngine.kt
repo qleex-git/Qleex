@@ -2,8 +2,8 @@ package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.masters.DayAvailability
-import com.qleex.masters.TimeWindow
 import com.qleex.masters.ScheduleExceptionData
+import com.qleex.masters.TimeWindow
 import com.qleex.masters.enums.DayOfWeek
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component

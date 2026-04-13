@@ -20,6 +20,7 @@ import java.util.UUID
 class SitemapServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var salonRepository: SalonRepository
 
     private lateinit var service: SitemapService

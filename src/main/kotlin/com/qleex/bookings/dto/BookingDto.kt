@@ -201,7 +201,9 @@ data class BookingDto(
                 val elapsed = ChronoUnit.MINUTES.between(b.arrivedAt, Instant.now())
                 val planned = ChronoUnit.MINUTES.between(b.startsAt, b.endsAt)
                 elapsed > planned
-            } else false,
+            } else {
+                false
+            },
         )
     }
 }

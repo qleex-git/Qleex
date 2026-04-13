@@ -27,7 +27,9 @@ import java.util.*
 class AdminSalonServiceTest {
 
     @Mock lateinit var salonRepository: SalonRepository
+
     @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
     @Mock lateinit var auditService: AuditService
 
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)

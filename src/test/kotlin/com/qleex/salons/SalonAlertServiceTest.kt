@@ -26,7 +26,9 @@ import java.util.*
 class SalonAlertServiceTest {
 
     @Mock lateinit var salonRepository: SalonRepository
+
     @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
 
     private val now = Instant.parse("2025-06-15T12:00:00Z")

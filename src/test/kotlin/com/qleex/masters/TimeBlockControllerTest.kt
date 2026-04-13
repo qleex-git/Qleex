@@ -10,7 +10,6 @@ import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -36,7 +35,9 @@ class TimeBlockControllerTest {
     @MockitoBean lateinit var timeBlockService: TimeBlockService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")

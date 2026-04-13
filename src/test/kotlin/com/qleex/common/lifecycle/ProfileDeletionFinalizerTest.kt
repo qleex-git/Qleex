@@ -13,6 +13,7 @@ import org.mockito.kotlin.*
 class ProfileDeletionFinalizerTest {
 
     @Mock lateinit var masterProfileLifecycleService: MasterProfileLifecycleService
+
     @Mock lateinit var salonLifecycleService: SalonLifecycleService
 
     private lateinit var finalizer: ProfileDeletionFinalizer

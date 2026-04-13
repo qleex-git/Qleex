@@ -3,13 +3,12 @@ package com.qleex.salons
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.deltaPercent
 import com.qleex.analytics.dto.AnalyticsResponseMeta
-import com.qleex.analytics.dto.TimelinePoint
-import com.qleex.analytics.nativeQueryNullableRows
-import com.qleex.analytics.nativeQueryRows
-import com.qleex.analytics.query.AnalyticsQuerySupport
 import com.qleex.analytics.dto.DayCount
 import com.qleex.analytics.dto.HourCount
 import com.qleex.analytics.dto.ServiceBreakdownItem
+import com.qleex.analytics.dto.TimelinePoint
+import com.qleex.analytics.nativeQueryNullableRows
+import com.qleex.analytics.query.AnalyticsQuerySupport
 import com.qleex.salons.dto.MasterOccupancyRow
 import com.qleex.salons.dto.SalonClientMixDto
 import com.qleex.salons.dto.SalonDashboardDto
@@ -23,7 +22,6 @@ import com.qleex.salons.repository.SalonMasterRepository
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -332,10 +330,12 @@ class SalonAnalyticsQueries(
 
             if (daysSinceLast != null && daysSinceLast >= lapsedThreshold) {
                 lapsed++
-            } else when {
-                totalCompleted <= 1 -> newClients++
-                totalCompleted in 2..3 -> returning++
-                else -> loyal++
+            } else {
+                when {
+                    totalCompleted <= 1 -> newClients++
+                    totalCompleted in 2..3 -> returning++
+                    else -> loyal++
+                }
             }
         }
 

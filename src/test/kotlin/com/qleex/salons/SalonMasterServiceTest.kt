@@ -6,12 +6,10 @@ import com.qleex.masters.enums.DayOfWeek
 import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
-import com.qleex.salons.dto.SalonMasterServiceDto
 import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.salons.entity.Salon
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.entity.SalonMasterSchedule
-import com.qleex.salons.entity.SalonService as SalonServiceEntity
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
@@ -32,6 +30,7 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.*
 import com.qleex.salons.entity.SalonMasterService as SalonMasterServiceEntity
+import com.qleex.salons.entity.SalonService as SalonServiceEntity
 
 @ExtendWith(MockitoExtension::class)
 class SalonMasterServiceTest {

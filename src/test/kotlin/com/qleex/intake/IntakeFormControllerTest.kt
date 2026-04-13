@@ -36,7 +36,9 @@ class IntakeFormControllerTest {
     @MockitoBean lateinit var intakeFormService: IntakeFormService
 
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
+
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")

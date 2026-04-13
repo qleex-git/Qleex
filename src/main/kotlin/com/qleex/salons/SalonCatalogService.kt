@@ -39,7 +39,9 @@ class SalonCatalogService(
         val masterIds = masters.map { it.id!! }
         val assignments = if (masterIds.isNotEmpty()) {
             salonMasterServiceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         val assignmentsByCatalogId = assignments.groupBy { it.salonService.id!! }
 
@@ -71,7 +73,9 @@ class SalonCatalogService(
         val masterIds = masters.map { it.id!! }
         val assignments = if (masterIds.isNotEmpty()) {
             salonMasterServiceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds)
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         return masters.flatMap { master ->
             assignments
@@ -114,7 +118,9 @@ class SalonCatalogService(
                     reason = if (sortMode == SlotSortMode.RECOMMENDED) {
                         val minutesFromNow = java.time.temporal.ChronoUnit.MINUTES.between(now, slot.startsAt).coerceAtLeast(0)
                         SlotScoring.determineReason(minutesFromNow, 50, null)
-                    } else null,
+                    } else {
+                        null
+                    },
                 )
             }
         }

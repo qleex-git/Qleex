@@ -1,5 +1,6 @@
 package com.qleex.payments
 
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.dto.BindCardResponseDto
 import com.qleex.payments.dto.BindingStatusDto
@@ -24,7 +25,12 @@ import java.util.UUID
 class SavedPaymentMethodController(
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
+    private val paymentFlowProperties: PaymentFlowProperties,
 ) {
+    private fun requirePaymentsEnabled() {
+        if (!paymentFlowProperties.enabled) throw BusinessRuleException("Платежи временно отключены")
+    }
+
     @GetMapping
     fun listCards(
         @AuthenticationPrincipal user: User,
@@ -37,6 +43,7 @@ class SavedPaymentMethodController(
         @RequestHeader("X-Device-Id", required = false) deviceId: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<BindCardResponseDto>> {
+        requirePaymentsEnabled()
         val result = savedPaymentMethodService.initiateBinding(
             user = user,
             deviceId = deviceId,

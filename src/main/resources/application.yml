@@ -166,6 +166,7 @@ app:
       username: ${TELEGRAM_MASTER_BOT_USERNAME:QleexProBot}
       mini-app-url: ${TELEGRAM_MASTER_MINI_APP_URL:}
   payments:
+    enabled: ${PAYMENTS_ENABLED:false}
     provider: ${PAYMENT_PROVIDER:STUB}
     deposit-percent: ${PAYMENT_DEPOSIT_PERCENT:20}
     full-card-enabled: ${PAYMENT_FULL_CARD_ENABLED:false}

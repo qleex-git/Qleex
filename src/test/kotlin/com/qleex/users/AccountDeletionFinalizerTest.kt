@@ -14,6 +14,7 @@ import org.mockito.kotlin.*
 class AccountDeletionFinalizerTest {
 
     @Mock lateinit var svc: AccountDeletionService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var finalizer: AccountDeletionFinalizer

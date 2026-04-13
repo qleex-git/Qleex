@@ -27,9 +27,13 @@ import java.util.*
 class SalonHealthServiceTest {
 
     @Mock lateinit var salonRepository: SalonRepository
+
     @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var threadRepository: TeamChatThreadRepository
+
     @Mock lateinit var messageRepository: TeamChatMessageRepository
 
     private lateinit var service: SalonHealthService
