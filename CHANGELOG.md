@@ -13,6 +13,23 @@ _No unreleased changes._
 
 ---
 
+## [1.3.1] - 2026-04-14
+
+### Added
+
+- **PAYMENTS_ENABLED feature flag** — `app.payments.enabled` (default: `false`). When disabled, bookings are created without deposit/payment, tips are blocked, card binding is blocked. Earnings display unaffected. ([423341b])
+
+### Fixed
+
+- **Admin lifecycle actor** — `adminCompleteBooking` and `adminMarkNoShow` now use `TransitionActor.SYSTEM` instead of `MASTER`, matching `adminConfirmBooking`. ([930e7bb])
+- **Salon master deactivation** — `deactivateMaster` now calls `save()` after setting `isActive = false`. ([930e7bb])
+- **Salon client pagination** — in-memory segment filter no longer corrupts `PageImpl` total count. ([930e7bb])
+- **Salon schedule clock** — `setVacation` and `setBuffer` reset branches use injected `Clock` instead of `Instant.now()`. ([930e7bb])
+- **Salon public listing** — `listPublicSalons` cached with `@Cacheable("public-salons")` to mitigate full table scan. ([930e7bb])
+- **Salon deletion guard** — `requestDeletion` now checks the owner's own master profile bookings in addition to salon master bookings. ([930e7bb])
+
+---
+
 ## [1.3.0] - 2026-04-11
 
 Salon platform v2 — full salon lifecycle, team management, centralized service catalog.
@@ -314,7 +331,8 @@ Initial working prototype.
 
 ---
 
-[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/qleex-git/Qleex/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/qleex-git/Qleex/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/qleex-git/Qleex/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/qleex-git/Qleex/compare/v1.0.0...v1.1.0
