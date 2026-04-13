@@ -13,6 +13,73 @@ _No unreleased changes._
 
 ---
 
+## [1.3.0] - 2026-04-11
+
+Salon platform v2 — full salon lifecycle, team management, centralized service catalog.
+
+### Added
+
+- **Salon service catalog** — centralized service management with `V12__salon_service_catalog.sql`, catalog UUID consistency across booking and scheduling ([a83f07b])
+- **Salon lifecycle** — profile pause, 2-phase GDPR deletion, provenance cascade ([5021fab])
+- **Live floor & team chat** — `arrivedAt` tracking, overrun detection, salon-scoped messaging ([a2f39d8])
+- **Allocation engine** — slot scoring, recommendation sort, cross-master recovery ([26ece4a])
+- **Client formulas** — smart labels (VIP, at-risk, birthday, high spender) with `V8__client_formula.sql` ([65061fb])
+- **Salon booking flow** — service catalog, offerings, any-master slots ([fe45a88])
+- **Salon analytics** — service breakdown, peak times, client mix, occupancy ([c874c00])
+- **Salon CRM** — visit history, salon-scoped client list, staff attribution ([f25df29])
+- **Salon master scheduling** — buffer, vacation, exceptions, time blocks, per-master stats ([194b6b8])
+- **Salon dashboard stats** — aggregate KPIs, per-master breakdown, timelines ([e1fee50])
+- **Salon calendar** — booking-to-salon-master linkage, grouped calendar API, assignment, slots ([1cac49c])
+- **Profile type & virtual masters** — INDIVIDUAL/STAFF profile type, virtual masters CRUD ([111129d])
+- **Smart issue routing** — salon alerts with severity and routing ([a592d74])
+- **Chat read tracking** — vacation occupancy, salon health score ([0208113])
+- **SEO sitemap data endpoints** ([287bd11])
+- **Salon discovery** — public reviews aggregation ([e77ee75])
+- **Admin salon management** — list, view, force-pause, force-delete ([997f502])
+- **Support salon context** — detail view, read-only team chat ([db6cf99])
+- **Salon booking creation** — BookingDto salon context, SalonDto reviews ([5a41c5d])
+- **Test coverage** — 86 new tests: admin/salon/lifecycle (57 tests), untested controllers (29 tests) ([a6d6b76], [5f99050])
+
+### Fixed
+
+- Support audit — `assignTicket` transactional+audit, SQL whitelist, pagination validation ([02cebf9])
+- Admin audit — JSON injection in audit log, N+1 in salon list ([44349dd])
+- 14 backend bugs — pessimistic locks, race conditions, N+1, unsafe assertions ([b4bb1a2])
+- ServiceId identity — use catalog UUID consistently, add `@Transactional` ([fdf4a78])
+- Salon catalog migration NOT NULL crash, booking duration override, CHECK constraint ([8031d5a])
+- Timezone validation, booking ref ownership, recovery auth order ([5a9aa4b])
+- Bug audit — Clock injection, `@Transactional`, i18n, null safety ([0a77f72])
+- MEDIUM bugs — timezone, N+1, completionRate, validation, export consistency ([d10ea66])
+- Backend bug audit — ownership, clock, PII wipe, labels, service match ([e6f604a])
+
+### Database
+
+- `V3__staff_password.sql` — staff password hashing
+- `V4__otp_email_staff.sql` — OTP for email, staff email field
+- `V5__profile_type_and_salon_masters.sql` — profile type, salon master relationships
+- `V6__booking_salon_master.sql` — booking salon_id/master_id foreign keys
+- `V7__salon_master_scheduling.sql` — salon staff scheduling, team chat
+- `V8__client_formula.sql` — client formula, intake forms
+- `V9__live_flow_team_chat.sql` — live flow team chat reads tracking
+- `V10__profile_salon_lifecycle.sql` — profile/salon lifecycle status
+- `V11__team_chat_reads.sql` — team chat read receipts
+- `V12__salon_service_catalog.sql` — centralized salon service catalog
+
+---
+
+## [1.2.0] - 2026-04-01
+
+Staff auth, security audit fixes, demo seed data.
+
+### Added
+
+- **Staff email+password auth** — password hashing, security audit fixes (24 issues) ([0cb1a8d])
+- **Master createdAt** — exposed in `MasterProfileSummaryDto` for NEW badge ([fdbe8e2])
+- **Test accounts** — fixed OTP for local development ([36795ba])
+- **Demo seed** — demo masters SQL for local env ([b0ceee3])
+
+---
+
 ## [1.1.0] - 2026-03-27
 
 ### Added
@@ -247,7 +314,9 @@ Initial working prototype.
 
 ---
 
-[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/qleex-git/Qleex/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/qleex-git/Qleex/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/qleex-git/Qleex/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/qleex-git/Qleex/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/qleex-git/Qleex/releases/tag/v0.1.0
