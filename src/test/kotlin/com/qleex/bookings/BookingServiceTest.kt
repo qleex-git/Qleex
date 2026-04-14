@@ -184,13 +184,13 @@ class BookingServiceTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
-            giftCardService, packageService, promoCodeService,
+            bookingFundingReversalService,
             PaymentFlowProperties(), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,
-            promoCodeService, giftCardService, packageService,
+            promoCodeService, bookingFundingReversalService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
@@ -1330,15 +1330,13 @@ class BookingServiceTest {
     fun `reschedule success free refund`() {
         val (_, dto) = setupReschedule(startsIn = 48 * 3600L, cancellationWindowHours = 24)
         whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.VoidAuth)
 
         val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         assertEquals(ReschedulePaymentAction.REFUNDED_AND_RECHARGED, result.paymentAction)
         assertTrue(result.refundExpected)
         assertTrue(result.requiresNewDeposit)
-        verify(paymentService).resolvePaymentAction(any(), eq(CancelledBy.CLIENT), eq(false))
-        verify(paymentService).executePaymentAction(eq(bookingId), eq(PaymentAction.VoidAuth))
+        verify(bookingFundingReversalService).reverseAll(any(), eq(CancelledBy.CLIENT), eq(false))
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingRescheduled })
         assertEquals(1.0, meterRegistry.counter("bookings.rescheduled").count())
     }

@@ -13,6 +13,7 @@ data class ValidatePromoCodeDto(
     val serviceId: UUID,
     val masterId: UUID,
     val paymentMode: PaymentMode? = null,
+    val additionalServiceIds: List<UUID>? = null,
 )
 
 data class PromoValidationResultDto(

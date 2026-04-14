@@ -30,7 +30,7 @@ class PromoCodeController(
         ResponseEntity.ok(
             ApiResponse.success(
                 promoCodeService.validate(
-                    user.id!!, dto.code, dto.serviceId, dto.masterId, dto.paymentMode,
+                    user.id!!, dto.code, dto.serviceId, dto.masterId, dto.paymentMode, dto.additionalServiceIds,
                 )
             )
         )

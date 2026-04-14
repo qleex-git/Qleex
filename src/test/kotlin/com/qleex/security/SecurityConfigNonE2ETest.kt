@@ -59,6 +59,8 @@ class SecurityConfigNonE2ETest {
 
     @MockitoBean lateinit var meterRegistry: MeterRegistry
 
+    @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
+
     // WhoamiController deps
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 

@@ -163,7 +163,7 @@ class AdminBookingServiceTest {
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,
-            promoCodeService, giftCardService, packageService,
+            promoCodeService, bookingFundingReversalService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
@@ -180,8 +180,8 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.PENDING)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
-            .thenReturn(PaymentAction.NoAction)
+        whenever(bookingFundingReversalService.reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false)))
+            .thenReturn(CancellationFinancialResult(PaymentAction.NoAction, null))
 
         val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin test reason", actorUser)
 
@@ -210,8 +210,8 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
-            .thenReturn(PaymentAction.RefundFull(40000))
+        whenever(bookingFundingReversalService.reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false)))
+            .thenReturn(CancellationFinancialResult(PaymentAction.RefundFull(40000), null))
 
         val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel confirmed", actorUser)
 
@@ -219,7 +219,7 @@ class AdminBookingServiceTest {
         assertEquals("CANCELLED", result.newStatus)
         assertTrue(result.changed)
         assertEquals("RefundFull", result.paymentOutcome)
-        verify(paymentService).executePaymentAction(bookingId, PaymentAction.RefundFull(40000))
+        verify(bookingFundingReversalService).reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false))
     }
 
     @Test
@@ -227,8 +227,8 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), eq(CancelledBy.SYSTEM), eq(false)))
-            .thenReturn(PaymentAction.VoidAuth)
+        whenever(bookingFundingReversalService.reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false)))
+            .thenReturn(CancellationFinancialResult(PaymentAction.VoidAuth, null))
 
         val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel arrived", actorUser)
 
@@ -265,7 +265,8 @@ class AdminBookingServiceTest {
         booking.isLateCancellation = true // pre-existing value
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
+        whenever(bookingFundingReversalService.reverseAll(any(), any(), any()))
+            .thenReturn(CancellationFinancialResult(PaymentAction.NoAction, null))
 
         bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel reason text", actorUser)
 
@@ -385,13 +386,12 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED, withPromo = true)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
-            .thenReturn(PaymentAction.RefundFull(40000))
+        whenever(bookingFundingReversalService.reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false)))
+            .thenReturn(CancellationFinancialResult(PaymentAction.RefundFull(40000), "RETURNED"))
 
         val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel with promo", actorUser)
 
         assertEquals("RETURNED", result.promoOutcome)
-        verify(promoCodeService).returnOnCancel(eq(bookingId), any())
     }
 
     @Test
@@ -399,13 +399,12 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED, withPromo = true)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
-            .thenReturn(PaymentAction.CaptureDeposit(40000))
+        whenever(bookingFundingReversalService.reverseAll(any(), eq(CancelledBy.SYSTEM), eq(false)))
+            .thenReturn(CancellationFinancialResult(PaymentAction.CaptureDeposit(40000), "CONSUMED"))
 
         val result = bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin cancel partial refund", actorUser)
 
         assertEquals("CONSUMED", result.promoOutcome)
-        verify(promoCodeService).markConsumed(bookingId)
     }
 
     // --- Audit & metadata ---
@@ -415,7 +414,8 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.PENDING)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
+        whenever(bookingFundingReversalService.reverseAll(any(), any(), any()))
+            .thenReturn(CancellationFinancialResult(PaymentAction.NoAction, null))
 
         bookingLifecycleCommandService.adminCancelBooking(bookingId, "Admin domain event test", actorUser)
 
@@ -429,7 +429,8 @@ class AdminBookingServiceTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
+        whenever(bookingFundingReversalService.reverseAll(any(), any(), any()))
+            .thenReturn(CancellationFinancialResult(PaymentAction.NoAction, null))
 
         bookingLifecycleCommandService.adminCancelBooking(bookingId, "Audit test reason", actorUser)
 

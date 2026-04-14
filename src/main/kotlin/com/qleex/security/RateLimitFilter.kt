@@ -1,34 +1,31 @@
-// TODO: Migrate rate-limit state from in-memory Caffeine to Redis (Bucket4j-redis)
-//  for correctness across multiple app instances. Current Caffeine cache is per-JVM only.
 package com.qleex.security
 
-import com.github.benmanes.caffeine.cache.Cache
-import com.github.benmanes.caffeine.cache.Caffeine
-import io.github.bucket4j.Bandwidth
-import io.github.bucket4j.Bucket
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 
+/**
+ * Rate limiter backed by Redis sliding window counters.
+ *
+ * Each (IP, category) pair maps to a Redis key with format `rate_limit:{category}:{ip}`.
+ * On each request the key is INCRemented; if it's the first write in the window an EXPIRE
+ * is set. When the count exceeds the configured maximum the request is rejected with 429.
+ *
+ * Falls back to permitting the request if Redis is unavailable (fail-open).
+ */
 @Component
 class RateLimitFilter(
     private val props: RateLimitProperties,
     private val clientIpResolver: ClientIpResolver,
     private val meterRegistry: MeterRegistry,
+    private val redisTemplate: StringRedisTemplate,
 ) : OncePerRequestFilter() {
-
-    private val buckets: Cache<String, Bucket> by lazy {
-        Caffeine.newBuilder()
-            .maximumSize(props.maxBuckets)
-            .expireAfterAccess(props.bucketTtlMinutes, TimeUnit.MINUTES)
-            .build()
-    }
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -43,10 +40,21 @@ class RateLimitFilter(
         val ip = clientIpResolver.resolve(request)
         val path = request.requestURI
         val category = resolveCategory(path, request.method)
-        val key = "$ip:$category"
-        val bucket = buckets.get(key) { createBucket(category) }!!
+        val limit = categoryLimit(category)
+        val key = "rate_limit:$category:$ip"
 
-        if (bucket.tryConsume(1)) {
+        val allowed = try {
+            val count = redisTemplate.opsForValue().increment(key) ?: 1L
+            if (count == 1L) {
+                redisTemplate.expire(key, limit.window)
+            }
+            count <= limit.maxRequests
+        } catch (_: Exception) {
+            // Redis unavailable → fail open
+            true
+        }
+
+        if (allowed) {
             meterRegistry.counter("rate_limit_allowed_total", "category", category).increment()
             filterChain.doFilter(request, response)
         } else {
@@ -57,7 +65,9 @@ class RateLimitFilter(
         }
     }
 
-    // Rate-limit category taxonomy. Each category maps to a Bucket4j bandwidth.
+    private data class CategoryLimit(val maxRequests: Long, val window: Duration)
+
+    // Rate-limit category taxonomy. Each category maps to a max-request/window pair.
     // Key = IP + category. Categories are mutually exclusive (first match wins).
     //
     // otp             | /auth/phone/request, /email/request, /telegram/intent | 5/min   | OTP generation abuse
@@ -71,7 +81,7 @@ class RateLimitFilter(
     // gift_card_check | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
     // csv_export      | /admin/audit/export                                   | 1/hr    | Resource-intensive export
     // default         | everything else                                       | 100/min | Default
-    private fun resolveCategory(path: String, method: String): String = when {
+    fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
@@ -87,20 +97,17 @@ class RateLimitFilter(
         else -> "default"
     }
 
-    private fun createBucket(category: String): Bucket {
-        val bandwidth = when (category) {
-            "otp" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
-            "staff_login" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(15)).build()
-            "verify" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build()
-            "auth" -> Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build()
-            "webhook" -> Bandwidth.builder().capacity(300).refillGreedy(300, Duration.ofMinutes(1)).build()
-            "card_bind" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build()
-            "card_ops" -> Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofHours(1)).build()
-            "booking_create" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
-            "gift_card_check" -> Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build()
-            "csv_export" -> Bandwidth.builder().capacity(1).refillGreedy(1, Duration.ofHours(1)).build()
-            else -> Bandwidth.builder().capacity(100).refillGreedy(100, Duration.ofMinutes(1)).build()
-        }
-        return Bucket.builder().addLimit(bandwidth).build()
+    private fun categoryLimit(category: String): CategoryLimit = when (category) {
+        "otp" -> CategoryLimit(5, Duration.ofMinutes(1))
+        "staff_login" -> CategoryLimit(5, Duration.ofMinutes(15))
+        "verify" -> CategoryLimit(10, Duration.ofMinutes(1))
+        "auth" -> CategoryLimit(20, Duration.ofMinutes(1))
+        "webhook" -> CategoryLimit(300, Duration.ofMinutes(1))
+        "card_bind" -> CategoryLimit(5, Duration.ofHours(1))
+        "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
+        "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
+        "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
+        "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
+        else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

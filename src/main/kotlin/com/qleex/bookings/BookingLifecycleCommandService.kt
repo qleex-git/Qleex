@@ -54,8 +54,7 @@ class BookingLifecycleCommandService(
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val promoCodeService: PromoCodeService,
-    private val giftCardService: com.qleex.giftcards.GiftCardService,
-    private val packageService: com.qleex.packages.PackageService,
+    private val fundingReversalService: BookingFundingReversalService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val bookingLifecyclePolicy: BookingLifecyclePolicy,
     private val meterRegistry: MeterRegistry,
@@ -127,28 +126,7 @@ class BookingLifecycleCommandService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
-        val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
-        paymentService.executePaymentAction(booking.id!!, paymentAction)
-
-        // Gift card reversal (always restore on any cancellation)
-        if (booking.giftCard != null && booking.giftCardAmountKopecks > 0) {
-            giftCardService.restoreBalance(booking.giftCard!!.id!!, booking.giftCardAmountKopecks)
-        }
-
-        // Package session reversal (always restore on any cancellation)
-        if (booking.clientPackage != null) {
-            packageService.restoreSession(booking.clientPackage!!.id!!)
-        }
-
-        // Promo usage lifecycle: return on full refund, consume on penalty
-        if (booking.promoCode != null) {
-            when (paymentAction) {
-                is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction ->
-                    promoCodeService.returnOnCancel(booking.id!!, paymentAction::class.simpleName)
-                is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull ->
-                    promoCodeService.markConsumed(booking.id!!)
-            }
-        }
+        fundingReversalService.reverseAll(booking, cancelledBy, isLate)
 
         outboxService.publish(DomainEvent.BookingCancelled(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.cancelled").increment()
@@ -284,23 +262,9 @@ class BookingLifecycleCommandService(
         booking.updatedAt = Instant.now(clock)
         bookingRepository.save(booking)
 
-        val paymentAction = paymentService.resolvePaymentAction(booking, CancelledBy.SYSTEM, false)
-        paymentService.executePaymentAction(booking.id!!, paymentAction)
-        val paymentOutcome = paymentAction::class.simpleName
-
-        var promoOutcome: String? = null
-        if (booking.promoCode != null) {
-            when (paymentAction) {
-                is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> {
-                    promoCodeService.returnOnCancel(booking.id!!, paymentOutcome)
-                    promoOutcome = "RETURNED"
-                }
-                is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> {
-                    promoCodeService.markConsumed(booking.id!!)
-                    promoOutcome = "CONSUMED"
-                }
-            }
-        }
+        val financialResult = fundingReversalService.reverseAll(booking, CancelledBy.SYSTEM, false)
+        val paymentOutcome = financialResult.paymentAction::class.simpleName
+        val promoOutcome = financialResult.promoOutcome
 
         val notificationData = booking.toNotificationData().copy(
             initiatedBy = "ADMIN",

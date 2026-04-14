@@ -183,7 +183,7 @@ class BookingServiceMultiServiceTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
-            giftCardService, packageService, promoCodeService,
+            bookingFundingReversalService,
             PaymentFlowProperties(fullCardEnabled = true), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )

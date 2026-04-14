@@ -17,7 +17,6 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
-import com.qleex.promo.PromoCodeService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import io.micrometer.core.instrument.MeterRegistry
@@ -53,9 +52,7 @@ class RescheduleCommandService(
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val subscriptionService: SubscriptionService,
-    private val giftCardService: com.qleex.giftcards.GiftCardService,
-    private val packageService: com.qleex.packages.PackageService,
-    private val promoCodeService: PromoCodeService,
+    private val fundingReversalService: BookingFundingReversalService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
@@ -181,29 +178,7 @@ class RescheduleCommandService(
         booking.updatedAt = now
         bookingRepository.save(booking)
 
-        if (!isLate) {
-            val cancelAction = paymentService.resolvePaymentAction(booking, CancelledBy.CLIENT, false)
-            paymentService.executePaymentAction(booking.id!!, cancelAction)
-        }
-
-        // Restore gift card balance (always on reschedule — funds will be re-applied to new booking if needed)
-        if (booking.giftCard != null && booking.giftCardAmountKopecks > 0) {
-            giftCardService.restoreBalance(booking.giftCard!!.id!!, booking.giftCardAmountKopecks)
-        }
-
-        // Restore package session
-        if (booking.clientPackage != null) {
-            packageService.restoreSession(booking.clientPackage!!.id!!)
-        }
-
-        // Promo usage lifecycle: return on refund, consume on late penalty
-        if (booking.promoCode != null) {
-            if (isLate) {
-                promoCodeService.markConsumed(booking.id!!)
-            } else {
-                promoCodeService.returnOnCancel(booking.id!!, "RESCHEDULE")
-            }
-        }
+        fundingReversalService.reverseAll(booking, CancelledBy.CLIENT, isLate)
 
         return isLate
     }

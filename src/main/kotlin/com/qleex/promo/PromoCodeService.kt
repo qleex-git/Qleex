@@ -45,6 +45,7 @@ class PromoCodeService(
         serviceId: UUID,
         masterId: UUID,
         paymentMode: PaymentMode? = null,
+        additionalServiceIds: List<UUID>? = null,
     ): PromoValidationResultDto {
         val normalized = code.uppercase().trim()
         if (!codePattern.matches(normalized)) {
@@ -78,8 +79,12 @@ class PromoCodeService(
             return invalidResult(normalized, PromoValidationFailure.ALREADY_USED)
         }
 
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, masterId)
-        val servicePriceKopecks = service?.priceKopecks ?: 0
+        val servicePriceKopecks = if (!additionalServiceIds.isNullOrEmpty()) {
+            val allIds = listOf(serviceId) + additionalServiceIds
+            allIds.mapNotNull { masterServiceRepository.findByIdAndMasterId(it, masterId)?.priceKopecks }.sum()
+        } else {
+            masterServiceRepository.findByIdAndMasterId(serviceId, masterId)?.priceKopecks ?: 0
+        }
 
         if (servicePriceKopecks < promo.minOrderKopecks) {
             return invalidResult(normalized, PromoValidationFailure.MIN_ORDER_NOT_MET)

@@ -5,6 +5,7 @@ import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
@@ -180,7 +181,7 @@ class BookingServicePromoTest {
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,
-            promoCodeService, giftCardService, packageService,
+            promoCodeService, bookingFundingReversalService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
@@ -326,84 +327,29 @@ class BookingServicePromoTest {
         }
     }
 
-    // --- cancel with promo ---
+    // --- cancel with promo (financial reversal delegated to BookingFundingReversalService) ---
 
     @Test
-    fun `cancel VoidAuth returns promo usage`() {
+    fun `cancel delegates financial reversal to fundingReversalService`() {
         val promo = testPromoCode()
         val booking = testBooking(status = BookingStatus.CONFIRMED, promoCode = promo, discountAmountKopecks = 20_000)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.VoidAuth)
 
         bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
-        verify(promoCodeService).returnOnCancel(eq(bookingId), eq("VoidAuth"))
+        verify(bookingFundingReversalService).reverseAll(any(), eq(CancelledBy.CLIENT), any())
     }
 
     @Test
-    fun `cancel RefundFull returns promo usage`() {
-        val promo = testPromoCode()
-        val booking = testBooking(status = BookingStatus.CONFIRMED, promoCode = promo, discountAmountKopecks = 20_000)
-        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.RefundFull(200_000))
-
-        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
-
-        verify(promoCodeService).returnOnCancel(eq(bookingId), eq("RefundFull"))
-    }
-
-    @Test
-    fun `cancel NoAction returns promo usage`() {
-        val promo = testPromoCode()
-        val booking = testBooking(status = BookingStatus.PENDING, promoCode = promo, discountAmountKopecks = 20_000)
-        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
-
-        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
-
-        verify(promoCodeService).returnOnCancel(eq(bookingId), eq("NoAction"))
-    }
-
-    @Test
-    fun `cancel CaptureDeposit consumes promo usage`() {
-        val promo = testPromoCode()
-        val booking = testBooking(status = BookingStatus.CONFIRMED, promoCode = promo, discountAmountKopecks = 20_000)
-        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.CaptureDeposit(40_000))
-
-        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
-
-        verify(promoCodeService).markConsumed(bookingId)
-    }
-
-    @Test
-    fun `cancel RefundPartial consumes promo usage`() {
-        val promo = testPromoCode()
-        val booking = testBooking(status = BookingStatus.CONFIRMED, promoCode = promo, discountAmountKopecks = 20_000)
-        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.RefundPartial(100_000))
-
-        bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
-
-        verify(promoCodeService).markConsumed(bookingId)
-    }
-
-    @Test
-    fun `cancel without promo does not call promoService`() {
+    fun `cancel without promo still delegates to fundingReversalService`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        whenever(paymentService.resolvePaymentAction(any(), any(), any())).thenReturn(PaymentAction.NoAction)
 
         bookingLifecycleCommandService.cancelBooking(clientUser, bookingId, CancelBookingDto())
 
-        verify(promoCodeService, never()).returnOnCancel(any(), any())
-        verify(promoCodeService, never()).markConsumed(any())
+        verify(bookingFundingReversalService).reverseAll(any(), eq(CancelledBy.CLIENT), any())
     }
 
     // --- complete ---

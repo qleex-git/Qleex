@@ -78,6 +78,8 @@ class SecurityConfigE2ETest {
 
     @MockitoBean lateinit var meterRegistry: MeterRegistry
 
+    @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))

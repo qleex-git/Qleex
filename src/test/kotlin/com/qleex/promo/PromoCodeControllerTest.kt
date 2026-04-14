@@ -13,6 +13,7 @@ import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -49,7 +50,7 @@ class PromoCodeControllerTest {
     @Test
     fun `POST validate forwards to service and returns result`() {
         val expected = PromoValidationResultDto(valid = true, code = "SUMMER", discountRubles = 100)
-        whenever(promoCodeService.validate(eq(userId), eq("SUMMER"), eq(serviceId), eq(masterId), any()))
+        whenever(promoCodeService.validate(eq(userId), eq("SUMMER"), eq(serviceId), eq(masterId), anyOrNull(), anyOrNull()))
             .thenReturn(expected)
         val body = ObjectMapper().writeValueAsString(
             mapOf("code" to "SUMMER", "serviceId" to serviceId, "masterId" to masterId, "paymentMode" to "FULL_CARD"),

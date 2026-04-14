@@ -212,7 +212,7 @@ class BookingSafetyNetsTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
-            giftCardService, packageService, promoCodeService,
+            bookingFundingReversalService,
             PaymentFlowProperties(), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )

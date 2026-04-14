@@ -4,20 +4,47 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.*
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import org.springframework.mock.web.MockFilterChain
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
+import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Unit tests for Redis-backed RateLimitFilter.
+ *
+ * Uses a fake in-memory counter map behind a mocked StringRedisTemplate
+ * to simulate Redis INCR + EXPIRE semantics without requiring a live Redis.
+ */
 class RateLimitFilterTest {
 
     private lateinit var filter: RateLimitFilter
+    private lateinit var redisTemplate: StringRedisTemplate
+    private lateinit var valueOps: ValueOperations<String, String>
+
+    /** Simple in-memory counter to simulate Redis INCR */
+    private val counters = ConcurrentHashMap<String, Long>()
 
     @BeforeEach
     fun setUp() {
+        counters.clear()
+        redisTemplate = mock()
+        valueOps = mock()
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.increment(any<String>())).thenAnswer { invocation ->
+            val key = invocation.getArgument<String>(0)
+            counters.merge(key, 1L, Long::plus)
+        }
+        whenever(redisTemplate.expire(any<String>(), any<Duration>())).thenReturn(true)
+
         filter = RateLimitFilter(
             props = RateLimitProperties(enabled = true, maxBuckets = 100_000, bucketTtlMinutes = 15),
             clientIpResolver = ClientIpResolver(IpSecurityProperties()),
             meterRegistry = SimpleMeterRegistry(),
+            redisTemplate = redisTemplate,
         )
     }
 
@@ -92,6 +119,7 @@ class RateLimitFilterTest {
             props = RateLimitProperties(enabled = false),
             clientIpResolver = ClientIpResolver(IpSecurityProperties()),
             meterRegistry = SimpleMeterRegistry(),
+            redisTemplate = redisTemplate,
         )
         repeat(20) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
@@ -119,11 +147,10 @@ class RateLimitFilterTest {
         assertEquals(200, res.status)
     }
 
-    // ── New: behind-proxy IP resolution ──────────────────────────────────────
+    // ── Behind-proxy IP resolution ──────────────────────────────────────
 
     @Test
     fun `behind proxy different XFF IPs have separate buckets`() {
-        // Exhaust bucket for 203.0.113.1
         repeat(5) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
             req.remoteAddr = "127.0.0.1"
@@ -133,7 +160,6 @@ class RateLimitFilterTest {
             assertEquals(200, res.status, "Request ${it + 1} should succeed")
         }
 
-        // 6th from 203.0.113.1 → 429
         val req6 = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
         req6.remoteAddr = "127.0.0.1"
         req6.addHeader("X-Forwarded-For", "203.0.113.1")
@@ -141,7 +167,6 @@ class RateLimitFilterTest {
         filter.doFilter(req6, res6, MockFilterChain())
         assertEquals(429, res6.status)
 
-        // 203.0.113.2 has a fresh bucket → passes
         val req2 = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
         req2.remoteAddr = "127.0.0.1"
         req2.addHeader("X-Forwarded-For", "203.0.113.2")
@@ -152,18 +177,16 @@ class RateLimitFilterTest {
 
     @Test
     fun `XFF spoof ignored when remoteAddr is public`() {
-        // Direct connection: public remoteAddr → XFF is ignored; limit tracks remoteAddr
         repeat(5) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
             req.remoteAddr = "203.0.113.10"
-            req.addHeader("X-Forwarded-For", "1.2.3.4")  // attacker-controlled
+            req.addHeader("X-Forwarded-For", "1.2.3.4")
             filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
         }
 
-        // 6th request — 203.0.113.10 is rate-limited regardless of XFF value
         val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
         req.remoteAddr = "203.0.113.10"
-        req.addHeader("X-Forwarded-For", "9.9.9.9")  // different spoof
+        req.addHeader("X-Forwarded-For", "9.9.9.9")
         val res = MockHttpServletResponse()
         filter.doFilter(req, res, MockFilterChain())
         assertEquals(429, res.status)
@@ -171,7 +194,6 @@ class RateLimitFilterTest {
 
     @Test
     fun `otp category covers phone and email endpoints sharing one bucket`() {
-        // 3 phone + 2 email = 5 total → bucket exhausted
         repeat(3) {
             val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
             req.remoteAddr = "127.0.0.1"
@@ -185,7 +207,6 @@ class RateLimitFilterTest {
             filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
         }
 
-        // 6th request on any OTP endpoint → 429
         val req = MockHttpServletRequest("POST", "/api/v1/auth/email/request")
         req.remoteAddr = "127.0.0.1"
         req.addHeader("X-Forwarded-For", "203.0.113.20")
@@ -201,6 +222,7 @@ class RateLimitFilterTest {
             props = RateLimitProperties(enabled = true, maxBuckets = 100_000, bucketTtlMinutes = 15),
             clientIpResolver = ClientIpResolver(IpSecurityProperties()),
             meterRegistry = registry,
+            redisTemplate = redisTemplate,
         )
 
         repeat(5) {
@@ -220,7 +242,7 @@ class RateLimitFilterTest {
         assertEquals(1.0, blocked!!.count(), 0.001)
     }
 
-    // --- Gift card rate limit (PW-09 certification) ---
+    // --- Gift card rate limit ---
 
     @Test
     fun `gift card check endpoint returns 429 after 5 requests`() {
@@ -239,7 +261,7 @@ class RateLimitFilterTest {
         assertEquals(429, res.status, "6th gift card check request should be rate-limited")
     }
 
-    // --- Taxonomy stability (Y4: verify category→bandwidth mapping) ---
+    // --- Taxonomy stability ---
 
     @Test
     fun `booking create endpoint uses booking_create category with 5 per minute`() {
@@ -271,5 +293,29 @@ class RateLimitFilterTest {
         val res2 = MockHttpServletResponse()
         filter.doFilter(req2, res2, MockFilterChain())
         assertEquals(429, res2.status, "2nd csv export should be rate-limited (1/hr)")
+    }
+
+    // --- Redis failure → fail-open ---
+
+    @Test
+    fun `redis failure allows request through (fail-open)`() {
+        whenever(valueOps.increment(any<String>())).thenThrow(RuntimeException("Redis down"))
+
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req.remoteAddr = "10.0.0.80"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(200, res.status, "Should fail-open when Redis is unavailable")
+    }
+
+    // --- EXPIRE is set on first increment ---
+
+    @Test
+    fun `expire is set on first request for a key`() {
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        req.remoteAddr = "10.0.0.90"
+        filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+
+        verify(redisTemplate).expire(eq("rate_limit:otp:10.0.0.90"), eq(Duration.ofMinutes(1)))
     }
 }
