@@ -40,6 +40,13 @@ class SavedPaymentMethodControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var paymentFlowProperties: PaymentFlowProperties
+
+    @org.junit.jupiter.api.BeforeEach
+    fun setUp() {
+        whenever(paymentFlowProperties.enabled).thenReturn(true)
+    }
+
     private val methodId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val intentId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     private val deviceUuid = UUID.fromString("00000000-0000-0000-0000-000000000003")

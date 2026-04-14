@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.data.domain.PageImpl
 import java.time.*
 import java.util.UUID
 
@@ -92,7 +93,7 @@ class BirthdaySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val cn = clientNote(master, LocalDate.of(1990, 6, 15))
         whenever(clientNoteRepository.findEligibleForGreeting(masterProfileId, 2026)).thenReturn(listOf(cn))
@@ -116,7 +117,7 @@ class BirthdaySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
         // Repository returns empty because lastBirthdayGreetingYear == 2026
         whenever(clientNoteRepository.findEligibleForGreeting(masterProfileId, 2026)).thenReturn(emptyList())
 
@@ -135,7 +136,7 @@ class BirthdaySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val cn = clientNote(master, LocalDate.of(2000, 2, 29))
         whenever(clientNoteRepository.findEligibleForGreeting(masterProfileId, 2025)).thenReturn(listOf(cn))
@@ -156,7 +157,7 @@ class BirthdaySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         scheduler.sendBirthdayGreetings()
 
@@ -173,7 +174,7 @@ class BirthdaySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val cn = clientNote(master, LocalDate.of(1990, 6, 15))
         whenever(clientNoteRepository.findEligibleForGreeting(masterProfileId, 2026)).thenReturn(listOf(cn))

@@ -1,3 +1,8 @@
+// TODO: Split PaymentService (~1060 lines) into smaller focused services:
+//  - PaymentCreationService (initiation, idempotency)
+//  - PaymentWebhookService (callback handling, status transitions)
+//  - PaymentQueryService (lookups, history)
+//  - RefundService (refund logic)
 package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking

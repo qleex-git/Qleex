@@ -74,7 +74,11 @@ class WebhookController(
         }
 
         // Token signature verification (primary security measure)
-        if (tBankSigner != null && !tBankSigner.verifyNotification(fields)) {
+        if (tBankSigner == null) {
+            log.warn("T-Bank webhook rejected: signature verifier not configured (provider={}), from {}", providerName, clientIp)
+            return ResponseEntity.status(403).body("Forbidden")
+        }
+        if (!tBankSigner.verifyNotification(fields)) {
             log.warn("T-Bank webhook: Token verification failed from {}", clientIp)
             return ResponseEntity.status(403).body("Forbidden")
         }

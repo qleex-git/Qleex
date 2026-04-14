@@ -15,6 +15,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -51,61 +52,75 @@ class DailySummaryScheduler(
     }
 
     private fun processAllMasters() {
-        val masters = masterProfileRepository.findAllByIsActiveTrue()
         var sent = 0
-        for (master in masters) {
-            val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { continue }
-            val localNow = Instant.now(clock).atZone(zone)
-            val localTime = localNow.toLocalTime()
+        var page = 0
+        val pageSize = 100
 
-            // Send window: 07:00 — 07:04
-            if (localTime.hour != 7 || localTime.minute > 4) continue
+        while (true) {
+            val batch = masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(page, pageSize))
+            if (batch.isEmpty) break
 
-            val today = localNow.toLocalDate()
-            val idempotencyKey = "daily-summary:${master.id}:$today"
-
-            // Atomic idempotency: setIfAbsent returns false if already set
-            val isNew = redisTemplate.opsForValue().setIfAbsent(idempotencyKey, "1", Duration.ofHours(24))
-            if (isNew != true) continue
-
-            // Check suppression
-            if (suppressionRepository.existsByUserIdAndCategory(master.user.id!!, SuppressionCategory.DAILY_SUMMARY)) continue
-
-            // Load today's bookings
-            val dayStart = today.atStartOfDay(zone).toInstant()
-            val dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant()
-            val bookings = bookingRepository.findNonCancelledForMasterOnDay(
-                master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
-            ).filter { it.status in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED) }
-                .sortedBy { it.startsAt }
-
-            if (bookings.isEmpty()) continue
-
-            val items = bookings.map { b ->
-                DailySummaryBookingItem(
-                    bookingId = b.id!!,
-                    bookingNumber = BookingNumberFormatter.format(b.bookingNumber),
-                    startsAt = b.startsAt,
-                    serviceName = b.service.name,
-                    clientName = b.client.name,
-                    clientRequest = b.clientRequest,
-                )
+            for (master in batch) {
+                sent += processMaster(master)
             }
-
-            val data = DailySummaryEventData(
-                masterId = master.user.id!!,
-                masterChatId = master.user.telegramMasterChatId,
-                masterName = master.displayName,
-                masterTimezone = master.timezone,
-                date = today,
-                bookings = items,
-                firstBookingStartsAt = bookings.first().startsAt,
-                bookingCount = bookings.size,
-            )
-
-            outboxService.publish(DomainEvent.DailySummary(master.id!!, data))
-            sent++
+            if (!batch.hasNext()) break
+            page++
         }
+
         if (sent > 0) log.info("daily_summary: sent {} summaries", sent)
+    }
+
+    private fun processMaster(master: com.qleex.masters.entity.MasterProfile): Int {
+        val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { return 0 }
+        val localNow = Instant.now(clock).atZone(zone)
+        val localTime = localNow.toLocalTime()
+
+        // Send window: 07:00 — 07:04
+        if (localTime.hour != 7 || localTime.minute > 4) return 0
+
+        val today = localNow.toLocalDate()
+        val idempotencyKey = "daily-summary:${master.id}:$today"
+
+        // Atomic idempotency: setIfAbsent returns false if already set
+        val isNew = redisTemplate.opsForValue().setIfAbsent(idempotencyKey, "1", Duration.ofHours(24))
+        if (isNew != true) return 0
+
+        // Check suppression
+        if (suppressionRepository.existsByUserIdAndCategory(master.user.id!!, SuppressionCategory.DAILY_SUMMARY)) return 0
+
+        // Load today's bookings
+        val dayStart = today.atStartOfDay(zone).toInstant()
+        val dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant()
+        val bookings = bookingRepository.findNonCancelledForMasterOnDay(
+            master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
+        ).filter { it.status in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED) }
+            .sortedBy { it.startsAt }
+
+        if (bookings.isEmpty()) return 0
+
+        val items = bookings.map { b ->
+            DailySummaryBookingItem(
+                bookingId = b.id!!,
+                bookingNumber = BookingNumberFormatter.format(b.bookingNumber),
+                startsAt = b.startsAt,
+                serviceName = b.service.name,
+                clientName = b.client.name,
+                clientRequest = b.clientRequest,
+            )
+        }
+
+        val data = DailySummaryEventData(
+            masterId = master.user.id!!,
+            masterChatId = master.user.telegramMasterChatId,
+            masterName = master.displayName,
+            masterTimezone = master.timezone,
+            date = today,
+            bookings = items,
+            firstBookingStartsAt = bookings.first().startsAt,
+            bookingCount = bookings.size,
+        )
+
+        outboxService.publish(DomainEvent.DailySummary(master.id!!, data))
+        return 1
     }
 }

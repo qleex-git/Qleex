@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.data.domain.PageImpl
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.*
@@ -111,7 +112,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val bookingStart = LocalDate.of(2026, 3, 22).atTime(10, 0).toInstant(ZoneOffset.UTC)
         val booking = testBooking(master, bookingStart)
@@ -139,7 +140,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         scheduler.sendDailySummaries()
 
@@ -155,7 +156,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
         whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterProfileId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
@@ -173,7 +174,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
         whenever(suppressionRepository.existsByUserIdAndCategory(masterUserId, SuppressionCategory.DAILY_SUMMARY))
             .thenReturn(true)
 
@@ -191,7 +192,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
         // Redis key already set
         whenever(valueOps.setIfAbsent(any<String>(), any<String>(), any<Duration>())).thenReturn(false)
 
@@ -209,7 +210,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val bookingStart = LocalDate.of(2026, 3, 22).atTime(10, 0).toInstant(ZoneOffset.UTC)
         val booking = testBooking(master, bookingStart)
@@ -233,7 +234,7 @@ class DailySummarySchedulerTest {
         buildScheduler(clock)
 
         val master = masterProfile("UTC")
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master)))
 
         val bookingStart = LocalDate.of(2026, 3, 22).atTime(10, 0).toInstant(ZoneOffset.UTC)
         val booking = testBooking(master, bookingStart)
@@ -270,7 +271,7 @@ class DailySummarySchedulerTest {
         val master2Id = UUID.fromString("00000000-0000-0000-0000-000000000022")
         setId(master2, master2Id)
 
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(master1, master2))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(master1, master2)))
 
         val bookingStart = LocalDate.of(2026, 3, 22).atTime(10, 0).toInstant(ZoneOffset.UTC)
         val clientUser = testUser(id = clientUserId, role = Role.CLIENT, name = "Client")

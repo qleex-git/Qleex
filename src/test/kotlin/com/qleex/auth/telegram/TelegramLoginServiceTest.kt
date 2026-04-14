@@ -60,6 +60,7 @@ class TelegramLoginServiceTest {
             authService = authService,
             auditService = auditService,
             userRepository = userRepository,
+            clock = java.time.Clock.systemUTC(),
             sessionTtlSeconds = 600,
         )
     }
@@ -246,6 +247,7 @@ class TelegramLoginServiceTest {
             authService = authService,
             auditService = auditService,
             userRepository = userRepository,
+            clock = java.time.Clock.systemUTC(),
             sessionTtlSeconds = 600,
         )
 

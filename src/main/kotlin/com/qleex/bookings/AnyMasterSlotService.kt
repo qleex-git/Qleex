@@ -60,10 +60,13 @@ class AnyMasterSlotService(
         val candidateMasters = masters.filter { servicesByMaster.containsKey(it.id!!) }
         if (candidateMasters.isEmpty()) return emptyList()
 
-        // 3. Get ratings for deterministic ordering
-        val ratingsByMaster = mutableMapOf<UUID, Double?>()
-        for (m in candidateMasters) {
-            ratingsByMaster[m.id!!] = reviewRepository.averageRatingByMasterId(m.id!!)
+        // 3. Get ratings for deterministic ordering (batch query to avoid N+1)
+        val candidateIds0 = candidateMasters.map { it.id!! }
+        val ratingsByMaster: Map<UUID, Double?> = if (candidateIds0.isNotEmpty()) {
+            reviewRepository.averageRatingsByMasterIdIn(candidateIds0)
+                .associate { it.getMasterId() to it.getAvgRating() }
+        } else {
+            emptyMap()
         }
 
         // 4. Deterministic candidate ordering: rating DESC, then id

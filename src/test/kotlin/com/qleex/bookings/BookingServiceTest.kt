@@ -184,6 +184,7 @@ class BookingServiceTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
+            giftCardService, packageService, promoCodeService,
             PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
@@ -198,7 +199,7 @@ class BookingServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentService, auditService, fixedClock,
+            bookingRepository, paymentService, PaymentFlowProperties(), auditService, fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))

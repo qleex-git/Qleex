@@ -183,6 +183,7 @@ class BookingServiceMultiServiceTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
+            giftCardService, packageService, promoCodeService,
             PaymentFlowProperties(fullCardEnabled = true), meterRegistry, fixedClock,
         )
         bookingQueryService = BookingQueryService(
@@ -191,7 +192,7 @@ class BookingServiceMultiServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentService, auditService, fixedClock,
+            bookingRepository, paymentService, PaymentFlowProperties(fullCardEnabled = true), auditService, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

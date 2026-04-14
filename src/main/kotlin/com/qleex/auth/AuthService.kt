@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -54,6 +55,7 @@ class AuthService(
     private val passwordEncoder: PasswordEncoder,
     private val staffAuthProperties: StaffAuthProperties,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
@@ -129,7 +131,7 @@ class AuthService(
             throw BadCredentialsException("Invalid email or password")
         }
 
-        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now())) {
+        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) {
             auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
             throw BadCredentialsException("Invalid email or password")
@@ -138,7 +140,7 @@ class AuthService(
         if (!passwordEncoder.matches(password, user.passwordHash)) {
             user.failedLoginAttempts++
             if (user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
-                user.lockedUntil = Instant.now().plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
+                user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
                 auditService.log(action = "STAFF_ACCOUNT_LOCKED", actorId = user.id, entityType = "AUTH",
                     metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "attempts" to user.failedLoginAttempts)))
             }
@@ -188,7 +190,7 @@ class AuthService(
             throw BadCredentialsException("Invalid email or code")
         }
 
-        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now())) {
+        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) {
             auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
             throw BadCredentialsException("Invalid email or code")
@@ -239,7 +241,7 @@ class AuthService(
         }
 
         user.passwordHash = passwordEncoder.encode(rawPassword)
-        user.passwordChangedAt = Instant.now()
+        user.passwordChangedAt = Instant.now(clock)
         user.failedLoginAttempts = 0
         user.lockedUntil = null
         userRepository.save(user)
@@ -298,7 +300,7 @@ class AuthService(
             throw BadCredentialsException("Invalid refresh token")
         }
 
-        if (refreshToken.expiresAt.isBefore(Instant.now())) {
+        if (refreshToken.expiresAt.isBefore(Instant.now(clock))) {
             refreshTokenRepository.delete(refreshToken)
             throw BadCredentialsException("Refresh token expired")
         }
@@ -409,7 +411,7 @@ class AuthService(
                 user = user,
                 tokenHash = hashToken(rawToken),
                 deviceId = deviceId,
-                expiresAt = Instant.now().plusMillis(refreshTokenExpiration),
+                expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
             ),
         )
     }

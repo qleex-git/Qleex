@@ -141,6 +141,7 @@ class BookingServiceExtendedTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             enrichment, subscriptionService,
+            giftCardService, packageService, promoCodeService,
             PaymentFlowProperties(), meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))

@@ -13,6 +13,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -27,6 +28,7 @@ class GiftCardService(
 ) {
     companion object {
         private val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray()
+        private val secureRandom = SecureRandom()
     }
 
     @Transactional
@@ -166,7 +168,7 @@ class GiftCardService(
     }
 
     private fun randomBlock(len: Int): String =
-        (1..len).map { CODE_CHARS.random() }.joinToString("")
+        (1..len).map { CODE_CHARS[secureRandom.nextInt(CODE_CHARS.size)] }.joinToString("")
 
     internal fun normalizeCode(raw: String): String =
         raw.trim().uppercase().replace(" ", "").let {

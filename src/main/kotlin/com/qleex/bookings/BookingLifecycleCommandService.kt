@@ -4,7 +4,6 @@ import com.qleex.admin.dto.AdminBookingActionResult
 import com.qleex.audit.AuditService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
-import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.policy.BookingLifecyclePolicy
@@ -374,7 +373,13 @@ class BookingLifecycleCommandService(
 
         auditService.log(
             "ADMIN_CONFIRM_BOOKING", actor.id, "BOOKING", bookingId.toString(),
-            """{"oldStatus":"${oldStatus.name}","newStatus":"CONFIRMED","reason":"$trimmedReason"}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "oldStatus" to oldStatus.name,
+                    "newStatus" to "CONFIRMED",
+                    "reason" to trimmedReason,
+                ),
+            ),
         )
         meterRegistry.counter("admin.booking.confirm", "oldStatus", oldStatus.name).increment()
 
@@ -447,7 +452,14 @@ class BookingLifecycleCommandService(
 
         auditService.log(
             "ADMIN_COMPLETE_BOOKING", actor.id, "BOOKING", bookingId.toString(),
-            """{"oldStatus":"${oldStatus.name}","newStatus":"COMPLETED","reason":"$trimmedReason","paymentInconsistent":$paymentInconsistent}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "oldStatus" to oldStatus.name,
+                    "newStatus" to "COMPLETED",
+                    "reason" to trimmedReason,
+                    "paymentInconsistent" to paymentInconsistent,
+                ),
+            ),
         )
         meterRegistry.counter("admin.booking.complete", "idempotent", "false").increment()
 
@@ -513,7 +525,14 @@ class BookingLifecycleCommandService(
 
         auditService.log(
             "ADMIN_NO_SHOW_BOOKING", actor.id, "BOOKING", bookingId.toString(),
-            """{"oldStatus":"${oldStatus.name}","newStatus":"NO_SHOW","reason":"$trimmedReason","paymentOutcome":"$paymentOutcome"}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "oldStatus" to oldStatus.name,
+                    "newStatus" to "NO_SHOW",
+                    "reason" to trimmedReason,
+                    "paymentOutcome" to paymentOutcome,
+                ),
+            ),
         )
         meterRegistry.counter("admin.booking.no_show", "idempotent", "false").increment()
 
@@ -526,12 +545,5 @@ class BookingLifecycleCommandService(
             paymentOutcome = paymentOutcome,
             promoOutcome = promoOutcome,
         )
-    }
-
-    private fun getBookingOwnedByMaster(masterUser: User, bookingId: UUID): Booking {
-        val booking = bookingRepository.findById(bookingId)
-            .orElseThrow { NotFoundException("Запись не найдена") }
-        if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
-        return booking
     }
 }

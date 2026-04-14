@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
+import org.springframework.data.domain.PageImpl
 import java.time.Instant
 import java.util.UUID
 
@@ -46,7 +48,7 @@ class SitemapServiceTest {
             updatedAt = Instant.parse("2025-06-01T10:00:00Z")
             setId(this, mid)
         }
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(mp))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
 
         val entries = service.masterEntries()
 
@@ -62,7 +64,7 @@ class SitemapServiceTest {
             slug = null
             setId(this, mid)
         }
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(mp))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
 
         val entries = service.masterEntries()
 
@@ -71,7 +73,7 @@ class SitemapServiceTest {
 
     @Test
     fun `masterEntries returns empty when no active masters`() {
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         assertTrue(service.masterEntries().isEmpty())
     }

@@ -212,6 +212,7 @@ class BookingSafetyNetsTest {
             bookingRepository, bookingServiceItemRepository, paymentService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
+            giftCardService, packageService, promoCodeService,
             PaymentFlowProperties(), meterRegistry, fixedClock,
         )
 

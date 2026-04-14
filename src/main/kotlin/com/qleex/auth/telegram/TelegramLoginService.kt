@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -33,6 +34,7 @@ class TelegramLoginService(
     private val authService: AuthService,
     private val auditService: AuditService,
     private val userRepository: UserRepository,
+    private val clock: Clock,
     @Value("\${app.auth.telegram-login.session-ttl-seconds}") private val sessionTtlSeconds: Long,
 ) {
     private val log = LoggerFactory.getLogger(TelegramLoginService::class.java)
@@ -51,7 +53,7 @@ class TelegramLoginService(
             sessionToken = sessionToken,
             status = TelegramLoginStatus.PENDING,
             botContext = botCtx,
-            expiresAt = Instant.now().plusSeconds(sessionTtlSeconds),
+            expiresAt = Instant.now(clock).plusSeconds(sessionTtlSeconds),
         )
         telegramLoginSessionRepository.save(session)
         auditService.log(action = "TELEGRAM_LOGIN_INTENT_CREATED", entityType = "AUTH")
@@ -66,7 +68,7 @@ class TelegramLoginService(
     @Transactional
     fun handleBotCallback(sessionToken: String, chatId: Long, telegramUserId: Long) {
         val session = telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
-            sessionToken, TelegramLoginStatus.EXPIRED, Instant.now(),
+            sessionToken, TelegramLoginStatus.EXPIRED, Instant.now(clock),
         ) ?: run {
             clientBotClient.sendMessage(chatId, "Сессия не найдена или истекла.")
             return
@@ -93,7 +95,7 @@ class TelegramLoginService(
         val session = telegramLoginSessionRepository.findBySessionToken(dto.sessionToken)
             ?: throw BadCredentialsException("Authentication failed")
 
-        if (session.expiresAt.isBefore(Instant.now())) {
+        if (session.expiresAt.isBefore(Instant.now(clock))) {
             throw BadCredentialsException("Authentication failed")
         }
 

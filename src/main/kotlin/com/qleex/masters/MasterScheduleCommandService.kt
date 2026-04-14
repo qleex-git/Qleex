@@ -176,7 +176,7 @@ class MasterScheduleCommandService(
         if (dto.vacationStart == null && dto.vacationEnd == null) {
             profile.vacationStart = null
             profile.vacationEnd = null
-            profile.updatedAt = Instant.now()
+            profile.updatedAt = Instant.now(clock)
             masterProfileRepository.save(profile)
             return SetVacationResultDto(profile = masterProfileService.buildProfileDto(profile), affectedBookingsCount = 0)
         }
@@ -190,7 +190,7 @@ class MasterScheduleCommandService(
 
         profile.vacationStart = dto.vacationStart
         profile.vacationEnd = dto.vacationEnd
-        profile.updatedAt = Instant.now()
+        profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
 
         // Auto-cancel affected bookings in vacation range

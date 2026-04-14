@@ -86,6 +86,7 @@ class AuthServiceTest {
             passwordEncoder,
             staffAuthProperties,
             meterRegistry,
+            java.time.Clock.systemUTC(),
             refreshTokenExpiration,
         )
     }

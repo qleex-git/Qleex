@@ -1,6 +1,8 @@
 package com.qleex.masters.repository
 
 import com.qleex.masters.entity.MasterProfile
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -11,8 +13,8 @@ import java.util.UUID
 interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findByUserId(userId: UUID): MasterProfile?
     fun findAllByIsActiveTrue(): List<MasterProfile>
+    fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
-    fun findAllByIsActiveTrueAndSalonId(salonId: UUID): List<MasterProfile>
     fun countBySalonId(salonId: UUID): Int
     fun countByIsActiveTrueAndCityIgnoreCase(city: String): Long
     fun findBySlug(slug: String): MasterProfile?
@@ -159,6 +161,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN sub.id IS NOT NULL THEN 0 ELSE 1 END,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,
             COALESCE(r.avg_rating, 0) DESC
+        LIMIT :limit OFFSET :offset
         """,
         nativeQuery = true,
     )
@@ -177,6 +180,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("lat") lat: Double? = null,
         @Param("lng") lng: Double? = null,
         @Param("radiusMeters") radiusMeters: Int? = null,
+        @Param("limit") limit: Int = 200,
+        @Param("offset") offset: Int = 0,
     ): List<MasterSearchProjection>
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>

@@ -1,3 +1,8 @@
+// TODO: Split MasterProfileService (~700 lines) into smaller focused services:
+//  - MasterCatalogService (search, listing, public profile)
+//  - MasterProfileCommandService (create, update, deactivate)
+//  - MasterServiceCrudService (services + variants CRUD)
+//  - MasterPortfolioService (portfolio photos)
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
@@ -87,6 +92,7 @@ class MasterProfileService(
 ) {
     companion object {
         val SLUG_CHANGE_COOLDOWN: java.time.Duration = java.time.Duration.ofDays(7)
+        const val SEARCH_MAX_RESULTS: Int = 200
     }
 
     fun resolveCity(dto: UpsertMasterProfileDto): CityRecord {
@@ -115,6 +121,7 @@ class MasterProfileService(
     @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
+        limit: Int = SEARCH_MAX_RESULTS,
     ): List<MasterProfileSummaryDto> {
         val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
         val projections = masterProfileRepository.searchMasters(
@@ -132,6 +139,7 @@ class MasterProfileService(
             lat = filters.latitude,
             lng = filters.longitude,
             radiusMeters = radiusMeters,
+            limit = limit,
         )
 
         val masterIds = projections.map { it.getId() }
@@ -237,7 +245,7 @@ class MasterProfileService(
                 latitude = dto.latitude,
                 longitude = dto.longitude,
                 geoSource = if (dto.latitude != null) (dto.geoSource ?: GeoSource.MANUAL) else null,
-                geoUpdatedAt = if (dto.latitude != null) Instant.now() else null,
+                geoUpdatedAt = if (dto.latitude != null) Instant.now(clock) else null,
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
@@ -293,7 +301,7 @@ class MasterProfileService(
             }
         }
 
-        profile.updatedAt = Instant.now()
+        profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
         updateCompleteness(profile)
         return buildProfileDto(profile)
@@ -560,7 +568,7 @@ class MasterProfileService(
 
         if (profile.slugChangedAt != null) {
             val nextAllowed = profile.slugChangedAt!!.plus(SLUG_CHANGE_COOLDOWN)
-            if (Instant.now().isBefore(nextAllowed)) {
+            if (Instant.now(clock).isBefore(nextAllowed)) {
                 throw BusinessRuleException("Slug можно менять не чаще одного раза в 7 дней", ErrorCode.SLUG_COOLDOWN)
             }
         }
@@ -579,8 +587,8 @@ class MasterProfileService(
         }
 
         profile.slug = newSlug
-        profile.slugChangedAt = Instant.now()
-        profile.updatedAt = Instant.now()
+        profile.slugChangedAt = Instant.now(clock)
+        profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
         return buildProfileDto(profile)
     }
@@ -701,7 +709,7 @@ class MasterProfileService(
             profile.latitude = dto.latitude
             profile.longitude = dto.longitude
             profile.geoSource = dto.geoSource ?: GeoSource.MANUAL
-            profile.geoUpdatedAt = Instant.now()
+            profile.geoUpdatedAt = Instant.now(clock)
         } else if (dto.address == null) {
             // Explicit clear: both address and coordinates null → clear all geo
             profile.latitude = null

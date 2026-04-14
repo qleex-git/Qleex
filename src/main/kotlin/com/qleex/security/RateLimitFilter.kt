@@ -1,3 +1,5 @@
+// TODO: Migrate rate-limit state from in-memory Caffeine to Redis (Bucket4j-redis)
+//  for correctness across multiple app instances. Current Caffeine cache is per-JVM only.
 package com.qleex.security
 
 import com.github.benmanes.caffeine.cache.Cache
