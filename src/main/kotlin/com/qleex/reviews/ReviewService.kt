@@ -45,6 +45,7 @@ class ReviewService(
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val storageService: StorageService,
+    private val objectMapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
 ) {
 
@@ -135,7 +136,7 @@ class ReviewService(
 
         auditService.log(
             "REVIEW_REPLY_CREATED", user.id, "REVIEW", review.id.toString(),
-            """{"bookingId":"${review.booking.id}"}""",
+            objectMapper.writeValueAsString(mapOf("bookingId" to review.booking.id)),
         )
 
         return ReviewDto.from(review, includeModerationStatus = true)
@@ -278,7 +279,7 @@ class ReviewService(
 
         auditService.log(
             "REVIEW_MODERATED", actor.id, "REVIEW", review.id.toString(),
-            """{"status":"${dto.status}","masterId":"${review.master.id}"}""",
+            objectMapper.writeValueAsString(mapOf("status" to dto.status, "masterId" to review.master.id)),
         )
     }
 
@@ -306,7 +307,7 @@ class ReviewService(
         reviewPhotoRepository.delete(photo)
         auditService.log(
             "REVIEW_PHOTO_DELETED", actor.id, "REVIEW", reviewId.toString(),
-            """{"photoId":"$photoId"}""",
+            objectMapper.writeValueAsString(mapOf("photoId" to photoId)),
         )
     }
 

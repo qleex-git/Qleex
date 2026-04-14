@@ -121,7 +121,7 @@ class ReviewPhotoServiceTest {
         reviewService = ReviewService(
             reviewRepository, reviewPhotoRepository, bookingRepository,
             masterProfileRepository, outboxService, auditService,
-            storageService, fixedClock,
+            storageService, tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
     }
 

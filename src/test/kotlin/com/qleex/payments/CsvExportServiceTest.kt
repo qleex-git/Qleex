@@ -37,7 +37,7 @@ class CsvExportServiceTest {
 
     @BeforeEach
     fun setUp() {
-        csvExportService = CsvExportService(paymentRepository, userRepository, auditService)
+        csvExportService = CsvExportService(paymentRepository, userRepository, auditService, tools.jackson.databind.json.JsonMapper.builder().build())
     }
 
     private fun projection(

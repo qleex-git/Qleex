@@ -193,7 +193,8 @@ class BookingServiceMultiServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentService, PaymentFlowProperties(fullCardEnabled = true), auditService, fixedClock,
+            bookingRepository, paymentService, PaymentFlowProperties(fullCardEnabled = true), auditService,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

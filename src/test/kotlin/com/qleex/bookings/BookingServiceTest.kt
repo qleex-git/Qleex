@@ -200,7 +200,8 @@ class BookingServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentService, PaymentFlowProperties(), auditService, fixedClock,
+            bookingRepository, paymentService, PaymentFlowProperties(), auditService,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))

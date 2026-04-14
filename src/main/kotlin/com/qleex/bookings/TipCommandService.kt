@@ -25,6 +25,7 @@ class TipCommandService(
     private val paymentService: PaymentService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val auditService: AuditService,
+    private val objectMapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
 ) {
     companion object {
@@ -66,7 +67,9 @@ class TipCommandService(
 
         auditService.log(
             "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),
-            """{"amountKopecks":$amountKopecks,"bookingPriceKopecks":${booking.servicePriceSnapshotKopecks}}""",
+            objectMapper.writeValueAsString(
+                mapOf("amountKopecks" to amountKopecks, "bookingPriceKopecks" to booking.servicePriceSnapshotKopecks),
+            ),
         )
 
         return TipResultDto(

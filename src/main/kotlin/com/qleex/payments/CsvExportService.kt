@@ -21,13 +21,14 @@ class CsvExportService(
     private val paymentRepository: PaymentRepository,
     private val userRepository: UserRepository,
     private val auditService: AuditService,
+    private val objectMapper: tools.jackson.databind.ObjectMapper,
 ) {
 
     fun export(user: User, masterId: UUID, from: Instant, to: Instant, timezone: String): ByteArray {
         reserveExportSlot(user)
         val rows = paymentRepository.findCsvExportData(masterId, from, to)
         val csv = buildCsv(rows, timezone)
-        auditService.log("EARNINGS_EXPORT", user.id, """{"rows":${rows.size}}""")
+        auditService.log("EARNINGS_EXPORT", user.id, objectMapper.writeValueAsString(mapOf("rows" to rows.size)))
         return csv
     }
 
