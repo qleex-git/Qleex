@@ -142,7 +142,8 @@ class BookingServiceExtendedTest {
             outboxService, auditService, slotAvailabilityService,
             enrichment, subscriptionService,
             giftCardService, packageService, promoCodeService,
-            PaymentFlowProperties(), meterRegistry, fixedClock,
+            PaymentFlowProperties(), meterRegistry,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

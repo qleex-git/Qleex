@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -57,6 +58,7 @@ class RescheduleCommandService(
     private val promoCodeService: PromoCodeService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
+    private val objectMapper: ObjectMapper,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -301,7 +303,15 @@ class RescheduleCommandService(
 
         auditService.log(
             "BOOKING_RESCHEDULED", user.id, "BOOKING", newBooking.id.toString(),
-            """{"oldBookingId":"${oldBooking.id}","oldStartsAt":"${oldBooking.startsAt}","newStartsAt":"${newBooking.startsAt}","refunded":${!isLate},"rescheduleCount":${newBooking.rescheduleCount}}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "oldBookingId" to oldBooking.id,
+                    "oldStartsAt" to oldBooking.startsAt,
+                    "newStartsAt" to newBooking.startsAt,
+                    "refunded" to !isLate,
+                    "rescheduleCount" to newBooking.rescheduleCount,
+                ),
+            ),
         )
     }
 

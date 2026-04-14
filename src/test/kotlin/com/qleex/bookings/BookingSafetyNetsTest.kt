@@ -213,7 +213,8 @@ class BookingSafetyNetsTest {
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
             giftCardService, packageService, promoCodeService,
-            PaymentFlowProperties(), meterRegistry, fixedClock,
+            PaymentFlowProperties(), meterRegistry,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
 
         // ── MasterProfileService setup ───────────────────────────────────────

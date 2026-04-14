@@ -185,7 +185,8 @@ class BookingServiceTest {
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
             giftCardService, packageService, promoCodeService,
-            PaymentFlowProperties(), meterRegistry, fixedClock,
+            PaymentFlowProperties(), meterRegistry,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, outboxService, auditService,
