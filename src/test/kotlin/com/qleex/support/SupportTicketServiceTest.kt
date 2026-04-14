@@ -46,6 +46,7 @@ class SupportTicketServiceTest {
     @Mock lateinit var auditService: AuditService
 
     private lateinit var service: SupportTicketService
+    private val fixedClock = java.time.Clock.fixed(java.time.Instant.parse("2026-01-15T10:00:00Z"), java.time.ZoneId.of("UTC"))
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -110,7 +111,7 @@ class SupportTicketServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SupportTicketService(ticketRepository, replyRepository, bookingRepository, userRepository, outboxService, auditService)
+        service = SupportTicketService(ticketRepository, replyRepository, bookingRepository, userRepository, outboxService, auditService, tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock)
     }
 
     // --- createTicket ---

@@ -34,6 +34,7 @@ class PromoCodeService(
     private val promoUsageRepository: PromoUsageRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val auditService: AuditService,
+    private val objectMapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -139,7 +140,17 @@ class PromoCodeService(
 
         auditService.log(
             "PROMO_CODE_APPLIED", userId, "BOOKING", booking.id.toString(),
-            """{"promoCodeId":"${promo.id}","code":"${promo.code}","bookingId":"${booking.id}","discountKopecks":$discount,"servicePriceKopecks":$servicePriceKopecks,"discountType":"${promo.discountType}","discountValue":${promo.discountValue}}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "promoCodeId" to promo.id,
+                    "code" to promo.code,
+                    "bookingId" to booking.id,
+                    "discountKopecks" to discount,
+                    "servicePriceKopecks" to servicePriceKopecks,
+                    "discountType" to promo.discountType,
+                    "discountValue" to promo.discountValue,
+                ),
+            ),
         )
 
         return ApplyPromoResult(promoCode = promo, discountKopecks = discount)
@@ -155,7 +166,16 @@ class PromoCodeService(
 
         auditService.log(
             "PROMO_CODE_RETURNED", usage.user.id, "BOOKING", bookingId.toString(),
-            """{"promoCodeId":"${usage.promoCode.id}","bookingId":"$bookingId","discountKopecks":${usage.discountKopecks},"previousStatus":"APPLIED","newStatus":"RETURNED","financialOutcome":"${financialOutcome ?: "unknown"}"}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "promoCodeId" to usage.promoCode.id,
+                    "bookingId" to bookingId,
+                    "discountKopecks" to usage.discountKopecks,
+                    "previousStatus" to "APPLIED",
+                    "newStatus" to "RETURNED",
+                    "financialOutcome" to (financialOutcome ?: "unknown"),
+                ),
+            ),
         )
     }
 

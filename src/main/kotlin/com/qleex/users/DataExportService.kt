@@ -8,6 +8,8 @@ import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -18,6 +20,8 @@ class DataExportService(
     private val serializer: DataExportSerializer,
     private val userRepository: UserRepository,
     private val auditService: AuditService,
+    private val objectMapper: ObjectMapper,
+    private val clock: Clock,
 ) {
 
     fun export(user: User): ByteArray {
@@ -30,7 +34,7 @@ class DataExportService(
         auditService.log(
             action = "DATA_EXPORT_COMPLETED",
             actorId = user.id,
-            metadata = """{"sizeBytes":${zip.size}}""",
+            metadata = objectMapper.writeValueAsString(mapOf("sizeBytes" to zip.size)),
         )
 
         return zip
@@ -40,7 +44,7 @@ class DataExportService(
     fun reserveExportSlot(user: User) {
         val fresh = userRepository.findByIdForUpdate(user.id!!)
             ?: throw NotFoundException("User not found")
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val cooldownUntil = fresh.lastDataExportAt?.plus(Duration.ofHours(24))
         if (cooldownUntil != null && now.isBefore(cooldownUntil)) {
             throw BusinessRuleException(

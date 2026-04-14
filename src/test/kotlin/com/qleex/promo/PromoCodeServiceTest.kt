@@ -116,7 +116,8 @@ class PromoCodeServiceTest {
     fun setUp() {
         service = PromoCodeService(
             promoCodeRepository, promoUsageRepository,
-            masterServiceRepository, auditService, fixedClock,
+            masterServiceRepository, auditService,
+            tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         lenient().whenever(promoUsageRepository.countEffectiveUses(any())).thenReturn(0L)
         lenient().whenever(promoUsageRepository.countEffectiveUsesByUser(any(), any())).thenReturn(0L)

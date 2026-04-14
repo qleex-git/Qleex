@@ -29,6 +29,8 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -42,6 +44,8 @@ class SupportTicketService(
     private val userRepository: com.qleex.users.repository.UserRepository,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
+    private val objectMapper: ObjectMapper,
+    private val clock: Clock,
 ) {
     private val createBuckets = Caffeine.newBuilder()
         .maximumSize(10_000).expireAfterAccess(2, TimeUnit.HOURS)
@@ -95,7 +99,14 @@ class SupportTicketService(
 
         auditService.log(
             "TICKET_CREATED", user.id, "TICKET", ticket.id.toString(),
-            """{"type":"${dto.type}","category":"${dto.effectiveCategory}","severity":"${dto.effectiveSeverity}","source":"${dto.effectiveSource}"}""",
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "type" to dto.type,
+                    "category" to dto.effectiveCategory,
+                    "severity" to dto.effectiveSeverity,
+                    "source" to dto.effectiveSource,
+                ),
+            ),
         )
 
         publishTicketEvent(DomainEvent.TicketCreated(ticket.id!!, buildEventData(ticket)))
@@ -214,7 +225,9 @@ class SupportTicketService(
 
         auditService.log(
             "TICKET_STATUS_CHANGED", user.id, "TICKET", ticketId.toString(),
-            """{"oldStatus":"$oldStatus","newStatus":"$newStatus"}""",
+            objectMapper.writeValueAsString(
+                mapOf("oldStatus" to oldStatus, "newStatus" to newStatus),
+            ),
         )
 
         if (newStatus == TicketStatus.RESOLVED) {
@@ -238,11 +251,13 @@ class SupportTicketService(
         } else {
             null
         }
-        ticket.updatedAt = Instant.now()
+        ticket.updatedAt = Instant.now(clock)
         ticketRepository.save(ticket)
         auditService.log(
             "TICKET_ASSIGNED", actor.id, "TICKET", ticketId.toString(),
-            """{"assignedTo":${assigneeId?.let { "\"$it\"" } ?: "null"},"previousAssignee":${previousAssigneeId?.let { "\"$it\"" } ?: "null"}}""",
+            objectMapper.writeValueAsString(
+                mapOf("assignedTo" to assigneeId, "previousAssignee" to previousAssigneeId),
+            ),
         )
         return SupportTicketDto.from(ticket)
     }

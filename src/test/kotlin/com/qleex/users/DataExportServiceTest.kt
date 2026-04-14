@@ -53,12 +53,13 @@ class DataExportServiceTest {
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val objectMapper: ObjectMapper = JsonMapper.builder().findAndAddModules().build()
+    private val fixedClock = java.time.Clock.fixed(java.time.Instant.parse("2026-01-15T10:00:00Z"), java.time.ZoneId.of("UTC"))
 
     @BeforeEach
     fun setUp() {
         assembler = DataExportAssembler()
         serializer = DataExportSerializer(objectMapper)
-        service = DataExportService(collector, assembler, serializer, userRepository, auditService)
+        service = DataExportService(collector, assembler, serializer, userRepository, auditService, objectMapper, fixedClock)
     }
 
     private fun clientUser(
@@ -164,7 +165,7 @@ class DataExportServiceTest {
 
     @Test
     fun `export rateLimited — throws BusinessRuleException with nextAvailableAt`() {
-        val user = clientUser(lastExportAt = Instant.now().minus(1, ChronoUnit.HOURS))
+        val user = clientUser(lastExportAt = fixedClock.instant().minus(1, ChronoUnit.HOURS))
         whenever(userRepository.findByIdForUpdate(userId)).thenReturn(user)
 
         val ex = assertThrows<BusinessRuleException> { service.export(user) }
@@ -175,7 +176,7 @@ class DataExportServiceTest {
 
     @Test
     fun `export cooldownExpired — succeeds`() {
-        val user = clientUser(lastExportAt = Instant.now().minus(25, ChronoUnit.HOURS))
+        val user = clientUser(lastExportAt = fixedClock.instant().minus(25, ChronoUnit.HOURS))
         whenever(userRepository.findByIdForUpdate(userId)).thenReturn(user)
         whenever(collector.collect(user)).thenReturn(emptyRawData())
 
