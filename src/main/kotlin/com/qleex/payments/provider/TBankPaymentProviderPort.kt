@@ -477,6 +477,10 @@ class TBankPaymentProviderPort(
         repeat(maxAttempts) { attempt ->
             try {
                 return apiMetrics.record(com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.TBANK, operation) { block() }
+            } catch (e: com.qleex.common.exception.BusinessRuleException) {
+                throw e // Client errors (4xx-equivalent) — don't retry
+            } catch (e: io.github.resilience4j.circuitbreaker.CallNotPermittedException) {
+                throw e // Circuit breaker open — don't retry
             } catch (e: Exception) {
                 lastEx = e
                 if (attempt < maxAttempts - 1) {

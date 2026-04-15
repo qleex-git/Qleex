@@ -28,6 +28,10 @@ class AppleOAuthService(
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AppleOAuthService::class.java)
 
+    private val jwkSource by lazy {
+        JWKSourceBuilder.create<SecurityContext>(URI(oAuthProperties.apple.jwksUri).toURL()).build()
+    }
+
     @Transactional
     fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.apple.enabled) {
@@ -47,7 +51,6 @@ class AppleOAuthService(
     private fun verifyIdToken(idToken: String): JWTClaimsSet {
         try {
             val props = oAuthProperties.apple
-            val jwkSource = JWKSourceBuilder.create<SecurityContext>(URI(props.jwksUri).toURL()).build()
             val processor = DefaultJWTProcessor<SecurityContext>()
             processor.jwsTypeVerifier = DefaultJOSEObjectTypeVerifier.JWT
             processor.jwsKeySelector = JWSVerificationKeySelector(JWSAlgorithm.RS256, jwkSource)

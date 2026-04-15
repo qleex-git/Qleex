@@ -14,7 +14,15 @@ class TurnstileService(
     @Value("\${app.security.turnstile.verify-url:https://challenges.cloudflare.com/turnstile/v0/siteverify}") private val verifyUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(TurnstileService::class.java)
-    private val restClient = RestClient.create()
+    private val restClient = RestClient.builder()
+        .requestFactory(
+            org.springframework.http.client.JdkClientHttpRequestFactory(
+                java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(3))
+                    .build(),
+            ).also { it.setReadTimeout(java.time.Duration.ofSeconds(5)) }
+        )
+        .build()
 
     fun verify(token: String?, clientIp: String?): Boolean {
         if (!enabled) return true

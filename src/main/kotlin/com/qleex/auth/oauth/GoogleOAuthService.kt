@@ -28,6 +28,11 @@ class GoogleOAuthService(
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(GoogleOAuthService::class.java)
 
+    // Cached JWKSource — nimbus internally handles key refresh/rotation
+    private val jwkSource by lazy {
+        JWKSourceBuilder.create<SecurityContext>(URI(oAuthProperties.google.jwksUri).toURL()).build()
+    }
+
     @Transactional
     fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
         if (!oAuthProperties.google.enabled) {
@@ -47,7 +52,6 @@ class GoogleOAuthService(
     private fun verifyIdToken(idToken: String): JWTClaimsSet {
         try {
             val props = oAuthProperties.google
-            val jwkSource = JWKSourceBuilder.create<SecurityContext>(URI(props.jwksUri).toURL()).build()
             val processor = DefaultJWTProcessor<SecurityContext>()
             processor.jwsTypeVerifier = DefaultJOSEObjectTypeVerifier.JWT
             processor.jwsKeySelector = JWSVerificationKeySelector(JWSAlgorithm.RS256, jwkSource)

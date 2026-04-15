@@ -18,6 +18,13 @@ class TelegramBotClient(
     private val client: RestClient by lazy {
         RestClient.builder()
             .baseUrl("https://api.telegram.org/bot$botToken")
+            .requestFactory(
+                org.springframework.http.client.JdkClientHttpRequestFactory(
+                    java.net.http.HttpClient.newBuilder()
+                        .connectTimeout(java.time.Duration.ofSeconds(5))
+                        .build(),
+                ).also { it.setReadTimeout(java.time.Duration.ofSeconds(30)) }
+            )
             .build()
     }
 

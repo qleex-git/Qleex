@@ -92,12 +92,13 @@ class TelegramAuthService(
     }
 
     private fun parseInitData(initData: String): Map<String, String> =
-        initData.split("&").associate { pair ->
+        initData.split("&").mapNotNull { pair ->
             val idx = pair.indexOf('=')
+            if (idx < 0) return@mapNotNull null // skip malformed params
             val key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8)
             val value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
             key to value
-        }
+        }.toMap()
 
     internal fun validateHash(params: Map<String, String>, receivedHash: String, botToken: String): Boolean {
         val dataCheckString = params
