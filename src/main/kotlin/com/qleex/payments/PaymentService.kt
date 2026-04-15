@@ -114,12 +114,13 @@ class PaymentService(
         try {
             providerPort.capturePayment(externalId, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
+                val effectiveCaptured = amountKopecks ?: payment.amountKopecks
                 payment.status = PaymentStatus.CAPTURED
-                payment.capturedAmountKopecks = amountKopecks ?: payment.amountKopecks
+                payment.capturedAmountKopecks = effectiveCaptured
                 payment.capturedAt = Instant.now()
                 payment.holdExpiresAt = null
                 payment.updatedAt = Instant.now()
-                PaymentFeeCalculator.calculateAndSaveFee(payment)
+                PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, effectiveCaptured)
                 paymentRepository.save(payment)
             }
             meterRegistry.counter("payments.captured").increment()

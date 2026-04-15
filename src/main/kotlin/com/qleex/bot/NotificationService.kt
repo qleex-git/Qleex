@@ -215,8 +215,8 @@ class NotificationService(
         // Master reminder — enriched with CRM
         val crmLines = buildString {
             if (!data.clientName.isNullOrBlank()) append("\nКлиент: ${e(data.clientName)}")
-            if (!data.clientAlert.isNullOrBlank()) append("\n⚠️ ${data.clientAlert}")
-            if (!data.lastVisitNotes.isNullOrBlank()) append("\n📝 Прошлый визит: ${data.lastVisitNotes}")
+            if (!data.clientAlert.isNullOrBlank()) append("\n⚠️ ${e(data.clientAlert)}")
+            if (!data.lastVisitNotes.isNullOrBlank()) append("\n📝 Прошлый визит: ${e(data.lastVisitNotes)}")
         }
         val masterText = """
             <b>Напоминание!</b> Через $timeLabel запись.
@@ -354,7 +354,7 @@ class NotificationService(
         val text = """
             📋 Рекомендации после визита
 
-            ${data.aftercareContent}
+            ${e(data.aftercareContent)}
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Sent aftercare to client (chatId={})", data.clientChatId)
@@ -364,7 +364,7 @@ class NotificationService(
         val text = """
             🎂 С днём рождения!
 
-            Мастер ${data.masterName} поздравляет вас!
+            Мастер ${e(data.masterName)} поздравляет вас!
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Sent birthday greeting to client (chatId={})", data.clientChatId)
@@ -384,8 +384,8 @@ class NotificationService(
 
         val bookingLines = data.bookings.joinToString("\n") { b ->
             val time = timeFormatter.format(b.startsAt)
-            val client = b.clientName ?: "Клиент"
-            "$time · ${b.bookingNumber} · ${b.serviceName} · $client"
+            val client = b.clientName?.let { e(it) } ?: "Клиент"
+            "$time · ${b.bookingNumber} · ${e(b.serviceName)} · $client"
         }
 
         val firstIn = data.firstBookingStartsAt?.let { first ->
@@ -398,7 +398,7 @@ class NotificationService(
         val firstLine = firstIn?.let { "\nПервая $it" } ?: ""
 
         val text = """
-            ☀️ Доброе утро, ${data.masterName}!
+            ☀️ Доброе утро, ${e(data.masterName)}!
 
             Сегодня ${data.bookingCount} записей:
 
@@ -413,7 +413,7 @@ class NotificationService(
         val zone = resolveZoneOrUtc(data.masterTimezone)
         val time = dateTimeFormatter.withZone(zone).format(data.desiredStart)
         val text = """
-            Слот у ${data.masterName} на $time ещё свободен!
+            Слот у ${e(data.masterName)} на $time ещё свободен!
 
             Услуга: ${e(data.serviceName)}
 
