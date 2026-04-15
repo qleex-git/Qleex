@@ -146,7 +146,12 @@ class PaymentRefundService(
                     status = RefundStatus.PENDING,
                 )
             )
-            payment.status = PaymentStatus.REFUNDED
+            // Only mark REFUNDED when the total refunded amount covers the entire captured sum.
+            // For partial refunds (e.g., late-cancel deposit retention), keep CAPTURED so further
+            // operations remain possible.
+            if (existingRefundTotal + amountKopecks >= effectiveCaptured) {
+                payment.status = PaymentStatus.REFUNDED
+            }
             payment.updatedAt = Instant.now()
             paymentRepository.save(payment)
             RefundCtx(payment, refund)

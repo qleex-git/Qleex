@@ -202,11 +202,16 @@ class PaymentService(
             auditService.log("PAYMENT_PARTIAL_CAPTURED", null, "PAYMENT", payment.id.toString())
             log.info("Payment {} partially captured (amount={})", payment.id, amountKopecks)
         } catch (e: Exception) {
-            recoverFromCaptureFailure(payment, e)
+            recoverFromCaptureFailure(payment, e, intendedAmountKopecks = amountKopecks)
         }
     }
 
-    private fun recoverFromCaptureFailure(payment: Payment, cause: Exception) {
+    /**
+     * @param intendedAmountKopecks the amount that was sent to the provider for capture.
+     *        For full capture this is null (→ falls back to payment.amountKopecks).
+     *        For partial capture this is the partial amount.
+     */
+    private fun recoverFromCaptureFailure(payment: Payment, cause: Exception, intendedAmountKopecks: Int? = null) {
         val recoveryExternalId = payment.externalId
         if (recoveryExternalId == null) {
             log.error("Cannot recover capture for payment {}: externalId is null", payment.id)
@@ -218,12 +223,13 @@ class PaymentService(
             when (providerStatus) {
                 ProviderPaymentStatus.SUCCEEDED -> {
                     txNew.execute {
+                        val effectiveCaptured = intendedAmountKopecks ?: payment.capturedAmountKopecks ?: payment.amountKopecks
                         payment.status = PaymentStatus.CAPTURED
-                        payment.capturedAmountKopecks = payment.capturedAmountKopecks ?: payment.amountKopecks
+                        payment.capturedAmountKopecks = effectiveCaptured
                         payment.capturedAt = payment.capturedAt ?: Instant.now()
                         payment.holdExpiresAt = null
                         payment.updatedAt = Instant.now()
-                        PaymentFeeCalculator.calculateAndSaveFee(payment)
+                        PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, effectiveCaptured)
                         paymentRepository.save(payment)
                     }
                     log.info("Capture recovery: payment {} actually succeeded", payment.id)
