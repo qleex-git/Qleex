@@ -24,6 +24,7 @@ import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -46,6 +47,7 @@ class SavedPaymentMethodService(
     private val paymentFlowProperties: PaymentFlowProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val objectMapper = JsonMapper.builder().build()
 
     companion object {
         private const val CARD_BIND_RETURN_PATH = "/profile/cards/bind-return"
@@ -100,7 +102,7 @@ class SavedPaymentMethodService(
             actorId = userId,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = methodId.toString(),
-            metadata = """{"cardType":"${method.cardType}","last4":"${method.cardLast4}"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("cardType" to method.cardType, "last4" to method.cardLast4)),
         )
     }
 
@@ -123,7 +125,7 @@ class SavedPaymentMethodService(
             actorId = userId,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = methodId.toString(),
-            metadata = """{"reason":"$reason","cardType":"${method.cardType}","last4":"${method.cardLast4}"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("reason" to reason, "cardType" to method.cardType, "last4" to method.cardLast4)),
         )
     }
 
@@ -217,7 +219,7 @@ class SavedPaymentMethodService(
             actorId = intent.user.id,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = savedMethod.id.toString(),
-            metadata = """{"cardType":"${details.cardType}","last4":"${details.cardLast4}","source":"ZERO_AMOUNT_BIND"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("cardType" to details.cardType, "last4" to details.cardLast4, "source" to "ZERO_AMOUNT_BIND")),
         )
     }
 
@@ -243,7 +245,7 @@ class SavedPaymentMethodService(
             actorId = userId,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = method.id.toString(),
-            metadata = """{"cardType":"${details.cardType}","last4":"${details.cardLast4}","source":"PAYMENT"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("cardType" to details.cardType, "last4" to details.cardLast4, "source" to "PAYMENT")),
         )
 
         return method
@@ -266,7 +268,7 @@ class SavedPaymentMethodService(
             actorId = method.user.id,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = method.id.toString(),
-            metadata = """{"reason":"$reason","cardType":"${method.cardType}","last4":"${method.cardLast4}"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("reason" to reason, "cardType" to method.cardType, "last4" to method.cardLast4)),
         )
     }
 
@@ -463,7 +465,7 @@ class SavedPaymentMethodService(
             actorId = userId,
             entityType = "SAVED_PAYMENT_METHOD",
             entityId = method.id.toString(),
-            metadata = """{"rebillId":"$rebillId","last4":"${pan?.takeLast(4)}","source":"TBANK_NOTIFICATION"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("last4" to pan?.takeLast(4), "source" to "TBANK_NOTIFICATION")),
         )
 
         return method

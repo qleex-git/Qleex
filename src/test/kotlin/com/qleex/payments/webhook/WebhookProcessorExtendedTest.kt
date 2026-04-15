@@ -212,7 +212,7 @@ class WebhookProcessorExtendedTest {
 
         processor.processWebhooks()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         verify(paymentRepository).save(payment) // persists raw status
         assertNotNull(event.processedAt)
         assertNull(event.error)

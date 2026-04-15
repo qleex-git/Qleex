@@ -16,7 +16,9 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
@@ -54,6 +56,10 @@ class BookingServiceExtendedTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentCreationService: PaymentCreationService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -130,7 +136,7 @@ class BookingServiceExtendedTest {
         val enrichment = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, subscriptionService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -138,7 +144,7 @@ class BookingServiceExtendedTest {
             enrichment, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
-            bookingRepository, bookingServiceItemRepository, paymentService,
+            bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
             enrichment, subscriptionService,
             bookingFundingReversalService,
@@ -147,17 +153,17 @@ class BookingServiceExtendedTest {
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
-        lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(
+        lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(
             InitiateDepositResult(UUID.randomUUID(), null)
         )
-        lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
-        lenient().whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
-        lenient().whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentQueryService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
+        lenient().whenever(paymentQueryService.findTipByBookingId(any())).thenReturn(null)
         lenient().whenever(bookingRepository.countNoShowsByClientIds(any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.countLateCancellationsByClientIdsSince(any(), any())).thenReturn(emptyList())
@@ -220,7 +226,7 @@ class BookingServiceExtendedTest {
         bookingService.createBooking(clientUser, dto)
 
         val captor = argumentCaptor<DepositOptions>()
-        verify(paymentService).initiateDeposit(any(), captor.capture())
+        verify(paymentCreationService).initiateDeposit(any(), captor.capture())
         assertEquals(savedMethodId, captor.firstValue.savedPaymentMethodId)
     }
 
@@ -237,7 +243,7 @@ class BookingServiceExtendedTest {
         bookingService.createBooking(clientUser, dto)
 
         val captor = argumentCaptor<DepositOptions>()
-        verify(paymentService).initiateDeposit(any(), captor.capture())
+        verify(paymentCreationService).initiateDeposit(any(), captor.capture())
         assertTrue(captor.firstValue.savePaymentMethod)
     }
 
@@ -250,7 +256,7 @@ class BookingServiceExtendedTest {
             startsAt = startsAt,
             savedPaymentMethodId = savedMethodId,
         )
-        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(
+        whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(
             InitiateDepositResult(
                 paymentId = UUID.randomUUID(),
                 confirmationUrl = null,
@@ -290,7 +296,7 @@ class BookingServiceExtendedTest {
         rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
         val captor = argumentCaptor<DepositOptions>()
-        verify(paymentService).initiateDeposit(any(), captor.capture())
+        verify(paymentCreationService).initiateDeposit(any(), captor.capture())
         assertEquals(DepositOptions.NONE, captor.firstValue)
     }
 }

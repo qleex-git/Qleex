@@ -4,7 +4,6 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
-import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
@@ -135,19 +134,12 @@ class PaymentFlowV2Batch2Test {
     fun setUp() {
         paymentService = PaymentService(
             paymentRepository = paymentRepository,
-            refundRepository = refundRepository,
             providerPort = providerPort,
-            appUrlProperties = AppUrlProperties(clientBaseUrl = "https://qleex.com"),
             outboxService = outboxService,
-            savedPaymentMethodService = savedPaymentMethodService,
-            deviceTrustService = deviceTrustService,
-            autopayProperties = AutopayProperties(),
-            deviceTrustProperties = DeviceTrustProperties(),
-            reconfirmationIntentRepository = reconfirmationIntentRepository,
+            paymentRefundService = mock(),
             auditService = auditService,
             meterRegistry = meterRegistry,
-            paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
-            tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            reconfirmationIntentRepository = reconfirmationIntentRepository,
             transactionManager = noOpTM,
         )
     }

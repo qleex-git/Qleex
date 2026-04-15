@@ -22,8 +22,8 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
-import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.subscriptions.SubscriptionService
@@ -46,7 +46,7 @@ class BookingService(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val outboxService: OutboxService,
-    private val paymentService: PaymentService,
+    private val paymentCreationService: PaymentCreationService,
     private val subscriptionService: SubscriptionService,
     private val promoCodeService: PromoCodeService,
     private val recurringBookingService: RecurringBookingService,
@@ -95,7 +95,7 @@ class BookingService(
     }
 
     @Transactional
-    fun createBooking(client: User, dto: CreateBookingDto): BookingDto {
+    fun createBooking(client: User, dto: CreateBookingDto, clientIp: String? = null, userAgent: String? = null): BookingDto {
         val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
         val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
@@ -248,8 +248,10 @@ class BookingService(
                         savePaymentMethod = dto.savePaymentMethod == true,
                         deviceId = dto.deviceId,
                         userId = client.id,
+                        clientIp = clientIp,
+                        userAgent = userAgent,
                     )
-                    paymentService.initiateDeposit(booking, depositOptions)
+                    paymentCreationService.initiateDeposit(booking, depositOptions)
                 }
                 is BookingFunding.GiftCardOnly -> {
                     giftCardService.reserveBalance(funding.giftCard.id!!, funding.amountKopecks, master.id!!)
@@ -274,8 +276,10 @@ class BookingService(
                         savePaymentMethod = dto.savePaymentMethod == true,
                         deviceId = dto.deviceId,
                         userId = client.id,
+                        clientIp = clientIp,
+                        userAgent = userAgent,
                     )
-                    paymentService.initiateDeposit(booking, depositOptions)
+                    paymentCreationService.initiateDeposit(booking, depositOptions)
                 }
                 is BookingFunding.PackageSession -> {
                     packageService.consumeSession(funding.clientPackage.id!!, master.id!!, service.id!!)

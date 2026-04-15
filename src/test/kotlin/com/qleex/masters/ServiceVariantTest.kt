@@ -13,7 +13,9 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.ServiceVariant
 import com.qleex.masters.repository.*
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.subscriptions.SubscriptionService
@@ -72,6 +74,10 @@ class ServiceVariantTest {
 
     @Mock lateinit var paymentService: PaymentService
 
+    @Mock lateinit var paymentCreationService: PaymentCreationService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
+
     @Mock lateinit var promoCodeService: PromoCodeService
 
     @Mock lateinit var auditService: com.qleex.audit.AuditService
@@ -89,6 +95,7 @@ class ServiceVariantTest {
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var profileService: MasterProfileService
+    private lateinit var serviceCrudService: MasterServiceCrudService
     private lateinit var bundleResolver: ServiceBundleResolver
     private lateinit var bookingService: BookingService
 
@@ -138,11 +145,18 @@ class ServiceVariantTest {
             masterProfileRepository, masterServiceRepository, masterScheduleRepository,
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
-            reviewRepository, outboxService, storageService, subscriptionService,
-            slugService, slugHistoryRepository, bookingRepository, recurringBookingService,
-            userAuthIdentityRepository, nextSlotService, intakeFormRepository,
-            systemCancellationService, bookingOutcomeAggregator,
+            reviewRepository, subscriptionService,
+            slugService, slugHistoryRepository, bookingRepository,
+            userAuthIdentityRepository, intakeFormRepository,
+            bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(), fixedClock,
+        )
+
+        serviceCrudService = MasterServiceCrudService(
+            masterServiceRepository, serviceVariantRepository,
+            masterPortfolioPhotoRepository,
+            bookingRepository, recurringBookingService,
+            systemCancellationService, profileService, fixedClock,
         )
 
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
@@ -150,7 +164,7 @@ class ServiceVariantTest {
         val chatPolicy = com.qleex.chat.BookingChatPolicy()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService,
+            outboxService, paymentCreationService, subscriptionService,
             promoCodeService, recurringBookingService,
             bundleResolver,
             waitlistService, bookingFundingResolver = mock(),
@@ -161,8 +175,8 @@ class ServiceVariantTest {
             salonMasterRepository = mock(), SimpleMeterRegistry(), fixedClock,
         )
 
-        lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
-        lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+        lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
@@ -189,7 +203,7 @@ class ServiceVariantTest {
         }
 
         val dto = CreateServiceVariantDto(name = "Short hair", price = 1500, durationMinutes = 30)
-        val result = profileService.createVariant(masterUser, serviceId, dto)
+        val result = serviceCrudService.createVariant(masterUser, serviceId, dto)
 
         assertEquals("Short hair", result.name)
         assertEquals(1500, result.price)
@@ -206,7 +220,7 @@ class ServiceVariantTest {
 
         val dto = CreateServiceVariantDto(name = "Extra", price = 2000, durationMinutes = 45)
         val ex = assertThrows(BusinessRuleException::class.java) {
-            profileService.createVariant(masterUser, serviceId, dto)
+            serviceCrudService.createVariant(masterUser, serviceId, dto)
         }
         assertTrue(ex.message!!.contains("10"))
     }
@@ -224,7 +238,7 @@ class ServiceVariantTest {
 
         val dto = CreateServiceVariantDto(name = "Short hair", price = 1500, durationMinutes = 30)
         val ex = assertThrows(BusinessRuleException::class.java) {
-            profileService.createVariant(masterUser, serviceId, dto)
+            serviceCrudService.createVariant(masterUser, serviceId, dto)
         }
         assertTrue(ex.message!!.contains("уже существует"))
     }
@@ -245,7 +259,7 @@ class ServiceVariantTest {
         }
 
         val dto = CreateServiceVariantDto(name = "Deleted Name Reused", price = 1000, durationMinutes = 20)
-        val result = profileService.createVariant(masterUser, serviceId, dto)
+        val result = serviceCrudService.createVariant(masterUser, serviceId, dto)
         assertEquals("Deleted Name Reused", result.name)
     }
 
@@ -260,7 +274,7 @@ class ServiceVariantTest {
         whenever(serviceVariantRepository.save(any<ServiceVariant>())).thenAnswer { it.arguments[0] }
 
         val dto = CreateServiceVariantDto(name = "New Name", price = 2000, durationMinutes = 45)
-        val result = profileService.updateVariant(masterUser, serviceId, variantId1, dto)
+        val result = serviceCrudService.updateVariant(masterUser, serviceId, variantId1, dto)
 
         assertEquals("New Name", result.name)
         assertEquals(2000, result.price)
@@ -277,7 +291,7 @@ class ServiceVariantTest {
         whenever(serviceVariantRepository.findByIdAndServiceId(variantId1, serviceId)).thenReturn(variant)
         whenever(serviceVariantRepository.save(any<ServiceVariant>())).thenAnswer { it.arguments[0] }
 
-        profileService.deleteVariant(masterUser, serviceId, variantId1)
+        serviceCrudService.deleteVariant(masterUser, serviceId, variantId1)
 
         assertFalse(variant.isActive)
     }
@@ -294,7 +308,7 @@ class ServiceVariantTest {
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
 
-        profileService.deleteService(masterUser, serviceId)
+        serviceCrudService.deleteService(masterUser, serviceId)
 
         verify(serviceVariantRepository).deactivateAllByServiceId(serviceId)
     }

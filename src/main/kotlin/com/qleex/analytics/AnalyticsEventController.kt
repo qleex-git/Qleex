@@ -2,6 +2,7 @@ package com.qleex.analytics
 
 import com.qleex.analytics.dto.TrackEventsDto
 import com.qleex.common.response.ApiResponse
+import com.qleex.security.ClientIpResolver
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class AnalyticsEventController(
     private val analyticsEventService: AnalyticsEventService,
+    private val clientIpResolver: ClientIpResolver,
 ) {
 
     @PostMapping("/api/v1/public/events")
@@ -21,7 +23,7 @@ class AnalyticsEventController(
         @Valid @RequestBody dto: TrackEventsDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Nothing?>> {
-        val ip = request.remoteAddr
+        val ip = clientIpResolver.resolve(request)
         val ua = request.getHeader("User-Agent")
         val deviceId = request.getHeader("X-Device-Id")
         analyticsEventService.trackEvents(dto.events, userId = null, deviceId = deviceId, ipAddress = ip, userAgent = ua)
@@ -34,7 +36,7 @@ class AnalyticsEventController(
         @AuthenticationPrincipal user: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Nothing?>> {
-        val ip = request.remoteAddr
+        val ip = clientIpResolver.resolve(request)
         val ua = request.getHeader("User-Agent")
         val deviceId = request.getHeader("X-Device-Id")
         analyticsEventService.trackEvents(dto.events, userId = user.id, deviceId = deviceId, ipAddress = ip, userAgent = ua)

@@ -86,6 +86,9 @@ class MasterProfileServiceTest {
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
     private lateinit var service: MasterProfileService
+    private lateinit var catalogService: MasterCatalogService
+    private lateinit var serviceCrudService: MasterServiceCrudService
+    private lateinit var portfolioService: MasterPortfolioService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
@@ -171,20 +174,29 @@ class MasterProfileServiceTest {
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            outboxService,
-            storageService,
             subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,
-            recurringBookingService,
             userAuthIdentityRepository,
-            nextSlotService,
             intakeFormRepository,
-            systemCancellationService,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
             fixedClock,
+        )
+        catalogService = MasterCatalogService(
+            masterProfileRepository, masterServiceRepository, serviceVariantRepository,
+            nextSlotService, intakeFormRepository, slugHistoryRepository,
+            service, fixedClock,
+        )
+        serviceCrudService = MasterServiceCrudService(
+            masterServiceRepository, serviceVariantRepository, masterPortfolioPhotoRepository,
+            bookingRepository, recurringBookingService,
+            systemCancellationService, service, fixedClock,
+        )
+        portfolioService = MasterPortfolioService(
+            masterPortfolioPhotoRepository, masterServiceRepository, masterProfileRepository,
+            outboxService, storageService, service,
         )
     }
 
@@ -197,7 +209,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(listOf(ms))
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertEquals(1, result.size)
         assertEquals("Test Master", result[0].displayName)
@@ -209,7 +221,7 @@ class MasterProfileServiceTest {
     fun `listMasters passes query param to repository`() {
         whenever(masterProfileRepository.searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters(q = "маник"))
+        catalogService.listMasters(filters(q = "маник"))
 
         verify(masterProfileRepository).searchMasters(eq("маник"), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -219,7 +231,7 @@ class MasterProfileServiceTest {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
         whenever(masterProfileRepository.searchMasters(isNull(), eq("Москва"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters(city = "Москва", salonId = salonId))
+        catalogService.listMasters(filters(city = "Москва", salonId = salonId))
 
         verify(masterProfileRepository).searchMasters(isNull(), eq("Москва"), eq(salonId), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -228,7 +240,7 @@ class MasterProfileServiceTest {
     fun `listMasters passes sort param to repository`() {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters(sort = MasterSort.RATING))
+        catalogService.listMasters(filters(sort = MasterSort.RATING))
 
         verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("RATING"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -237,7 +249,7 @@ class MasterProfileServiceTest {
     fun `listMasters trims blank query to null`() {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters(q = "  "))
+        catalogService.listMasters(filters(q = "  "))
 
         verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -251,7 +263,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(p1, p2))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId, id2))).thenReturn(listOf(ms1))
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertEquals(2, result.size)
         assertEquals(1, result[0].services.size)
@@ -265,7 +277,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertTrue(result[0].isFeatured)
     }
@@ -276,7 +288,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertTrue(result[0].isPremium)
     }
@@ -287,7 +299,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertNull(result[0].averageRating)
     }
@@ -298,7 +310,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertEquals(4.5, result[0].averageRating)
     }
@@ -307,7 +319,7 @@ class MasterProfileServiceTest {
     fun `listMasters returns empty list when no results`() {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertTrue(result.isEmpty())
     }
@@ -324,7 +336,7 @@ class MasterProfileServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
-        val result = service.getMasterProfile(masterId)
+        val result = catalogService.getMasterProfile(masterId)
 
         assertEquals(masterId, result.id)
         assertEquals("Test Master", result.displayName)
@@ -334,7 +346,7 @@ class MasterProfileServiceTest {
     fun `getMasterProfile throws NotFoundException when not found`() {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.empty())
 
-        assertThrows(NotFoundException::class.java) { service.getMasterProfile(masterId) }
+        assertThrows(NotFoundException::class.java) { catalogService.getMasterProfile(masterId) }
     }
 
     // --- getMyProfile ---
@@ -446,7 +458,7 @@ class MasterProfileServiceTest {
             s
         }
 
-        val result = service.addService(user, dto)
+        val result = serviceCrudService.addService(user, dto)
 
         assertEquals("Coloring", result.title)
         assertEquals(3000, result.price) // price in rubles
@@ -464,7 +476,7 @@ class MasterProfileServiceTest {
             s
         }
 
-        service.addService(user, CreateMasterServiceDto(title = "Cut", price = 1500, durationMinutes = 30))
+        serviceCrudService.addService(user, CreateMasterServiceDto(title = "Cut", price = 1500, durationMinutes = 30))
 
         verify(masterServiceRepository).save(argThat<MasterService> { priceKopecks == 150000 })
     }
@@ -481,7 +493,7 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        val result = service.updateService(user, serviceId, dto)
+        val result = serviceCrudService.updateService(user, serviceId, dto)
 
         assertEquals("New Name", result.title)
         assertEquals(5000, result.price)
@@ -495,7 +507,7 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(null)
 
         assertThrows(NotFoundException::class.java) {
-            service.updateService(user, serviceId, CreateMasterServiceDto("X", 100, 30))
+            serviceCrudService.updateService(user, serviceId, CreateMasterServiceDto("X", 100, 30))
         }
     }
 
@@ -511,7 +523,7 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        service.deleteService(user, serviceId)
+        serviceCrudService.deleteService(user, serviceId)
 
         assertFalse(ms.isActive)
         verify(masterServiceRepository).save(ms)
@@ -532,7 +544,7 @@ class MasterProfileServiceTest {
             p
         }
 
-        val result = service.addPortfolioPhoto(user, dto)
+        val result = portfolioService.addPortfolioPhoto(user, dto)
 
         assertEquals(photoId, result.id)
         assertEquals("https://example.com/photo.jpg", result.url)
@@ -547,7 +559,7 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.countByMasterId(masterId)).thenReturn(20)
 
         assertThrows(BusinessRuleException::class.java) {
-            service.addPortfolioPhoto(user, AddPortfolioPhotoDto(url = "https://example.com/x.jpg"))
+            portfolioService.addPortfolioPhoto(user, AddPortfolioPhotoDto(url = "https://example.com/x.jpg"))
         }
     }
 
@@ -562,7 +574,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(photo)
 
-        service.deletePortfolioPhoto(user, photoId)
+        portfolioService.deletePortfolioPhoto(user, photoId)
 
         verify(masterPortfolioPhotoRepository).delete(photo)
     }
@@ -574,7 +586,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, masterId)).thenReturn(null)
 
-        assertThrows(NotFoundException::class.java) { service.deletePortfolioPhoto(user, photoId) }
+        assertThrows(NotFoundException::class.java) { portfolioService.deletePortfolioPhoto(user, photoId) }
     }
 
     // --- I25-A0: account context guard ---
@@ -737,9 +749,9 @@ class MasterProfileServiceTest {
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
 
-        val result = service.getBySlug("anna-nails")
+        val result = catalogService.getBySlug("anna-nails")
 
-        assertTrue(result is MasterProfileService.SlugLookupResult.Found)
+        assertTrue(result is MasterCatalogService.SlugLookupResult.Found)
     }
 
     @Test
@@ -750,10 +762,10 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findBySlug("old-slug")).thenReturn(null)
         whenever(slugHistoryRepository.findBySlugAndActiveTrue("old-slug")).thenReturn(history)
 
-        val result = service.getBySlug("old-slug")
+        val result = catalogService.getBySlug("old-slug")
 
-        assertTrue(result is MasterProfileService.SlugLookupResult.Redirect)
-        assertEquals("new-slug", (result as MasterProfileService.SlugLookupResult.Redirect).newSlug)
+        assertTrue(result is MasterCatalogService.SlugLookupResult.Redirect)
+        assertEquals("new-slug", (result as MasterCatalogService.SlugLookupResult.Redirect).newSlug)
     }
 
     @Test
@@ -763,7 +775,7 @@ class MasterProfileServiceTest {
         profile.slug = "banned-slug"
         whenever(masterProfileRepository.findBySlug("banned-slug")).thenReturn(profile)
 
-        assertThrows(NotFoundException::class.java) { service.getBySlug("banned-slug") }
+        assertThrows(NotFoundException::class.java) { catalogService.getBySlug("banned-slug") }
     }
 
     @Test
@@ -883,7 +895,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(true)
 
-        service.addPortfolioPhoto(user, dto)
+        portfolioService.addPortfolioPhoto(user, dto)
 
         verify(masterProfileRepository).save(argThat<MasterProfile> { profileCompletenessPercent > 0 })
     }
@@ -901,7 +913,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
 
-        service.deletePortfolioPhoto(user, photoId)
+        portfolioService.deletePortfolioPhoto(user, photoId)
 
         verify(masterProfileRepository).save(any<MasterProfile>())
     }
@@ -1060,7 +1072,7 @@ class MasterProfileServiceTest {
             s
         }
 
-        val result = service.addService(user, dto)
+        val result = serviceCrudService.addService(user, dto)
 
         assertEquals(ServiceCategory.HAIR, result.category)
         verify(masterServiceRepository).save(argThat<MasterService> { category == ServiceCategory.HAIR })
@@ -1078,7 +1090,7 @@ class MasterProfileServiceTest {
             s
         }
 
-        val result = service.addService(user, dto)
+        val result = serviceCrudService.addService(user, dto)
 
         assertNull(result.category)
     }
@@ -1094,7 +1106,7 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        val result = service.updateService(user, serviceId, dto)
+        val result = serviceCrudService.updateService(user, serviceId, dto)
 
         assertEquals(ServiceCategory.NAILS, result.category)
     }
@@ -1110,7 +1122,7 @@ class MasterProfileServiceTest {
         whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(ms)
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        val result = service.updateService(user, serviceId, dto)
+        val result = serviceCrudService.updateService(user, serviceId, dto)
 
         assertEquals(ServiceCategory.NAILS, result.category)
     }
@@ -1119,7 +1131,7 @@ class MasterProfileServiceTest {
     fun `listMasters passes category to repository`() {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters(category = ServiceCategory.HAIR))
+        catalogService.listMasters(filters(category = ServiceCategory.HAIR))
 
         verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), eq("HAIR"), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -1128,7 +1140,7 @@ class MasterProfileServiceTest {
     fun `listMasters with null category passes null`() {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(emptyList())
 
-        service.listMasters(filters())
+        catalogService.listMasters(filters())
 
         verify(masterProfileRepository).searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())
     }
@@ -1223,7 +1235,7 @@ class MasterProfileServiceTest {
             eq(100000), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
         )).thenReturn(emptyList())
 
-        service.listMasters(filters(priceMin = 1000))
+        catalogService.listMasters(filters(priceMin = 1000))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
@@ -1238,7 +1250,7 @@ class MasterProfileServiceTest {
             eq(100000), eq(300000), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
         )).thenReturn(emptyList())
 
-        service.listMasters(filters(priceMin = 1000, priceMax = 3000))
+        catalogService.listMasters(filters(priceMin = 1000, priceMax = 3000))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
@@ -1253,7 +1265,7 @@ class MasterProfileServiceTest {
             isNull(), isNull(), eq(4.0), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
         )).thenReturn(emptyList())
 
-        service.listMasters(filters(minRating = 4.0))
+        catalogService.listMasters(filters(minRating = 4.0))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
@@ -1269,7 +1281,7 @@ class MasterProfileServiceTest {
             isNull(), isNull(), isNull(), eq(true), eq(today), eq("MONDAY"), isNull(), isNull(), isNull(), any(), any(),
         )).thenReturn(emptyList())
 
-        service.listMasters(filters(availableToday = true))
+        catalogService.listMasters(filters(availableToday = true))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
@@ -1431,7 +1443,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters())
+        val result = catalogService.listMasters(filters())
 
         assertEquals(1, result.size)
         assertNull(result[0].distanceKm)
@@ -1465,7 +1477,7 @@ class MasterProfileServiceTest {
             eq(55.75), eq(37.61), eq(10000), any(), any(),
         )).thenReturn(emptyList())
 
-        service.listMasters(filters(latitude = 55.75, longitude = 37.61, sort = MasterSort.DISTANCE))
+        catalogService.listMasters(filters(latitude = 55.75, longitude = 37.61, sort = MasterSort.DISTANCE))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DISTANCE"), isNull(),
@@ -1484,7 +1496,7 @@ class MasterProfileServiceTest {
         )).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
-        val result = service.listMasters(filters(latitude = 55.75, longitude = 37.61, radiusKm = 5, sort = MasterSort.DISTANCE))
+        val result = catalogService.listMasters(filters(latitude = 55.75, longitude = 37.61, radiusKm = 5, sort = MasterSort.DISTANCE))
 
         assertEquals(1, result.size)
         assertEquals(1.5, result[0].distanceKm)

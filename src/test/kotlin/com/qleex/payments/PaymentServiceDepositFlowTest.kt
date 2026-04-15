@@ -63,7 +63,7 @@ class PaymentServiceDepositFlowTest {
         override fun rollback(status: TransactionStatus) {}
     }
 
-    private lateinit var paymentService: PaymentService
+    private lateinit var paymentCreationService: PaymentCreationService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -128,11 +128,9 @@ class PaymentServiceDepositFlowTest {
 
     @BeforeEach
     fun setUp() {
-        paymentService = PaymentService(
+        paymentCreationService = PaymentCreationService(
             paymentRepository = paymentRepository,
-            refundRepository = refundRepository,
             providerPort = providerPort,
-
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -170,7 +168,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        val result = paymentService.initiateDeposit(booking, options)
+        val result = paymentCreationService.initiateDeposit(booking, options)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             paymentMethodId == "pm-test-123"
@@ -200,7 +198,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        val result = paymentService.initiateDeposit(booking, options)
+        val result = paymentCreationService.initiateDeposit(booking, options)
 
         assertTrue(result.autopayCompleted)
         assertFalse(result.requiresReconfirmation)
@@ -228,7 +226,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         verify(savedPaymentMethodService).markUsed(savedMethodId)
         verify(deviceTrustService).renewTrust(clientId, "device-1")
@@ -256,7 +254,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         verify(auditService).log(eq("AUTOPAY_ATTEMPTED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
         verify(auditService).log(eq("AUTOPAY_SUCCEEDED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
@@ -298,7 +296,7 @@ class PaymentServiceDepositFlowTest {
         }
         mockReconfirmationSaveAndFind()
 
-        val result = paymentService.initiateDeposit(booking, options)
+        val result = paymentCreationService.initiateDeposit(booking, options)
 
         assertTrue(result.requiresReconfirmation)
         assertFalse(result.autopayCompleted)
@@ -327,7 +325,7 @@ class PaymentServiceDepositFlowTest {
         }
         mockReconfirmationSaveAndFind()
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         verify(reconfirmationIntentRepository).save(any())
     }
@@ -355,7 +353,7 @@ class PaymentServiceDepositFlowTest {
         }
         mockReconfirmationSaveAndFind()
 
-        val result = paymentService.initiateDeposit(booking, options)
+        val result = paymentCreationService.initiateDeposit(booking, options)
 
         assertTrue(result.requiresReconfirmation)
         assertNotNull(result.reconfirmationIntentId)
@@ -384,7 +382,7 @@ class PaymentServiceDepositFlowTest {
         }
         mockReconfirmationSaveAndFind()
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         verify(auditService).log(eq("CARD_RECONFIRMATION_REQUIRED"), anyOrNull(), eq("PAYMENT"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
@@ -404,7 +402,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             savePaymentMethod == true
@@ -425,7 +423,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateDeposit(booking)
+        paymentCreationService.initiateDeposit(booking)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             paymentMethodId == null && savePaymentMethod == false
@@ -436,11 +434,9 @@ class PaymentServiceDepositFlowTest {
 
     @Test
     fun `deposit kill switch forces reconfirmation even on trusted device`() {
-        val killSwitchService = PaymentService(
+        val killSwitchService = PaymentCreationService(
             paymentRepository = paymentRepository,
-            refundRepository = refundRepository,
             providerPort = providerPort,
-
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -495,7 +491,7 @@ class PaymentServiceDepositFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateDeposit(booking)
+        paymentCreationService.initiateDeposit(booking)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             merchantCustomerId == clientId.toString()
@@ -524,7 +520,7 @@ class PaymentServiceDepositFlowTest {
         }
         mockReconfirmationSaveAndFind()
 
-        val result = paymentService.initiateDeposit(booking, options)
+        val result = paymentCreationService.initiateDeposit(booking, options)
 
         assertTrue(result.requiresReconfirmation)
         assertFalse(result.autopayCompleted)
@@ -583,7 +579,7 @@ class PaymentServiceDepositFlowTest {
             p
         }
 
-        paymentService.initiateDeposit(booking, options)
+        paymentCreationService.initiateDeposit(booking, options)
 
         // The first save (CREATING) should already have the savedPaymentMethod set
         assertTrue(savedPayments.isNotEmpty())

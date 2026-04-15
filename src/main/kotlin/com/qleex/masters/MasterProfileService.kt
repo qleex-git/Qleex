@@ -1,31 +1,15 @@
-// TODO: Split MasterProfileService (~700 lines) into smaller focused services:
-//  - MasterCatalogService (search, listing, public profile)
-//  - MasterProfileCommandService (create, update, deactivate)
-//  - MasterServiceCrudService (services + variants CRUD)
-//  - MasterPortfolioService (portfolio photos)
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
-import com.qleex.bookings.NextSlotService
-import com.qleex.bookings.SystemCancelReasons
 import com.qleex.bookings.enums.BookingStatus
-import com.qleex.bookings.recurring.RecurringBookingService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.config.CityRecord
 import com.qleex.common.config.CityRegistry
 import com.qleex.common.config.CityResolution
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
-import com.qleex.common.outbox.DomainEvent
-import com.qleex.common.outbox.ImageProcessingData
-import com.qleex.common.outbox.OutboxService
 import com.qleex.common.response.ErrorCode
-import com.qleex.masters.dto.AddPortfolioPhotoDto
-import com.qleex.masters.dto.CreateMasterServiceDto
-import com.qleex.masters.dto.CreateServiceVariantDto
-import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.MasterProfileDto
-import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterScheduleDto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.dto.MasterStatsDto
@@ -33,13 +17,9 @@ import com.qleex.masters.dto.MasterTrustDto
 import com.qleex.masters.dto.PortfolioPhotoDto
 import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.dto.SlugCheckDto
-import com.qleex.masters.dto.UpdatePortfolioPhotoDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
-import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.entity.MasterService
 import com.qleex.masters.entity.MasterSlugHistory
-import com.qleex.masters.entity.ServiceVariant
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
@@ -49,15 +29,11 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.storage.StorageService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserAuthIdentityRepository
 import org.springframework.cache.annotation.CacheEvict
-import org.springframework.cache.annotation.Cacheable
-import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -67,6 +43,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
+/**
+ * Master profile management: create, update, slug, stats, trust, completeness scoring.
+ *
+ * Also provides shared helpers ([buildProfileDto], [getMasterProfileByUser], [updateCompletenessFor])
+ * used by [MasterCatalogService], [MasterServiceCrudService], and [MasterPortfolioService].
+ *
+ * **Delegates to**: [MasterCatalogService] for public search/listing,
+ * [MasterServiceCrudService] for service CRUD, [MasterPortfolioService] for portfolio.
+ */
 @Service
 class MasterProfileService(
     private val masterProfileRepository: MasterProfileRepository,
@@ -75,24 +60,18 @@ class MasterProfileService(
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val serviceVariantRepository: ServiceVariantRepository,
     private val reviewRepository: ReviewRepository,
-    private val outboxService: OutboxService,
-    private val storageService: StorageService,
     private val subscriptionService: SubscriptionService,
     private val slugService: SlugService,
     private val slugHistoryRepository: MasterSlugHistoryRepository,
     private val bookingRepository: BookingRepository,
-    private val recurringBookingService: RecurringBookingService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
-    private val nextSlotService: NextSlotService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
-    @Lazy private val systemCancellationService: com.qleex.bookings.SystemBookingCancellationService,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val salonRepository: com.qleex.salons.repository.SalonRepository,
     private val clock: Clock,
 ) {
     companion object {
-        val SLUG_CHANGE_COOLDOWN: java.time.Duration = java.time.Duration.ofDays(7)
-        const val SEARCH_MAX_RESULTS: Int = 200
+        val SLUG_CHANGE_COOLDOWN: Duration = Duration.ofDays(7)
     }
 
     fun resolveCity(dto: UpsertMasterProfileDto): CityRecord {
@@ -108,107 +87,6 @@ class MasterProfileService(
             is CityResolution.NotFound ->
                 throw BusinessRuleException("Город '${dto.city}' не поддерживается")
         }
-    }
-
-    sealed class SlugLookupResult {
-        data class Found(val dto: MasterProfileDto) : SlugLookupResult()
-        data class Redirect(val newSlug: String) : SlugLookupResult()
-    }
-
-    fun countActiveMastersInCity(cityName: String): Long =
-        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCase(cityName)
-
-    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none')")
-    fun listMasters(
-        filters: MasterCatalogFilters,
-        limit: Int = SEARCH_MAX_RESULTS,
-    ): List<MasterProfileSummaryDto> {
-        val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
-        val projections = masterProfileRepository.searchMasters(
-            query = filters.q,
-            city = filters.city,
-            salonId = filters.salonId,
-            sort = filters.sort.name,
-            category = filters.category?.name,
-            priceMinKopecks = filters.priceMinKopecks,
-            priceMaxKopecks = filters.priceMaxKopecks,
-            minRating = filters.minRating,
-            availableToday = filters.availableToday,
-            today = filters.today,
-            todayDow = filters.todayDow,
-            lat = filters.latitude,
-            lng = filters.longitude,
-            radiusMeters = radiusMeters,
-            limit = limit,
-        )
-
-        val masterIds = projections.map { it.getId() }
-        val serviceEntitiesByMaster = if (masterIds.isNotEmpty()) {
-            masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
-                .groupBy { it.master.id!! }
-        } else {
-            emptyMap()
-        }
-
-        val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
-        val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
-            serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
-                .groupBy { it.service.id!! }
-        } else {
-            emptyMap()
-        }
-
-        val intakeFormServiceIds = if (allServiceIds.isNotEmpty()) {
-            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
-                .map { it.service.id!! }.toSet()
-        } else {
-            emptySet()
-        }
-
-        val serviceDtosByMaster = serviceEntitiesByMaster
-            .mapValues { (_, services) ->
-                services.sortedWith(compareBy({ it.sortOrder }, { it.name }))
-                    .map { s ->
-                        val variants = variantEntitiesByServiceId[s.id]
-                            ?.sortedBy { it.sortOrder }
-                            ?.map { ServiceVariantDto.from(it) } ?: emptyList()
-                        MasterServiceDto.from(s, variants, hasIntakeForm = s.id in intakeFormServiceIds)
-                    }
-            }
-
-        // Batch next-slot enrichment
-        val nextSlots = if (masterIds.isNotEmpty()) {
-            nextSlotService.findNextSlotBatch(
-                masterIds = masterIds,
-                servicesByMaster = serviceEntitiesByMaster,
-                timezones = projections.associate { it.getId() to it.getTimezone() },
-                vacations = projections.associate {
-                    it.getId() to (it.getVacationStart() to it.getVacationEnd())
-                },
-                buffers = projections.associate { it.getId() to it.getBufferMinutes() },
-            )
-        } else {
-            emptyMap()
-        }
-
-        val today = LocalDate.now(clock)
-        return projections.map { projection ->
-            MasterProfileSummaryDto.from(
-                projection,
-                serviceDtosByMaster[projection.getId()] ?: emptyList(),
-                today,
-                nextSlotAt = nextSlots[projection.getId()],
-                distanceKm = MasterProfileSummaryDto.metersToKm(projection.getDistanceMeters()),
-            )
-        }
-    }
-
-    // Public endpoint: filters out REJECTED photos
-    @Cacheable("master-profile", key = "#masterId")
-    fun getMasterProfile(masterId: UUID): MasterProfileDto {
-        val profile = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Мастер не найден") }
-        return buildProfileDto(profile, filterRejected = true)
     }
 
     // Master's own view: shows all photos including REJECTED
@@ -323,245 +201,6 @@ class MasterProfileService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun addService(user: User, dto: CreateMasterServiceDto): MasterServiceDto {
-        val profile = getMasterProfileByUser(user)
-        val nextSortOrder = masterServiceRepository.findMaxSortOrderByMasterId(profile.id!!) + 1
-        val service = masterServiceRepository.save(
-            MasterService(
-                master = profile,
-                name = dto.title,
-                priceKopecks = dto.price * 100,
-                durationMinutes = dto.durationMinutes,
-                category = dto.category,
-                description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500),
-                sortOrder = nextSortOrder,
-                autoConfirm = dto.autoConfirm,
-                aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000),
-            )
-        )
-        updateCompleteness(profile)
-        return MasterServiceDto.from(service)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun updateService(user: User, serviceId: UUID, dto: CreateMasterServiceDto): MasterServiceDto {
-        val profile = getMasterProfileByUser(user)
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Услуга не найдена")
-        service.name = dto.title
-        service.priceKopecks = dto.price * 100
-        service.durationMinutes = dto.durationMinutes
-        service.category = dto.category
-        service.description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500)
-        service.autoConfirm = dto.autoConfirm
-        service.aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000)
-        masterServiceRepository.save(service)
-        updateCompleteness(profile)
-        return MasterServiceDto.from(service)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun reorderServices(user: User, dto: com.qleex.masters.dto.ReorderServicesDto): List<MasterServiceDto> {
-        val profile = getMasterProfileByUser(user)
-        val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
-            .associateBy { it.id!! }
-
-        if (dto.serviceIds.toSet().size != dto.serviceIds.size) {
-            throw BusinessRuleException("Дублирующиеся ID услуг в запросе сортировки")
-        }
-        dto.serviceIds.forEach { id ->
-            if (id !in services) throw NotFoundException("Услуга $id не найдена")
-        }
-
-        dto.serviceIds.forEachIndexed { index, id ->
-            services[id]!!.sortOrder = index
-        }
-        masterServiceRepository.saveAll(services.values)
-        return services.values
-            .sortedWith(compareBy({ it.sortOrder }, { it.name }))
-            .map { MasterServiceDto.from(it) }
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun deleteService(user: User, serviceId: UUID, force: Boolean = false) {
-        val profile = getMasterProfileByUser(user)
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Услуга не найдена")
-
-        // Check future bookings
-        val futureBookings = bookingRepository.findFutureByServiceId(
-            serviceId, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), Instant.now(clock)
-        )
-        if (futureBookings.isNotEmpty() && !force) {
-            throw BusinessRuleException("Невозможно скрыть услугу: есть ${futureBookings.size} предстоящих записей. Используйте force=true для отмены")
-        }
-        if (futureBookings.isNotEmpty()) {
-            systemCancellationService.cancelBookings(futureBookings, SystemCancelReasons.SERVICE_DELETED)
-        }
-
-        service.isActive = false
-        masterServiceRepository.save(service)
-        serviceVariantRepository.deactivateAllByServiceId(service.id!!)
-        masterPortfolioPhotoRepository.unlinkByServiceId(service.id!!)
-        recurringBookingService.cancelSeriesForService(service.id!!)
-        updateCompleteness(profile)
-    }
-
-    // ── Service Variants ──────────────────────────────────────────────────────
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun createVariant(user: User, serviceId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
-        val profile = getMasterProfileByUser(user)
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Услуга не найдена")
-        if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
-        if (serviceVariantRepository.countByServiceIdAndIsActiveTrue(service.id!!) >= 10)
-            throw BusinessRuleException("Максимум 10 вариантов на услугу")
-        val name = dto.name.trim()
-        val sortOrder = serviceVariantRepository.findByServiceIdAndIsActiveTrueOrderBySortOrder(service.id!!).size
-        val variant = try {
-            serviceVariantRepository.save(
-                ServiceVariant(
-                    service = service, name = name, priceKopecks = dto.price * 100,
-                    durationMinutes = dto.durationMinutes, sortOrder = sortOrder,
-                )
-            )
-        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
-            throw BusinessRuleException("Вариант с таким названием уже существует")
-        }
-        return ServiceVariantDto.from(variant)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun updateVariant(user: User, serviceId: UUID, variantId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
-        val profile = getMasterProfileByUser(user)
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Услуга не найдена")
-        val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
-            ?: throw NotFoundException("Вариант не найден")
-        variant.name = dto.name.trim()
-        variant.priceKopecks = dto.price * 100
-        variant.durationMinutes = dto.durationMinutes
-        try {
-            serviceVariantRepository.save(variant)
-        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
-            throw BusinessRuleException("Вариант с таким названием уже существует")
-        }
-        return ServiceVariantDto.from(variant)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun deleteVariant(user: User, serviceId: UUID, variantId: UUID) {
-        val profile = getMasterProfileByUser(user)
-        val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
-            ?: throw NotFoundException("Услуга не найдена")
-        val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
-            ?: throw NotFoundException("Вариант не найден")
-        variant.isActive = false
-        serviceVariantRepository.save(variant)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
-        val profile = getMasterProfileByUser(user)
-        if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
-            throw BusinessRuleException("Достигнут лимит фото портфолио (максимум 20)")
-        }
-        if (dto.storageKey != null && !storageService.verifyObjectExists(dto.storageKey)) {
-            throw BusinessRuleException("Файл не найден в хранилище — загрузка в S3 могла завершиться с ошибкой")
-        }
-        val linkedService = if (dto.serviceId != null) {
-            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
-                ?: throw NotFoundException("Услуга не найдена")
-            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
-            svc
-        } else {
-            null
-        }
-        val photo = masterPortfolioPhotoRepository.save(
-            MasterPortfolioPhoto(
-                master = profile,
-                url = dto.url,
-                storageKey = dto.storageKey,
-                sortOrder = dto.sortOrder,
-                service = linkedService,
-            )
-        )
-        if (dto.storageKey != null) {
-            outboxService.publish(
-                DomainEvent.ImageProcessingRequested(
-                    aggregateId = photo.id!!,
-                    data = ImageProcessingData(
-                        photoId = photo.id!!,
-                        storageKey = dto.storageKey,
-                        masterId = profile.id!!,
-                    )
-                )
-            )
-        }
-        updateCompleteness(profile)
-        return PortfolioPhotoDto.from(photo)
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun updatePortfolioPhoto(user: User, photoId: UUID, dto: UpdatePortfolioPhotoDto): PortfolioPhotoDto {
-        val profile = getMasterProfileByUser(user)
-        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Фото не найдено")
-        if (dto.serviceId != null) {
-            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
-                ?: throw NotFoundException("Услуга не найдена")
-            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
-            photo.service = svc
-        } else {
-            photo.service = null
-        }
-        masterPortfolioPhotoRepository.save(photo)
-        return PortfolioPhotoDto.from(photo)
-    }
-
-    fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
-        val profile = masterProfileRepository.findById(masterId)
-            .orElseThrow { NotFoundException("Мастер не найден") }
-        val photos = if (serviceId != null) {
-            masterPortfolioPhotoRepository.findAllByMasterIdAndServiceIdOrderBySortOrderAsc(profile.id!!, serviceId)
-        } else {
-            masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
-        }
-        return photos
-            .filter { it.moderationStatus != ModerationStatus.REJECTED }
-            .map { PortfolioPhotoDto.from(it) }
-    }
-
-    @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
-    fun deletePortfolioPhoto(user: User, photoId: UUID) {
-        val profile = getMasterProfileByUser(user)
-        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
-            ?: throw NotFoundException("Фото не найдено")
-        // Best-effort S3 cleanup for S3-uploaded photos
-        if (photo.storageKey != null) {
-            runCatching {
-                storageService.deleteObject(photo.storageKey!!)
-                val keyParts = PortfolioKeyParts.parse(photo.storageKey!!)
-                storageService.deleteObject(keyParts.thumbKey)
-                storageService.deleteObject(keyParts.mediumKey)
-            }
-        }
-        masterPortfolioPhotoRepository.delete(photo)
-        updateCompleteness(profile)
-    }
-
-    @Transactional
     @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updateSlug(user: User, slugRaw: String): MasterProfileDto {
         val profile = getMasterProfileByUser(user)
@@ -600,29 +239,8 @@ class MasterProfileService(
         return SlugCheckDto(available = !taken, suggestion = suggestion, normalized = normalized)
     }
 
-    @Cacheable("master-profile-slug", key = "#slug")
-    fun getBySlug(slug: String): SlugLookupResult {
-        val profile = masterProfileRepository.findBySlug(slug)
-        if (profile != null) {
-            if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
-            return SlugLookupResult.Found(buildProfileDto(profile, filterRejected = true))
-        }
-        // Slug resolution with historical redirects: if slug is not found among current profiles,
-        // check slug history for active redirect entries. This enables clients with bookmarked old URLs
-        // to be redirected to the master's current slug (controller returns 301).
-        val history = slugHistoryRepository.findBySlugAndActiveTrue(slug)
-        if (history != null && history.replacedBy != null) {
-            val master = history.master
-            if (!isMasterPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
-            return SlugLookupResult.Redirect(history.replacedBy)
-        }
-        throw NotFoundException("Мастер не найден")
-    }
+    // ── Completeness scoring ──────────────────────────────────────────────────
 
-    private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean = profile.isActive && profile.user.status == UserStatus.ACTIVE
-
-    // Completeness scoring: product heuristic. Weights may evolve.
-    // Any mutation affecting master public profile must call updateCompleteness().
     fun calculateCompleteness(profile: MasterProfile): Int {
         var score = 0
         if (profile.displayName.isNotBlank()) score += 10
@@ -640,8 +258,10 @@ class MasterProfileService(
         masterProfileRepository.save(profile)
     }
 
-    /** Package-visible entry point for sibling services (MasterScheduleCommandService). */
+    /** Entry point for sibling services (MasterScheduleCommandService, MasterServiceCrudService, MasterPortfolioService). */
     fun updateCompletenessFor(profile: MasterProfile) = updateCompleteness(profile)
+
+    // ── Stats & Trust ─────────────────────────────────────────────────────────
 
     fun getMasterStats(user: User): MasterStatsDto {
         val profile = getMasterProfileByUser(user)
@@ -691,6 +311,8 @@ class MasterProfileService(
             !today.isBefore(master.vacationStart) && !today.isAfter(master.vacationEnd)
     }
 
+    // ── Geo validation ──────────────────────────────────────────────────────
+
     private fun validateGeoFields(dto: UpsertMasterProfileDto) {
         val hasLat = dto.latitude != null
         val hasLng = dto.longitude != null
@@ -719,6 +341,8 @@ class MasterProfileService(
         }
         // If address != null but lat/lng null → address updated, coordinates preserved
     }
+
+    // ── Shared lookups ──────────────────────────────────────────────────────
 
     fun getMasterProfileByUser(user: User): MasterProfile =
         masterProfileRepository.findByUserId(user.id!!)
@@ -756,9 +380,6 @@ class MasterProfileService(
         val schedule = masterScheduleRepository.findAllByMasterId(profile.id!!)
             .map { MasterScheduleDto.from(it) }
         val allPhotos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
-        // Moderation policy: public surfaces (getMasterProfile, getBySlug) never expose REJECTED
-        // portfolio photos. Master's own view (getMyProfile) intentionally includes them so the
-        // master can see moderation results and re-upload if needed.
         val portfolio = (if (filterRejected) allPhotos.filter { it.moderationStatus != ModerationStatus.REJECTED } else allPhotos)
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)

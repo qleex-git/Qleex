@@ -7,6 +7,7 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.entity.Refund
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.payments.enums.RefundStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentDetails
 import com.qleex.payments.provider.ProviderPaymentStatus
@@ -103,7 +104,7 @@ class PaymentReconciliationServiceTest {
         recipientAccountId = recipientAccountId,
     )
 
-    private fun makeRefund(providerRefundId: String? = "prov-ref-1", status: String = "PENDING"): Refund {
+    private fun makeRefund(providerRefundId: String? = "prov-ref-1", status: RefundStatus = RefundStatus.PENDING): Refund {
         val masterUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000002"), role = Role.MASTER)
         val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT)
         val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow").also {
@@ -156,7 +157,7 @@ class PaymentReconciliationServiceTest {
 
         assertEquals(ReconcileSummary(0, 0, 0), summary)
         verify(providerPort, never()).getPaymentDetails(any())
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
     }
 
     @Test
@@ -167,7 +168,7 @@ class PaymentReconciliationServiceTest {
 
         val summary = service.reconcileStalePayments()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService).markDepositCaptured(eq("ext-123"), anyOrNull())
         verify(paymentRepository, never()).save(any())
         assertEquals(1, summary.checked)
         assertEquals(1, summary.updated)
@@ -183,7 +184,7 @@ class PaymentReconciliationServiceTest {
 
         val summary = service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         verify(paymentRepository).save(argThat<Payment> { status == PaymentStatus.CANCELED })
         assertEquals(1, summary.updated)
     }
@@ -196,7 +197,7 @@ class PaymentReconciliationServiceTest {
 
         val summary = service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         verify(paymentRepository, never()).save(any())
         assertEquals(PaymentStatus.PENDING, payment.status)
         assertEquals(1, summary.checked)
@@ -211,7 +212,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
         assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "amount_mismatch").count(), 0.01)
     }
@@ -226,7 +227,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
         assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "unexpected_currency").count(), 0.01)
     }
@@ -241,7 +242,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("booking.payment.mismatch").count(), 0.01)
         assertEquals(1.0, meterRegistry.counter("reconcile.permanent_failure", "reason", "booking_id_mismatch").count(), 0.01)
     }
@@ -256,7 +257,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService).markDepositCaptured(eq("ext-123"), anyOrNull())
     }
 
     @Test
@@ -273,8 +274,8 @@ class PaymentReconciliationServiceTest {
 
         val summary = service.reconcileStalePayments()
 
-        verify(paymentService, never()).markDepositCaptured("ext-fail")
-        verify(paymentService).markDepositCaptured("ext-ok")
+        verify(paymentService, never()).markDepositCaptured(eq("ext-fail"), anyOrNull())
+        verify(paymentService).markDepositCaptured(eq("ext-ok"), anyOrNull())
         assertEquals(2, summary.checked)
         assertEquals(1, summary.updated)
         assertEquals(1, summary.errors)
@@ -314,7 +315,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService).markDepositCaptured(eq("ext-123"), anyOrNull())
     }
 
     @Test
@@ -327,7 +328,7 @@ class PaymentReconciliationServiceTest {
 
         service.reconcileStalePayments()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService).markDepositCaptured(eq("ext-123"), anyOrNull())
     }
 
     // --- reconcilePendingRefunds ---
@@ -355,8 +356,8 @@ class PaymentReconciliationServiceTest {
         val count = service.reconcilePendingRefunds()
 
         assertEquals(1, count)
-        verify(refundRepository).save(argThat<Refund> { status == "SUCCEEDED" })
-        assertEquals("SUCCEEDED", refund.status)
+        verify(refundRepository).save(argThat<Refund> { status == RefundStatus.SUCCEEDED })
+        assertEquals(RefundStatus.SUCCEEDED, refund.status)
     }
 
     @Test
@@ -371,8 +372,8 @@ class PaymentReconciliationServiceTest {
         val count = service.reconcilePendingRefunds()
 
         assertEquals(1, count)
-        verify(refundRepository).save(argThat<Refund> { status == "FAILED" })
-        assertEquals("FAILED", refund.status)
+        verify(refundRepository).save(argThat<Refund> { status == RefundStatus.FAILED })
+        assertEquals(RefundStatus.FAILED, refund.status)
         assertEquals(1.0, meterRegistry.counter("refunds.failed").count(), 0.01)
     }
 
@@ -388,7 +389,7 @@ class PaymentReconciliationServiceTest {
 
         assertEquals(0, count)
         verify(refundRepository, never()).save(any())
-        assertEquals("PENDING", refund.status)
+        assertEquals(RefundStatus.PENDING, refund.status)
     }
 
     @Test
@@ -409,9 +410,9 @@ class PaymentReconciliationServiceTest {
         val count = service.reconcilePendingRefunds()
 
         assertEquals(1, count)
-        verify(refundRepository).save(argThat<Refund> { status == "SUCCEEDED" })
-        assertEquals("PENDING", failRefund.status)
-        assertEquals("SUCCEEDED", okRefund.status)
+        verify(refundRepository).save(argThat<Refund> { status == RefundStatus.SUCCEEDED })
+        assertEquals(RefundStatus.PENDING, failRefund.status)
+        assertEquals(RefundStatus.SUCCEEDED, okRefund.status)
     }
 
     @Test

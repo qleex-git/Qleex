@@ -36,7 +36,7 @@ import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
-import com.qleex.payments.PaymentService
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.RevenueByDayDto
 import com.qleex.subscriptions.SubscriptionService
@@ -64,13 +64,16 @@ import java.util.UUID
 @RestController
 class MasterController(
     private val masterProfileService: MasterProfileService,
+    private val masterCatalogService: MasterCatalogService,
+    private val masterServiceCrudService: MasterServiceCrudService,
+    private val masterPortfolioService: MasterPortfolioService,
     private val masterProfileLifecycleService: MasterProfileLifecycleService,
     private val masterScheduleCommandService: MasterScheduleCommandService,
     private val masterAvailabilityQueryService: MasterAvailabilityQueryService,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val nextSlotService: NextSlotService,
     private val anyMasterSlotService: AnyMasterSlotService,
-    private val paymentService: PaymentService,
+    private val paymentQueryService: PaymentQueryService,
     private val csvExportService: com.qleex.payments.CsvExportService,
     private val subscriptionService: SubscriptionService,
     private val favoriteService: FavoriteService,
@@ -84,7 +87,7 @@ class MasterController(
         val dtos = CityRegistry.cities
             .sortedBy { it.priority }
             .map { city ->
-                val count = masterProfileService.countActiveMastersInCity(city.name)
+                val count = masterCatalogService.countActiveMastersInCity(city.name)
                 val availability = if (count > 0) CityAvailability.SUPPORTED_WITH_SUPPLY else CityAvailability.SUPPORTED_NO_SUPPLY
                 CityDto(city.id, city.name, city.slug, city.timezone, city.region, city.priority <= 15, count, availability)
             }
@@ -112,20 +115,20 @@ class MasterController(
             availableToday = availableToday, clock = clock,
             latitude = latitude, longitude = longitude, radiusKm = radiusKm,
         )
-        return ResponseEntity.ok(ApiResponse.success(masterProfileService.listMasters(filters)))
+        return ResponseEntity.ok(ApiResponse.success(masterCatalogService.listMasters(filters)))
     }
 
     @GetMapping("/api/v1/public/masters/{masterId}")
     fun getMaster(
         @PathVariable masterId: UUID,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.getMasterProfile(masterId)))
+        ResponseEntity.ok(ApiResponse.success(masterCatalogService.getMasterProfile(masterId)))
 
     @GetMapping("/api/v1/public/masters/by-slug/{slug}")
-    fun getMasterBySlug(@PathVariable slug: String): ResponseEntity<*> = when (val result = masterProfileService.getBySlug(slug)) {
-        is MasterProfileService.SlugLookupResult.Found ->
+    fun getMasterBySlug(@PathVariable slug: String): ResponseEntity<*> = when (val result = masterCatalogService.getBySlug(slug)) {
+        is MasterCatalogService.SlugLookupResult.Found ->
             ResponseEntity.ok(ApiResponse.success(result.dto))
-        is MasterProfileService.SlugLookupResult.Redirect ->
+        is MasterCatalogService.SlugLookupResult.Redirect ->
             ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
                 .header("Location", "/api/v1/public/masters/by-slug/${result.newSlug}")
                 .body(ApiResponse.success(mapOf("slug" to result.newSlug)))
@@ -194,7 +197,7 @@ class MasterController(
         val zone = ZoneId.of(master.timezone)
         val fromInstant = from.atStartOfDay(zone).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
-        return ResponseEntity.ok(ApiResponse.success(paymentService.getEarnings(master.id!!, fromInstant, toInstant)))
+        return ResponseEntity.ok(ApiResponse.success(paymentQueryService.getEarnings(master.id!!, fromInstant, toInstant)))
     }
 
     @GetMapping("/api/v1/app/masters/me/earnings/daily")
@@ -210,7 +213,7 @@ class MasterController(
         val zone = ZoneId.of(master.timezone)
         val fromInstant = from.atStartOfDay(zone).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
-        return ResponseEntity.ok(ApiResponse.success(paymentService.getDailyRevenue(master.id!!, fromInstant, toInstant, master.timezone)))
+        return ResponseEntity.ok(ApiResponse.success(paymentQueryService.getDailyRevenue(master.id!!, fromInstant, toInstant, master.timezone)))
     }
 
     @GetMapping("/api/v1/app/masters/me/earnings/export")
@@ -272,7 +275,7 @@ class MasterController(
         @Valid @RequestBody dto: CreateMasterServiceDto,
     ): ResponseEntity<ApiResponse<MasterServiceDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
-            .body(ApiResponse.success(masterProfileService.addService(user, dto)))
+            .body(ApiResponse.success(masterServiceCrudService.addService(user, dto)))
 
     @PutMapping("/api/v1/app/masters/me/services/{serviceId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -281,7 +284,7 @@ class MasterController(
         @PathVariable serviceId: UUID,
         @Valid @RequestBody dto: CreateMasterServiceDto,
     ): ResponseEntity<ApiResponse<MasterServiceDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateService(user, serviceId, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterServiceCrudService.updateService(user, serviceId, dto)))
 
     @DeleteMapping("/api/v1/app/masters/me/services/{serviceId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -290,7 +293,7 @@ class MasterController(
         @PathVariable serviceId: UUID,
         @RequestParam(defaultValue = "false") force: Boolean,
     ): ResponseEntity<ApiResponse<Unit>> {
-        masterProfileService.deleteService(user, serviceId, force)
+        masterServiceCrudService.deleteService(user, serviceId, force)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
@@ -304,7 +307,7 @@ class MasterController(
         @Valid @RequestBody dto: CreateServiceVariantDto,
     ): ResponseEntity<ApiResponse<ServiceVariantDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
-            .body(ApiResponse.success(masterProfileService.createVariant(user, serviceId, dto)))
+            .body(ApiResponse.success(masterServiceCrudService.createVariant(user, serviceId, dto)))
 
     @PutMapping("/api/v1/app/masters/me/services/{serviceId}/variants/{variantId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -314,7 +317,7 @@ class MasterController(
         @PathVariable variantId: UUID,
         @Valid @RequestBody dto: CreateServiceVariantDto,
     ): ResponseEntity<ApiResponse<ServiceVariantDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateVariant(user, serviceId, variantId, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterServiceCrudService.updateVariant(user, serviceId, variantId, dto)))
 
     @DeleteMapping("/api/v1/app/masters/me/services/{serviceId}/variants/{variantId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -323,7 +326,7 @@ class MasterController(
         @PathVariable serviceId: UUID,
         @PathVariable variantId: UUID,
     ): ResponseEntity<ApiResponse<Unit>> {
-        masterProfileService.deleteVariant(user, serviceId, variantId)
+        masterServiceCrudService.deleteVariant(user, serviceId, variantId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
@@ -333,7 +336,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: ReorderServicesDto,
     ): ResponseEntity<ApiResponse<List<MasterServiceDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.reorderServices(user, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterServiceCrudService.reorderServices(user, dto)))
 
     @PutMapping("/api/v1/app/masters/me/schedule")
     @PreAuthorize("hasRole('MASTER')")
@@ -350,7 +353,7 @@ class MasterController(
         @Valid @RequestBody dto: AddPortfolioPhotoDto,
     ): ResponseEntity<ApiResponse<PortfolioPhotoDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
-            .body(ApiResponse.success(masterProfileService.addPortfolioPhoto(user, dto)))
+            .body(ApiResponse.success(masterPortfolioService.addPortfolioPhoto(user, dto)))
 
     @PutMapping("/api/v1/app/masters/me/portfolio/{photoId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -359,7 +362,7 @@ class MasterController(
         @PathVariable photoId: UUID,
         @RequestBody dto: UpdatePortfolioPhotoDto,
     ): ResponseEntity<ApiResponse<PortfolioPhotoDto>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.updatePortfolioPhoto(user, photoId, dto)))
+        ResponseEntity.ok(ApiResponse.success(masterPortfolioService.updatePortfolioPhoto(user, photoId, dto)))
 
     @DeleteMapping("/api/v1/app/masters/me/portfolio/{photoId}")
     @PreAuthorize("hasRole('MASTER')")
@@ -367,7 +370,7 @@ class MasterController(
         @AuthenticationPrincipal user: User,
         @PathVariable photoId: UUID,
     ): ResponseEntity<ApiResponse<Unit>> {
-        masterProfileService.deletePortfolioPhoto(user, photoId)
+        masterPortfolioService.deletePortfolioPhoto(user, photoId)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
@@ -376,7 +379,7 @@ class MasterController(
         @PathVariable masterId: UUID,
         @RequestParam(required = false) serviceId: UUID?,
     ): ResponseEntity<ApiResponse<List<PortfolioPhotoDto>>> =
-        ResponseEntity.ok(ApiResponse.success(masterProfileService.getPortfolioForMaster(masterId, serviceId)))
+        ResponseEntity.ok(ApiResponse.success(masterPortfolioService.getPortfolioForMaster(masterId, serviceId)))
 
     // ── Profile Lifecycle ────────────────────────────────────────────────────────
 

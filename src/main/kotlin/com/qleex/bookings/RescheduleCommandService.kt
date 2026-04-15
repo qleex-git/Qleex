@@ -15,8 +15,8 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
-import com.qleex.payments.PaymentService
 import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import io.micrometer.core.instrument.MeterRegistry
@@ -46,7 +46,7 @@ import java.util.UUID
 class RescheduleCommandService(
     private val bookingRepository: BookingRepository,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
-    private val paymentService: PaymentService,
+    private val paymentCreationService: PaymentCreationService,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val slotAvailabilityService: SlotAvailabilityService,
@@ -235,7 +235,7 @@ class RescheduleCommandService(
     }
 
     private fun initiateFunding(newBooking: Booking) =
-        paymentService.initiateDeposit(newBooking)
+        paymentCreationService.initiateDeposit(newBooking)
 
     private fun emitRescheduledEvent(
         oldBooking: Booking,

@@ -14,6 +14,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
+import com.qleex.masters.MasterServiceCrudService
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.UpsertScheduleDto
@@ -23,7 +24,9 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.*
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
@@ -62,6 +65,10 @@ class BookingSafetyNetsTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentCreationService: PaymentCreationService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
 
     @Mock lateinit var promoCodeService: com.qleex.promo.PromoCodeService
 
@@ -138,6 +145,7 @@ class BookingSafetyNetsTest {
     private lateinit var bookingService: BookingService
     private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var masterProfileService: MasterProfileService
+    private lateinit var masterServiceCrudService: MasterServiceCrudService
     private lateinit var masterScheduleCommandService: MasterScheduleCommandService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -197,7 +205,7 @@ class BookingSafetyNetsTest {
         // ── BookingService setup ─────────────────────────────────────────────
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, subscriptionService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -209,7 +217,7 @@ class BookingSafetyNetsTest {
             fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
-            bookingRepository, bookingServiceItemRepository, paymentService,
+            bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
             bookingFundingReversalService,
@@ -228,19 +236,24 @@ class BookingSafetyNetsTest {
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            outboxService,
-            storageService,
             subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,
-            recurringBookingService,
             userAuthIdentityRepository,
-            nextSlotService,
             masterIntakeFormRepository,
-            systemCancellationService,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
+            fixedClock,
+        )
+        masterServiceCrudService = MasterServiceCrudService(
+            masterServiceRepository,
+            serviceVariantRepository,
+            masterPortfolioPhotoRepository,
+            bookingRepository,
+            recurringBookingService,
+            systemCancellationService,
+            masterProfileService,
             fixedClock,
         )
         masterScheduleCommandService = MasterScheduleCommandService(
@@ -259,13 +272,13 @@ class BookingSafetyNetsTest {
         whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
         whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
-        whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+        whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
-        whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
-        whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
+        whenever(paymentQueryService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
+        whenever(paymentQueryService.findTipByBookingId(any())).thenReturn(null)
         whenever(bookingRepository.countNoShowsByClientIds(any())).thenReturn(emptyList())
         whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
         whenever(bookingRepository.countLateCancellationsByClientIdsSince(any(), any())).thenReturn(emptyList())
@@ -362,7 +375,7 @@ class BookingSafetyNetsTest {
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
         assertDoesNotThrow {
-            masterProfileService.deleteService(masterUser, serviceId)
+            masterServiceCrudService.deleteService(masterUser, serviceId)
         }
         verify(systemCancellationService, never()).cancelBookings(any(), any())
     }
@@ -377,7 +390,7 @@ class BookingSafetyNetsTest {
         whenever(bookingRepository.findFutureByServiceId(eq(serviceId), any(), any())).thenReturn(listOf(booking))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            masterProfileService.deleteService(masterUser, serviceId, force = false)
+            masterServiceCrudService.deleteService(masterUser, serviceId, force = false)
         }
         assertTrue(ex.message!!.contains("предстоящих записей"))
     }
@@ -392,7 +405,7 @@ class BookingSafetyNetsTest {
         whenever(bookingRepository.findFutureByServiceId(eq(serviceId), any(), any())).thenReturn(listOf(booking))
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        masterProfileService.deleteService(masterUser, serviceId, force = true)
+        masterServiceCrudService.deleteService(masterUser, serviceId, force = true)
 
         verify(systemCancellationService).cancelBookings(eq(listOf(booking)), eq(SystemCancelReasons.SERVICE_DELETED))
         assertFalse(service.isActive)
@@ -407,7 +420,7 @@ class BookingSafetyNetsTest {
         whenever(bookingRepository.findFutureByServiceId(eq(serviceId), any(), any())).thenReturn(emptyList())
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        masterProfileService.deleteService(masterUser, serviceId, force = true)
+        masterServiceCrudService.deleteService(masterUser, serviceId, force = true)
 
         verify(recurringBookingService).cancelSeriesForService(service.id!!)
     }

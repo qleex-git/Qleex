@@ -6,6 +6,7 @@ import com.qleex.auth.sender.SmsSender
 import com.qleex.bot.NotificationService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
+import com.qleex.masters.MasterServiceCrudService
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
@@ -84,6 +85,9 @@ abstract class AbstractIntegrationTest {
     lateinit var masterProfileService: MasterProfileService
 
     @Autowired
+    lateinit var masterServiceCrudService: MasterServiceCrudService
+
+    @Autowired
     lateinit var masterScheduleCommandService: MasterScheduleCommandService
 
     @Autowired
@@ -136,7 +140,7 @@ abstract class AbstractIntegrationTest {
             ),
         )
 
-        val serviceDto = masterProfileService.addService(
+        val serviceDto = masterServiceCrudService.addService(
             masterUser,
             CreateMasterServiceDto(title = "Haircut", price = 1000, durationMinutes = serviceDurationMinutes),
         )

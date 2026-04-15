@@ -58,6 +58,8 @@ class SecurityConfigE2ETest {
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
 
+    @MockitoBean lateinit var masterServiceCrudService: com.qleex.masters.MasterServiceCrudService
+
     @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
 
     @MockitoBean lateinit var masterProfileRepository: MasterProfileRepository

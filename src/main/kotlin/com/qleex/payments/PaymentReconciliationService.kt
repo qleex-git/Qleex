@@ -1,6 +1,7 @@
 package com.qleex.payments
 
 import com.qleex.payments.enums.PaymentStatus
+import com.qleex.payments.enums.RefundStatus
 import com.qleex.payments.provider.PaymentProviderPort
 import com.qleex.payments.provider.ProviderPaymentStatus
 import com.qleex.payments.provider.ProviderRefundStatus
@@ -111,8 +112,8 @@ class PaymentReconciliationService(
             try {
                 val details = providerPort.getRefundDetails(refund.providerRefundId!!)
                 val newStatus = when (details.status) {
-                    ProviderRefundStatus.SUCCEEDED -> "SUCCEEDED"
-                    ProviderRefundStatus.FAILED -> "FAILED"
+                    ProviderRefundStatus.SUCCEEDED -> RefundStatus.SUCCEEDED
+                    ProviderRefundStatus.FAILED -> RefundStatus.FAILED
                     ProviderRefundStatus.PENDING -> continue // still pending at provider — retry next run
                 }
                 refund.status = newStatus
@@ -120,7 +121,7 @@ class PaymentReconciliationService(
                 refundRepository.save(refund)
                 resolved++
 
-                if (newStatus == "FAILED") {
+                if (newStatus == RefundStatus.FAILED) {
                     meterRegistry.counter("refunds.failed").increment()
                     log.error(
                         "Refund {} FAILED at provider level (paymentId={})",

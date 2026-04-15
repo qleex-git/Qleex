@@ -35,11 +35,14 @@ class JwtService(
     fun validateSecret() {
         val isInsecureProfile = environment.activeProfiles.any { it in INSECURE_PROFILES }
 
-        // Validate Base64 is decodable (all profiles)
-        try {
+        // Validate Base64 is decodable and non-empty (all profiles)
+        val decoded = try {
             Decoders.BASE64.decode(secret)
         } catch (e: Exception) {
             throw IllegalStateException("JWT_SECRET is not valid Base64: ${e.message}", e)
+        }
+        require(decoded.isNotEmpty()) {
+            "JWT_SECRET must not be empty — set a random 32+ byte Base64 key"
         }
 
         if (!isInsecureProfile) {

@@ -17,7 +17,9 @@ import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
@@ -136,6 +138,10 @@ class QuickFieldsTest {
         @Mock lateinit var outboxService: OutboxService
 
         @Mock lateinit var paymentService: PaymentService
+
+        @Mock lateinit var paymentCreationService: PaymentCreationService
+
+        @Mock lateinit var paymentQueryService: PaymentQueryService
 
         @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -266,7 +272,7 @@ class QuickFieldsTest {
                 masterProfileRepository,
                 masterServiceRepository,
                 outboxService,
-                paymentService,
+                paymentCreationService,
                 subscriptionService,
                 promoCodeService,
                 recurringBookingService,
@@ -285,13 +291,13 @@ class QuickFieldsTest {
                 fixedClock,
             )
             bookingLifecycleCommandService = BookingLifecycleCommandService(
-                bookingRepository, paymentService, outboxService, auditService,
+                bookingRepository, paymentService, paymentQueryService, outboxService, auditService,
                 promoCodeService, bookingFundingReversalService,
                 bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
                 meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
             )
             bookingQueryService = BookingQueryService(
-                bookingRepository, masterProfileRepository, paymentService,
+                bookingRepository, masterProfileRepository, paymentQueryService,
                 bookingServiceItemRepository, bookingReadEnrichmentService,
                 reviewRepository, userAuthIdentityRepository, fixedClock,
             )
@@ -307,15 +313,15 @@ class QuickFieldsTest {
             }
             lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
                 .thenReturn(BookingFunding.StandardPayment(200_000))
-            lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+            lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
             lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-            lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+            lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
             lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
             lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
             lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
             lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
-            lenient().whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
-            lenient().whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
+            lenient().whenever(paymentQueryService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
+            lenient().whenever(paymentQueryService.findTipByBookingId(any())).thenReturn(null)
             lenient().whenever(bookingRepository.countNoShowsByClientIds(any())).thenReturn(emptyList())
             lenient().whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
             lenient().whenever(bookingRepository.countLateCancellationsByClientIdsSince(any(), any())).thenReturn(emptyList())

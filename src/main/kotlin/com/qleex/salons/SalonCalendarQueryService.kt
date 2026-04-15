@@ -10,7 +10,7 @@ import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.payments.PaymentService
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.salons.dto.SalonCalendarColumnDto
@@ -35,7 +35,7 @@ class SalonCalendarQueryService(
     private val bookingRepository: BookingRepository,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
-    private val paymentService: PaymentService,
+    private val paymentQueryService: PaymentQueryService,
     private val reviewRepository: ReviewRepository,
 ) {
     companion object {
@@ -123,8 +123,8 @@ class SalonCalendarQueryService(
         } else {
             emptyMap()
         }
-        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
-        val tipsByBookingId = paymentService.findTipsByBookingIds(bookingIds)
+        val paymentsByBookingId = paymentQueryService.findDepositsByBookingIds(bookingIds)
+        val tipsByBookingId = paymentQueryService.findTipsByBookingIds(bookingIds)
         val tippedIds = tipsByBookingId.filter { it.value.status == PaymentStatus.CAPTURED }.keys
         val clientDtos = bookingReadEnrichmentService.batchEnrichClientDtos(bookings, masterId)
         val serviceItemsByBookingId = bookingServiceItemRepository

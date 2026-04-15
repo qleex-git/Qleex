@@ -21,8 +21,9 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.InitiateDepositResult
-import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.entity.Payment
@@ -61,6 +62,10 @@ class BookingServiceTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentCreationService: PaymentCreationService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -173,7 +178,7 @@ class BookingServiceTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, subscriptionService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -181,7 +186,7 @@ class BookingServiceTest {
             bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
-            bookingRepository, bookingServiceItemRepository, paymentService,
+            bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService, subscriptionService,
             bookingFundingReversalService,
@@ -189,32 +194,32 @@ class BookingServiceTest {
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
-            bookingRepository, paymentService, outboxService, auditService,
+            bookingRepository, paymentService, paymentQueryService, outboxService, auditService,
             promoCodeService, bookingFundingReversalService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
         bookingQueryService = BookingQueryService(
-            bookingRepository, masterProfileRepository, paymentService,
+            bookingRepository, masterProfileRepository, paymentQueryService,
             bookingServiceItemRepository, bookingReadEnrichmentService,
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentService, PaymentFlowProperties(), auditService,
+            bookingRepository, paymentCreationService, PaymentFlowProperties(), auditService,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
-        lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+        lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
-        lenient().whenever(paymentService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
-        lenient().whenever(paymentService.findTipByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentQueryService.findBookingIdsWithCapturedTip(any())).thenReturn(emptySet())
+        lenient().whenever(paymentQueryService.findTipByBookingId(any())).thenReturn(null)
         // Client reputation stubs
         lenient().whenever(bookingRepository.countNoShowsByClientIds(any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.countRecentNoShowsByClientIds(any(), any())).thenReturn(emptyList())
@@ -585,7 +590,7 @@ class BookingServiceTest {
         whenever(payment.status).thenReturn(PaymentStatus.PENDING)
         whenever(payment.confirmationUrl).thenReturn("https://securepay.tinkoff.ru/api-pages/v2/payment-confirm/epl?orderId=abc")
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(paymentService.findByBookingId(bookingId)).thenReturn(payment)
+        whenever(paymentQueryService.findByBookingId(bookingId)).thenReturn(payment)
         whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
@@ -856,19 +861,19 @@ class BookingServiceTest {
     fun `getMyBookings batch fetches payments`() {
         val booking = testBooking()
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
-        whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+        whenever(paymentQueryService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
 
         bookingQueryService.getMyBookings(clientUser)
 
-        verify(paymentService).findDepositsByBookingIds(listOf(bookingId))
-        verify(paymentService, never()).findByBookingId(any())
+        verify(paymentQueryService).findDepositsByBookingIds(listOf(bookingId))
+        verify(paymentQueryService, never()).findByBookingId(any())
     }
 
     @Test
     fun `getMyBookings returns correct hasReview and canReview flags`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
-        whenever(paymentService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
+        whenever(paymentQueryService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
         whenever(reviewRepository.findBookingIdsWithReview(listOf(bookingId))).thenReturn(setOf(bookingId))
 
         val result = bookingQueryService.getMyBookings(clientUser)
@@ -1006,7 +1011,7 @@ class BookingServiceTest {
     fun `tipBooking creates tip for COMPLETED booking`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(paymentService.initiateTip(eq(booking), eq(100 * 100), any())).thenReturn(
+        whenever(paymentCreationService.initiateTip(eq(booking), eq(100 * 100), any())).thenReturn(
             InitiateDepositResult(UUID.randomUUID(), "https://securepay.tinkoff.ru/pay/tip")
         )
 
@@ -1109,7 +1114,7 @@ class BookingServiceTest {
     fun `tipBooking logs audit event`() {
         val booking = testBooking(BookingStatus.COMPLETED)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
-        whenever(paymentService.initiateTip(eq(booking), any(), any())).thenReturn(
+        whenever(paymentCreationService.initiateTip(eq(booking), any(), any())).thenReturn(
             InitiateDepositResult(UUID.randomUUID(), null)
         )
 
@@ -1330,7 +1335,7 @@ class BookingServiceTest {
     @Test
     fun `reschedule success free refund`() {
         val (_, dto) = setupReschedule(startsIn = 48 * 3600L, cancellationWindowHours = 24)
-        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+        whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
 
         val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 
@@ -1345,7 +1350,7 @@ class BookingServiceTest {
     @Test
     fun `reschedule success late no refund`() {
         val (_, dto) = setupReschedule(startsIn = 2 * 3600L, cancellationWindowHours = 24)
-        whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
+        whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), "https://pay.example.com"))
 
         val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, dto)
 

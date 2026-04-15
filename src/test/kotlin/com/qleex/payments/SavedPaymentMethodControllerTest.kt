@@ -40,6 +40,8 @@ class SavedPaymentMethodControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
+
     @MockitoBean lateinit var paymentFlowProperties: PaymentFlowProperties
 
     @org.junit.jupiter.api.BeforeEach

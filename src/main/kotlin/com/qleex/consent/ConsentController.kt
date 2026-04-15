@@ -6,6 +6,7 @@ import com.qleex.consent.dto.BulkConsentDto
 import com.qleex.consent.dto.ConsentPreferencesDto
 import com.qleex.consent.dto.UpdateConsentDto
 import com.qleex.consent.enums.ConsentDecision
+import com.qleex.security.ClientIpResolver
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class ConsentController(
     private val consentService: ConsentService,
+    private val clientIpResolver: ClientIpResolver,
 ) {
 
     // --- Public (anonymous, X-Device-Id header) ---
@@ -101,7 +103,7 @@ class ConsentController(
         }
     }
 
-    private fun ip(request: HttpServletRequest): String? = request.remoteAddr
+    private fun ip(request: HttpServletRequest): String? = clientIpResolver.resolve(request)
     private fun ua(request: HttpServletRequest): String? = request.getHeader("User-Agent")
 
     companion object {

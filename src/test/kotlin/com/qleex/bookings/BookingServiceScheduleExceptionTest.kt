@@ -18,6 +18,7 @@ import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.InitiateDepositResult
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
@@ -58,6 +59,8 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentCreationService: PaymentCreationService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -161,7 +164,7 @@ class BookingServiceScheduleExceptionTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, subscriptionService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -171,7 +174,7 @@ class BookingServiceScheduleExceptionTest {
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))
-        lenient().whenever(paymentService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
+        lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
         lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)

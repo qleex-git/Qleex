@@ -57,7 +57,9 @@ class ICalService(private val clock: Clock) {
     }
 
     private fun escapeText(text: String): String =
-        text.replace("\\", "\\\\")
+        text.replace("\r\n", " ")
+            .replace("\r", " ")
+            .replace("\\", "\\\\")
             .replace(";", "\\;")
             .replace(",", "\\,")
             .replace("\n", "\\n")

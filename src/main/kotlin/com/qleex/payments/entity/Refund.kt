@@ -1,7 +1,10 @@
 package com.qleex.payments.entity
 
+import com.qleex.payments.enums.RefundStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -28,8 +31,9 @@ class Refund(
     @Column(name = "idempotency_key", nullable = false)
     val idempotencyKey: UUID,
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    var status: String = "PENDING",
+    var status: RefundStatus = RefundStatus.PENDING,
 
     @Column(name = "requested_amount_kopecks")
     val requestedAmountKopecks: Int? = null,

@@ -2,6 +2,7 @@ package com.qleex.storage
 
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.CORSConfiguration
@@ -24,6 +25,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception
 class StorageInitializer(
     private val s3Client: S3Client,
     private val properties: StorageProperties,
+    private val environment: Environment,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -33,6 +35,14 @@ class StorageInitializer(
             .split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
+
+        val isLocalProfile = environment.activeProfiles.any { it in setOf("local", "test", "e2e") }
+        if ("*" in origins && !isLocalProfile) {
+            throw IllegalStateException(
+                "S3_CORS_ORIGINS is wildcard '*' on non-local profile. " +
+                    "Set explicit origins: S3_CORS_ORIGINS=https://qleex.com,https://master.qleex.com"
+            )
+        }
 
         try {
             val corsRule = CORSRule.builder()

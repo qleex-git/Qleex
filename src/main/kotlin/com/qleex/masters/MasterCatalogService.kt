@@ -1,0 +1,162 @@
+package com.qleex.masters
+
+import com.qleex.bookings.NextSlotService
+import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.dto.MasterCatalogFilters
+import com.qleex.masters.dto.MasterProfileDto
+import com.qleex.masters.dto.MasterProfileSummaryDto
+import com.qleex.masters.dto.MasterServiceDto
+import com.qleex.masters.dto.ServiceVariantDto
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.masters.repository.MasterSlugHistoryRepository
+import com.qleex.masters.repository.ServiceVariantRepository
+import com.qleex.users.enums.UserStatus
+import org.springframework.cache.annotation.Cacheable
+import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * Public, read-only master catalog: search, listing, profile by ID/slug.
+ *
+ * All methods are safe for unauthenticated callers.
+ */
+@Service
+class MasterCatalogService(
+    private val masterProfileRepository: MasterProfileRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val serviceVariantRepository: ServiceVariantRepository,
+    private val nextSlotService: NextSlotService,
+    private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
+    private val slugHistoryRepository: MasterSlugHistoryRepository,
+    private val masterProfileService: MasterProfileService,
+    private val clock: Clock,
+) {
+    companion object {
+        const val SEARCH_MAX_RESULTS: Int = 200
+    }
+
+    fun countActiveMastersInCity(cityName: String): Long =
+        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCase(cityName)
+
+    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none')")
+    fun listMasters(
+        filters: MasterCatalogFilters,
+        limit: Int = SEARCH_MAX_RESULTS,
+    ): List<MasterProfileSummaryDto> {
+        val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
+        val projections = masterProfileRepository.searchMasters(
+            query = filters.q,
+            city = filters.city,
+            salonId = filters.salonId,
+            sort = filters.sort.name,
+            category = filters.category?.name,
+            priceMinKopecks = filters.priceMinKopecks,
+            priceMaxKopecks = filters.priceMaxKopecks,
+            minRating = filters.minRating,
+            availableToday = filters.availableToday,
+            today = filters.today,
+            todayDow = filters.todayDow,
+            lat = filters.latitude,
+            lng = filters.longitude,
+            radiusMeters = radiusMeters,
+            limit = limit,
+        )
+
+        val masterIds = projections.map { it.getId() }
+        val serviceEntitiesByMaster = if (masterIds.isNotEmpty()) {
+            masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
+                .groupBy { it.master.id!! }
+        } else {
+            emptyMap()
+        }
+
+        val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
+        val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
+            serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
+                .groupBy { it.service.id!! }
+        } else {
+            emptyMap()
+        }
+
+        val intakeFormServiceIds = if (allServiceIds.isNotEmpty()) {
+            intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
+                .map { it.service.id!! }.toSet()
+        } else {
+            emptySet()
+        }
+
+        val serviceDtosByMaster = serviceEntitiesByMaster
+            .mapValues { (_, services) ->
+                services.sortedWith(compareBy({ it.sortOrder }, { it.name }))
+                    .map { s ->
+                        val variants = variantEntitiesByServiceId[s.id]
+                            ?.sortedBy { it.sortOrder }
+                            ?.map { ServiceVariantDto.from(it) } ?: emptyList()
+                        MasterServiceDto.from(s, variants, hasIntakeForm = s.id in intakeFormServiceIds)
+                    }
+            }
+
+        // Batch next-slot enrichment
+        val nextSlots = if (masterIds.isNotEmpty()) {
+            nextSlotService.findNextSlotBatch(
+                masterIds = masterIds,
+                servicesByMaster = serviceEntitiesByMaster,
+                timezones = projections.associate { it.getId() to it.getTimezone() },
+                vacations = projections.associate {
+                    it.getId() to (it.getVacationStart() to it.getVacationEnd())
+                },
+                buffers = projections.associate { it.getId() to it.getBufferMinutes() },
+            )
+        } else {
+            emptyMap()
+        }
+
+        val today = LocalDate.now(clock)
+        return projections.map { projection ->
+            MasterProfileSummaryDto.from(
+                projection,
+                serviceDtosByMaster[projection.getId()] ?: emptyList(),
+                today,
+                nextSlotAt = nextSlots[projection.getId()],
+                distanceKm = MasterProfileSummaryDto.metersToKm(projection.getDistanceMeters()),
+            )
+        }
+    }
+
+    // Public endpoint: filters out REJECTED photos
+    @Cacheable("master-profile", key = "#masterId")
+    fun getMasterProfile(masterId: UUID): MasterProfileDto {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
+        return masterProfileService.buildProfileDto(profile, filterRejected = true)
+    }
+
+    sealed class SlugLookupResult {
+        data class Found(val dto: MasterProfileDto) : SlugLookupResult()
+        data class Redirect(val newSlug: String) : SlugLookupResult()
+    }
+
+    @Cacheable("master-profile-slug", key = "#slug")
+    fun getBySlug(slug: String): SlugLookupResult {
+        val profile = masterProfileRepository.findBySlug(slug)
+        if (profile != null) {
+            if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
+            return SlugLookupResult.Found(masterProfileService.buildProfileDto(profile, filterRejected = true))
+        }
+        val history = slugHistoryRepository.findBySlugAndActiveTrue(slug)
+        if (history != null && history.replacedBy != null) {
+            val master = history.master
+            if (!isMasterPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
+            return SlugLookupResult.Redirect(history.replacedBy)
+        }
+        throw NotFoundException("Мастер не найден")
+    }
+
+    private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
+        profile.isActive && profile.user.status == UserStatus.ACTIVE
+}

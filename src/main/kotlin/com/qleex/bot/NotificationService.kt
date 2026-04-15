@@ -37,6 +37,13 @@ class NotificationService(
     private val log = LoggerFactory.getLogger(NotificationService::class.java)
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
 
+    /** Escape user-controlled strings before interpolation into Telegram HTML messages. */
+    private fun e(text: String): String =
+        text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+
     private fun resolveZoneOrUtc(timezone: String): ZoneId =
         try { ZoneId.of(timezone) } catch (_: Exception) { ZoneOffset.UTC }
 
@@ -53,11 +60,11 @@ class NotificationService(
 
     private fun serviceLine(data: BookingNotificationData): String {
         val num = data.bookingNumber?.let { "№$it · " } ?: ""
-        return "${num}Услуга: ${data.serviceName}"
+        return "${num}Услуга: ${e(data.serviceName)}"
     }
 
     fun notifyMasterNewBooking(data: BookingNotificationData) {
-        val requestLine = data.clientRequest?.let { "\n\nПожелание: $it" } ?: ""
+        val requestLine = data.clientRequest?.let { "\n\nПожелание: ${e(it)}" } ?: ""
         val text = """
             <b>Новая запись!</b>
 
@@ -74,7 +81,7 @@ class NotificationService(
         val text = """
             <b>Запись подтверждена!</b>
 
-            Мастер: ${data.masterDisplayName}
+            Мастер: ${e(data.masterDisplayName)}
             ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
 
@@ -85,7 +92,7 @@ class NotificationService(
     }
 
     fun notifyBookingCancelled(data: BookingNotificationData) {
-        val reason = data.cancelReason?.let { " Причина: $it" } ?: ""
+        val reason = data.cancelReason?.let { " Причина: ${e(it)}" } ?: ""
 
         when (data.cancelledBy) {
             CancelledBy.CLIENT -> {
@@ -108,7 +115,7 @@ class NotificationService(
                 val text = """
                     <b>Запись отменена мастером.</b>
 
-                    Мастер: ${data.masterDisplayName}
+                    Мастер: ${e(data.masterDisplayName)}
                     ${serviceLine(data)}
                     Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}$reason
                 """.trimIndent()
@@ -132,7 +139,7 @@ class NotificationService(
         val text = """
             <b>Визит завершён!</b>
 
-            Мастер: ${data.masterDisplayName}
+            Мастер: ${e(data.masterDisplayName)}
             ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data, PaymentLineContext.POST_VISIT)}
 
@@ -199,7 +206,7 @@ class NotificationService(
         val clientText = """
             <b>Напоминание!</b> Через $timeLabel у вас запись.
 
-            Мастер: ${data.masterDisplayName}
+            Мастер: ${e(data.masterDisplayName)}
             ${serviceLine(data)}
             Время: ${formatDateTime(data.startsAt, data.masterTimezone)}${paymentLine(data)}
         """.trimIndent()
@@ -207,7 +214,7 @@ class NotificationService(
 
         // Master reminder — enriched with CRM
         val crmLines = buildString {
-            if (!data.clientName.isNullOrBlank()) append("\nКлиент: ${data.clientName}")
+            if (!data.clientName.isNullOrBlank()) append("\nКлиент: ${e(data.clientName)}")
             if (!data.clientAlert.isNullOrBlank()) append("\n⚠️ ${data.clientAlert}")
             if (!data.lastVisitNotes.isNullOrBlank()) append("\n📝 Прошлый визит: ${data.lastVisitNotes}")
         }
@@ -226,7 +233,7 @@ class NotificationService(
         val text = """
             <b>Новый отзыв!</b>
 
-            Клиент оставил отзыв за услугу "${data.serviceName}".
+            Клиент оставил отзыв за услугу "${e(data.serviceName)}".
             Откройте приложение, чтобы ответить.
         """.trimIndent()
         sendToMasterWithLink(data.masterChatId, text, data.bookingId)
@@ -237,7 +244,7 @@ class NotificationService(
         val text = """
             <b>Ответ на ваш отзыв</b>
 
-            Мастер ${data.masterDisplayName} ответил на ваш отзыв за услугу "${data.serviceName}".
+            Мастер ${e(data.masterDisplayName)} ответил на ваш отзыв за услугу "${e(data.serviceName)}".
 
             Откройте приложение, чтобы посмотреть ответ.
         """.trimIndent()
@@ -256,7 +263,7 @@ class NotificationService(
         val masterText = """
             <b>Запись перенесена</b>
 
-            ${numTag}Услуга: ${data.serviceName}
+            ${numTag}Услуга: ${e(data.serviceName)}
             Было: $oldTime
             Стало: $newTime$payment
         """.trimIndent()
@@ -265,7 +272,7 @@ class NotificationService(
         val clientText = """
             <b>Запись перенесена ✓</b>
 
-            ${numTag}${data.serviceName} у ${data.masterDisplayName}
+            ${numTag}${e(data.serviceName)} у ${e(data.masterDisplayName)}
             Новое время: $newTime$payment
         """.trimIndent()
         sendToClientWithLink(data.clientChatId, clientText, data.newBookingId)
@@ -276,7 +283,7 @@ class NotificationService(
         val text = """
             <b>Получены чаевые!</b>
 
-            Вам оставили ${data.amountRubles}₽ за "${data.serviceName}".
+            Вам оставили ${data.amountRubles}₽ за "${e(data.serviceName)}".
 
             Спасибо за отличную работу!
         """.trimIndent()
@@ -297,9 +304,9 @@ class NotificationService(
 
     fun notifyRecurringSeriesCancelled(data: RecurringSeriesEventData) {
         val reasonText = when (data.cancellationReason) {
-            SeriesCancellationReason.MASTER_REQUEST -> "Мастер ${data.masterDisplayName} отменил вашу регулярную запись"
-            SeriesCancellationReason.MASTER_INACTIVE -> "Мастер ${data.masterDisplayName} приостановил работу"
-            SeriesCancellationReason.SERVICE_INACTIVE -> "Услуга \"${data.serviceName}\" больше недоступна"
+            SeriesCancellationReason.MASTER_REQUEST -> "Мастер ${e(data.masterDisplayName)} отменил вашу регулярную запись"
+            SeriesCancellationReason.MASTER_INACTIVE -> "Мастер ${e(data.masterDisplayName)} приостановил работу"
+            SeriesCancellationReason.SERVICE_INACTIVE -> "Услуга \"${e(data.serviceName)}\" больше недоступна"
             SeriesCancellationReason.NO_SHOW_POLICY -> "Серия отменена из-за частых неявок"
             SeriesCancellationReason.UNGENERATABLE -> "Не удалось создать записи — расписание мастера изменилось"
             else -> return // CLIENT_REQUEST, NATURAL_EXPIRY — no notification needed
@@ -308,7 +315,7 @@ class NotificationService(
             <b>Регулярная запись отменена</b>
 
             $reasonText.
-            Услуга: ${data.serviceName}
+            Услуга: ${e(data.serviceName)}
         """.trimIndent()
         sendToClient(data.clientChatId, text)
         log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
@@ -325,7 +332,7 @@ class NotificationService(
         val text = """
             <b>Появился свободный слот!</b>
 
-            ${data.serviceName} у ${data.masterDisplayName}
+            ${e(data.serviceName)} у ${e(data.masterDisplayName)}
             Дата: ${data.desiredDate}
 
             Запишитесь скорее — слот не зарезервирован.
@@ -365,7 +372,7 @@ class NotificationService(
 
     fun notifyBirthdayToMaster(data: BirthdayGreetingEventData) {
         val text = """
-            🎂 Сегодня ДР у клиента ${data.clientName ?: "вашего клиента"}!
+            🎂 Сегодня ДР у клиента ${data.clientName?.let { e(it) } ?: "вашего клиента"}!
         """.trimIndent()
         sendToMaster(data.masterChatId, text)
         log.debug("Sent birthday reminder to master (chatId={})", data.masterChatId)
@@ -408,7 +415,7 @@ class NotificationService(
         val text = """
             Слот у ${data.masterName} на $time ещё свободен!
 
-            Услуга: ${data.serviceName}
+            Услуга: ${e(data.serviceName)}
 
             Завершите запись
         """.trimIndent()

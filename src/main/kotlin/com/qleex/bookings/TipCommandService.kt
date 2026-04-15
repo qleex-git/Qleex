@@ -5,8 +5,8 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
-import com.qleex.payments.PaymentService
 import com.qleex.payments.TipOptions
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
@@ -22,7 +22,7 @@ import java.util.UUID
 @Service
 class TipCommandService(
     private val bookingRepository: BookingRepository,
-    private val paymentService: PaymentService,
+    private val paymentCreationService: PaymentCreationService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val auditService: AuditService,
     private val objectMapper: tools.jackson.databind.ObjectMapper,
@@ -63,7 +63,7 @@ class TipCommandService(
             deviceId = dto.deviceId,
             userId = user.id,
         )
-        val result = paymentService.initiateTip(booking, amountKopecks, tipOptions)
+        val result = paymentCreationService.initiateTip(booking, amountKopecks, tipOptions)
 
         auditService.log(
             "TIP_CREATED", user.id, "BOOKING", bookingId.toString(),

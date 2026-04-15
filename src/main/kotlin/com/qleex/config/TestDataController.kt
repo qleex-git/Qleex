@@ -5,6 +5,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
+import com.qleex.masters.MasterServiceCrudService
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.ScheduleSlotDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
@@ -43,6 +44,7 @@ class TestDataController(
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val masterProfileService: MasterProfileService,
+    private val masterServiceCrudService: MasterServiceCrudService,
     private val masterScheduleCommandService: MasterScheduleCommandService,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
@@ -118,11 +120,11 @@ class TestDataController(
             ),
         )
 
-        val service1 = masterProfileService.addService(
+        val service1 = masterServiceCrudService.addService(
             masterUser,
             CreateMasterServiceDto(title = "Haircut", price = 1500, durationMinutes = 60),
         )
-        val service2 = masterProfileService.addService(
+        val service2 = masterServiceCrudService.addService(
             masterUser,
             CreateMasterServiceDto(title = "Coloring", price = 3000, durationMinutes = 120),
         )

@@ -67,7 +67,7 @@ class PaymentServiceTipFlowTest {
         override fun rollback(status: TransactionStatus) {}
     }
 
-    private lateinit var paymentService: PaymentService
+    private lateinit var paymentCreationService: PaymentCreationService
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -129,11 +129,9 @@ class PaymentServiceTipFlowTest {
 
     @BeforeEach
     fun setUp() {
-        paymentService = PaymentService(
+        paymentCreationService = PaymentCreationService(
             paymentRepository = paymentRepository,
-            refundRepository = refundRepository,
             providerPort = providerPort,
-
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -169,7 +167,7 @@ class PaymentServiceTipFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        val result = paymentService.initiateTip(booking, 10000, tipOptions)
+        val result = paymentCreationService.initiateTip(booking, 10000, tipOptions)
 
         assertTrue(result.autopayCompleted)
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
@@ -197,7 +195,7 @@ class PaymentServiceTipFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        val result = paymentService.initiateTip(booking, 10000, tipOptions)
+        val result = paymentCreationService.initiateTip(booking, 10000, tipOptions)
 
         assertFalse(result.autopayCompleted)
         // Redirect flow: no paymentMethodId in request
@@ -208,11 +206,9 @@ class PaymentServiceTipFlowTest {
 
     @Test
     fun `tip kill switch forces redirect`() {
-        val killSwitchService = PaymentService(
+        val killSwitchService = PaymentCreationService(
             paymentRepository = paymentRepository,
-            refundRepository = refundRepository,
             providerPort = providerPort,
-
             appUrlProperties = appUrlProperties,
             outboxService = outboxService,
             savedPaymentMethodService = savedPaymentMethodService,
@@ -267,7 +263,7 @@ class PaymentServiceTipFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        val result = paymentService.initiateTip(booking, 10000, TipOptions.NONE)
+        val result = paymentCreationService.initiateTip(booking, 10000, TipOptions.NONE)
 
         assertFalse(result.autopayCompleted)
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
@@ -288,7 +284,7 @@ class PaymentServiceTipFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateTip(booking, 10000)
+        paymentCreationService.initiateTip(booking, 10000)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
             merchantCustomerId == clientId.toString()
@@ -315,7 +311,7 @@ class PaymentServiceTipFlowTest {
             val p = it.arguments[0] as Payment; setId(p, paymentId); p
         }
 
-        paymentService.initiateTip(booking, 10000, tipOptions)
+        paymentCreationService.initiateTip(booking, 10000, tipOptions)
 
         verify(savedPaymentMethodService).markUsed(savedMethodId)
         verify(deviceTrustService).renewTrust(clientId, "device-1")

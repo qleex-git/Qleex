@@ -13,7 +13,7 @@ import java.time.Duration
  * Reconciles PENDING refunds that have a known providerRefundId but are stale.
  *
  * A refund can remain PENDING if the provider response was not received (network failure between
- * TX1 and TX2 in [PaymentService.refundDeposit]). This scheduler polls the provider and resolves them.
+ * TX1 and TX2 in [PaymentRefundService.refundDeposit]). This scheduler polls the provider and resolves them.
  */
 @Component
 class RefundReconcileScheduler(

@@ -16,7 +16,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.response.ErrorCode
-import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
@@ -51,6 +51,7 @@ import java.util.UUID
 class BookingLifecycleCommandService(
     private val bookingRepository: BookingRepository,
     private val paymentService: PaymentService,
+    private val paymentQueryService: PaymentQueryService,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val promoCodeService: PromoCodeService,
@@ -394,7 +395,7 @@ class BookingLifecycleCommandService(
         bookingRepository.save(booking)
 
         // Verify payment state — warn but don't block
-        val payment = paymentService.findByBookingId(booking.id!!)
+        val payment = paymentQueryService.findByBookingId(booking.id!!)
         val paymentInconsistent = payment != null && payment.status !in listOf(
             PaymentStatus.CAPTURED, PaymentStatus.CANCELED,
         )

@@ -106,7 +106,7 @@ class WebhookProcessorTest {
 
         processor.processWebhooks()
 
-        verify(paymentService).markDepositCaptured("ext-123")
+        verify(paymentService).markDepositCaptured(eq("ext-123"), anyOrNull())
         assertNotNull(event.processedAt)
         assertNull(event.error)
     }
@@ -122,7 +122,7 @@ class WebhookProcessorTest {
 
         processor.processWebhooks()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertNotNull(event.processedAt)
     }
 
@@ -189,7 +189,7 @@ class WebhookProcessorTest {
 
         processor.processWebhooks()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertNotNull(event.processedAt)
         assertEquals(1.0, meterRegistry.counter("webhook.unsupported_source", "source", "UNKNOWN").count(), 0.01)
     }
@@ -204,7 +204,7 @@ class WebhookProcessorTest {
 
         processor.processWebhooks()
 
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
         assertNotNull(event.processedAt)
     }
 
@@ -234,7 +234,7 @@ class WebhookProcessorTest {
         assertTrue(event1.error!!.contains("Provider down"))
 
         // event2: processed successfully
-        verify(paymentService).markDepositCaptured("ext-ok")
+        verify(paymentService).markDepositCaptured(eq("ext-ok"), anyOrNull())
         assertNotNull(event2.processedAt)
         assertNull(event2.error)
     }
@@ -262,7 +262,7 @@ class WebhookProcessorTest {
         processor.processWebhooks()
 
         verify(providerPort, never()).getPaymentDetails(any())
-        verify(paymentService, never()).markDepositCaptured(any())
+        verify(paymentService, never()).markDepositCaptured(any(), anyOrNull())
     }
 
     @Test

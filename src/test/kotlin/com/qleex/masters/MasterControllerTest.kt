@@ -37,6 +37,12 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var masterProfileService: MasterProfileService
 
+    @MockitoBean lateinit var masterCatalogService: MasterCatalogService
+
+    @MockitoBean lateinit var masterServiceCrudService: MasterServiceCrudService
+
+    @MockitoBean lateinit var masterPortfolioService: MasterPortfolioService
+
     @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
 
     @MockitoBean lateinit var masterAvailabilityQueryService: MasterAvailabilityQueryService
@@ -47,7 +53,7 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var anyMasterSlotService: com.qleex.bookings.AnyMasterSlotService
 
-    @MockitoBean lateinit var paymentService: com.qleex.payments.PaymentService
+    @MockitoBean lateinit var paymentQueryService: com.qleex.payments.PaymentQueryService
 
     @MockitoBean lateinit var csvExportService: com.qleex.payments.CsvExportService
 
@@ -94,7 +100,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
             .andExpect(status().isOk)
@@ -104,7 +110,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
             .andExpect(status().isOk)
@@ -113,7 +119,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with search query`() {
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("q", "маник"))
             .andExpect(status().isOk)
@@ -122,7 +128,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with sort by rating`() {
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("sort", "RATING"))
             .andExpect(status().isOk)
@@ -132,7 +138,7 @@ class MasterControllerTest {
     @Test
     fun `GET public masters with all params`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000030")
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(
             get("/api/v1/public/masters")
@@ -147,7 +153,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public master by id returns profile`() {
-        whenever(masterProfileService.getMasterProfile(masterId)).thenReturn(sampleProfileDto())
+        whenever(masterCatalogService.getMasterProfile(masterId)).thenReturn(sampleProfileDto())
 
         mockMvc.perform(get("/api/v1/public/masters/$masterId"))
             .andExpect(status().isOk)
@@ -158,7 +164,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public master by id returns 404 when not found`() {
-        whenever(masterProfileService.getMasterProfile(masterId)).thenThrow(NotFoundException("Master not found"))
+        whenever(masterCatalogService.getMasterProfile(masterId)).thenThrow(NotFoundException("Master not found"))
 
         mockMvc.perform(get("/api/v1/public/masters/$masterId"))
             .andExpect(status().isNotFound)
@@ -233,7 +239,7 @@ class MasterControllerTest {
     @Test
     fun `POST add service returns 201`() {
         val serviceDto = MasterServiceDto(id = serviceId, title = "Cut", price = 2000, durationMinutes = 60, isActive = true)
-        whenever(masterProfileService.addService(any(), any())).thenReturn(serviceDto)
+        whenever(masterServiceCrudService.addService(any(), any())).thenReturn(serviceDto)
 
         mockMvc.perform(
             post("/api/v1/app/masters/me/services")
@@ -256,13 +262,13 @@ class MasterControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
 
-        verify(masterProfileService).deleteService(any(), eq(serviceId), eq(false))
+        verify(masterServiceCrudService).deleteService(any(), eq(serviceId), eq(false))
     }
 
     @Test
     fun `POST add portfolio photo returns 201`() {
         val photoDto = PortfolioPhotoDto(id = UUID.randomUUID(), url = "https://example.com/photo.jpg", thumbnailUrl = null, mediumUrl = null, sortOrder = 0, moderationStatus = "APPROVED")
-        whenever(masterProfileService.addPortfolioPhoto(any(), any())).thenReturn(photoDto)
+        whenever(masterPortfolioService.addPortfolioPhoto(any(), any())).thenReturn(photoDto)
 
         mockMvc.perform(
             post("/api/v1/app/masters/me/portfolio")
@@ -278,8 +284,8 @@ class MasterControllerTest {
 
     @Test
     fun `GET by-slug returns 200 with profile`() {
-        whenever(masterProfileService.getBySlug("anna-nails"))
-            .thenReturn(MasterProfileService.SlugLookupResult.Found(sampleProfileDto("anna-nails")))
+        whenever(masterCatalogService.getBySlug("anna-nails"))
+            .thenReturn(MasterCatalogService.SlugLookupResult.Found(sampleProfileDto("anna-nails")))
 
         mockMvc.perform(get("/api/v1/public/masters/by-slug/anna-nails"))
             .andExpect(status().isOk)
@@ -289,8 +295,8 @@ class MasterControllerTest {
 
     @Test
     fun `GET by-slug old slug returns 301 with Location header`() {
-        whenever(masterProfileService.getBySlug("old-slug"))
-            .thenReturn(MasterProfileService.SlugLookupResult.Redirect("new-slug"))
+        whenever(masterCatalogService.getBySlug("old-slug"))
+            .thenReturn(MasterCatalogService.SlugLookupResult.Redirect("new-slug"))
 
         mockMvc.perform(get("/api/v1/public/masters/by-slug/old-slug"))
             .andExpect(status().isMovedPermanently)
@@ -299,7 +305,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET by-slug not found returns 404`() {
-        whenever(masterProfileService.getBySlug("nonexistent"))
+        whenever(masterCatalogService.getBySlug("nonexistent"))
             .thenThrow(NotFoundException("Master not found"))
 
         mockMvc.perform(get("/api/v1/public/masters/by-slug/nonexistent"))
@@ -419,7 +425,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with category filter`() {
-        whenever(masterProfileService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIR"))
             .andExpect(status().isOk)

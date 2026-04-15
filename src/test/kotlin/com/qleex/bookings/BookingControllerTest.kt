@@ -63,6 +63,8 @@ class BookingControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
+
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
@@ -86,7 +88,7 @@ class BookingControllerTest {
 
     @Test
     fun `POST create booking returns 201`() {
-        whenever(bookingService.createBooking(any(), any())).thenReturn(sampleBookingDto())
+        whenever(bookingService.createBooking(any(), any(), anyOrNull(), anyOrNull())).thenReturn(sampleBookingDto())
 
         mockMvc.perform(
             post("/api/v1/app/bookings")

@@ -23,7 +23,7 @@ class CreatePaymentRetrySchedulerTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
 
-    @Mock lateinit var paymentService: PaymentService
+    @Mock lateinit var paymentCreationService: PaymentCreationService
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
@@ -38,7 +38,7 @@ class CreatePaymentRetrySchedulerTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentService, meterRegistry, executor, creatingExpiryHours = 23L)
+        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentCreationService, meterRegistry, executor, creatingExpiryHours = 23L)
     }
 
     @Test
@@ -47,7 +47,7 @@ class CreatePaymentRetrySchedulerTest {
 
         scheduler.retryCreatingPayments()
 
-        verify(paymentService, never()).retryCreatingPayment(any())
+        verify(paymentCreationService, never()).retryCreatingPayment(any())
     }
 
     @Test
@@ -58,7 +58,7 @@ class CreatePaymentRetrySchedulerTest {
 
         scheduler.retryCreatingPayments()
 
-        verify(paymentService).retryCreatingPayment(payment)
+        verify(paymentCreationService).retryCreatingPayment(payment)
         assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
         assertEquals(0.0, meterRegistry.counter("create_payment.failed").count(), 0.01)
     }
@@ -70,11 +70,11 @@ class CreatePaymentRetrySchedulerTest {
         whenever(failPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
         whenever(okPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
         whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(failPayment, okPayment))
-        doThrow(RuntimeException("Provider down")).whenever(paymentService).retryCreatingPayment(failPayment)
+        doThrow(RuntimeException("Provider down")).whenever(paymentCreationService).retryCreatingPayment(failPayment)
 
         scheduler.retryCreatingPayments()
 
-        verify(paymentService).retryCreatingPayment(okPayment)
+        verify(paymentCreationService).retryCreatingPayment(okPayment)
         assertEquals(1.0, meterRegistry.counter("create_payment.failed").count(), 0.01)
         assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
     }
@@ -96,8 +96,8 @@ class CreatePaymentRetrySchedulerTest {
 
         scheduler.retryCreatingPayments()
 
-        verify(paymentService).expireCreatingPayment(expiredPayment)
-        verify(paymentService, never()).retryCreatingPayment(any())
+        verify(paymentCreationService).expireCreatingPayment(expiredPayment)
+        verify(paymentCreationService, never()).retryCreatingPayment(any())
         assertEquals(1.0, meterRegistry.counter("payments.creating.expired").count(), 0.01)
     }
 
@@ -109,8 +109,8 @@ class CreatePaymentRetrySchedulerTest {
 
         scheduler.retryCreatingPayments()
 
-        verify(paymentService).retryCreatingPayment(freshPayment)
-        verify(paymentService, never()).expireCreatingPayment(any())
+        verify(paymentCreationService).retryCreatingPayment(freshPayment)
+        verify(paymentCreationService, never()).expireCreatingPayment(any())
         assertEquals(1.0, meterRegistry.counter("create_payment.retry").count(), 0.01)
         assertEquals(0.0, meterRegistry.counter("payments.creating.expired").count(), 0.01)
     }

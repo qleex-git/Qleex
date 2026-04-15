@@ -16,6 +16,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
@@ -54,6 +55,8 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
 
     @Mock lateinit var subscriptionService: SubscriptionService
 
@@ -148,7 +151,7 @@ class BookingServiceClientArrivedTest {
     @BeforeEach
     fun setUp() {
         bookingLifecycleCommandService = BookingLifecycleCommandService(
-            bookingRepository, paymentService, outboxService, auditService,
+            bookingRepository, paymentService, paymentQueryService, outboxService, auditService,
             promoCodeService, bookingFundingReversalService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, clock),
             com.qleex.bookings.policy.BookingLifecyclePolicy(),

@@ -6,6 +6,7 @@ import com.qleex.payments.dto.BindCardResponseDto
 import com.qleex.payments.dto.BindingStatusDto
 import com.qleex.payments.dto.SavedPaymentMethodDto
 import com.qleex.payments.dto.TrustedDeviceDto
+import com.qleex.security.ClientIpResolver
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
@@ -26,6 +27,7 @@ class SavedPaymentMethodController(
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val clientIpResolver: ClientIpResolver,
 ) {
     private fun requirePaymentsEnabled() {
         if (!paymentFlowProperties.enabled) throw BusinessRuleException("Платежи временно отключены")
@@ -47,7 +49,7 @@ class SavedPaymentMethodController(
         val result = savedPaymentMethodService.initiateBinding(
             user = user,
             deviceId = deviceId,
-            ip = request.remoteAddr,
+            ip = clientIpResolver.resolve(request),
             ua = request.getHeader("User-Agent"),
         )
         return ResponseEntity.ok(ApiResponse.success(result))

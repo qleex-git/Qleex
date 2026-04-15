@@ -15,7 +15,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Retries payments stuck in CREATING state (provider call failed during [PaymentService.initiateDeposit]).
+ * Retries payments stuck in CREATING state (provider call failed during [PaymentCreationService.initiateDeposit]).
  * Uses the stored idempotencyKey so provider retries are safe.
  *
  * Payments older than [creatingExpiryHours] are expired (marked FAILED) instead of retried,
@@ -24,7 +24,7 @@ import java.time.temporal.ChronoUnit
 @Component
 class CreatePaymentRetryScheduler(
     private val paymentRepository: PaymentRepository,
-    private val paymentService: PaymentService,
+    private val paymentCreationService: PaymentCreationService,
     private val meterRegistry: MeterRegistry,
     private val executor: ScheduledJobExecutor,
     @Value("\${app.payments.creating-expiry-hours:23}") private val creatingExpiryHours: Long,
@@ -57,13 +57,13 @@ class CreatePaymentRetryScheduler(
                         "CREATING payment {} is older than {}h, expiring instead of retrying",
                         payment.id, creatingExpiryHours
                     )
-                    paymentService.expireCreatingPayment(payment)
+                    paymentCreationService.expireCreatingPayment(payment)
                     meterRegistry.counter("payments.creating.expired").increment()
                     return@forEach
                 }
 
                 try {
-                    paymentService.retryCreatingPayment(payment)
+                    paymentCreationService.retryCreatingPayment(payment)
                     meterRegistry.counter("create_payment.retry").increment()
                 } catch (e: Exception) {
                     meterRegistry.counter("create_payment.failed").increment()

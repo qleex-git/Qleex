@@ -10,7 +10,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.PagedResponse
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.notifications.contact.PiiMasker
-import com.qleex.payments.PaymentService
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.users.entity.User
@@ -39,7 +39,7 @@ import java.util.UUID
 class BookingQueryService(
     private val bookingRepository: BookingRepository,
     private val masterProfileRepository: MasterProfileRepository,
-    private val paymentService: PaymentService,
+    private val paymentQueryService: PaymentQueryService,
     private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val reviewRepository: ReviewRepository,
@@ -82,8 +82,8 @@ class BookingQueryService(
         } else {
             emptyMap()
         }
-        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
-        val tipsByBookingId = paymentService.findTipsByBookingIds(bookingIds)
+        val paymentsByBookingId = paymentQueryService.findDepositsByBookingIds(bookingIds)
+        val tipsByBookingId = paymentQueryService.findTipsByBookingIds(bookingIds)
         val tippedIds = tipsByBookingId.filter { it.value.status == PaymentStatus.CAPTURED }.keys
         val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
         val serviceItemsByBookingId = bookingServiceItemRepository
@@ -149,8 +149,8 @@ class BookingQueryService(
         } else {
             emptyMap()
         }
-        val paymentsByBookingId = paymentService.findDepositsByBookingIds(bookingIds)
-        val tipsByBookingId = paymentService.findTipsByBookingIds(bookingIds)
+        val paymentsByBookingId = paymentQueryService.findDepositsByBookingIds(bookingIds)
+        val tipsByBookingId = paymentQueryService.findTipsByBookingIds(bookingIds)
         val tippedIds = tipsByBookingId.filter { it.value.status == PaymentStatus.CAPTURED }.keys
         val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
         val serviceItemsByBookingId = bookingServiceItemRepository
@@ -211,8 +211,8 @@ class BookingQueryService(
         val isMaster = booking.master.user.id == user.id
         if (!isClient && !isMaster) throw NotFoundException("Запись не найдена")
 
-        val payment = paymentService.findByBookingId(booking.id!!)
-        val tipPayment = paymentService.findTipByBookingId(booking.id!!)
+        val payment = paymentQueryService.findByBookingId(booking.id!!)
+        val tipPayment = paymentQueryService.findTipByBookingId(booking.id!!)
         val reviewEntity = reviewRepository.findByBookingId(booking.id!!)
         val hasReview = reviewEntity != null
         val reviewDto = reviewEntity?.let {
@@ -281,7 +281,7 @@ class BookingQueryService(
     fun getAdminBookingDetail(bookingId: UUID): AdminBookingDetailDto {
         val booking = bookingRepository.findById(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
-        val payment = paymentService.findByBookingId(booking.id!!)
+        val payment = paymentQueryService.findByBookingId(booking.id!!)
 
         return AdminBookingDetailDto(
             booking = bookingReadEnrichmentService.assembleDto(booking, paymentStatus = payment?.status),

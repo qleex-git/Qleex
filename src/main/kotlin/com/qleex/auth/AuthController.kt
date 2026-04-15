@@ -198,7 +198,9 @@ class AuthController(
         if (!contextHeader.isNullOrBlank() && AccountContext.fromHeader(contextHeader) == null) {
             throw IllegalArgumentException("Недопустимое значение X-Registration-Context")
         }
-        val host = request.getHeader("X-Forwarded-Host") ?: request.getHeader("Host")
+        // Use Host header only (set by nginx via proxy_set_header Host $host).
+        // X-Forwarded-Host is excluded — it is user-controllable on direct connections.
+        val host = request.getHeader("Host")
         val origin = request.getHeader("Origin")
         return AccountContext.resolve(contextHeader, host, origin)
     }

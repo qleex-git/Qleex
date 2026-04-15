@@ -135,10 +135,12 @@ class WebhookProcessor(
 
         // Persist raw status for debugging
         payment.providerRawStatus = rawStatus
-        // Parse errorCode from payload if available
+        // Parse payload fields (errorCode, card info, amount)
+        var notificationAmountKopecks: Int? = null
         runCatching {
             val fields = com.qleex.payments.webhook.parsePayloadFields(event.payload)
             payment.providerLastErrorCode = fields["ErrorCode"]?.toString()
+            notificationAmountKopecks = (fields["Amount"] as? Number)?.toInt()
 
             // Extract RebillId / card info from notification for saved cards
             val rebillId = fields["RebillId"]?.toString()
@@ -178,7 +180,7 @@ class WebhookProcessor(
                 when (currentStatus) {
                     PaymentStatus.CREATING, PaymentStatus.PENDING -> {
                         // One-stage payment: skip AUTHORIZED, go directly to CAPTURED
-                        paymentService.markDepositCaptured(externalId)
+                        paymentService.markDepositCaptured(externalId, notificationAmountKopecks)
                         payment.providerRawStatus = rawStatus
                         paymentRepository.save(payment)
                         log.info("T-Bank: payment {} → CAPTURED (one-stage, skip AUTHORIZED)", externalId)
@@ -186,7 +188,7 @@ class WebhookProcessor(
                     }
                     PaymentStatus.AUTHORIZED -> {
                         // Normal two-stage capture confirmation
-                        paymentService.markDepositCaptured(externalId)
+                        paymentService.markDepositCaptured(externalId, notificationAmountKopecks)
                         payment.providerRawStatus = rawStatus
                         paymentRepository.save(payment)
                         log.info("T-Bank: payment {} → CAPTURED (capture confirmation)", externalId)

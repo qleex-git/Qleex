@@ -16,7 +16,9 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.PaginationDefaults
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
+import com.qleex.security.ClientIpResolver
 import com.qleex.users.entity.User
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -46,14 +48,16 @@ class BookingController(
     private val iCalService: ICalService,
     private val bookingRepository: BookingRepository,
     private val rescheduleSuggestionService: RescheduleSuggestionService,
+    private val clientIpResolver: ClientIpResolver,
 ) {
     @PostMapping
     fun createBooking(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: CreateBookingDto,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
-            .body(ApiResponse.success(bookingService.createBooking(user, dto)))
+            .body(ApiResponse.success(bookingService.createBooking(user, dto, clientIp = clientIpResolver.resolve(request), userAgent = request.getHeader("User-Agent"))))
 
     @GetMapping
     fun getMyBookings(

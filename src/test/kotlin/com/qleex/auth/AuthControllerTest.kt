@@ -430,7 +430,7 @@ class AuthControllerTest {
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
             post("/api/v1/auth/phone/verify")
-                .header("X-Forwarded-Host", "master.qleex.com")
+                .header("Host", "master.qleex.com")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto))
         )

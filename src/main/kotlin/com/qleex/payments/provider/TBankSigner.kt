@@ -42,9 +42,10 @@ class TBankSigner(private val props: TBankProperties) {
     fun verifyNotification(params: Map<String, Any?>): Boolean {
         val receivedToken = params["Token"]?.toString() ?: return false
         val computed = computeToken(params)
-        // Validate equal length before constant-time compare (CWE-208)
-        if (receivedToken.length != computed.length) return logMismatch()
         return try {
+            // MessageDigest.isEqual handles different-length arrays safely without early exit.
+            // Both inputs are hex-encoded SHA-256 (64 chars), but even if receivedToken is
+            // malformed we still use constant-time comparison to prevent timing oracles (CWE-208).
             val valid = MessageDigest.isEqual(
                 hexToBytes(receivedToken.lowercase()),
                 hexToBytes(computed.lowercase()),

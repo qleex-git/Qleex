@@ -18,6 +18,7 @@ import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.payments.PaymentAction
+import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.promo.entity.PromoCode
@@ -58,6 +59,8 @@ class AdminBookingServiceTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var paymentService: PaymentService
+
+    @Mock lateinit var paymentQueryService: PaymentQueryService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -162,12 +165,12 @@ class AdminBookingServiceTest {
             intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
-            bookingRepository, paymentService, outboxService, auditService,
+            bookingRepository, paymentService, paymentQueryService, outboxService, auditService,
             promoCodeService, bookingFundingReversalService,
             bookingReadEnrichmentService, com.qleex.bookings.policy.BookingLifecyclePolicy(),
             meterRegistry, fixedClock, tools.jackson.databind.json.JsonMapper.builder().build(),
         )
-        lenient().whenever(paymentService.findByBookingId(any())).thenReturn(null)
+        lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)

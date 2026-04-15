@@ -1,0 +1,133 @@
+package com.qleex.masters
+
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.outbox.DomainEvent
+import com.qleex.common.outbox.ImageProcessingData
+import com.qleex.common.outbox.OutboxService
+import com.qleex.masters.dto.AddPortfolioPhotoDto
+import com.qleex.masters.dto.PortfolioPhotoDto
+import com.qleex.masters.dto.UpdatePortfolioPhotoDto
+import com.qleex.masters.entity.MasterPortfolioPhoto
+import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.storage.StorageService
+import com.qleex.users.entity.User
+import org.springframework.cache.annotation.CacheEvict
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
+
+/**
+ * Master portfolio photo management: add, update, delete, list.
+ *
+ * Delegates completeness recalculation back to [MasterProfileService].
+ */
+@Service
+class MasterPortfolioService(
+    private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
+    private val masterServiceRepository: MasterServiceRepository,
+    private val masterProfileRepository: MasterProfileRepository,
+    private val outboxService: OutboxService,
+    private val storageService: StorageService,
+    private val masterProfileService: MasterProfileService,
+) {
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
+        val profile = masterProfileService.getMasterProfileByUser(user)
+        if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
+            throw BusinessRuleException("Достигнут лимит фото портфолио (максимум 20)")
+        }
+        if (dto.storageKey != null) {
+            com.qleex.storage.MediaUploadPolicy.validateKeyOwnership(dto.storageKey, user.id!!)
+            if (!storageService.verifyObjectExists(dto.storageKey)) {
+                throw BusinessRuleException("Файл не найден в хранилище — загрузка в S3 могла завершиться с ошибкой")
+            }
+        }
+        val linkedService = if (dto.serviceId != null) {
+            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
+                ?: throw NotFoundException("Услуга не найдена")
+            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
+            svc
+        } else {
+            null
+        }
+        val photo = masterPortfolioPhotoRepository.save(
+            MasterPortfolioPhoto(
+                master = profile,
+                url = dto.url,
+                storageKey = dto.storageKey,
+                sortOrder = dto.sortOrder,
+                service = linkedService,
+            )
+        )
+        if (dto.storageKey != null) {
+            outboxService.publish(
+                DomainEvent.ImageProcessingRequested(
+                    aggregateId = photo.id!!,
+                    data = ImageProcessingData(
+                        photoId = photo.id!!,
+                        storageKey = dto.storageKey,
+                        masterId = profile.id!!,
+                    )
+                )
+            )
+        }
+        masterProfileService.updateCompletenessFor(profile)
+        return PortfolioPhotoDto.from(photo)
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun updatePortfolioPhoto(user: User, photoId: UUID, dto: UpdatePortfolioPhotoDto): PortfolioPhotoDto {
+        val profile = masterProfileService.getMasterProfileByUser(user)
+        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
+            ?: throw NotFoundException("Фото не найдено")
+        if (dto.serviceId != null) {
+            val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)
+                ?: throw NotFoundException("Услуга не найдена")
+            if (!svc.isActive) throw BusinessRuleException("Невозможно привязать к неактивной услуге")
+            photo.service = svc
+        } else {
+            photo.service = null
+        }
+        masterPortfolioPhotoRepository.save(photo)
+        return PortfolioPhotoDto.from(photo)
+    }
+
+    fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        val photos = if (serviceId != null) {
+            masterPortfolioPhotoRepository.findAllByMasterIdAndServiceIdOrderBySortOrderAsc(profile.id!!, serviceId)
+        } else {
+            masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+        }
+        return photos
+            .filter { it.moderationStatus != ModerationStatus.REJECTED }
+            .map { PortfolioPhotoDto.from(it) }
+    }
+
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    fun deletePortfolioPhoto(user: User, photoId: UUID) {
+        val profile = masterProfileService.getMasterProfileByUser(user)
+        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
+            ?: throw NotFoundException("Фото не найдено")
+        // Best-effort S3 cleanup for S3-uploaded photos
+        if (photo.storageKey != null) {
+            runCatching {
+                storageService.deleteObject(photo.storageKey!!)
+                val keyParts = PortfolioKeyParts.parse(photo.storageKey!!)
+                storageService.deleteObject(keyParts.thumbKey)
+                storageService.deleteObject(keyParts.mediumKey)
+            }
+        }
+        masterPortfolioPhotoRepository.delete(photo)
+        masterProfileService.updateCompletenessFor(profile)
+    }
+}

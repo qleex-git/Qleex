@@ -1,6 +1,7 @@
 package com.qleex.integration
 
 import com.qleex.auth.AccountContext
+import com.qleex.masters.MasterCatalogService
 import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.enums.GeoSource
@@ -9,11 +10,15 @@ import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 
 class GeoSearchIntegrationTest : AbstractIntegrationTest() {
+
+    @Autowired
+    lateinit var masterCatalogService: MasterCatalogService
 
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-21T12:00:00Z"), ZoneOffset.UTC)
 
@@ -80,7 +85,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
             latitude = 55.7558, longitude = 37.6173, radiusKm = 5,
         )
-        val results = masterProfileService.listMasters(filters)
+        val results = masterCatalogService.listMasters(filters)
 
         assertEquals(1, results.size)
         assertEquals("Near Master", results[0].displayName)
@@ -100,7 +105,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
             latitude = 55.7558, longitude = 37.6173, radiusKm = 10,
         )
-        val results = masterProfileService.listMasters(filters)
+        val results = masterCatalogService.listMasters(filters)
 
         assertEquals(1, results.size)
         assertNotNull(results[0].distanceKm)
@@ -131,7 +136,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
             latitude = 55.7558, longitude = 37.6173, radiusKm = 10,
         )
-        val results = masterProfileService.listMasters(filters)
+        val results = masterCatalogService.listMasters(filters)
 
         assertEquals(2, results.size)
         assertEquals("1km Master", results[0].displayName)
@@ -160,7 +165,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
             latitude = 55.7558, longitude = 37.6173, radiusKm = 10,
         )
-        val results = masterProfileService.listMasters(filters)
+        val results = masterCatalogService.listMasters(filters)
 
         assertEquals(1, results.size)
         assertEquals("Moscow Geo", results[0].displayName)
@@ -185,7 +190,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
             city = null, salonId = null, q = null, sort = MasterSort.DEFAULT, category = null,
             priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
         )
-        val results = masterProfileService.listMasters(filters)
+        val results = masterCatalogService.listMasters(filters)
 
         assertEquals(2, results.size)
         assertTrue(results.all { it.distanceKm == null })

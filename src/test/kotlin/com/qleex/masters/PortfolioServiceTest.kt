@@ -78,7 +78,9 @@ class PortfolioServiceTest {
 
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
-    private lateinit var service: MasterProfileService
+    private lateinit var profileService: MasterProfileService
+    private lateinit var service: MasterPortfolioService
+    private lateinit var serviceCrudService: MasterServiceCrudService
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC)
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
@@ -119,27 +121,35 @@ class PortfolioServiceTest {
         whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
         whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
-        service = MasterProfileService(
+        profileService = MasterProfileService(
             masterProfileRepository,
             masterServiceRepository,
             masterScheduleRepository,
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            outboxService,
-            storageService,
             subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,
-            recurringBookingService,
             userAuthIdentityRepository,
-            nextSlotService,
             intakeFormRepository,
-            systemCancellationService,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
             fixedClock,
+        )
+        service = MasterPortfolioService(
+            masterPortfolioPhotoRepository,
+            masterServiceRepository,
+            masterProfileRepository,
+            outboxService,
+            storageService,
+            profileService,
+        )
+        serviceCrudService = MasterServiceCrudService(
+            masterServiceRepository, serviceVariantRepository, masterPortfolioPhotoRepository,
+            bookingRepository, recurringBookingService,
+            systemCancellationService, profileService, fixedClock,
         )
     }
 
@@ -235,7 +245,7 @@ class PortfolioServiceTest {
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
 
-        service.deleteService(user, serviceId)
+        serviceCrudService.deleteService(user, serviceId)
 
         verify(masterPortfolioPhotoRepository).unlinkByServiceId(serviceId)
     }

@@ -41,6 +41,9 @@ class AnalyticsEventControllerTest {
     @MockitoBean
     private lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean
+    private lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
+
     @Test
     fun `POST public events returns 200 and calls service`() {
         val body = """

@@ -12,6 +12,7 @@ import com.qleex.users.entity.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.json.JsonMapper
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -24,6 +25,7 @@ class DeviceTrustService(
     private val auditService: AuditService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val objectMapper = JsonMapper.builder().build()
 
     @Transactional
     fun resolveOrCreateDevice(
@@ -115,7 +117,7 @@ class DeviceTrustService(
             actorId = userId,
             entityType = "TRUSTED_DEVICE",
             entityId = device.id.toString(),
-            metadata = """{"deviceId":"$deviceId"}""",
+            metadata = objectMapper.writeValueAsString(mapOf("deviceId" to deviceId)),
         )
 
         return saved
