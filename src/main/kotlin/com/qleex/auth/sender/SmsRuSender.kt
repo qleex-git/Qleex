@@ -34,16 +34,18 @@ class SmsRuSender(
                 com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.SMS,
                 com.qleex.analytics.telemetry.ExternalApiMetrics.Operations.SEND_SMS,
             ) {
-                val response = restClient.get()
-                    .uri("/sms/send?api_id={apiId}&to={to}&msg={msg}&json=1",
-                        props.smsRu.apiId, phone, message)
+                val response = restClient.post()
+                    .uri("/sms/send")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED)
+                    .body("api_id=${props.smsRu.apiId}&to=$phone&msg=${java.net.URLEncoder.encode(message, Charsets.UTF_8)}&json=1")
                     .retrieve()
                     .body(SmsRuResponse::class.java)
                     ?: throw SenderException("sms_ru", null, "Empty response")
 
-                if (response.status != 100) {
-                    throw SenderException("sms_ru", response.status.toString(),
-                        "SMS.ru error: status=${response.status}")
+                val code = response.statusCode ?: 0
+                if (code != 100) {
+                    throw SenderException("sms_ru", code.toString(),
+                        "SMS.ru error: status=${response.status}, status_code=$code")
                 }
             }
             meterRegistry.counter("otp.delivery", "provider", "sms_ru", "status", "sent").increment()
@@ -58,8 +60,8 @@ class SmsRuSender(
 }
 
 data class SmsRuResponse(
-    val status: Int = 0,
+    val status: String? = null,
     @JsonProperty("status_code") val statusCode: Int? = null,
     val sms: Map<String, Any>? = null,
-    val balance: String? = null,
+    val balance: Double? = null,
 )

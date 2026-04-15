@@ -43,6 +43,7 @@ class WebPushTransport(
                 endpoint = endpoint.endpoint,
                 p256dh = p256dh,
                 auth = auth,
+                ttl = ttlSeconds,
             )
             PushTransportResult.Success()
         } catch (e: Exception) {

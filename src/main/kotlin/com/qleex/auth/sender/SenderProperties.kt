@@ -18,7 +18,13 @@ data class SenderProperties(
         val callbackUrl: String = "",
         val fallbackMode: FallbackMode = FallbackMode.AFTER_DELAY,
         val fallbackDelaySeconds: Long = 30,
-    )
+    ) {
+        init {
+            require(ttlSeconds in 30..3600) {
+                "Telegram Gateway ttlSeconds must be 30-3600 (got $ttlSeconds)"
+            }
+        }
+    }
 
     data class SmsRuProps(
         val enabled: Boolean = false,

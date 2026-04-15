@@ -42,8 +42,8 @@ class SmsRuSenderTest {
     @Test
     fun `send success with status 100`() {
         server.expect(requestTo(containsString("/sms/send")))
-            .andExpect(method(HttpMethod.GET))
-            .andRespond(withSuccess("""{"status":100}""", MediaType.APPLICATION_JSON))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withSuccess("""{"status":"OK","status_code":100}""", MediaType.APPLICATION_JSON))
 
         sender.sendSms("+79991234567", "Qleex: код 123456")
 
@@ -54,7 +54,7 @@ class SmsRuSenderTest {
     @Test
     fun `send fail with status 200 invalid API ID`() {
         server.expect(requestTo(containsString("/sms/send")))
-            .andRespond(withSuccess("""{"status":200}""", MediaType.APPLICATION_JSON))
+            .andRespond(withSuccess("""{"status":"ERROR","status_code":200}""", MediaType.APPLICATION_JSON))
 
         val ex = assertThrows(SenderException::class.java) {
             sender.sendSms("+79991234567", "Qleex: код 123456")
@@ -67,7 +67,7 @@ class SmsRuSenderTest {
     @Test
     fun `send fail with status 201 insufficient balance`() {
         server.expect(requestTo(containsString("/sms/send")))
-            .andRespond(withSuccess("""{"status":201}""", MediaType.APPLICATION_JSON))
+            .andRespond(withSuccess("""{"status":"ERROR","status_code":201}""", MediaType.APPLICATION_JSON))
 
         val ex = assertThrows(SenderException::class.java) {
             sender.sendSms("+79991234567", "Qleex: код 123456")
@@ -90,7 +90,7 @@ class SmsRuSenderTest {
     @Test
     fun `metrics track failed sends`() {
         server.expect(requestTo(containsString("/sms/send")))
-            .andRespond(withSuccess("""{"status":200}""", MediaType.APPLICATION_JSON))
+            .andRespond(withSuccess("""{"status":"ERROR","status_code":200}""", MediaType.APPLICATION_JSON))
 
         assertThrows(SenderException::class.java) {
             sender.sendSms("+79991234567", "Qleex: код 123456")
