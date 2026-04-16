@@ -5,6 +5,7 @@ import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -16,6 +17,7 @@ import java.time.Duration
  * TX1 and TX2 in [PaymentRefundService.refundDeposit]). This scheduler polls the provider and resolves them.
  */
 @Component
+@ConditionalOnProperty("app.payments.enabled", havingValue = "true")
 class RefundReconcileScheduler(
     private val reconciliationService: PaymentReconciliationService,
     private val executor: ScheduledJobExecutor,

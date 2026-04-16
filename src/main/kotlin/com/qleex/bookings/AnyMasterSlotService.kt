@@ -13,6 +13,7 @@ import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.reviews.repository.ReviewRepository
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
@@ -37,6 +38,7 @@ class AnyMasterSlotService(
     companion object {
         const val MAX_CANDIDATES = 50
         const val MAX_RESULTS = 50
+        const val MAX_MASTER_LOAD = 500
     }
 
     @Cacheable(value = ["any-master-slots"], key = "#category.name() + ':' + #date + ':' + (#city ?: 'ALL')")
@@ -45,7 +47,7 @@ class AnyMasterSlotService(
         val masters = if (city != null) {
             masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
         } else {
-            masterProfileRepository.findAllByIsActiveTrue()
+            masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(0, MAX_MASTER_LOAD)).content
         }
 
         if (masters.isEmpty()) return emptyList()

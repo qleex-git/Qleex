@@ -126,6 +126,14 @@ class AutoBookingLifecycleScheduler(
 
         log.debug("Auto-completing {} CLIENT_ARRIVED bookings", bookings.size)
         bookings.forEach { booking ->
+            // Retry capture if it failed during autoCompleteFromConfirmed
+            try {
+                val action = paymentService.resolveArrivalAction(booking)
+                paymentService.executePaymentAction(booking.id!!, action)
+            } catch (e: Exception) {
+                log.warn("Capture retry failed for booking {}, will complete anyway: {}", booking.id, e.message)
+            }
+
             booking.status = BookingStatus.COMPLETED
             booking.completedAt = now
             booking.autoCompletedAt = now
@@ -137,38 +145,43 @@ class AutoBookingLifecycleScheduler(
         }
     }
 
-    @Transactional
+    /**
+     * Transitions CONFIRMED bookings to CLIENT_ARRIVED and triggers payment capture.
+     *
+     * Completion to COMPLETED is NOT done here — [autoCompleteFromArrived] handles
+     * it on the next scheduler cycle. This avoids a torn-write window where
+     * the payment (REQUIRES_NEW) commits but the outer booking TX rolls back.
+     */
     fun autoCompleteFromConfirmed() {
         val now = Instant.now(clock)
         val cutoff = now.minus(AUTO_COMPLETE_DELAY)
         val bookings = bookingRepository.findConfirmedForAutoComplete(cutoff)
         if (bookings.isEmpty()) return
 
-        log.debug("Auto-completing {} CONFIRMED bookings (via CLIENT_ARRIVED)", bookings.size)
+        log.debug("Transitioning {} CONFIRMED bookings to CLIENT_ARRIVED", bookings.size)
         bookings.forEach { booking ->
-            // Step 1: Mark as CLIENT_ARRIVED and trigger capture
-            booking.status = BookingStatus.CLIENT_ARRIVED
-            booking.updatedAt = now
-            bookingRepository.save(booking)
+            try {
+                transitionToArrived(booking, now)
+            } catch (e: Exception) {
+                log.warn("Failed to transition booking {} to CLIENT_ARRIVED: {}", booking.id, e.message)
+                return@forEach
+            }
 
             try {
                 val action = paymentService.resolveArrivalAction(booking)
                 paymentService.executePaymentAction(booking.id!!, action)
             } catch (e: Exception) {
-                log.warn("Capture failed for booking {}, will retry next run: {}", booking.id, e.message)
-                // Stay as CLIENT_ARRIVED — next run autoCompleteFromArrived will complete it
-                return@forEach
+                log.warn("Capture failed for booking {}, will retry via autoCompleteFromArrived: {}", booking.id, e.message)
             }
 
-            // Step 2: Complete
-            booking.status = BookingStatus.COMPLETED
-            booking.completedAt = now
-            booking.autoCompletedAt = now
-            booking.updatedAt = now
-            bookingRepository.save(booking)
-            outboxService.publish(DomainEvent.AutoCompleted(booking.id!!, booking.toNotificationData()))
-            auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
-            meterRegistry.counter("bookings.auto_completed", "from", "CONFIRMED").increment()
+            meterRegistry.counter("bookings.auto_arrived", "from", "CONFIRMED").increment()
         }
+    }
+
+    @Transactional
+    fun transitionToArrived(booking: com.qleex.bookings.entity.Booking, now: Instant) {
+        booking.status = BookingStatus.CLIENT_ARRIVED
+        booking.updatedAt = now
+        bookingRepository.save(booking)
     }
 }

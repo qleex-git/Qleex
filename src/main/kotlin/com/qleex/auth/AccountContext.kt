@@ -28,9 +28,15 @@ enum class AccountContext {
             return if (h.startsWith("master.")) MASTER else null
         }
 
-        /** Full resolution chain: Header > Host > Origin host > CLIENT */
+        /**
+         * Resolution chain: Host > Origin host > CLIENT.
+         *
+         * X-Registration-Context header is intentionally NOT used — it was
+         * client-controllable and allowed privilege escalation to MASTER role.
+         * Context is derived exclusively from the trusted Host/Origin headers
+         * (set by the reverse proxy / browser, not user-controlled).
+         */
         fun resolve(header: String?, host: String?, origin: String?): AccountContext {
-            fromHeader(header)?.let { return it }
             fromHost(host)?.let { return it }
             val originHost = origin?.let { runCatching { URI(it).host }.getOrNull() }
             fromHost(originHost)?.let { return it }

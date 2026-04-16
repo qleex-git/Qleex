@@ -42,7 +42,7 @@ class MasterServiceCrudService(
 ) {
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun addService(user: User, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val nextSortOrder = masterServiceRepository.findMaxSortOrderByMasterId(profile.id!!) + 1
@@ -64,7 +64,7 @@ class MasterServiceCrudService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updateService(user: User, serviceId: UUID, dto: CreateMasterServiceDto): MasterServiceDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -82,7 +82,7 @@ class MasterServiceCrudService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun reorderServices(user: User, dto: com.qleex.masters.dto.ReorderServicesDto): List<MasterServiceDto> {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
@@ -105,7 +105,7 @@ class MasterServiceCrudService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun deleteService(user: User, serviceId: UUID, force: Boolean = false) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -133,7 +133,7 @@ class MasterServiceCrudService(
     // ── Service Variants ──────────────────────────────────────────────────────
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun createVariant(user: User, serviceId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -157,7 +157,7 @@ class MasterServiceCrudService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updateVariant(user: User, serviceId: UUID, variantId: UUID, dto: CreateServiceVariantDto): ServiceVariantDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
@@ -176,7 +176,7 @@ class MasterServiceCrudService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun deleteVariant(user: User, serviceId: UUID, variantId: UUID) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)

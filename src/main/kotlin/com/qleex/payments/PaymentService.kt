@@ -292,7 +292,14 @@ class PaymentService(
                         PaymentAction.NoAction
                     }
                 }
-                PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
+                PaymentMode.DEPOSIT_PLUS_CASH -> when (effectiveCaptureMode) {
+                    CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
+                        PaymentAction.CaptureDeposit(payment.amountKopecks)
+                    } else {
+                        PaymentAction.NoAction
+                    }
+                    CaptureMode.IMMEDIATE -> PaymentAction.NoAction  // deposit already captured
+                }
             }
             else -> PaymentAction.NoAction
         }
@@ -316,7 +323,15 @@ class PaymentService(
                     PaymentAction.NoAction
                 }
             }
-            PaymentMode.DEPOSIT_PLUS_CASH -> PaymentAction.NoAction  // deposit retained
+            PaymentMode.DEPOSIT_PLUS_CASH -> when (effectiveCaptureMode) {
+                // TWO_STAGE hold must be captured to actually retain the deposit
+                CaptureMode.TWO_STAGE -> if (payment.status == PaymentStatus.AUTHORIZED) {
+                    PaymentAction.CaptureDeposit(payment.amountKopecks)
+                } else {
+                    PaymentAction.NoAction  // already captured or cancelled
+                }
+                CaptureMode.IMMEDIATE -> PaymentAction.NoAction  // deposit already captured
+            }
         }
     }
 

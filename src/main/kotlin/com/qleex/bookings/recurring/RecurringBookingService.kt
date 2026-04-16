@@ -24,6 +24,7 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
+import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.masters.resolveDayAvailability
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.enums.PaymentMode
@@ -46,6 +47,7 @@ class RecurringBookingService(
     private val bookingRepository: BookingRepository,
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
+    private val timeBlockRepository: MasterTimeBlockRepository,
     private val subscriptionService: SubscriptionService,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
@@ -246,6 +248,11 @@ class RecurringBookingService(
             b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt
         }
         if (overlaps) {
+            return skipAndAdvance(series)
+        }
+
+        // Check no overlap with time blocks
+        if (timeBlockRepository.existsOverlapping(series.master.id!!, startsAt, endsAt)) {
             return skipAndAdvance(series)
         }
 

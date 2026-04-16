@@ -14,5 +14,7 @@ class FlywayConfig {
             .dataSource(dataSource)
             .locations("classpath:db/migration")
             .baselineOnMigrate(false)
+            .validateOnMigrate(true)
+            .outOfOrder(false)
             .load()
 }

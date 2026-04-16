@@ -91,8 +91,41 @@ class MasterScheduleCommandService(
             }
         }
 
+        // Cancel PENDING/CONFIRMED bookings that no longer fit within the new schedule
+        cancelBookingsOutsideNewSchedule(profile, dto, saved)
+
         masterProfileService.updateCompletenessFor(profile)
         return saved.map { MasterScheduleDto.from(it) }
+    }
+
+    private fun cancelBookingsOutsideNewSchedule(
+        profile: com.qleex.masters.entity.MasterProfile,
+        dto: UpsertScheduleDto,
+        savedSchedules: List<MasterSchedule>,
+    ) {
+        val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
+        val now = Instant.now(clock)
+        val rangeEnd = now.plus(java.time.Duration.ofDays(profile.maxAdvanceDays.toLong()))
+        val activeBookings = bookingRepository.findFutureInRange(
+            profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), now, rangeEnd,
+        )
+        if (activeBookings.isEmpty()) return
+
+        val newScheduleByDow = dto.slots.groupBy { it.dayOfWeek }
+
+        val outsideSchedule = activeBookings.filter { booking ->
+            val bookingDate = booking.startsAt.atZone(zone).toLocalDate()
+            val dow = QDayOfWeek.valueOf(bookingDate.dayOfWeek.name)
+            val slots = newScheduleByDow[dow]
+            if (slots.isNullOrEmpty()) return@filter true
+            val startTime = booking.startsAt.atZone(zone).toLocalTime()
+            val endTime = booking.endsAt.atZone(zone).toLocalTime()
+            slots.none { slot -> !startTime.isBefore(slot.startTime) && !endTime.isAfter(slot.endTime) }
+        }
+
+        if (outsideSchedule.isNotEmpty()) {
+            systemCancellationService.cancelBookings(outsideSchedule, SystemCancelReasons.SCHEDULE_CHANGED)
+        }
     }
 
     // ── Schedule Exceptions ────────────────────────────────────────────────

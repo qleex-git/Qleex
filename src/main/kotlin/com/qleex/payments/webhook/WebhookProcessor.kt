@@ -105,7 +105,7 @@ class WebhookProcessor(
                         meterRegistry.counter("webhook.failed").increment()
                     }
                 }
-                webhookEventRepository.save(event)
+                txTemplate.executeWithoutResult { webhookEventRepository.save(event) }
             }
         }
     }

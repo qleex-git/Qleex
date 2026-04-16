@@ -718,10 +718,10 @@ class AuthServiceTest {
         val user = staffUser()
 
         whenever(userRepository.findById(user.id!!)).thenReturn(Optional.of(user))
-        whenever(passwordEncoder.encode("newpassword123")).thenReturn("new-hash")
+        whenever(passwordEncoder.encode("newPassword123!")).thenReturn("new-hash")
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
 
-        authService.setStaffPassword(user.id!!, "newpassword123")
+        authService.setStaffPassword(user.id!!, "newPassword123!")
 
         assertEquals("new-hash", user.passwordHash)
         assertNotNull(user.passwordChangedAt)

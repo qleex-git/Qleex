@@ -121,9 +121,9 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/app/**").authenticated()
                     .anyRequest().authenticated()
             }
-            .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter::class.java)
-            .addFilterBefore(jwtAuthFilter, RateLimitFilter::class.java)
-            .addFilterBefore(correlationIdFilter, JwtAuthFilter::class.java)
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(rateLimitFilter, JwtAuthFilter::class.java)
+            .addFilterBefore(correlationIdFilter, RateLimitFilter::class.java)
             .build()
     }
 

@@ -13,6 +13,33 @@ import java.time.LocalDate
 open class AnalyticsQuerySupport(
     protected val em: EntityManager,
 ) {
+    companion object {
+        private val ALLOWED_TABLES = setOf(
+            "users", "bookings", "master_profiles", "master_services",
+            "support_tickets", "payments", "audit_events", "promo_codes",
+            "promo_usages", "gift_cards", "salon_masters", "salons",
+            "recurring_bookings", "reviews", "favorites", "analytics_events",
+        )
+        private val ALLOWED_COLUMNS = setOf(
+            "created_at", "updated_at", "completed_at", "starts_at", "ends_at",
+            "captured_at", "amount_kopecks", "captured_amount_kopecks", "status",
+        )
+        private val ALLOWED_ORDER_COLUMNS = setOf(
+            "total_revenue", "booking_count", "avg_rating", "client_count",
+            "total_bookings", "revenue", "count", "cnt",
+        )
+        private val ALLOWED_TIEBREAKER_COLUMNS = setOf(
+            "master_id", "client_id", "service_id", "salon_id", "id", "ms.name", "q",
+        )
+    }
+
+    private fun requireTable(table: String) {
+        require(table in ALLOWED_TABLES) { "Disallowed table: $table" }
+    }
+
+    private fun requireColumn(column: String) {
+        require(column in ALLOWED_COLUMNS) { "Disallowed column: $column" }
+    }
 
     protected fun queryLong(sql: String, vararg params: Any): Long {
         val q = em.createNativeQuery(sql)
@@ -27,11 +54,13 @@ open class AnalyticsQuerySupport(
     }
 
     protected fun countInPeriod(table: String, period: AnalyticsPeriod, extraWhere: String = ""): Long {
+        requireTable(table)
         val where = "WHERE created_at >= ?1 AND created_at < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong("SELECT COUNT(*) FROM $table $where", period.fromInstant, period.toInstant)
     }
 
     protected fun countInComparison(table: String, period: AnalyticsPeriod, extraWhere: String = ""): Long {
+        requireTable(table)
         val where = "WHERE created_at >= ?1 AND created_at < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong("SELECT COUNT(*) FROM $table $where", period.comparisonFromInstant, period.fromInstant)
     }
@@ -60,6 +89,8 @@ open class AnalyticsQuerySupport(
         period: AnalyticsPeriod,
         timestampCol: String = "created_at",
     ): Map<String, Long> {
+        requireTable(table)
+        requireColumn(timestampCol)
         val rows = em.nativeQueryRows(
             """
             SELECT status, COUNT(*) FROM $table
@@ -77,6 +108,8 @@ open class AnalyticsQuerySupport(
         period: AnalyticsPeriod,
         extraWhere: String = "",
     ): Long {
+        requireColumn(column)
+        requireColumn(timestampColumn)
         val where = "WHERE $timestampColumn >= ?1 AND $timestampColumn < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong(
             "SELECT COALESCE(SUM($column), 0) FROM payments $where",
@@ -108,6 +141,8 @@ open class AnalyticsQuerySupport(
         n: Int = MetricDefinitions.DEFAULT_TOP_N,
         vararg params: Any,
     ): List<Array<Any?>> {
+        require(orderByMetric in ALLOWED_ORDER_COLUMNS || orderByMetric in ALLOWED_COLUMNS) { "Disallowed order column: $orderByMetric" }
+        require(tiebreakerId in ALLOWED_TIEBREAKER_COLUMNS) { "Disallowed tiebreaker column: $tiebreakerId" }
         val sql = "$selectAndFrom ORDER BY $orderByMetric DESC, $tiebreakerId ASC"
         return topN(sql, n, *params)
     }

@@ -32,7 +32,7 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/admin/promo-codes")
-@PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasAuthority('PERM_MANAGE_PROMO_CODES')")
 class AdminPromoCodeController(
     private val promoCodeRepository: PromoCodeRepository,
     private val promoUsageRepository: PromoUsageRepository,

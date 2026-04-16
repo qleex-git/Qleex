@@ -140,7 +140,7 @@ app:
         issuer: https://appleid.apple.com
   security:
     turnstile:
-      enabled: ${TURNSTILE_ENABLED:false}
+      enabled: ${TURNSTILE_ENABLED:true}
       secret-key: ${TURNSTILE_SECRET_KEY:}
       verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
     trusted-proxies:

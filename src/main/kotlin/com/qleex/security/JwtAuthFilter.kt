@@ -58,16 +58,12 @@ class JwtAuthFilter(
             return
         }
 
-        val role = jwtService.extractRole(token)
-        val roleEnum = runCatching { Role.valueOf(role) }.getOrNull()
-        if (roleEnum == null) {
-            log.warn("SECURITY: unknown role '{}' in JWT for userId={}", role, userId)
-            filterChain.doFilter(request, response)
-            return
-        }
+        // Use live DB role, not stale JWT claim — role changes take effect immediately
+        val roleEnum = user.role
+        val roleName = roleEnum.name
 
         val authorities = buildList {
-            add(SimpleGrantedAuthority("ROLE_$role"))
+            add(SimpleGrantedAuthority("ROLE_$roleName"))
             if (roleEnum.isStaff) add(SimpleGrantedAuthority("STAFF"))
             RolePermissions.forRole(roleEnum).forEach { add(SimpleGrantedAuthority("PERM_${it.name}")) }
         }

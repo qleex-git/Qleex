@@ -6,8 +6,9 @@ import org.junit.jupiter.api.Test
 class AccountContextTest {
 
     @Test
-    fun `resolve header MASTER overrides host`() {
-        val result = AccountContext.resolve("MASTER", "qleex.com", null)
+    fun `resolve master host returns MASTER regardless of header`() {
+        // Header is intentionally ignored; context derived from Host only
+        val result = AccountContext.resolve("CLIENT", "master.qleex.com", null)
         assertEquals(AccountContext.MASTER, result)
     }
 

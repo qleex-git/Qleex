@@ -123,11 +123,13 @@ class JwtAuthFilterPermissionTest {
     }
 
     @Test
-    fun `unknown role in JWT results in anonymous - no authentication set`() {
+    fun `suspended user results in anonymous - no authentication set`() {
+        // DB role is now used (not JWT claim). Suspended users are blocked → no auth set.
         whenever(jwtService.isTokenValid(token)).thenReturn(true)
         whenever(jwtService.extractUserId(token)).thenReturn(userId)
-        whenever(jwtService.extractRole(token)).thenReturn("UNKNOWN_ROLE")
-        whenever(userRepository.findById(userId)).thenReturn(Optional.of(testUser(id = userId)))
+        whenever(userRepository.findById(userId)).thenReturn(
+            Optional.of(testUser(id = userId, role = Role.CLIENT, status = com.qleex.users.enums.UserStatus.SUSPENDED))
+        )
 
         doFilter()
 

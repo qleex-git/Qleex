@@ -17,7 +17,9 @@ import java.time.Duration
  * On each request the key is INCRemented; if it's the first write in the window an EXPIRE
  * is set. When the count exceeds the configured maximum the request is rejected with 429.
  *
- * Falls back to permitting the request if Redis is unavailable (fail-open).
+ * Security-critical categories (otp, verify, staff_login, card_bind) fail-closed when
+ * Redis is unavailable — requests are rejected with 503 to prevent brute-force during outage.
+ * Non-critical categories fail-open to preserve availability.
  */
 @Component
 class RateLimitFilter(
@@ -50,7 +52,15 @@ class RateLimitFilter(
             }
             count <= limit.maxRequests
         } catch (_: Exception) {
-            // Redis unavailable → fail open
+            if (category in SECURITY_CRITICAL_CATEGORIES) {
+                // Redis unavailable + security-critical → fail closed (503)
+                meterRegistry.counter("rate_limit_redis_down_total", "category", category).increment()
+                response.status = 503
+                response.contentType = MediaType.APPLICATION_JSON_VALUE
+                response.writer.write("""{"success":false,"data":null,"message":null,"error":"Service temporarily unavailable","errorCode":"SERVICE_UNAVAILABLE"}""")
+                return
+            }
+            // Non-critical categories → fail open
             true
         }
 
@@ -66,6 +76,10 @@ class RateLimitFilter(
     }
 
     private data class CategoryLimit(val maxRequests: Long, val window: Duration)
+
+    companion object {
+        private val SECURITY_CRITICAL_CATEGORIES = setOf("otp", "verify", "staff_login", "card_bind")
+    }
 
     // Rate-limit category taxonomy. Each category maps to a max-request/window pair.
     // Key = IP + category. Categories are mutually exclusive (first match wins).

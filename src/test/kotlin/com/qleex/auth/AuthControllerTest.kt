@@ -377,14 +377,16 @@ class AuthControllerTest {
     // --- Context resolution (I25-A0) ---
 
     @Test
-    fun `POST phone verify with X-Registration-Context MASTER passes MASTER context`() {
+    fun `POST phone verify with X-Registration-Context MASTER is ignored but Host master resolves MASTER`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
         whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        // Both header and Host are master — header is ignored, Host drives the result
         mockMvc.perform(
             post("/api/v1/auth/phone/verify")
                 .header("X-Registration-Context", "MASTER")
+                .header("Host", "master.qleex.com")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto))
         )
@@ -411,7 +413,10 @@ class AuthControllerTest {
     }
 
     @Test
-    fun `POST phone verify with invalid context header returns 400`() {
+    fun `POST phone verify with invalid context header is ignored and defaults to CLIENT`() {
+        val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
+        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
             post("/api/v1/auth/phone/verify")
@@ -419,7 +424,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto))
         )
-            .andExpect(status().isBadRequest)
+            .andExpect(status().isOk)
+
+        // X-Registration-Context is ignored; unknown host → CLIENT fallback
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT))
     }
 
     @Test
@@ -456,8 +464,7 @@ class AuthControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.sessionToken").value("abc123"))
 
-        // Even with MASTER header, intent resolves context via resolveContext
-        // but session persists the context — verify it was called with MASTER
-        verify(telegramLoginService).createIntent(AccountContext.MASTER)
+        // X-Registration-Context is ignored; no master Host → resolves CLIENT
+        verify(telegramLoginService).createIntent(AccountContext.CLIENT)
     }
 }

@@ -91,14 +91,20 @@ class PaymentRefundService(
                     )
                 )
             } catch (e: Exception) {
-                // TX2: mark refund FAILED — RefundReconcileScheduler will detect and investigate
+                // TX2: mark refund FAILED + revert payment to CAPTURED so retry is possible
                 txNew.execute {
                     ctx.refund.status = RefundStatus.FAILED
                     ctx.refund.updatedAt = Instant.now()
                     refundRepository.save(ctx.refund)
+                    val freshPayment = paymentRepository.findById(ctx.payment.id!!).orElse(null)
+                    if (freshPayment != null && freshPayment.status == PaymentStatus.REFUNDED) {
+                        freshPayment.status = PaymentStatus.CAPTURED
+                        freshPayment.updatedAt = Instant.now()
+                        paymentRepository.save(freshPayment)
+                    }
                 }
                 log.error(
-                    "Provider refund call failed for booking {}, refund {} marked FAILED: {}",
+                    "Provider refund call failed for booking {}, refund {} marked FAILED, payment reverted to CAPTURED: {}",
                     bookingId, ctx.refund.id, e.message
                 )
                 return
@@ -171,8 +177,15 @@ class PaymentRefundService(
                     ctx.refund.status = RefundStatus.FAILED
                     ctx.refund.updatedAt = Instant.now()
                     refundRepository.save(ctx.refund)
+                    // Revert payment status if it was pre-emptively set to REFUNDED
+                    val freshPayment = paymentRepository.findById(ctx.payment.id!!).orElse(null)
+                    if (freshPayment != null && freshPayment.status == PaymentStatus.REFUNDED) {
+                        freshPayment.status = PaymentStatus.CAPTURED
+                        freshPayment.updatedAt = Instant.now()
+                        paymentRepository.save(freshPayment)
+                    }
                 }
-                log.error("Provider refund call failed for booking {}: {}", bookingId, e.message)
+                log.error("Provider refund call failed for booking {}, payment reverted to CAPTURED: {}", bookingId, e.message)
                 return
             }
 

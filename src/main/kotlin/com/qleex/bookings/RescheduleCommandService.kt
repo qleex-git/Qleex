@@ -69,9 +69,10 @@ class RescheduleCommandService(
 
         val (totalDurationSeconds, totalPriceKopecks, oldServiceItems) = snapshotServiceItems(booking)
 
-        // Assert new slot BEFORE cancelling old booking to avoid losing slot on failure
+        // Assert new slot BEFORE cancelling old booking to avoid losing slot on failure.
+        // Exclude the current booking from overlap check — it will be cancelled next.
         val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
-        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, excludeBookingId = booking.id)
 
         val isLate = cancelOriginalForReschedule(booking, master, now)
 

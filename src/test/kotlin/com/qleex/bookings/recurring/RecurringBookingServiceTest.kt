@@ -47,6 +47,8 @@ class RecurringBookingServiceTest {
 
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
 
+    @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
+
     @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var outboxService: OutboxService
@@ -105,6 +107,7 @@ class RecurringBookingServiceTest {
             bookingRepository,
             masterScheduleRepository,
             masterScheduleExceptionRepository,
+            timeBlockRepository,
             subscriptionService,
             outboxService,
             auditService,

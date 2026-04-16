@@ -76,7 +76,7 @@ class SlotAvailabilityService(
      *
      * @throws BusinessRuleException if the slot is not available
      */
-    fun assertBookable(master: MasterProfile, startsAt: Instant, endsAt: Instant) {
+    fun assertBookable(master: MasterProfile, startsAt: Instant, endsAt: Instant, excludeBookingId: UUID? = null) {
         val zone = resolveZone(master.timezone)
         val date = startsAt.atZone(zone).toLocalDate()
 
@@ -84,7 +84,7 @@ class SlotAvailabilityService(
         validateWithinSchedule(master, zone, date, startsAt, endsAt)
 
         // 2. Check no overlap with existing bookings + buffer
-        checkNoOverlap(master, zone, date, startsAt, endsAt)
+        checkNoOverlap(master, zone, date, startsAt, endsAt, excludeBookingId)
     }
 
     /**
@@ -213,12 +213,15 @@ class SlotAvailabilityService(
         date: LocalDate,
         startsAt: Instant,
         endsAt: Instant,
+        excludeBookingId: UUID? = null,
     ) {
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existing = bookingRepository.findNonCancelledForMasterOnDay(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED,
-        )
+        ).let { bookings ->
+            if (excludeBookingId != null) bookings.filter { it.id != excludeBookingId } else bookings
+        }
         val bufferSeconds = master.bufferMinutes * 60L
         val overlaps = existing.any { b ->
             b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt

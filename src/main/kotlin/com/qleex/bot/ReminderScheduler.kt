@@ -15,6 +15,8 @@ import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -25,6 +27,7 @@ class ReminderScheduler(
     private val clientNoteRepository: ClientNoteRepository,
     private val outboxService: OutboxService,
     private val executor: ScheduledJobExecutor,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(ReminderScheduler::class.java)
     private val activeStatuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)
@@ -46,7 +49,7 @@ class ReminderScheduler(
                 failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
             ),
         ) {
-            val now = Instant.now()
+            val now = Instant.now(clock)
             val windowStart = now.plusSeconds(23 * 3600L + 55 * 60L)
             val windowEnd = now.plusSeconds(24 * 3600L + 5 * 60L)
 
@@ -56,11 +59,20 @@ class ReminderScheduler(
             log.debug("Sending 24h reminders for {} bookings", bookings.size)
             val enriched = enrichWithCrm(bookings)
             bookings.forEach { booking ->
-                outboxService.publish(DomainEvent.Reminder24h(booking.id!!, enriched[booking.id!!]!!))
-                booking.reminder24hSentAt = Instant.now()
-                bookingRepository.save(booking)
+                val data = enriched[booking.id] ?: run {
+                    log.warn("Missing CRM data for booking {}, skipping reminder", booking.id)
+                    return@forEach
+                }
+                publishReminder24h(booking, data, now)
             }
         }
+    }
+
+    @Transactional
+    fun publishReminder24h(booking: Booking, data: BookingNotificationData, now: Instant) {
+        booking.reminder24hSentAt = now
+        bookingRepository.save(booking)
+        outboxService.publish(DomainEvent.Reminder24h(booking.id!!, data))
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-1h-delay:60000}")
@@ -74,7 +86,7 @@ class ReminderScheduler(
                 failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
             ),
         ) {
-            val now = Instant.now()
+            val now = Instant.now(clock)
             val windowStart = now.plusSeconds(55 * 60L)
             val windowEnd = now.plusSeconds(65 * 60L)
 
@@ -84,11 +96,20 @@ class ReminderScheduler(
             log.debug("Sending 1h reminders for {} bookings", bookings.size)
             val enriched = enrichWithCrm(bookings)
             bookings.forEach { booking ->
-                outboxService.publish(DomainEvent.Reminder1h(booking.id!!, enriched[booking.id!!]!!))
-                booking.reminder1hSentAt = Instant.now()
-                bookingRepository.save(booking)
+                val data = enriched[booking.id] ?: run {
+                    log.warn("Missing CRM data for booking {}, skipping reminder", booking.id)
+                    return@forEach
+                }
+                publishReminder1h(booking, data, now)
             }
         }
+    }
+
+    @Transactional
+    fun publishReminder1h(booking: Booking, data: BookingNotificationData, now: Instant) {
+        booking.reminder1hSentAt = now
+        bookingRepository.save(booking)
+        outboxService.publish(DomainEvent.Reminder1h(booking.id!!, data))
     }
 
     private fun enrichWithCrm(bookings: List<Booking>): Map<UUID, BookingNotificationData> {

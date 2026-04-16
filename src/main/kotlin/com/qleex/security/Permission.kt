@@ -28,6 +28,9 @@ enum class Permission {
     // Salons
     MANAGE_SALONS, OVERRIDE_SALON_LIFECYCLE,
 
+    // Promo Codes
+    MANAGE_PROMO_CODES,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
 

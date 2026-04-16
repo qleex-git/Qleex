@@ -133,7 +133,7 @@ class AnyMasterSlotServiceTest {
         variants: List<ServiceVariant> = emptyList(),
         ratings: Map<UUID, Double?> = emptyMap(),
     ) {
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(masters)
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(org.springframework.data.domain.PageImpl(masters))
         whenever(masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(any())).thenAnswer { inv ->
             val city = inv.getArgument<String>(0)
             masters.filter { it.city.equals(city, ignoreCase = true) }

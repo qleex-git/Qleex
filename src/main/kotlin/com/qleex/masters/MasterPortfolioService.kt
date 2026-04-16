@@ -36,7 +36,7 @@ class MasterPortfolioService(
 ) {
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun addPortfolioPhoto(user: User, dto: AddPortfolioPhotoDto): PortfolioPhotoDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         if (masterPortfolioPhotoRepository.countByMasterId(profile.id!!) >= 20) {
@@ -82,7 +82,7 @@ class MasterPortfolioService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updatePortfolioPhoto(user: User, photoId: UUID, dto: UpdatePortfolioPhotoDto): PortfolioPhotoDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
@@ -113,7 +113,7 @@ class MasterPortfolioService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun deletePortfolioPhoto(user: User, photoId: UUID) {
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)

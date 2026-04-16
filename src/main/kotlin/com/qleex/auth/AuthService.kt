@@ -62,6 +62,10 @@ class AuthService(
 ) {
     companion object {
         val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
+        private val COMMON_WEAK_PASSWORDS = setOf(
+            "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
+            "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
+        )
     }
 
     fun requestPhoneOtp(phone: String, channel: DeliveryChannel = DeliveryChannel.TELEGRAM): PhoneOtpResponseDto {
@@ -128,6 +132,8 @@ class AuthService(
         }
 
         if (user.status in BLOCKED_STATUSES) {
+            auditService.log(action = "STAFF_LOGIN_BLOCKED_STATUS", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "status" to user.status.name)))
             throw BadCredentialsException("Invalid email or password")
         }
 
@@ -238,6 +244,12 @@ class AuthService(
         }
         if (!rawPassword.any { it.isDigit() } || !rawPassword.any { it.isLetter() }) {
             throw BusinessRuleException("Пароль должен содержать буквы и цифры")
+        }
+        if (!rawPassword.any { !it.isLetterOrDigit() }) {
+            throw BusinessRuleException("Пароль должен содержать хотя бы один спецсимвол")
+        }
+        if (rawPassword.lowercase() in COMMON_WEAK_PASSWORDS) {
+            throw BusinessRuleException("Этот пароль слишком распространён, выберите другой")
         }
 
         user.passwordHash = passwordEncoder.encode(rawPassword)
@@ -418,7 +430,11 @@ class AuthService(
 
     private fun maskIdentifier(id: String): String = when {
         id.startsWith("+") -> id.take(4) + "***" + id.takeLast(2)
-        id.contains("@") -> id.take(2) + "***@" + id.substringAfter("@")
+        id.contains("@") -> {
+            val domain = id.substringAfter("@")
+            val maskedDomain = if (domain.length > 4) domain.take(2) + "***" else "***"
+            id.take(2) + "***@" + maskedDomain
+        }
         else -> "***"
     }
 

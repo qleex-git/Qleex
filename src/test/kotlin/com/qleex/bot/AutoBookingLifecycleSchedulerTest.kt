@@ -215,7 +215,7 @@ class AutoBookingLifecycleSchedulerTest {
     // --- autoCompleteFromConfirmed ---
 
     @Test
-    fun `autoCompleteFromConfirmed transitions CONFIRMED through CLIENT_ARRIVED to COMPLETED`() {
+    fun `autoCompleteFromConfirmed transitions CONFIRMED to CLIENT_ARRIVED and triggers payment`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findConfirmedForAutoComplete(any()))
             .thenReturn(listOf(booking))
@@ -224,12 +224,13 @@ class AutoBookingLifecycleSchedulerTest {
 
         scheduler.autoCompleteFromConfirmed()
 
-        assertEquals(BookingStatus.COMPLETED, booking.status)
-        assertEquals(clockTime, booking.autoCompletedAt)
+        // Step 1: transitions to CLIENT_ARRIVED (completion happens in autoCompleteFromArrived on next cycle)
+        assertEquals(BookingStatus.CLIENT_ARRIVED, booking.status)
         verify(paymentService).resolveArrivalAction(any())
         verify(paymentService).executePaymentAction(any(), eq(PaymentAction.NoAction))
-        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoCompleted })
-        assertEquals(1.0, meterRegistry.counter("bookings.auto_completed", "from", "CONFIRMED").count())
+        // No AutoCompleted event yet — that fires from autoCompleteFromArrived
+        verify(outboxService, never()).publish(argThat<DomainEvent> { this is DomainEvent.AutoCompleted })
+        assertEquals(1.0, meterRegistry.counter("bookings.auto_arrived", "from", "CONFIRMED").count())
     }
 
     @Test

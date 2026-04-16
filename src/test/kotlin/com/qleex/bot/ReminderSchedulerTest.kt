@@ -19,7 +19,9 @@ import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -34,6 +36,7 @@ class ReminderSchedulerTest {
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
+    private val fixedClock: Clock = Clock.fixed(Instant.parse("2026-03-15T10:00:00Z"), ZoneOffset.UTC)
     private lateinit var scheduler: ReminderScheduler
 
     private fun setId(entity: Any, id: UUID) {
@@ -67,7 +70,7 @@ class ReminderSchedulerTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService, executor)
+        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService, executor, fixedClock)
         lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.findLastMasterNoteByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
     }

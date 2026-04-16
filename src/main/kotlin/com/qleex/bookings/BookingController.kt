@@ -184,6 +184,7 @@ class BookingController(
         return ResponseEntity.ok(ApiResponse.success(rescheduleSuggestionService.getSuggestions(booking)))
     }
 
+    @PreAuthorize("hasRole('MASTER')")
     @PutMapping("/{bookingId}/assign-master")
     fun assignSalonMaster(
         @AuthenticationPrincipal user: User,

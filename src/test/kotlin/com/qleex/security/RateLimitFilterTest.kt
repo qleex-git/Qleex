@@ -295,17 +295,25 @@ class RateLimitFilterTest {
         assertEquals(429, res2.status, "2nd csv export should be rate-limited (1/hr)")
     }
 
-    // --- Redis failure → fail-open ---
+    // --- Redis failure → fail-closed for security-critical, fail-open for non-critical ---
 
     @Test
     fun `redis failure allows request through (fail-open)`() {
         whenever(valueOps.increment(any<String>())).thenThrow(RuntimeException("Redis down"))
 
-        val req = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
-        req.remoteAddr = "10.0.0.80"
-        val res = MockHttpServletResponse()
-        filter.doFilter(req, res, MockFilterChain())
-        assertEquals(200, res.status, "Should fail-open when Redis is unavailable")
+        // Security-critical category (otp) → fail-CLOSED → 503
+        val criticalReq = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
+        criticalReq.remoteAddr = "10.0.0.80"
+        val criticalRes = MockHttpServletResponse()
+        filter.doFilter(criticalReq, criticalRes, MockFilterChain())
+        assertEquals(503, criticalRes.status, "Security-critical otp category must fail-closed (503) when Redis is down")
+
+        // Non-critical category (default) → fail-open → 200
+        val nonCriticalReq = MockHttpServletRequest("GET", "/api/v1/public/masters")
+        nonCriticalReq.remoteAddr = "10.0.0.81"
+        val nonCriticalRes = MockHttpServletResponse()
+        filter.doFilter(nonCriticalReq, nonCriticalRes, MockFilterChain())
+        assertEquals(200, nonCriticalRes.status, "Non-critical category must fail-open (200) when Redis is down")
     }
 
     // --- EXPIRE is set on first increment ---
