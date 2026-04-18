@@ -80,6 +80,7 @@ class SalonCatalogSearchService(
         val total = salonRepository.countSearchSalons(
             query = escapedQuery,
             city = city,
+            minRating = minRating,
             lat = lat,
             lng = lng,
             radiusMeters = radiusMeters,

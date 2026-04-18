@@ -126,11 +126,20 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
      * populate the `total` field in SalonSearchResultDto so the frontend
      * can show "found N" + decide whether to nudge the user ("zoom in")
      * when the page cap is hit.
+     *
+     * MUST stay in lockstep with `searchSalons` WHERE clauses (including
+     * the `minRating` rating JOIN) so `truncated = total > page.size`
+     * never lies — otherwise UI shows "zoom in" when there's nothing
+     * more to find, or hides the nudge when results are clipped.
      */
     @Query(
         value = """
         SELECT COUNT(*)
         FROM salons s
+        LEFT JOIN LATERAL (
+            SELECT AVG(rv.rating)::DOUBLE PRECISION AS avg_rating
+            FROM reviews rv WHERE rv.salon_id = s.id
+        ) r ON true
         WHERE s.is_active = true
           AND s.deletion_finalized_at IS NULL
           AND (:city IS NULL OR LOWER(s.city) = LOWER(CAST(:city AS TEXT)))
@@ -159,12 +168,14 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
                 )
               )
           ))
+          AND (:minRating IS NULL OR COALESCE(r.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
         """,
         nativeQuery = true,
     )
     fun countSearchSalons(
         @Param("query") query: String?,
         @Param("city") city: String?,
+        @Param("minRating") minRating: Double? = null,
         @Param("lat") lat: Double? = null,
         @Param("lng") lng: Double? = null,
         @Param("radiusMeters") radiusMeters: Int? = null,

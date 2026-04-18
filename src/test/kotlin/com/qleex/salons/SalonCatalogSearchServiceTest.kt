@@ -69,7 +69,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(listOf(projection(), projection("Lily")))
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
@@ -97,7 +97,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(List(500) { projection() })
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
@@ -125,7 +125,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(emptyList())
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
@@ -165,7 +165,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(emptyList())
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
@@ -198,7 +198,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(emptyList())
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
@@ -231,7 +231,7 @@ class SalonCatalogSearchServiceTest {
         ).thenReturn(emptyList())
         whenever(
             repository.countSearchSalons(
-                query = anyOrNull(), city = anyOrNull(),
+                query = anyOrNull(), city = anyOrNull(), minRating = anyOrNull(),
                 lat = anyOrNull(), lng = anyOrNull(),
                 radiusMeters = anyOrNull(),
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
