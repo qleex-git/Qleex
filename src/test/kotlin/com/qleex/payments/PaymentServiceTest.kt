@@ -142,6 +142,7 @@ class PaymentServiceTest {
             providerPort = providerPort,
             auditService = auditService,
             meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
         paymentService = PaymentService(

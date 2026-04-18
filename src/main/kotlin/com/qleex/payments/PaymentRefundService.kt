@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -36,6 +37,7 @@ class PaymentRefundService(
     private val providerPort: PaymentProviderPort,
     private val auditService: com.qleex.audit.AuditService,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -74,7 +76,7 @@ class PaymentRefundService(
                 )
             )
             payment.status = PaymentStatus.REFUNDED
-            payment.updatedAt = Instant.now()
+            payment.updatedAt = Instant.now(clock)
             paymentRepository.save(payment)
             RefundContext(payment, refund)
         } ?: return
@@ -94,12 +96,12 @@ class PaymentRefundService(
                 // TX2: mark refund FAILED + revert payment to CAPTURED so retry is possible
                 txNew.execute {
                     ctx.refund.status = RefundStatus.FAILED
-                    ctx.refund.updatedAt = Instant.now()
+                    ctx.refund.updatedAt = Instant.now(clock)
                     refundRepository.save(ctx.refund)
                     val freshPayment = paymentRepository.findById(ctx.payment.id!!).orElse(null)
                     if (freshPayment != null && freshPayment.status == PaymentStatus.REFUNDED) {
                         freshPayment.status = PaymentStatus.CAPTURED
-                        freshPayment.updatedAt = Instant.now()
+                        freshPayment.updatedAt = Instant.now(clock)
                         paymentRepository.save(freshPayment)
                     }
                 }
@@ -114,14 +116,14 @@ class PaymentRefundService(
             txNew.execute {
                 ctx.refund.providerRefundId = refundResp.refundId
                 ctx.refund.status = RefundStatus.SUCCEEDED
-                ctx.refund.updatedAt = Instant.now()
+                ctx.refund.updatedAt = Instant.now(clock)
                 refundRepository.save(ctx.refund)
             }
         } else {
             // No externalId (STUB mode) → mark SUCCEEDED directly
             txNew.execute {
                 ctx.refund.status = RefundStatus.SUCCEEDED
-                ctx.refund.updatedAt = Instant.now()
+                ctx.refund.updatedAt = Instant.now(clock)
                 refundRepository.save(ctx.refund)
             }
         }
@@ -158,7 +160,7 @@ class PaymentRefundService(
             if (existingRefundTotal + amountKopecks >= effectiveCaptured) {
                 payment.status = PaymentStatus.REFUNDED
             }
-            payment.updatedAt = Instant.now()
+            payment.updatedAt = Instant.now(clock)
             paymentRepository.save(payment)
             RefundCtx(payment, refund)
         } ?: return
@@ -175,13 +177,13 @@ class PaymentRefundService(
             } catch (e: Exception) {
                 txNew.execute {
                     ctx.refund.status = RefundStatus.FAILED
-                    ctx.refund.updatedAt = Instant.now()
+                    ctx.refund.updatedAt = Instant.now(clock)
                     refundRepository.save(ctx.refund)
                     // Revert payment status if it was pre-emptively set to REFUNDED
                     val freshPayment = paymentRepository.findById(ctx.payment.id!!).orElse(null)
                     if (freshPayment != null && freshPayment.status == PaymentStatus.REFUNDED) {
                         freshPayment.status = PaymentStatus.CAPTURED
-                        freshPayment.updatedAt = Instant.now()
+                        freshPayment.updatedAt = Instant.now(clock)
                         paymentRepository.save(freshPayment)
                     }
                 }
@@ -192,13 +194,13 @@ class PaymentRefundService(
             txNew.execute {
                 ctx.refund.providerRefundId = refundResp.refundId
                 ctx.refund.status = RefundStatus.SUCCEEDED
-                ctx.refund.updatedAt = Instant.now()
+                ctx.refund.updatedAt = Instant.now(clock)
                 refundRepository.save(ctx.refund)
             }
         } else {
             txNew.execute {
                 ctx.refund.status = RefundStatus.SUCCEEDED
-                ctx.refund.updatedAt = Instant.now()
+                ctx.refund.updatedAt = Instant.now(clock)
                 refundRepository.save(ctx.refund)
             }
         }

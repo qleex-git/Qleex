@@ -36,7 +36,7 @@ class DeviceTrustServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = DeviceTrustService(trustedDeviceRepository, properties, auditService)
+        service = DeviceTrustService(trustedDeviceRepository, properties, auditService, java.time.Clock.systemUTC())
     }
 
     private fun sha256(input: String): String {

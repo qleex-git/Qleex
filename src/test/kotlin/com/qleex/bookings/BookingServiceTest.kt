@@ -523,7 +523,7 @@ class BookingServiceTest {
     @Test
     fun `getMyBookings returns client bookings for CLIENT role`() {
         val booking = testBooking()
-        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(eq(clientId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
 
         val result = bookingQueryService.getMyBookings(clientUser)
 
@@ -536,7 +536,7 @@ class BookingServiceTest {
         val master = testMasterProfile()
         val booking = testBooking(master = master)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
-        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(eq(masterId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
 
         val result = bookingQueryService.getMyBookings(masterUser)
 
@@ -860,7 +860,7 @@ class BookingServiceTest {
     @Test
     fun `getMyBookings batch fetches payments`() {
         val booking = testBooking()
-        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(eq(clientId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
         whenever(paymentQueryService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
 
         bookingQueryService.getMyBookings(clientUser)
@@ -872,7 +872,7 @@ class BookingServiceTest {
     @Test
     fun `getMyBookings returns correct hasReview and canReview flags`() {
         val booking = testBooking(BookingStatus.COMPLETED)
-        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(eq(clientId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
         whenever(paymentQueryService.findDepositsByBookingIds(listOf(bookingId))).thenReturn(emptyMap())
         whenever(reviewRepository.findBookingIdsWithReview(listOf(bookingId))).thenReturn(setOf(bookingId))
 
@@ -1134,7 +1134,7 @@ class BookingServiceTest {
         val master = testMasterProfile()
         val booking = testBooking(BookingStatus.COMPLETED, master = master)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
-        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(eq(masterId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
         whenever(bookingRepository.countCompletedByClientIdsAndMaster(eq(listOf(clientId)), eq(masterId)))
             .thenReturn(listOf(projectionOf(clientId, 5)))
         whenever(bookingRepository.countNoShowsByClientIds(eq(listOf(clientId))))
@@ -1161,7 +1161,7 @@ class BookingServiceTest {
     @Test
     fun `getMyBookings for CLIENT has null client DTO`() {
         val booking = testBooking()
-        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(clientId)).thenReturn(listOf(booking))
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(eq(clientId), any())).thenReturn(org.springframework.data.domain.PageImpl(listOf(booking)))
 
         val result = bookingQueryService.getMyBookings(clientUser)
 

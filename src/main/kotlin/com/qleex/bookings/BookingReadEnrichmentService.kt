@@ -55,6 +55,8 @@ class BookingReadEnrichmentService(
 ) {
     private val cancelDateFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 
+    data class MasterRatingStats(val avgRating: Double?, val reviewCount: Long)
+
     fun assembleDto(
         booking: Booking,
         paymentStatus: PaymentStatus? = null,
@@ -71,6 +73,10 @@ class BookingReadEnrichmentService(
         intakeResponseSubmitted: Boolean = false,
         review: BookingReviewDto? = null,
         receipt: BookingReceiptDto? = null,
+        // Pre-fetched rating stats for batch paths — if null we fall back to per-master
+        // queries (kept for single-booking callers). Batch callers avoid N+1 by passing
+        // pre-computed values via ReviewRepository.averageRatingsByMasterIdIn / countsByMasterIdIn.
+        ratingStats: MasterRatingStats? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -85,8 +91,8 @@ class BookingReadEnrichmentService(
             else -> "Поздняя отмена: депозит удерживается"
         }
 
-        val avgRating = reviewRepository.averageRatingByMasterId(booking.master.id!!)
-        val reviewCount = reviewRepository.countByMasterId(booking.master.id!!)
+        val avgRating = ratingStats?.avgRating ?: reviewRepository.averageRatingByMasterId(booking.master.id!!)
+        val reviewCount = ratingStats?.reviewCount ?: reviewRepository.countByMasterId(booking.master.id!!)
         val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
 
         val minRescheduleAt = now.plus(booking.master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
@@ -324,6 +330,19 @@ class BookingReadEnrichmentService(
     }
 
     // --- Thin delegation helpers used by BookingQueryService ---
+
+    /**
+     * Batch-fetch master rating stats (avg + count) in two queries total, irrespective of
+     * booking count or distinct-master count. Callers of [assembleDto] pass the per-master
+     * lookup to avoid the per-booking N+1 that hurts scheduler batches the most.
+     */
+    fun fetchRatingStatsByMasterIds(masterIds: Collection<UUID>): Map<UUID, MasterRatingStats> {
+        if (masterIds.isEmpty()) return emptyMap()
+        val unique = masterIds.toSet()
+        val avgs = reviewRepository.averageRatingsByMasterIdIn(unique).associate { it.getMasterId() to it.getAvgRating() }
+        val counts = reviewRepository.countsByMasterIdIn(unique).associate { it.getMasterId() to it.getCount() }
+        return unique.associateWith { MasterRatingStats(avgs[it], counts[it] ?: 0L) }
+    }
 
     fun getUnreadChatCounts(userId: UUID, bookingIds: List<UUID>): Map<UUID, Int> =
         chatService.getUnreadCountForBookings(userId, bookingIds)

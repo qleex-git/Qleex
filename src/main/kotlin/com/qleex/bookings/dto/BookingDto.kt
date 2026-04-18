@@ -166,6 +166,7 @@ data class BookingDto(
                     landmark = b.master.landmark,
                     accessNotes = if (exposeExact) b.master.accessNotes else null,
                     precisionLevel = b.master.precisionLevel.name,
+                    timezone = b.master.timezone,
                 )
             },
             service = BookingServiceDto(
@@ -279,6 +280,9 @@ data class BookingMasterDto(
     val landmark: String? = null,
     val accessNotes: Map<String, Any?>? = null,
     val precisionLevel: String = "EXACT",
+    // IANA tz (e.g. "Europe/Moscow") — clients render startsAt/endsAt in the master's
+    // zone so admin/support staff in other regions see the correct wall-clock time.
+    val timezone: String = "Europe/Moscow",
 )
 
 data class BookingServiceDto(

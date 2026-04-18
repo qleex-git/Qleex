@@ -47,6 +47,13 @@ class BookingQueryService(
     private val clock: Clock,
 ) {
 
+    companion object {
+        // Hard cap for the legacy (no date-range) path. A very busy master could accumulate
+        // tens of thousands of bookings; without a bound the query loads the whole history
+        // into the JPA session (OOM risk). Callers needing more must use getMyBookingsPaged.
+        private const val LEGACY_LIMIT = 500
+    }
+
     @Transactional(readOnly = true)
     fun getMyBookings(
         user: User,
@@ -65,12 +72,16 @@ class BookingQueryService(
             from != null && to != null -> {
                 bookingRepository.findClientIntersectingRange(user.id!!, from, to, status)
             }
-            // Legacy mode: all bookings
+            // Legacy mode: cap at LEGACY_LIMIT so a single call cannot OOM the service.
             isMaster -> {
                 master ?: return emptyList()
-                bookingRepository.findAllByMasterIdOrderByStartsAtDesc(master.id!!)
+                bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(
+                    master.id!!, PageRequest.of(0, LEGACY_LIMIT),
+                ).content
             }
-            else -> bookingRepository.findAllByClientIdOrderByStartsAtDesc(user.id!!)
+            else -> bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(
+                user.id!!, PageRequest.of(0, LEGACY_LIMIT),
+            ).content
         }
         val bookings = if (from != null || status == null) allBookings else allBookings.filter { it.status == status }
         if (bookings.isEmpty()) return emptyList()
@@ -94,6 +105,7 @@ class BookingQueryService(
         val serviceIds = bookings.map { it.service.id!! }.toSet()
         val serviceIdsWithForm = bookingReadEnrichmentService.findServiceIdsWithActiveForm(serviceIds)
         val bookingIdsWithResponse = bookingReadEnrichmentService.findBookingIdsWithIntakeResponse(bookingIds)
+        val ratingStatsByMasterId = bookingReadEnrichmentService.fetchRatingStatsByMasterIds(bookings.map { it.master.id!! })
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -123,6 +135,7 @@ class BookingQueryService(
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
                 review = review,
                 receipt = receipt,
+                ratingStats = ratingStatsByMasterId[booking.master.id!!],
             )
         }
     }
@@ -161,6 +174,7 @@ class BookingQueryService(
         val serviceIds = bookings.map { it.service.id!! }.toSet()
         val serviceIdsWithForm = bookingReadEnrichmentService.findServiceIdsWithActiveForm(serviceIds)
         val bookingIdsWithResponse = bookingReadEnrichmentService.findBookingIdsWithIntakeResponse(bookingIds)
+        val ratingStatsByMasterId = bookingReadEnrichmentService.fetchRatingStatsByMasterIds(bookings.map { it.master.id!! })
 
         val items = bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -190,6 +204,7 @@ class BookingQueryService(
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
                 review = review,
                 receipt = receipt,
+                ratingStats = ratingStatsByMasterId[booking.master.id!!],
             )
         }
 

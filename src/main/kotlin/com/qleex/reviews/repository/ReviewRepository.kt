@@ -19,6 +19,11 @@ interface MasterAvgRatingProjection {
     fun getAvgRating(): Double?
 }
 
+interface MasterReviewCountProjection {
+    fun getMasterId(): UUID
+    fun getCount(): Long
+}
+
 interface ReviewRepository : JpaRepository<Review, UUID> {
 
     fun findAllByClientIdOrderByCreatedAtDesc(clientId: UUID): List<Review>
@@ -42,6 +47,12 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     fun countApprovedByMasterId(@Param("masterId") masterId: UUID): Long
 
     fun countByMasterId(masterId: UUID): Long
+
+    @Query(
+        value = "SELECT master_id AS masterId, COUNT(*) AS count FROM reviews WHERE master_id IN :masterIds GROUP BY master_id",
+        nativeQuery = true,
+    )
+    fun countsByMasterIdIn(@Param("masterIds") masterIds: Collection<UUID>): List<MasterReviewCountProjection>
 
     @Query("SELECT r.booking.id FROM Review r WHERE r.booking.id IN :bookingIds")
     fun findBookingIdsWithReview(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>

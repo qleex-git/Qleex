@@ -135,6 +135,7 @@ class SalonCalendarQueryService(
         val serviceIds = bookings.map { it.service.id!! }.toSet()
         val serviceIdsWithForm = bookingReadEnrichmentService.findServiceIdsWithActiveForm(serviceIds)
         val bookingIdsWithResponse = bookingReadEnrichmentService.findBookingIdsWithIntakeResponse(bookingIds)
+        val ratingStatsByMasterId = bookingReadEnrichmentService.fetchRatingStatsByMasterIds(bookings.map { it.master.id!! })
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -164,6 +165,7 @@ class SalonCalendarQueryService(
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
                 review = review,
                 receipt = receipt,
+                ratingStats = ratingStatsByMasterId[booking.master.id!!],
             )
         }
     }
