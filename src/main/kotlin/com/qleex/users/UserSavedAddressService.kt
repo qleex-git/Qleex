@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.location.GeoFieldValidator
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.users.dto.SavedAddressDto
@@ -155,6 +156,20 @@ class UserSavedAddressService(
         if (lat == null || lng == null || master.address.isNullOrBlank()) {
             throw BusinessRuleException("У мастера ещё не заполнен адрес")
         }
+
+        // Pre-flight validation — surfaces the same nice IllegalArgumentException
+        // message the user sees on manual upsert, instead of a DataIntegrity
+        // violation from the CHECK(confidence IS NULL OR 0..1) constraint.
+        // Master data is assumed clean (Phase 5 migrations enforce pair +
+        // range) but we belt-and-suspender in case admin override set a
+        // weird value.
+        GeoFieldValidator.validate(
+            address = master.address,
+            latitude = lat,
+            longitude = lng,
+            accessNotes = master.accessNotes,
+            confidence = master.confidence,
+        )
 
         val title = "Студия ${master.displayName}"
         val entity = UserSavedAddress(
