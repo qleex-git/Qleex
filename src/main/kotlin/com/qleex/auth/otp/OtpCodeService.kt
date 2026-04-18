@@ -15,6 +15,8 @@ import java.security.SecureRandom
 import java.time.Clock
 import java.time.Instant
 import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 @Service
 class OtpCodeService(
@@ -30,6 +32,7 @@ class OtpCodeService(
     @Value("\${app.auth.otp.fixed-code:}") private val fixedCode: String = "",
     @Value("\${app.auth.otp.test-phone-pattern:\\+7999000\\d{4}}") private val testPhonePattern: String = "\\+7999000\\d{4}",
     @Value("\${app.auth.otp.test-email-pattern:test\\+.*@qleex\\.local}") private val testEmailPattern: String = "test\\+.*@qleex\\.local",
+    @Value("\${app.auth.otp.pepper:}") private val pepper: String = "",
 ) {
     private val log = LoggerFactory.getLogger(OtpCodeService::class.java)
     private val secureRandom = SecureRandom()
@@ -60,6 +63,18 @@ class OtpCodeService(
                     "Values above 100 are only allowed in e2e/test/local profiles."
             )
         }
+
+        // Pepper is required outside dev/test/e2e — prevents rainbow-table attacks on the otp_codes table
+        // and ensures identical codes for different identifiers produce distinct hashes.
+        if (pepper.isBlank() && activeProfiles.none { it in insecureProfiles }) {
+            throw IllegalStateException(
+                "app.auth.otp.pepper is required in profiles $activeProfiles. " +
+                    "Set OTP_PEPPER env var to a random secret (min 32 bytes base64)."
+            )
+        }
+        if (pepper.isBlank()) {
+            log.warn("[OTP] pepper is empty — using SHA-256 fallback (insecure, dev/test only)")
+        }
     }
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
@@ -85,7 +100,7 @@ class OtpCodeService(
             generateRandomCode()
         }
 
-        val codeHash = hashCode(code)
+        val codeHash = hashCode(identifier, code)
         val expiresAt = now.plusSeconds(ttlSeconds)
 
         val saved = otpCodeRepository.save(
@@ -117,8 +132,8 @@ class OtpCodeService(
             throw BusinessRuleException("Слишком много попыток", ErrorCode.OTP_MAX_ATTEMPTS)
         }
 
-        val inputHash = hashCode(rawCode)
-        // Constant-time comparison on fixed-length SHA-256 Base64 hashes.
+        val inputHash = hashCode(identifier, rawCode)
+        // Constant-time comparison on fixed-length HMAC-SHA256/SHA-256 Base64 hashes.
         // Defense-in-depth: rate limiting (3 req/10min) + max 5 attempts already mitigate timing attacks,
         // but MessageDigest.isEqual provides cryptographic-grade timing safety regardless.
         if (java.security.MessageDigest.isEqual(
@@ -145,9 +160,18 @@ class OtpCodeService(
         return code.toString().padStart(codeLength, '0')
     }
 
-    private fun hashCode(code: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(code.toByteArray(StandardCharsets.UTF_8))
+    // HMAC-SHA256(pepper, "identifier:code") — identifier binding prevents same-code collisions,
+    // pepper prevents offline rainbow-table attacks on the otp_codes table.
+    // Falls back to plain SHA-256 only when pepper is blank (dev/test only; init() enforces this).
+    private fun hashCode(identifier: String, code: String): String {
+        val payload = "$identifier:$code".toByteArray(StandardCharsets.UTF_8)
+        val hash = if (pepper.isNotBlank()) {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(pepper.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
+            mac.doFinal(payload)
+        } else {
+            MessageDigest.getInstance("SHA-256").digest(payload)
+        }
         return Base64.getEncoder().encodeToString(hash)
     }
 }

@@ -13,6 +13,11 @@ springdoc:
 app:
   jwt:
     secret: GENERATE_A_RANDOM_32_BYTE_BASE64_SECRET_HERE
+  auth:
+    otp:
+      # Pepper for HMAC-SHA256 OTP hashing. Required in all non-dev/test profiles.
+      # Generate with: openssl rand -base64 32
+      pepper: GENERATE_A_RANDOM_32_BYTE_BASE64_SECRET_HERE
   cors:
     allowed-origins: http://localhost:3000,http://localhost:5173
   telegram:

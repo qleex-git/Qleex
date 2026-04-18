@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccessTokenBlocklistService
 import com.qleex.masters.MasterActivityService
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
@@ -21,6 +22,7 @@ class JwtAuthFilter(
     private val jwtService: JwtService,
     private val userRepository: UserRepository,
     private val masterActivityService: MasterActivityService,
+    private val accessTokenBlocklistService: AccessTokenBlocklistService,
 ) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -48,6 +50,15 @@ class JwtAuthFilter(
 
         val userId = runCatching { jwtService.extractUserId(token) }.getOrNull()
             ?: run { filterChain.doFilter(request, response); return }
+
+        // Reject tokens issued before the per-user "not-before" cutoff — set when refresh-token
+        // reuse is detected (AuthService.refresh). This invalidates all outstanding access tokens
+        // on the compromised account without tracking individual token IDs.
+        val issuedAtMs = runCatching { jwtService.extractIssuedAtMs(token) }.getOrNull()
+        if (issuedAtMs != null && accessTokenBlocklistService.isRevoked(userId, issuedAtMs)) {
+            filterChain.doFilter(request, response)
+            return
+        }
 
         val user = userRepository.findById(userId).orElse(null)
             ?: run { filterChain.doFilter(request, response); return }

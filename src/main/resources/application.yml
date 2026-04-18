@@ -103,6 +103,7 @@ app:
       request-limit: 3
       request-limit-window-seconds: 600
       cooldown-seconds: 60
+      pepper: ${OTP_PEPPER:}
     staff:
       max-failed-attempts: 5
       lockout-duration-minutes: 30

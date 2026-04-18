@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccessTokenBlocklistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
@@ -18,7 +19,8 @@ class JwtAuthFilterPermissionTest {
     private val jwtService: JwtService = mock()
     private val userRepository: UserRepository = mock()
     private val masterActivityService: com.qleex.masters.MasterActivityService = mock()
-    private val filter = JwtAuthFilter(jwtService, userRepository, masterActivityService)
+    private val accessTokenBlocklistService: AccessTokenBlocklistService = mock()
+    private val filter = JwtAuthFilter(jwtService, userRepository, masterActivityService, accessTokenBlocklistService)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val token = "valid.jwt.token"

@@ -60,6 +60,8 @@ class AuthServiceTest {
 
     @Mock lateinit var refreshTokenReuseService: RefreshTokenReuseService
 
+    @Mock lateinit var accessTokenBlocklistService: AccessTokenBlocklistService
+
     @Mock lateinit var passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder
 
     private lateinit var authService: AuthService
@@ -83,6 +85,7 @@ class AuthServiceTest {
             userAuthIdentityRepository,
             refreshTokenRepository,
             refreshTokenReuseService,
+            accessTokenBlocklistService,
             passwordEncoder,
             staffAuthProperties,
             meterRegistry,

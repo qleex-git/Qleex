@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccessTokenBlocklistService
 import com.qleex.config.TestDataController
 import com.qleex.masters.MasterActivityService
 import com.qleex.masters.MasterProfileService
@@ -78,6 +79,8 @@ class SecurityConfigE2ETest {
 
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver
 
+    @MockitoBean lateinit var accessTokenBlocklistService: AccessTokenBlocklistService
+
     @MockitoBean lateinit var meterRegistry: MeterRegistry
 
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
@@ -85,6 +88,10 @@ class SecurityConfigE2ETest {
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))
+        // Resolve delegates to remoteAddr — tests expect the IP check to see the mocked request IP.
+        whenever(clientIpResolver.resolve(org.mockito.kotlin.any())).thenAnswer { inv ->
+            (inv.arguments[0] as jakarta.servlet.http.HttpServletRequest).remoteAddr
+        }
         mockMvc = MockMvcBuilders
             .webAppContextSetup(context)
             .addFilter<DefaultMockMvcBuilder>(FilterChainProxy(listOf(securityFilterChain)))

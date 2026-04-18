@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccessTokenBlocklistService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
@@ -19,11 +20,12 @@ class JwtAuthFilterTest {
     private val jwtService: JwtService = mock()
     private val userRepository: UserRepository = mock()
     private val masterActivityService: com.qleex.masters.MasterActivityService = mock()
+    private val accessTokenBlocklistService: AccessTokenBlocklistService = mock()
     private lateinit var filter: JwtAuthFilter
 
     @BeforeEach
     fun setUp() {
-        filter = JwtAuthFilter(jwtService, userRepository, masterActivityService)
+        filter = JwtAuthFilter(jwtService, userRepository, masterActivityService, accessTokenBlocklistService)
         SecurityContextHolder.clearContext()
         MDC.clear()
     }

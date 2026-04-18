@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.auth.AccessTokenBlocklistService
 import com.qleex.common.exception.GlobalExceptionHandler
 import com.qleex.masters.MasterActivityService
 import com.qleex.users.AccountDeletionService
@@ -56,6 +57,8 @@ class SecurityConfigNonE2ETest {
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
 
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver
+
+    @MockitoBean lateinit var accessTokenBlocklistService: AccessTokenBlocklistService
 
     @MockitoBean lateinit var meterRegistry: MeterRegistry
 

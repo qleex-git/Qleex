@@ -70,6 +70,10 @@ class JwtService(
     fun extractUserId(token: String): UUID =
         UUID.fromString(extractClaims(token).subject)
 
+    /** Returns `iat` claim as epoch millis. Used by the access-token revocation blocklist. */
+    fun extractIssuedAtMs(token: String): Long =
+        extractClaims(token).issuedAt.time
+
     fun extractRole(token: String): String =
         extractClaims(token).get("role", String::class.java)
 

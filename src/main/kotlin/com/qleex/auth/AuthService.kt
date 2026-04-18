@@ -52,6 +52,7 @@ class AuthService(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val refreshTokenReuseService: RefreshTokenReuseService,
+    private val accessTokenBlocklistService: AccessTokenBlocklistService,
     private val passwordEncoder: PasswordEncoder,
     private val staffAuthProperties: StaffAuthProperties,
     private val meterRegistry: MeterRegistry,
@@ -302,12 +303,13 @@ class AuthService(
 
         // Refresh token reuse detection (RFC 6749 §10.4): if a token hash was previously
         // marked as "used" in Redis, this is a replay of a rotated token — likely stolen.
-        // Revoke all refresh tokens for this user to force re-authentication on all devices.
-        // Note: access tokens may continue until natural expiry unless separately invalidated.
+        // Revoke all refresh tokens AND invalidate outstanding access tokens (via per-user
+        // not-before cutoff in Redis) to force immediate re-authentication on all devices.
         if (refreshToken == null) {
             val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
             if (compromisedUserId != null) {
                 refreshTokenRepository.deleteAllByUserId(compromisedUserId)
+                accessTokenBlocklistService.revokeAllBefore(compromisedUserId)
                 auditService.log(
                     action = "REFRESH_TOKEN_REUSE_DETECTED",
                     actorId = compromisedUserId,

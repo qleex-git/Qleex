@@ -31,6 +31,7 @@ class SecurityConfig(
     private val correlationIdFilter: CorrelationIdFilter,
     private val corsProperties: CorsProperties,
     private val environment: Environment,
+    private val clientIpResolver: ClientIpResolver,
 ) {
     private fun isPrivateOrLoopback(ip: String?): Boolean {
         if (ip.isNullOrBlank()) return false
@@ -98,8 +99,12 @@ class SecurityConfig(
             }
             .authorizeHttpRequests { auth ->
                 if (isE2e && testEnabled) {
+                    // Resolve the real client IP via XFF/Forwarded (only trusts headers from configured
+                    // trusted proxies). Prevents external callers from reaching /api/test/** behind a
+                    // reverse proxy where remoteAddr is always the proxy's private IP.
                     auth.requestMatchers("/api/test/**").access { _, ctx ->
-                        AuthorizationDecision(isPrivateOrLoopback(ctx.request.remoteAddr))
+                        val clientIp = clientIpResolver.resolve(ctx.request)
+                        AuthorizationDecision(isPrivateOrLoopback(clientIp))
                     }
                 } else {
                     auth.requestMatchers("/api/test/**").denyAll()
