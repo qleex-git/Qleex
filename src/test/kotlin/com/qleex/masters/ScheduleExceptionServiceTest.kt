@@ -206,7 +206,7 @@ class ScheduleExceptionServiceTest {
         // buildProfileDto stub
         val mockProfileDto: MasterProfileDto = mock()
         whenever(mockProfileDto.vacationStart).thenReturn(LocalDate.of(2026, 4, 1))
-        whenever(masterProfileService.buildProfileDto(any(), any())).thenReturn(mockProfileDto)
+        whenever(masterProfileService.buildProfileDto(any(), any(), anyOrNull())).thenReturn(mockProfileDto)
 
         val dto = SetVacationDto(vacationStart = LocalDate.of(2026, 4, 1), vacationEnd = LocalDate.of(2026, 4, 10))
         val result = service.setVacation(masterUser, dto)
@@ -233,7 +233,7 @@ class ScheduleExceptionServiceTest {
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
         val mockProfileDto: MasterProfileDto = mock()
-        whenever(masterProfileService.buildProfileDto(any(), any())).thenReturn(mockProfileDto)
+        whenever(masterProfileService.buildProfileDto(any(), any(), anyOrNull())).thenReturn(mockProfileDto)
 
         val result = service.setVacation(masterUser, SetVacationDto())
 

@@ -2,6 +2,7 @@ package com.qleex.salons
 
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.location.GeoFieldValidator
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.reviews.repository.ReviewRepository
@@ -40,6 +41,26 @@ class SalonService(
         return SalonDto.from(salon, count, avgRating, reviewCount)
     }
 
+    /**
+     * Active-and-not-finalized lookup. Used by controllers that need the
+     * salon entity (share-redirect, export) rather than a DTO. Kept here
+     * so controllers don't reach into the repository directly — see the
+     * ArchUnit rule in `ArchitectureTest`.
+     */
+    fun getActiveSalonEntity(salonId: UUID): Salon {
+        val salon = salonRepository.findById(salonId)
+            .orElseThrow { NotFoundException("Салон не найден") }
+        if (!salon.isActive || salon.deletionFinalizedAt != null) {
+            throw NotFoundException("Салон не найден")
+        }
+        return salon
+    }
+
+    /** All active, non-deleted salons. Used by CSV export + admin tools. */
+    fun listActiveSalonEntities(): List<Salon> =
+        salonRepository.findAllByIsActiveTrue()
+            .filter { it.deletionFinalizedAt == null }
+
     fun getMySalon(owner: User): SalonDto {
         val salon = salonRepository.findByOwnerId(owner.id!!)
             ?: throw NotFoundException("Салон не найден")
@@ -68,10 +89,46 @@ class SalonService(
     fun updateSalon(owner: User, dto: UpdateSalonDto): SalonDto {
         val salon = salonRepository.findByOwnerId(owner.id!!)
             ?: throw NotFoundException("Салон не найден")
+
+        // Geo-field validation runs before any entity mutation so a bad
+        // payload can't leave the salon half-updated. We derive the
+        // "effective" address/lat/lng for validation: DTO-provided value
+        // if present, else the salon's existing value.
+        val effectiveAddress = dto.address ?: salon.address
+        val effectiveLat = dto.latitude ?: salon.latitude
+        val effectiveLng = dto.longitude ?: salon.longitude
+        val effectiveAccessNotes = dto.accessNotes ?: salon.accessNotes
+        val dtoTouchesGeo = dto.address != null || dto.latitude != null ||
+            dto.longitude != null || dto.accessNotes != null ||
+            dto.precisionLevel != null || dto.geoSource != null ||
+            dto.landmark != null || dto.confidence != null
+        if (dtoTouchesGeo) {
+            GeoFieldValidator.validate(
+                address = effectiveAddress,
+                latitude = effectiveLat,
+                longitude = effectiveLng,
+                accessNotes = effectiveAccessNotes,
+                confidence = dto.confidence ?: salon.confidence,
+            )
+        }
+
         dto.name?.let { salon.name = it }
         dto.logoUrl?.let { salon.logoUrl = it }
         dto.primaryColor?.let { salon.primaryColor = it }
         dto.description?.let { salon.description = it }
+        dto.address?.let { salon.address = it }
+        dto.shortAddress?.let { salon.shortAddress = it }
+        dto.city?.let { salon.city = it }
+        dto.latitude?.let { salon.latitude = it }
+        dto.longitude?.let { salon.longitude = it }
+        dto.precisionLevel?.let { salon.precisionLevel = it }
+        dto.geoSource?.let { salon.geoSource = it }
+        dto.accessNotes?.let { salon.accessNotes = it.takeIf { m -> m.isNotEmpty() } }
+        dto.landmark?.let { salon.landmark = it }
+        dto.confidence?.let { salon.confidence = it }
+        if (dtoTouchesGeo && (dto.latitude != null || dto.longitude != null || dto.geoSource != null)) {
+            salon.geoUpdatedAt = Instant.now()
+        }
         salon.updatedAt = Instant.now()
         salonRepository.save(salon)
         val count = masterProfileRepository.countBySalonId(salon.id!!)

@@ -31,4 +31,11 @@ interface MasterSearchProjection {
     fun getProfileType(): String
     fun getPrecisionLevel(): String?
     fun getShortAddress(): String?
+
+    /** Profile-owner user id. Drives per-row privacy masking in catalog. */
+    fun getUserId(): UUID
+
+    /** Stored landmark ("Рядом с м. Тверская, ..."). Used as public fallback
+     *  when the profile is GENERALIZED and the caller is anonymous. */
+    fun getLandmark(): String?
 }

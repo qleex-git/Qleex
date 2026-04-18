@@ -1,6 +1,7 @@
 package com.qleex.masters.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.location.MasterLocationView
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
 import java.time.Instant
@@ -40,6 +41,8 @@ data class MasterProfileDto(
     val longitude: Double? = null,
     val precisionLevel: String = "EXACT",
     val accessNotes: Map<String, Any?>? = null,
+    val landmark: String? = null,
+    val confidence: Double? = null,
     val socialInstagram: String? = null,
     val socialTiktok: String? = null,
     val minAdvanceMinutes: Int = 120,
@@ -49,6 +52,16 @@ data class MasterProfileDto(
     val profileType: String = "INDIVIDUAL",
 ) {
     companion object {
+        /**
+         * Build a DTO from an entity.
+         *
+         * Pass `locationOverride` when serialising the DTO to a viewer who
+         * is NOT the owner of a GENERALIZED profile — the override carries
+         * grid-snapped coords, null address, and null accessNotes so the
+         * caller never has to remember to mask manually.
+         *
+         * See [MasterPrivacyProjection.maskedProjection].
+         */
         fun from(
             profile: MasterProfile,
             services: List<MasterServiceDto>,
@@ -62,6 +75,7 @@ data class MasterProfileDto(
             profileCompleteness: Int = 0,
             onVacation: Boolean = false,
             favoritesCount: Int = 0,
+            locationOverride: MasterLocationView? = null,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -89,12 +103,14 @@ data class MasterProfileDto(
             vacationEnd = profile.vacationEnd,
             onVacation = onVacation,
             favoritesCount = favoritesCount,
-            address = profile.address,
-            shortAddress = profile.shortAddress,
-            latitude = profile.latitude,
-            longitude = profile.longitude,
+            address = locationOverride?.address ?: profile.address,
+            shortAddress = locationOverride?.shortAddress ?: profile.shortAddress,
+            latitude = locationOverride?.latitude ?: profile.latitude,
+            longitude = locationOverride?.longitude ?: profile.longitude,
             precisionLevel = profile.precisionLevel.name,
-            accessNotes = profile.accessNotes,
+            accessNotes = if (locationOverride != null) locationOverride.accessNotes else profile.accessNotes,
+            landmark = locationOverride?.landmark ?: profile.landmark,
+            confidence = profile.confidence,
             socialInstagram = profile.socialInstagram,
             socialTiktok = profile.socialTiktok,
             minAdvanceMinutes = profile.minAdvanceMinutes,

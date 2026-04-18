@@ -57,6 +57,7 @@ class CacheConfig(
             .withCacheConfiguration("any-master-slots", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("master-profile-slug", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("consent-mode", defaultConfig.entryTtl(Duration.ofMinutes(5)))
+            .withCacheConfiguration("landmark-lookup", defaultConfig.entryTtl(Duration.ofHours(24)))
             .build()
     }
 

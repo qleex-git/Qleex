@@ -135,6 +135,8 @@ class MasterProfileService(
                 precisionLevel = derivedPrecision,
                 accessNotes = dto.accessNotes?.takeIf { it.isNotEmpty() }
                     ?.mapValues { (_, v) -> v as Any? },
+                landmark = dto.landmark,
+                confidence = dto.confidence,
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
@@ -379,6 +381,11 @@ class MasterProfileService(
             profile.accessNotes = dto.accessNotes.takeIf { it.isNotEmpty() }
                 ?.mapValues { (_, v) -> v as Any? }
         }
+
+        // Landmark and confidence: cheap string/double fields — only apply
+        // when DTO provided them (partial updates preserve current values).
+        dto.landmark?.let { profile.landmark = it }
+        dto.confidence?.let { profile.confidence = it }
     }
 
     // ── Shared lookups ──────────────────────────────────────────────────────
@@ -394,7 +401,11 @@ class MasterProfileService(
         return profile
     }
 
-    fun buildProfileDto(profile: MasterProfile, filterRejected: Boolean = false): MasterProfileDto {
+    fun buildProfileDto(
+        profile: MasterProfile,
+        filterRejected: Boolean = false,
+        locationOverride: com.qleex.location.MasterLocationView? = null,
+    ): MasterProfileDto {
         val serviceEntities = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profile.id!!)
             .sortedWith(compareBy({ it.sortOrder }, { it.name }))
         val serviceIds = serviceEntities.map { it.id!! }
@@ -435,6 +446,7 @@ class MasterProfileService(
             profileCompleteness = profile.profileCompletenessPercent,
             onVacation = isOnVacation(profile),
             favoritesCount = profile.favoritesCount,
+            locationOverride = locationOverride,
         )
     }
 }

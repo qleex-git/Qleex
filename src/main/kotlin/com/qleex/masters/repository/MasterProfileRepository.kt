@@ -73,6 +73,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.profile_type AS "profileType",
             mp.precision_level AS "precisionLevel",
             mp.short_address AS "shortAddress",
+            mp.landmark AS "landmark",
+            mp.user_id AS "userId",
             mp.latitude AS "latitude",
             mp.longitude AS "longitude",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
@@ -140,6 +142,19 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                 CAST(:radiusMeters AS INTEGER)
               )
           ))
+          AND (CAST(:bboxMinLat AS DOUBLE PRECISION) IS NULL OR (
+              mp.location IS NOT NULL
+              AND ST_Intersects(
+                CAST(mp.location AS geometry),
+                ST_MakeEnvelope(
+                  CAST(:bboxMinLng AS DOUBLE PRECISION),
+                  CAST(:bboxMinLat AS DOUBLE PRECISION),
+                  CAST(:bboxMaxLng AS DOUBLE PRECISION),
+                  CAST(:bboxMaxLat AS DOUBLE PRECISION),
+                  4326
+                )
+              )
+          ))
           AND (:minRating IS NULL OR COALESCE(r.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
           AND (:availableToday = false OR (
               (mp.vacation_start IS NULL OR mp.vacation_end IS NULL
@@ -184,6 +199,10 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("lat") lat: Double? = null,
         @Param("lng") lng: Double? = null,
         @Param("radiusMeters") radiusMeters: Int? = null,
+        @Param("bboxMinLat") bboxMinLat: Double? = null,
+        @Param("bboxMinLng") bboxMinLng: Double? = null,
+        @Param("bboxMaxLat") bboxMaxLat: Double? = null,
+        @Param("bboxMaxLng") bboxMaxLng: Double? = null,
         @Param("limit") limit: Int = 200,
         @Param("offset") offset: Int = 0,
     ): List<MasterSearchProjection>

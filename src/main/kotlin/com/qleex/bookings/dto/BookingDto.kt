@@ -145,13 +145,29 @@ data class BookingDto(
             depositConfirmationUrl = depositConfirmationUrl,
             paymentMode = b.paymentMode,
             createdAt = b.createdAt,
-            master = BookingMasterDto(
-                id = b.master.id!!,
-                displayName = b.master.displayName,
-                avatarUrl = b.master.avatarUrl,
-                city = b.master.city,
-                badges = badges,
-            ),
+            master = run {
+                // Phase 5 privacy gate: expose the master's exact address
+                // and accessNotes only once the booking is CONFIRMED (or
+                // later). CANCELLED bookings revoke visibility even if the
+                // client saw the address while the booking was active.
+                val exposeExact = b.status == BookingStatus.CONFIRMED ||
+                    b.status == BookingStatus.CLIENT_ARRIVED ||
+                    b.status == BookingStatus.COMPLETED
+                BookingMasterDto(
+                    id = b.master.id!!,
+                    displayName = b.master.displayName,
+                    avatarUrl = b.master.avatarUrl,
+                    city = b.master.city,
+                    badges = badges,
+                    address = if (exposeExact) b.master.address else null,
+                    latitude = if (exposeExact) b.master.latitude else null,
+                    longitude = if (exposeExact) b.master.longitude else null,
+                    shortAddress = if (exposeExact) b.master.shortAddress else b.master.landmark ?: b.master.city,
+                    landmark = b.master.landmark,
+                    accessNotes = if (exposeExact) b.master.accessNotes else null,
+                    precisionLevel = b.master.precisionLevel.name,
+                )
+            },
             service = BookingServiceDto(
                 id = b.service.id!!,
                 title = b.service.name,
@@ -231,12 +247,38 @@ data class BookingReviewDto(
     val createdAt: Instant,
 )
 
+/**
+ * Master-side view of a booking.
+ *
+ * Address-related fields (address, latitude, longitude, accessNotes) follow
+ * Airbnb's "address withheld until confirmation" model:
+ *
+ *   * `PENDING` / `CANCELLED` / `NO_SHOW` → fields `null` (even if the master
+ *     already has an exact address on their profile). Keeps the client from
+ *     storing the master's home address from a request that was never
+ *     accepted, and revokes visibility if the master cancels after accepting.
+ *   * `CONFIRMED` / `CLIENT_ARRIVED` / `COMPLETED` → fields populated so the
+ *     client can plan arrival and the master can review accessNotes.
+ *
+ * Salons (precisionLevel = EXACT) are always public, so the gate is
+ * effectively a no-op for salon masters but it still runs — keeps the
+ * contract test blunt-proof.
+ *
+ * Landmark fallback is always safe to ship (same as public catalog).
+ */
 data class BookingMasterDto(
     val id: UUID,
     val displayName: String,
     val avatarUrl: String?,
     val city: String?,
     val badges: List<String>,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val shortAddress: String? = null,
+    val landmark: String? = null,
+    val accessNotes: Map<String, Any?>? = null,
+    val precisionLevel: String = "EXACT",
 )
 
 data class BookingServiceDto(

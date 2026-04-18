@@ -22,6 +22,7 @@ data class MasterCatalogFilters(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val radiusKm: Int? = null,
+    val bbox: BoundingBox? = null,
 ) {
     companion object {
         fun from(
@@ -38,6 +39,7 @@ data class MasterCatalogFilters(
             latitude: Double? = null,
             longitude: Double? = null,
             radiusKm: Int? = null,
+            bbox: BoundingBox? = null,
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -65,6 +67,8 @@ data class MasterCatalogFilters(
             val today = if (isAvailableToday) LocalDate.now(clock) else null
             val todayDow = today?.dayOfWeek?.name
 
+            bbox?.validate()
+
             return MasterCatalogFilters(
                 city = city,
                 salonId = salonId,
@@ -80,7 +84,55 @@ data class MasterCatalogFilters(
                 latitude = latitude,
                 longitude = longitude,
                 radiusKm = radiusKm,
+                bbox = bbox,
             )
+        }
+    }
+}
+
+/**
+ * Viewport bounding box for map-mode catalog search. Composes AND with the
+ * radius filter when both are present — clients usually send one, but we
+ * keep the operator as AND so the narrower filter always wins.
+ *
+ * Parsed from a comma-separated `?bbox=minLat,minLng,maxLat,maxLng` query
+ * parameter by the controller.
+ */
+data class BoundingBox(
+    val minLat: Double,
+    val minLng: Double,
+    val maxLat: Double,
+    val maxLng: Double,
+) {
+    fun validate() {
+        if (minLat !in -90.0..90.0 || maxLat !in -90.0..90.0)
+            throw BusinessRuleException("bbox latitude must be between -90 and 90")
+        if (minLng !in -180.0..180.0 || maxLng !in -180.0..180.0)
+            throw BusinessRuleException("bbox longitude must be between -180 and 180")
+        if (minLat >= maxLat)
+            throw BusinessRuleException("bbox minLat must be less than maxLat")
+        if (minLng >= maxLng)
+            throw BusinessRuleException("bbox minLng must be less than maxLng")
+        // Cap the viewport area to prevent the catalog from being abused as
+        // a "list every master in the country" endpoint. ~10° × 10° covers
+        // Moscow + the entire Central Federal District comfortably.
+        if (maxLat - minLat > 10.0 || maxLng - minLng > 10.0)
+            throw BusinessRuleException("bbox too large (max 10 degrees per axis)")
+    }
+
+    companion object {
+        /** Parse `minLat,minLng,maxLat,maxLng`. Returns null on blank input. */
+        fun parse(raw: String?): BoundingBox? {
+            if (raw.isNullOrBlank()) return null
+            val parts = raw.split(",").map { it.trim() }
+            if (parts.size != 4)
+                throw BusinessRuleException("bbox must be 'minLat,minLng,maxLat,maxLng'")
+            val nums = try {
+                parts.map { it.toDouble() }
+            } catch (_: NumberFormatException) {
+                throw BusinessRuleException("bbox coordinates must be numbers")
+            }
+            return BoundingBox(nums[0], nums[1], nums[2], nums[3]).also { it.validate() }
         }
     }
 }

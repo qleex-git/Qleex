@@ -14,6 +14,20 @@ data class SalonDto(
     val avgRating: Double? = null,
     val reviewCount: Long = 0,
     val createdAt: Instant,
+    // Location fields — populated from V15/V17 columns. `null` for salons
+    // that haven't filled in their address yet. Access notes/accessNotes
+    // only surfaced to owners + staff (anonymous projection drops them).
+    val address: String? = null,
+    val shortAddress: String? = null,
+    val city: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val precisionLevel: String = "EXACT",
+    val geoSource: String? = null,
+    val geoUpdatedAt: Instant? = null,
+    val landmark: String? = null,
+    val confidence: Double? = null,
+    val accessNotes: Map<String, Any?>? = null,
 ) {
     companion object {
         fun from(salon: Salon, masterCount: Int, avgRating: Double? = null, reviewCount: Long = 0) = SalonDto(
@@ -26,6 +40,17 @@ data class SalonDto(
             avgRating = avgRating,
             reviewCount = reviewCount,
             createdAt = salon.createdAt,
+            address = salon.address,
+            shortAddress = salon.shortAddress,
+            city = salon.city,
+            latitude = salon.latitude,
+            longitude = salon.longitude,
+            precisionLevel = salon.precisionLevel.name,
+            geoSource = salon.geoSource?.name,
+            geoUpdatedAt = salon.geoUpdatedAt,
+            landmark = salon.landmark,
+            confidence = salon.confidence,
+            accessNotes = salon.accessNotes,
         )
     }
 }

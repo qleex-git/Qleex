@@ -6,6 +6,9 @@ import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.MasterSort
+import com.qleex.masters.enums.PrecisionLevel
+import com.qleex.salons.entity.Salon
+import com.qleex.salons.repository.SalonRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -19,6 +22,9 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired
     lateinit var masterCatalogService: MasterCatalogService
+
+    @Autowired
+    lateinit var salonRepository: SalonRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-21T12:00:00Z"), ZoneOffset.UTC)
 
@@ -169,6 +175,149 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
 
         assertEquals(1, results.size)
         assertEquals("Moscow Geo", results[0].displayName)
+    }
+
+    @Test
+    fun `bbox filter keeps only masters inside viewport`() {
+        val near = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(near, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "MSK Inside", city = "Moscow",
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+        ))
+        val far = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(far, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "SPB Outside", city = "SPB",
+            latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL,
+        ))
+
+        val filters = MasterCatalogFilters.from(
+            city = null, salonId = null, q = null, sort = MasterSort.DEFAULT, category = null,
+            priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
+            bbox = com.qleex.masters.dto.BoundingBox(
+                minLat = 55.5, minLng = 37.4, maxLat = 55.9, maxLng = 37.8,
+            ),
+        )
+        val results = masterCatalogService.listMasters(filters)
+
+        assertEquals(1, results.size)
+        assertEquals("MSK Inside", results[0].displayName)
+    }
+
+    @Test
+    fun `bbox + radius compose as AND filters narrow the result`() {
+        // Inside bbox AND inside 3km radius of MSK centre → match.
+        val both = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(both, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "Both", city = "Moscow",
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+        ))
+        // Inside bbox but outside 3km radius → fails intersection.
+        val bboxOnly = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(bboxOnly, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "BboxOnly", city = "Moscow",
+            latitude = 55.8000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+        ))
+
+        val filters = MasterCatalogFilters.from(
+            city = null, salonId = null, q = null, sort = MasterSort.DISTANCE, category = null,
+            priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
+            latitude = 55.7558, longitude = 37.6173, radiusKm = 3,
+            bbox = com.qleex.masters.dto.BoundingBox(
+                minLat = 55.5, minLng = 37.4, maxLat = 55.9, maxLng = 37.8,
+            ),
+        )
+        val results = masterCatalogService.listMasters(filters)
+
+        assertEquals(1, results.size)
+        assertEquals("Both", results[0].displayName)
+    }
+
+    @Test
+    fun `bbox null keeps search byte-identical to pre-bbox behaviour`() {
+        // Regression: adding the bbox column to the repository must not
+        // change results when callers pass no bbox. Matches the baseline
+        // test `geo search within radius returns nearby master excludes
+        // far`.
+        val near = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(near, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "Near", city = "Moscow",
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+        ))
+        val far = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        masterProfileService.createProfile(far, com.qleex.masters.dto.UpsertMasterProfileDto(
+            displayName = "Far", city = "Moscow",
+            latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+        ))
+
+        val filters = MasterCatalogFilters.from(
+            city = null, salonId = null, q = null, sort = MasterSort.DISTANCE, category = null,
+            priceMin = null, priceMax = null, minRating = null, availableToday = null, clock = fixedClock,
+            latitude = 55.7558, longitude = 37.6173, radiusKm = 5,
+            bbox = null,
+        )
+        val results = masterCatalogService.listMasters(filters)
+
+        assertEquals(1, results.size)
+        assertEquals("Near", results[0].displayName)
+    }
+
+    @Test
+    fun `salon insert with lat lng triggers salon location fill`() {
+        // Salons mirror master_profiles geo infrastructure — V15 adds the
+        // location column + `update_salon_location` trigger + GIST index.
+        // Regression blocks Phase 3 salon search from landing without the
+        // trigger wired.
+        val owner = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        val salon = salonRepository.saveAndFlush(
+            Salon(
+                name = "Test Salon",
+                owner = owner,
+                address = "Москва, Тверская 7",
+                city = "Moscow",
+                latitude = 55.7558,
+                longitude = 37.6173,
+                precisionLevel = PrecisionLevel.EXACT,
+                geoSource = GeoSource.GEOCODER,
+            ),
+        )
+
+        val locationNotNull = dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT location IS NOT NULL FROM salons WHERE id = ?").use { ps ->
+                ps.setObject(1, salon.id)
+                ps.executeQuery().use { rs -> rs.next(); rs.getBoolean(1) }
+            }
+        }
+        assertTrue(locationNotNull, "trg_salon_location must populate salons.location from lat/lng")
+    }
+
+    @Test
+    fun `salon insert without lat lng leaves salon location null`() {
+        val owner = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        val salon = salonRepository.saveAndFlush(Salon(name = "No Geo Salon", owner = owner))
+
+        val locationIsNull = dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT location IS NULL FROM salons WHERE id = ?").use { ps ->
+                ps.setObject(1, salon.id)
+                ps.executeQuery().use { rs -> rs.next(); rs.getBoolean(1) }
+            }
+        }
+        assertTrue(locationIsNull, "salons.location should be null when coordinates are not provided")
+    }
+
+    @Test
+    fun `salon lat lng pair constraint rejects single axis`() {
+        val owner = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        val ex = runCatching {
+            salonRepository.saveAndFlush(
+                Salon(
+                    name = "Broken Salon",
+                    owner = owner,
+                    latitude = 55.7558,
+                    // longitude intentionally null — must violate salons_coords_paired
+                ),
+            )
+        }.exceptionOrNull()
+        assertNotNull(ex, "Pair constraint must reject lat without lng")
     }
 
     @Test

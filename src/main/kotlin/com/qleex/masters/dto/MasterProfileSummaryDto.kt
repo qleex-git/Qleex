@@ -32,6 +32,7 @@ data class MasterProfileSummaryDto(
     val longitude: Double? = null,
     val precisionLevel: String = "EXACT",
     val shortAddress: String? = null,
+    val landmark: String? = null,
     val distanceKm: Double? = null,
     val avgResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
@@ -72,16 +73,29 @@ data class MasterProfileSummaryDto(
             longitude = profile.longitude,
             precisionLevel = profile.precisionLevel.name,
             shortAddress = profile.shortAddress,
+            landmark = profile.landmark,
             createdAt = profile.createdAt,
             profileType = profile.profileType.name,
         )
 
+        /**
+         * Build summary from a [MasterSearchProjection].
+         *
+         * `viewerIsOwnerOfRow` lets the catalog apply privacy-aware masking
+         * on a per-row basis: when the projection is GENERALIZED and the
+         * caller is not the owner, `latitude`/`longitude` are snapped to
+         * ~300m and `shortAddress` is set to the stored landmark (falling
+         * back to city). `distanceKm` stays computed from the EXACT
+         * coordinates — exact-distance is OK, exact-address is not.
+         */
         fun from(
             projection: MasterSearchProjection,
             services: List<MasterServiceDto>,
             today: LocalDate,
             nextSlotAt: Instant? = null,
             distanceKm: Double? = null,
+            viewerIsOwnerOfRow: Boolean = false,
+            landmarkFromServer: String? = null,
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
@@ -89,6 +103,14 @@ data class MasterProfileSummaryDto(
             val ve = projection.getVacationEnd()
             val vacationNow = vs != null && ve != null && !today.isBefore(vs) && !today.isAfter(ve)
             val favCount = projection.getFavoritesCount()
+
+            val precision = projection.getPrecisionLevel() ?: "EXACT"
+            val shouldMask = !viewerIsOwnerOfRow && precision == "GENERALIZED"
+            val landmarkResolved = landmarkFromServer
+                ?: projection.getShortAddress()?.takeIf { it.isNotBlank() }
+            val lat = projection.getLatitude()
+            val lng = projection.getLongitude()
+
             return MasterProfileSummaryDto(
                 id = projection.getId(),
                 displayName = projection.getDisplayName(),
@@ -108,10 +130,11 @@ data class MasterProfileSummaryDto(
                 favoritesCount = favCount,
                 nextSlotAt = nextSlotAt,
                 timezone = projection.getTimezone(),
-                latitude = projection.getLatitude(),
-                longitude = projection.getLongitude(),
-                precisionLevel = projection.getPrecisionLevel() ?: "EXACT",
-                shortAddress = projection.getShortAddress(),
+                latitude = if (shouldMask) lat?.let(com.qleex.location.MasterPrivacyProjection::snap) else lat,
+                longitude = if (shouldMask) lng?.let(com.qleex.location.MasterPrivacyProjection::snap) else lng,
+                precisionLevel = precision,
+                shortAddress = if (shouldMask) landmarkResolved else projection.getShortAddress(),
+                landmark = landmarkResolved,
                 distanceKm = distanceKm,
                 avgResponseMinutes = projection.getAvgResponseMinutes(),
                 lastActiveAt = projection.getLastActiveAt(),

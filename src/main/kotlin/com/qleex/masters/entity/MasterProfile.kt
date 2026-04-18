@@ -108,6 +108,12 @@ class MasterProfile(
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     var accessNotes: Map<String, Any?>? = null,
 
+    @Column(name = "landmark")
+    var landmark: String? = null,
+
+    @Column(name = "confidence")
+    var confidence: Double? = null,
+
     @Column(name = "social_instagram")
     var socialInstagram: String? = null,
 

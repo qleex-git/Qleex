@@ -1,8 +1,12 @@
 package com.qleex.salons.entity
 
+import com.qleex.masters.enums.GeoSource
+import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.users.entity.User
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -46,6 +50,42 @@ class Salon(
 
     @Column(name = "deletion_last_restored_at")
     var deletionLastRestoredAt: Instant? = null,
+
+    @Column(name = "address")
+    var address: String? = null,
+
+    @Column(name = "short_address")
+    var shortAddress: String? = null,
+
+    @Column(name = "city")
+    var city: String? = null,
+
+    @Column(name = "latitude")
+    var latitude: Double? = null,
+
+    @Column(name = "longitude")
+    var longitude: Double? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "precision_level", nullable = false)
+    var precisionLevel: PrecisionLevel = PrecisionLevel.EXACT,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "geo_source")
+    var geoSource: GeoSource? = null,
+
+    @Column(name = "geo_updated_at")
+    var geoUpdatedAt: Instant? = null,
+
+    @Column(name = "access_notes", columnDefinition = "jsonb")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    var accessNotes: Map<String, Any?>? = null,
+
+    @Column(name = "landmark")
+    var landmark: String? = null,
+
+    @Column(name = "confidence")
+    var confidence: Double? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

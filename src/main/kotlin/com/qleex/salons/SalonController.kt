@@ -29,6 +29,7 @@ import com.qleex.salons.dto.SalonClientMixDto
 import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonDto
 import com.qleex.salons.dto.SalonListingDto
+import com.qleex.salons.dto.SalonSearchResultDto
 import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -79,6 +80,7 @@ class SalonController(
     private val teamChatService: com.qleex.salons.teamchat.TeamChatService,
     private val salonLifecycleService: SalonLifecycleService,
     private val salonBookingService: SalonBookingService,
+    private val salonCatalogSearchService: SalonCatalogSearchService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -91,6 +93,47 @@ class SalonController(
         @RequestParam(defaultValue = "20") size: Int,
     ): ResponseEntity<ApiResponse<List<SalonListingDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonService.listPublicSalons(city, q, page, size)))
+
+    /**
+     * Spatial salon search for the catalog map.
+     *
+     * `?bbox=minLat,minLng,maxLat,maxLng` — viewport filter via `ST_Intersects`.
+     * `?lat=&lng=&radiusKm=` — radius filter via `ST_DWithin`.
+     * `?sort=DISTANCE|RATING|POPULAR|NEWEST|DEFAULT`.
+     *
+     * Results are capped at 500 with `truncated=true` when the total
+     * exceeds the returned page, so the frontend can prompt "zoom in"
+     * instead of silently clipping.
+     */
+    @GetMapping("/api/v1/public/salons/search")
+    fun searchSalons(
+        @RequestParam(required = false) query: String?,
+        @RequestParam(required = false) city: String?,
+        @RequestParam(required = false, defaultValue = "DEFAULT") sort: String,
+        @RequestParam(required = false) latitude: Double?,
+        @RequestParam(required = false) longitude: Double?,
+        @RequestParam(required = false) radiusKm: Int?,
+        @RequestParam(required = false) bbox: String?,
+        @RequestParam(required = false) minRating: Double?,
+        @RequestParam(defaultValue = "200") limit: Int,
+        @RequestParam(defaultValue = "0") offset: Int,
+    ): ResponseEntity<ApiResponse<SalonSearchResultDto>> =
+        ResponseEntity.ok(
+            ApiResponse.success(
+                salonCatalogSearchService.search(
+                    query = query,
+                    city = city,
+                    sort = sort,
+                    lat = latitude,
+                    lng = longitude,
+                    radiusKm = radiusKm,
+                    bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
+                    minRating = minRating,
+                    limit = limit,
+                    offset = offset,
+                ),
+            ),
+        )
 
     @GetMapping("/api/v1/public/salons/{salonId}")
     fun getSalon(@PathVariable salonId: UUID): ResponseEntity<ApiResponse<SalonDto>> =

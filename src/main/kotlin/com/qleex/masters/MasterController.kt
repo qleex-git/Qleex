@@ -109,12 +109,14 @@ class MasterController(
         @RequestParam(required = false) latitude: Double?,
         @RequestParam(required = false) longitude: Double?,
         @RequestParam(required = false) radiusKm: Int?,
+        @RequestParam(required = false) bbox: String?,
     ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> {
         val filters = MasterCatalogFilters.from(
             city = city, salonId = salonId, q = q, sort = sort, category = category,
             priceMin = priceMin, priceMax = priceMax, minRating = minRating,
             availableToday = availableToday, clock = clock,
             latitude = latitude, longitude = longitude, radiusKm = radiusKm,
+            bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
         )
         return ResponseEntity.ok(ApiResponse.success(masterCatalogService.listMasters(filters)))
     }

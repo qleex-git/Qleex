@@ -108,6 +108,7 @@ abstract class AbstractIntegrationTest {
                 subscriptions, salons, reviews,
                 refresh_tokens, user_auth_identities, otp_codes,
                 telegram_login_sessions, telegram_link_tokens,
+                user_saved_addresses,
                 audit_events, analytics_events, users CASCADE
                 """.trimIndent()
             )

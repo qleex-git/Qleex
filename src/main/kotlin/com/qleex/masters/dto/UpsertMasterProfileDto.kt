@@ -4,6 +4,8 @@ import com.qleex.common.validation.ValidPublicUrl
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.enums.PrecisionLevel
+import jakarta.validation.constraints.DecimalMax
+import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -30,6 +32,8 @@ data class UpsertMasterProfileDto(
      * nested jakarta annotations on Map).
      */
     val accessNotes: Map<String, String>? = null,
+    @field:Size(max = 500) val landmark: String? = null,
+    @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0") val confidence: Double? = null,
     @field:Size(max = 100) val socialInstagram: String? = null,
     @field:Size(max = 100) val socialTiktok: String? = null,
     @field:Min(0) @field:Max(10080) val minAdvanceMinutes: Int? = null,
