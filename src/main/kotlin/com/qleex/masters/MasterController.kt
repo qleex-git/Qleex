@@ -8,6 +8,7 @@ import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.config.CityRegistry
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
+import com.qleex.common.time.safeZoneId
 import com.qleex.favorites.FavoriteService
 import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
@@ -194,7 +195,7 @@ class MasterController(
     ): ResponseEntity<ApiResponse<EarningsDto>> {
         require(!from.isAfter(to)) { "'from' must not be after 'to'" }
         val master = masterProfileService.getMasterProfileByUser(user)
-        val zone = ZoneId.of(master.timezone)
+        val zone = safeZoneId(master.timezone)
         val fromInstant = from.atStartOfDay(zone).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
         return ResponseEntity.ok(ApiResponse.success(paymentQueryService.getEarnings(master.id!!, fromInstant, toInstant)))
@@ -210,7 +211,7 @@ class MasterController(
         require(!from.isAfter(to)) { "'from' must not be after 'to'" }
         require(java.time.temporal.ChronoUnit.DAYS.between(from, to) <= 365) { "Period must not exceed 365 days" }
         val master = masterProfileService.getMasterProfileByUser(user)
-        val zone = ZoneId.of(master.timezone)
+        val zone = safeZoneId(master.timezone)
         val fromInstant = from.atStartOfDay(zone).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
         return ResponseEntity.ok(ApiResponse.success(paymentQueryService.getDailyRevenue(master.id!!, fromInstant, toInstant, master.timezone)))
@@ -226,13 +227,14 @@ class MasterController(
         require(!from.isAfter(to)) { "'from' must not be after 'to'" }
         require(java.time.temporal.ChronoUnit.DAYS.between(from, to) <= 365) { "Period must not exceed 365 days" }
         val master = masterProfileService.getMasterProfileByUser(user)
-        val zone = ZoneId.of(master.timezone)
+        val zone = safeZoneId(master.timezone)
         val fromInstant = from.atStartOfDay(zone).toInstant()
         val toInstant = to.plusDays(1).atStartOfDay(zone).toInstant()
         val csv = csvExportService.export(user, master.id!!, fromInstant, toInstant, master.timezone)
+        val filename = "earnings_${from}_$to.csv"
         return ResponseEntity.ok()
             .header("Content-Type", "text/csv; charset=UTF-8")
-            .header("Content-Disposition", "attachment; filename=\"earnings_${from}_$to.csv\"")
+            .header("Content-Disposition", "attachment; filename=\"$filename\"; filename*=UTF-8''$filename")
             .header("Cache-Control", "no-store, private")
             .body(csv)
     }

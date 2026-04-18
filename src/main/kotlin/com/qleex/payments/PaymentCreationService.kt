@@ -66,9 +66,6 @@ class PaymentCreationService(
         appUrlProperties.clientUrl(PAYMENT_RETURN_PATH)
 
     private val tx = TransactionTemplate(transactionManager)
-    private val txNew = TransactionTemplate(transactionManager).apply {
-        propagationBehavior = org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW
-    }
 
     fun initiateDeposit(booking: Booking, options: DepositOptions = DepositOptions.NONE): InitiateDepositResult {
         // Idempotency: if a payment already exists for this booking+role, return it
@@ -77,13 +74,17 @@ class PaymentCreationService(
             return InitiateDepositResult(existing.id!!, existing.confirmationUrl)
         }
 
-        // Calculate payment amount from booking snapshots (discount applied for FULL_CARD promo)
+        // Calculate payment amount from booking snapshots. Discount is applied uniformly so the
+        // deposit portion stored on the Payment row reflects the actual paid total. Otherwise
+        // the partial-refund flow (PaymentService: refundAmount = amountKopecks - depositAmountKopecks)
+        // under-refunds discounted bookings. Note: promo codes are blocked for DEPOSIT_PLUS_CASH at
+        // booking time, so discountAmountKopecks is 0 in that branch — using effectivePrice is safe.
         val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
         val paymentAmountKopecks = when (booking.paymentMode) {
             PaymentMode.FULL_CARD -> effectivePrice
-            PaymentMode.DEPOSIT_PLUS_CASH -> (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
+            PaymentMode.DEPOSIT_PLUS_CASH -> (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToInt()
         }
-        val depositAmountKopecks = (booking.servicePriceSnapshotKopecks * booking.depositPercentSnapshot / 100.0).roundToInt()
+        val depositAmountKopecks = (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToInt()
 
         // Determine capture mode based on time until booking
         val daysUntilBooking = Duration.between(Instant.now(), booking.startsAt).toDays()

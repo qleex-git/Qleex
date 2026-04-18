@@ -71,6 +71,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.last_active_at AS "lastActiveAt",
             mp.created_at AS "createdAt",
             mp.profile_type AS "profileType",
+            mp.latitude AS "latitude",
+            mp.longitude AS "longitude",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
             ELSE NULL END AS "distanceMeters"
@@ -102,12 +104,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
               :query IS NULL
-              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%'
+              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '\'
               OR EXISTS (
                   SELECT 1 FROM master_services ms
                   WHERE ms.master_id = mp.id
                     AND ms.is_active = true
-                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%'
+                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '\'
               )
           )
           AND (

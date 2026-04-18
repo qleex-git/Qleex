@@ -184,7 +184,7 @@ class AuthService(
         val normalized = EmailNormalizer.normalize(email)
 
         val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, normalized)
-        val user = identity?.user
+        val user = identity?.user?.id?.let { userRepository.findByIdForUpdate(it) }
 
         if (user == null) {
             // Consume OTP attempt to avoid leaking email existence through OTP state
@@ -193,6 +193,11 @@ class AuthService(
         }
 
         if (user.status in BLOCKED_STATUSES) {
+            // Consume OTP attempt and match the timing of the not-found path so an attacker
+            // cannot distinguish blocked staff accounts from non-existent ones via latency.
+            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
+            auditService.log(action = "STAFF_LOGIN_BLOCKED_STATUS", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "status" to user.status.name)))
             throw BadCredentialsException("Invalid email or code")
         }
 
@@ -368,6 +373,11 @@ class AuthService(
             return Pair(existingIdentity.user, false)
         }
 
+        // Race with a concurrent auth request for the same (provider, providerUserId, context)
+        // is prevented by the uq_identity_provider_userid_context UNIQUE constraint — the loser
+        // sees a DataIntegrityViolationException and the client can retry. No duplicate user
+        // rows are created. The paths that reach here (OTP verify, Telegram initData, OAuth)
+        // are idempotent on retry.
         val user = userRepository.save(User(role = context.toRole(), accountContext = context))
         userAuthIdentityRepository.save(
             UserAuthIdentity(

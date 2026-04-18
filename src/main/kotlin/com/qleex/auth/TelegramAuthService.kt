@@ -62,6 +62,7 @@ class TelegramAuthService(
         // 3. auth_date freshness check
         val authDate = params["auth_date"]?.toLongOrNull()
             ?: throw BadCredentialsException("Authentication failed")
+        if (authDate < 0) throw BadCredentialsException("Authentication failed")
         val now = Instant.now().epochSecond
         if (authDate > now + 60) {
             meterRegistry.counter("tma.auth", "result", "future_rejected", "context", contextPrefix).increment()

@@ -231,7 +231,7 @@ app:
     public-url: ${S3_PUBLIC_URL:http://localhost:9000/qleex}
     path-style: ${S3_PATH_STYLE:true}
     # Prod: S3_CORS_ORIGINS=https://qleex.com,https://master.qleex.com,https://admin.qleex.com
-    cors-origins: ${S3_CORS_ORIGINS:*}
+    cors-origins: ${S3_CORS_ORIGINS:}
   rebook:
     enabled: ${REBOOK_ENABLED:true}
     overdue-threshold-days: 7

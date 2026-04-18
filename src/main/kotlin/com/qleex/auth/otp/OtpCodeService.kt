@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -50,9 +51,18 @@ class OtpCodeService(
             }
             log.warn("[E2E] Fixed OTP code enabled for test identifiers only (profiles: {})", profiles)
         }
+
+        val insecureProfiles = setOf("e2e", "test", "local")
+        val activeProfiles = environment.activeProfiles.toSet()
+        if (requestLimit > 100 && activeProfiles.none { it in insecureProfiles }) {
+            throw IllegalStateException(
+                "app.auth.otp.request-limit=$requestLimit is unreasonably high for profiles $activeProfiles. " +
+                    "Values above 100 are only allowed in e2e/test/local profiles."
+            )
+        }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     fun generate(identifier: String, type: OtpType): OtpIssue {
         val now = Instant.now(clock)
 

@@ -48,8 +48,13 @@ class MasterCatalogService(
         limit: Int = SEARCH_MAX_RESULTS,
     ): List<MasterProfileSummaryDto> {
         val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
+        // Escape ILIKE wildcards so a user query of "%" or "_" does not become a
+        // SQL-level wildcard causing full-table scans or overly broad matches.
+        val escapedQuery = filters.q?.let { q ->
+            q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        }
         val projections = masterProfileRepository.searchMasters(
-            query = filters.q,
+            query = escapedQuery,
             city = filters.city,
             salonId = filters.salonId,
             sort = filters.sort.name,

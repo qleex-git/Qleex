@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
+import com.qleex.common.time.safeZoneId
 import com.qleex.payments.repository.CsvExportProjection
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.users.entity.User
@@ -12,7 +13,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -50,7 +50,7 @@ class CsvExportService(
     }
 
     internal fun buildCsv(rows: List<CsvExportProjection>, timezone: String): ByteArray {
-        val zone = ZoneId.of(timezone)
+        val zone = safeZoneId(timezone)
         val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         val sb = StringBuilder()
         sb.append('\uFEFF') // BOM for Excel

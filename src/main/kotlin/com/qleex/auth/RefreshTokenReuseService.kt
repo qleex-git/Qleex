@@ -20,7 +20,8 @@ class RefreshTokenReuseService(
         try {
             redisTemplate.opsForValue().set("$prefix$tokenHash", userId.toString(), ttl)
         } catch (e: Exception) {
-            log.error("SECURITY: failed to mark refresh token as used (Redis unavailable): {}", e.message)
+            log.error("SECURITY: failed to mark refresh token as used: {}", e.message)
+            throw e  // fail-closed: force re-auth rather than allow replay
         }
     }
 

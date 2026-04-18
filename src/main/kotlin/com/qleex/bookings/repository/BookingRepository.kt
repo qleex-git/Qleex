@@ -52,8 +52,8 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("""
         SELECT b FROM Booking b
         WHERE b.master.id = :masterId
-          AND b.startsAt >= :dayStart
           AND b.startsAt < :dayEnd
+          AND b.endsAt > :dayStart
           AND b.status <> :cancelledStatus
         ORDER BY b.startsAt
     """)

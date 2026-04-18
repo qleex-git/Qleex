@@ -1,10 +1,10 @@
 package com.qleex.bookings.recurring
 
+import com.qleex.common.time.safeZoneId
 import com.qleex.masters.enums.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 
 object RecurrencePolicy {
@@ -17,10 +17,10 @@ object RecurrencePolicy {
         current.plusWeeks(intervalWeeks.toLong())
 
     fun toInstant(date: LocalDate, time: LocalTime, timezone: String): Instant =
-        ZonedDateTime.of(date, time, ZoneId.of(timezone)).toInstant()
+        ZonedDateTime.of(date, time, safeZoneId(timezone)).toInstant()
 
     fun extractLocalParts(instant: Instant, timezone: String): Pair<DayOfWeek, LocalTime> {
-        val zdt = instant.atZone(ZoneId.of(timezone))
+        val zdt = instant.atZone(safeZoneId(timezone))
         val dow = DayOfWeek.valueOf(zdt.dayOfWeek.name)
         return dow to zdt.toLocalTime()
     }

@@ -1,5 +1,6 @@
 package com.qleex.payments
 
+import com.qleex.common.time.safeZoneId
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.RevenueByDayDto
 import com.qleex.payments.entity.Payment
@@ -8,7 +9,6 @@ import com.qleex.payments.repository.PaymentRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
-import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -64,12 +64,12 @@ class PaymentQueryService(
         val sparseMap = sparse.associate {
             it.getDay().toLocalDate() to RevenueByDayDto(it.getDay().toLocalDate(), it.getTotalRubles(), it.getPaidBookingsCount())
         }
-        val zone = ZoneId.of(timezone)
+        val zone = safeZoneId(timezone)
         val fromDate = from.atZone(zone).toLocalDate()
         val toDate = to.atZone(zone).toLocalDate()
         return generateSequence(fromDate) { it.plusDays(1) }
             .takeWhile { it < toDate }
-            .map { sparseMap[it] ?: RevenueByDayDto(it, 0, 0) }
+            .map { sparseMap[it] ?: RevenueByDayDto(it, 0L, 0) }
             .toList()
     }
 }

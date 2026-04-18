@@ -644,6 +644,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
         whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
@@ -686,11 +687,12 @@ class AuthServiceTest {
         val identity = staffIdentity(user)
 
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
 
         assertThrows(BadCredentialsException::class.java) {
             authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
         }
-        // OTP should NOT be consumed for locked accounts
+        // OTP should NOT be consumed for locked accounts (lockedUntil branch)
         verify(otpCodeService, never()).verify(any(), any(), any())
     }
 
@@ -701,6 +703,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
         whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }

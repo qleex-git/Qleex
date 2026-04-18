@@ -236,7 +236,11 @@ class RescheduleCommandService(
     }
 
     private fun initiateFunding(newBooking: Booking) =
-        paymentCreationService.initiateDeposit(newBooking)
+        if (paymentFlowProperties.enabled) {
+            paymentCreationService.initiateDeposit(newBooking)
+        } else {
+            com.qleex.payments.InitiateDepositResult(UUID.randomUUID(), null)
+        }
 
     private fun emitRescheduledEvent(
         oldBooking: Booking,

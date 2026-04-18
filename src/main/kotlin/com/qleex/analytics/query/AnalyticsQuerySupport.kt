@@ -41,6 +41,37 @@ open class AnalyticsQuerySupport(
         require(column in ALLOWED_COLUMNS) { "Disallowed column: $column" }
     }
 
+    /**
+     * Validates that an extraWhere clause contains only safe patterns:
+     * column names from the allowlist, positional parameters (?N), comparison operators,
+     * logical operators, and parentheses. Rejects anything that could be SQL injection.
+     */
+    private fun requireSafeExtraWhere(extraWhere: String) {
+        if (extraWhere.isBlank()) return
+        val allowedTokenPattern = Regex(
+            """^[\s()ANDORNOT]+$|""" +
+            """^[a-z_.]+\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$|""" +
+            """^[a-z_.]+\s+IS\s+(NOT\s+)?NULL$|""" +
+            """^[a-z_.]+\s+IN\s*\([?\d,\s]+\)$""",
+            RegexOption.IGNORE_CASE,
+        )
+        // Split on AND/OR, validate each clause individually. Use matches() so the
+        // whole token must conform; containsMatchIn would silently accept trailing
+        // noise (the anchors in each branch prevent that, but matches is explicit).
+        val clauses = extraWhere.split(Regex("\\bAND\\b|\\bOR\\b", RegexOption.IGNORE_CASE))
+        for (clause in clauses) {
+            var trimmed = clause.trim()
+            // Strip balanced outer parens repeatedly: `((x = ?1))` -> `x = ?1`.
+            while (trimmed.length >= 2 && trimmed.startsWith("(") && trimmed.endsWith(")")) {
+                trimmed = trimmed.substring(1, trimmed.length - 1).trim()
+            }
+            if (trimmed.isBlank()) continue
+            require(allowedTokenPattern.matches(trimmed)) {
+                "extraWhere clause contains disallowed pattern: '$trimmed'"
+            }
+        }
+    }
+
     protected fun queryLong(sql: String, vararg params: Any): Long {
         val q = em.createNativeQuery(sql)
         params.forEachIndexed { i, p -> q.setParameter(i + 1, p) }
@@ -55,12 +86,14 @@ open class AnalyticsQuerySupport(
 
     protected fun countInPeriod(table: String, period: AnalyticsPeriod, extraWhere: String = ""): Long {
         requireTable(table)
+        requireSafeExtraWhere(extraWhere)
         val where = "WHERE created_at >= ?1 AND created_at < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong("SELECT COUNT(*) FROM $table $where", period.fromInstant, period.toInstant)
     }
 
     protected fun countInComparison(table: String, period: AnalyticsPeriod, extraWhere: String = ""): Long {
         requireTable(table)
+        requireSafeExtraWhere(extraWhere)
         val where = "WHERE created_at >= ?1 AND created_at < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong("SELECT COUNT(*) FROM $table $where", period.comparisonFromInstant, period.fromInstant)
     }
@@ -110,6 +143,7 @@ open class AnalyticsQuerySupport(
     ): Long {
         requireColumn(column)
         requireColumn(timestampColumn)
+        requireSafeExtraWhere(extraWhere)
         val where = "WHERE $timestampColumn >= ?1 AND $timestampColumn < ?2${if (extraWhere.isNotBlank()) " AND $extraWhere" else ""}"
         return queryLong(
             "SELECT COALESCE(SUM($column), 0) FROM payments $where",
