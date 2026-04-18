@@ -108,6 +108,13 @@ class MasterProfileService(
         validateGeoFields(dto)
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
+        val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
+        val derivedPrecision = dto.precisionLevel ?: run {
+            if (dto.latitude == null) com.qleex.masters.enums.PrecisionLevel.NONE
+            else if (effectiveProfileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER)
+                com.qleex.masters.enums.PrecisionLevel.EXACT
+            else com.qleex.masters.enums.PrecisionLevel.GENERALIZED
+        }
         val profile = masterProfileRepository.save(
             MasterProfile(
                 user = user,
@@ -120,15 +127,19 @@ class MasterProfileService(
                 timezone = resolved.timezone,
                 slug = slug,
                 address = dto.address,
+                shortAddress = dto.shortAddress,
                 latitude = dto.latitude,
                 longitude = dto.longitude,
                 geoSource = if (dto.latitude != null) (dto.geoSource ?: GeoSource.MANUAL) else null,
                 geoUpdatedAt = if (dto.latitude != null) Instant.now(clock) else null,
+                precisionLevel = derivedPrecision,
+                accessNotes = dto.accessNotes?.takeIf { it.isNotEmpty() }
+                    ?.mapValues { (_, v) -> v as Any? },
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
-                profileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL,
+                profileType = effectiveProfileType,
             )
         )
 
@@ -320,11 +331,20 @@ class MasterProfileService(
         if (dto.latitude != null) {
             require(dto.latitude in -90.0..90.0) { "latitude должна быть от -90 до 90" }
             require(dto.longitude!! in -180.0..180.0) { "longitude должна быть от -180 до 180" }
+            require(!dto.address.isNullOrBlank()) {
+                "address обязателен, если указаны координаты"
+            }
+        }
+        // accessNotes: each value must be non-empty and ≤ 200 chars (Jakarta can't
+        // express this over a Map; service-level check keeps DTO simple).
+        dto.accessNotes?.forEach { (k, v) ->
+            require(v.length <= 200) { "accessNotes.$k слишком длинное (макс. 200 символов)" }
         }
     }
 
     private fun applyGeoFields(profile: MasterProfile, dto: UpsertMasterProfileDto) {
         profile.address = dto.address
+        profile.shortAddress = dto.shortAddress
 
         val hasLat = dto.latitude != null
         if (hasLat) {
@@ -332,14 +352,33 @@ class MasterProfileService(
             profile.longitude = dto.longitude
             profile.geoSource = dto.geoSource ?: GeoSource.MANUAL
             profile.geoUpdatedAt = Instant.now(clock)
+            // Precision: trust DTO if provided, otherwise derive from profile type.
+            // Salon members + studios default to EXACT; private INDIVIDUAL defaults
+            // to GENERALIZED until master explicitly opts into EXACT in profile edit.
+            profile.precisionLevel = dto.precisionLevel ?: run {
+                if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER ||
+                    profile.salon != null) {
+                    com.qleex.masters.enums.PrecisionLevel.EXACT
+                } else {
+                    com.qleex.masters.enums.PrecisionLevel.GENERALIZED
+                }
+            }
         } else if (dto.address == null) {
             // Explicit clear: both address and coordinates null → clear all geo
             profile.latitude = null
             profile.longitude = null
             profile.geoSource = null
             profile.geoUpdatedAt = null
+            profile.precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
         }
         // If address != null but lat/lng null → address updated, coordinates preserved
+
+        // Access notes: only update when DTO provided the field (so partial updates
+        // without this field do not clear existing arrival details).
+        if (dto.accessNotes != null) {
+            profile.accessNotes = dto.accessNotes.takeIf { it.isNotEmpty() }
+                ?.mapValues { (_, v) -> v as Any? }
+        }
     }
 
     // ── Shared lookups ──────────────────────────────────────────────────────

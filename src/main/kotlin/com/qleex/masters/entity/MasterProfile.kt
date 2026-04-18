@@ -1,6 +1,7 @@
 package com.qleex.masters.entity
 
 import com.qleex.masters.enums.GeoSource
+import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.salons.entity.Salon
 import com.qleex.users.entity.User
 import jakarta.persistence.Column
@@ -95,6 +96,17 @@ class MasterProfile(
 
     @Column(name = "geo_updated_at")
     var geoUpdatedAt: Instant? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "precision_level", nullable = false)
+    var precisionLevel: PrecisionLevel = PrecisionLevel.EXACT,
+
+    @Column(name = "short_address")
+    var shortAddress: String? = null,
+
+    @Column(name = "access_notes", columnDefinition = "jsonb")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    var accessNotes: Map<String, Any?>? = null,
 
     @Column(name = "social_instagram")
     var socialInstagram: String? = null,

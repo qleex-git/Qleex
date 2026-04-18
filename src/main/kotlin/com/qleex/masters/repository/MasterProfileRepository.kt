@@ -71,6 +71,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.last_active_at AS "lastActiveAt",
             mp.created_at AS "createdAt",
             mp.profile_type AS "profileType",
+            mp.precision_level AS "precisionLevel",
+            mp.short_address AS "shortAddress",
             mp.latitude AS "latitude",
             mp.longitude AS "longitude",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN

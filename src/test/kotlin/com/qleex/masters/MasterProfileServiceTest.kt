@@ -1307,6 +1307,7 @@ class MasterProfileServiceTest {
         val profile = testMasterProfile(user)
         val dto = UpsertMasterProfileDto(
             displayName = "X", city = "Москва",
+            address = "ул. Тверская, 12",
             latitude = 55.751, longitude = 37.617,
         )
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
@@ -1388,6 +1389,7 @@ class MasterProfileServiceTest {
         val user = testUser(id = userId, role = Role.MASTER)
         val dto = UpsertMasterProfileDto(
             displayName = "Geo Master", city = "Москва",
+            address = "ул. Тверская, 12",
             latitude = 55.751, longitude = 37.617,
             geoSource = com.qleex.masters.enums.GeoSource.BROWSER,
         )
