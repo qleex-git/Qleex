@@ -126,3 +126,91 @@ jobs:
           name: test-reports
           path: build/reports/tests/
           retention-days: 14
+
+  openapi-drift-check:
+    name: OpenAPI Drift Check
+    runs-on: ubuntu-latest
+    needs: build
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: qleex
+          POSTGRES_USER: qleex
+          POSTGRES_PASSWORD: qleex
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 23
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '23'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Boot app in background
+        run: |
+          chmod +x gradlew
+          # bootRun blocks, so start detached. stderr merged into the log so the
+          # wait-loop failure diagnostics capture startup errors.
+          nohup ./gradlew bootRun --args='--spring.profiles.active=local' \
+            -Dorg.gradle.java.home=$JAVA_HOME > boot.log 2>&1 &
+          echo $! > boot.pid
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
+          DATABASE_USERNAME: qleex
+          DATABASE_PASSWORD: qleex
+          JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
+
+      - name: Dump OpenAPI spec
+        run: |
+          chmod +x scripts/dump-openapi.sh
+          OUTPUT=/tmp/openapi.live.yaml scripts/dump-openapi.sh
+
+      - name: Diff live spec against committed snapshot
+        run: |
+          if ! diff -u docs/openapi.yaml /tmp/openapi.live.yaml; then
+            echo ""
+            echo "::error::Backend OpenAPI spec has drifted from docs/openapi.yaml."
+            echo "Run locally: docker-compose up -d && ./gradlew bootRun & sleep 60 && scripts/dump-openapi.sh"
+            echo "Then commit the updated docs/openapi.yaml, and re-run 'npm run gen:schema && npm run gen:api' in qleex-web."
+            exit 1
+          fi
+          echo "✓ docs/openapi.yaml matches live backend spec"
+
+      - name: Upload live spec for inspection
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi-live
+          path: |
+            /tmp/openapi.live.yaml
+            boot.log
+          retention-days: 7
+
+      - name: Stop app
+        if: always()
+        run: |
+          if [ -f boot.pid ]; then kill "$(cat boot.pid)" 2>/dev/null || true; fi
