@@ -311,13 +311,13 @@ class BookingReadEnrichmentService(
         if (tip != null && tip.status == PaymentStatus.CAPTURED) {
             lines += ReceiptLineDto(
                 label = "Чаевые",
-                amount = (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100,
+                amount = ((tip.capturedAmountKopecks ?: tip.amountKopecks) / 100).toInt(),
                 type = "TIP",
             )
         }
 
-        val depositAmount = (deposit.capturedAmountKopecks ?: deposit.amountKopecks) / 100
-        val tipAmount = if (tip?.status == PaymentStatus.CAPTURED) (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100 else 0
+        val depositAmount = ((deposit.capturedAmountKopecks ?: deposit.amountKopecks) / 100).toInt()
+        val tipAmount = if (tip?.status == PaymentStatus.CAPTURED) ((tip.capturedAmountKopecks ?: tip.amountKopecks) / 100).toInt() else 0
 
         val card = deposit.savedPaymentMethod
         return BookingReceiptDto(

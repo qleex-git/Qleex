@@ -28,7 +28,7 @@ class Payment(
     val booking: Booking,
 
     @Column(name = "amount_kopecks", nullable = false)
-    val amountKopecks: Int,
+    val amountKopecks: Long,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -43,10 +43,10 @@ class Payment(
     var role: PaymentRole = PaymentRole.DEPOSIT,
 
     @Column(name = "platform_fee_kopecks", nullable = false)
-    var platformFeeKopecks: Int = 0,
+    var platformFeeKopecks: Long = 0L,
 
     @Column(name = "master_payout_kopecks", nullable = false)
-    var masterPayoutKopecks: Int = 0,
+    var masterPayoutKopecks: Long = 0L,
 
     /** Snapshot of master's platform fee % at the time this payment was created.
      *  Immune to later admin changes to master_profiles.platform_fee_percent. */
@@ -67,7 +67,7 @@ class Payment(
     var captureMode: CaptureMode? = null,
 
     @Column(name = "deposit_amount_kopecks")
-    var depositAmountKopecks: Int? = null,
+    var depositAmountKopecks: Long? = null,
 
     @Column(name = "hold_expires_at")
     var holdExpiresAt: Instant? = null,
@@ -86,7 +86,7 @@ class Payment(
     var cancelIdempotencyKey: UUID? = null,
 
     @Column(name = "captured_amount_kopecks")
-    var capturedAmountKopecks: Int? = null,
+    var capturedAmountKopecks: Long? = null,
 
     @Column(name = "provider_raw_status")
     var providerRawStatus: String? = null,

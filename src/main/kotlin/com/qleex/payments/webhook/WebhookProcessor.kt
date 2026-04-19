@@ -136,11 +136,11 @@ class WebhookProcessor(
         // Persist raw status for debugging
         payment.providerRawStatus = rawStatus
         // Parse payload fields (errorCode, card info, amount)
-        var notificationAmountKopecks: Int? = null
+        var notificationAmountKopecks: Long? = null
         runCatching {
             val fields = com.qleex.payments.webhook.parsePayloadFields(event.payload)
             payment.providerLastErrorCode = fields["ErrorCode"]?.toString()
-            notificationAmountKopecks = (fields["Amount"] as? Number)?.toInt()
+            notificationAmountKopecks = (fields["Amount"] as? Number)?.toLong()
 
             // Extract RebillId / card info from notification for saved cards
             val rebillId = fields["RebillId"]?.toString()

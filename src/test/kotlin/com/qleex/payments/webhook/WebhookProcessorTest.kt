@@ -76,7 +76,7 @@ class WebhookProcessorTest {
         )
     }
 
-    private fun makePayment(externalId: String, status: PaymentStatus = PaymentStatus.PENDING, amountKopecks: Int = 20000): Payment {
+    private fun makePayment(externalId: String, status: PaymentStatus = PaymentStatus.PENDING, amountKopecks: Long = 20000L): Payment {
         val mockBooking = mock<Booking>()
         whenever(mockBooking.id).thenReturn(bookingId)
         return Payment(booking = mockBooking, amountKopecks = amountKopecks, status = status, externalId = externalId)

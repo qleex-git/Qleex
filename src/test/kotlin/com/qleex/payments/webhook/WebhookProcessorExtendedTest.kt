@@ -95,7 +95,7 @@ class WebhookProcessorExtendedTest {
     private fun makePayment(
         externalId: String,
         status: PaymentStatus = PaymentStatus.PENDING,
-        amountKopecks: Int = 20000,
+        amountKopecks: Long = 20000L,
         savePaymentMethodRequested: Boolean = false,
         reconfirmationIntent: PaymentReconfirmationIntent? = null,
     ): Payment {

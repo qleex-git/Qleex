@@ -113,7 +113,7 @@ interface CsvExportProjection {
     fun getUpdatedAt(): Instant
     fun getServiceNames(): String
     fun getClientName(): String?
-    fun getAmountKopecks(): Int
-    fun getPlatformFeeKopecks(): Int
-    fun getMasterPayoutKopecks(): Int
+    fun getAmountKopecks(): Long
+    fun getPlatformFeeKopecks(): Long
+    fun getMasterPayoutKopecks(): Long
 }

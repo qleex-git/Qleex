@@ -28,7 +28,7 @@ import java.net.URI
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Payment initiation: deposit and tip creation, idempotent provider calls, retry/expiry.
@@ -79,12 +79,12 @@ class PaymentCreationService(
         // the partial-refund flow (PaymentService: refundAmount = amountKopecks - depositAmountKopecks)
         // under-refunds discounted bookings. Note: promo codes are blocked for DEPOSIT_PLUS_CASH at
         // booking time, so discountAmountKopecks is 0 in that branch — using effectivePrice is safe.
-        val effectivePrice = booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks
-        val paymentAmountKopecks = when (booking.paymentMode) {
+        val effectivePrice = (booking.servicePriceSnapshotKopecks - booking.discountAmountKopecks).toLong()
+        val paymentAmountKopecks: Long = when (booking.paymentMode) {
             PaymentMode.FULL_CARD -> effectivePrice
-            PaymentMode.DEPOSIT_PLUS_CASH -> (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToInt()
+            PaymentMode.DEPOSIT_PLUS_CASH -> (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToLong()
         }
-        val depositAmountKopecks = (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToInt()
+        val depositAmountKopecks: Long = (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToLong()
 
         // Determine capture mode based on time until booking
         val daysUntilBooking = Duration.between(Instant.now(), booking.startsAt).toDays()
@@ -332,7 +332,7 @@ class PaymentCreationService(
         log.info("CREATING payment {} retried successfully → {} (externalId={})", payment.id, status, resp.externalId)
     }
 
-    fun initiateTip(booking: Booking, amountKopecks: Int, tipOptions: TipOptions = TipOptions.NONE): InitiateDepositResult {
+    fun initiateTip(booking: Booking, amountKopecks: Long, tipOptions: TipOptions = TipOptions.NONE): InitiateDepositResult {
         // Check existing tip for this booking
         val existingTip = paymentRepository.findByBookingIdAndRole(booking.id!!, PaymentRole.TIP)
         if (existingTip != null) {
@@ -438,7 +438,7 @@ class PaymentCreationService(
                             masterId = booking.master.id!!,
                             masterChatId = booking.master.user.telegramMasterChatId,
                             clientName = booking.client.name,
-                            amountRubles = amountKopecks / 100,
+                            amountRubles = (amountKopecks / 100).toInt(),
                             serviceName = booking.service.name,
                         ),
                     )

@@ -190,9 +190,9 @@ class PayoutServiceTest {
         service.createPendingPayouts()
 
         verify(payoutRepository).save(argThat<Payout> {
-            this.netAmountKopecks == 180000 &&
+            this.netAmountKopecks == 180000L &&
                 this.status == PayoutStatus.PENDING &&
-                this.grossAmountKopecks == 200000
+                this.grossAmountKopecks == 200000L
         })
     }
 
@@ -325,9 +325,9 @@ class PayoutServiceTest {
         service.createPendingPayouts()
 
         verify(payoutRepository).save(argThat<Payout> {
-            grossAmountKopecks == 200000 &&
-                platformFeeKopecks == 20000 &&
-                netAmountKopecks == 180000
+            grossAmountKopecks == 200000L &&
+                platformFeeKopecks == 20000L &&
+                netAmountKopecks == 180000L
         })
     }
 

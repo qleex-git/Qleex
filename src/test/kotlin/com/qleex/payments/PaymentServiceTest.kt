@@ -125,7 +125,7 @@ class PaymentServiceTest {
     ): Payment {
         val payment = Payment(
             booking = booking,
-            amountKopecks = booking.service.priceKopecks,
+            amountKopecks = booking.service.priceKopecks.toLong(),
             status = status,
             externalId = externalId,
             platformFeePercentSnapshot = platformFeePercentSnapshot,
@@ -213,7 +213,7 @@ class PaymentServiceTest {
         paymentCreationService.initiateDeposit(booking)
 
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
-            amountKopecks == 20000
+            amountKopecks == 20000L
         })
     }
 
@@ -759,12 +759,12 @@ class PaymentServiceTest {
         val payments = (1..200).map { i ->
             Payment(
                 booking = testBooking(master, service),
-                amountKopecks = Int.MAX_VALUE / 100,  // ~21M kopecks each
+                amountKopecks = (Int.MAX_VALUE / 100).toLong(),  // ~21M kopecks each
                 status = PaymentStatus.CAPTURED,
             ).apply {
                 TestIdHelper.setId(this, UUID.randomUUID())
-                platformFeeKopecks = 0
-                masterPayoutKopecks = Int.MAX_VALUE / 100
+                platformFeeKopecks = 0L
+                masterPayoutKopecks = (Int.MAX_VALUE / 100).toLong()
             }
         }
 
@@ -875,11 +875,11 @@ class PaymentServiceTest {
             val p = it.arguments[0] as Payment; TestIdHelper.setId(p, paymentId); p
         }
 
-        val result = paymentCreationService.initiateTip(booking, 10000)
+        val result = paymentCreationService.initiateTip(booking, 10000L)
 
         assertEquals(paymentId, result.paymentId)
         verify(providerPort).createPayment(argThat<CreatePaymentRequest> {
-            amountKopecks == 10000 && metadata["payment_role"] == "TIP"
+            amountKopecks == 10000L && metadata["payment_role"] == "TIP"
         })
     }
 

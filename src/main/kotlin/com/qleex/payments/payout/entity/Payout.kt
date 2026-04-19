@@ -35,13 +35,13 @@ class Payout(
     val masterUser: User,
 
     @Column(name = "gross_amount_kopecks", nullable = false)
-    val grossAmountKopecks: Int,
+    val grossAmountKopecks: Long,
 
     @Column(name = "platform_fee_kopecks", nullable = false)
-    val platformFeeKopecks: Int,
+    val platformFeeKopecks: Long,
 
     @Column(name = "net_amount_kopecks", nullable = false)
-    val netAmountKopecks: Int,
+    val netAmountKopecks: Long,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

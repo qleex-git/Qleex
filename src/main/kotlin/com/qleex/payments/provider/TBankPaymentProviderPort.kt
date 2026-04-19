@@ -15,7 +15,7 @@ import java.time.temporal.ChronoUnit
  * T-Bank (Tinkoff) acquiring provider implementation.
  *
  * - Auth: SHA-256 Token signature
- * - Amounts: kopecks as Int (matches our model natively)
+ * - Amounts: kopecks as Long (JSON number; T-Bank accepts integer up to INT64)
  * - Idempotency: OrderId uniqueness
  * - Two-stage: PayType "T" → AUTHORIZED status
  * - Cancel + Refund: same endpoint POST /v2/Cancel (refund = Cancel with Amount)
@@ -175,7 +175,7 @@ class TBankPaymentProviderPort(
      * Idempotency through internal operation ledger + PaymentId uniqueness.
      */
     @CircuitBreaker(name = "tbank")
-    override fun capturePayment(externalId: String, amountKopecks: Int?, idempotencyKey: String?): CaptureResult =
+    override fun capturePayment(externalId: String, amountKopecks: Long?, idempotencyKey: String?): CaptureResult =
         withRetry(operation = "capturePayment($externalId)") {
             val params = buildMap<String, Any?> {
                 put("TerminalKey", props.terminalKey)
@@ -292,7 +292,7 @@ class TBankPaymentProviderPort(
             val resp = callGetState(externalId)
 
             val rawStatus = resp["Status"]?.toString() ?: "UNKNOWN"
-            val amountKopecks = (resp["Amount"] as? Number)?.toInt() ?: 0
+            val amountKopecks = (resp["Amount"] as? Number)?.toLong() ?: 0L
 
             ProviderPaymentDetails(
                 status = mapStatus(rawStatus),

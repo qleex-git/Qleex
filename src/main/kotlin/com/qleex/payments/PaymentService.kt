@@ -62,7 +62,7 @@ class PaymentService(
      *        If null, falls back to [Payment.amountKopecks] (full capture, one-stage).
      */
     @Transactional
-    fun markDepositCaptured(externalId: String, capturedAmountKopecks: Int? = null) {
+    fun markDepositCaptured(externalId: String, capturedAmountKopecks: Long? = null) {
         val payment = paymentRepository.findByExternalIdForUpdate(externalId) ?: return
         if (payment.status == PaymentStatus.CAPTURED) return  // idempotent
         val effectiveCaptured = capturedAmountKopecks ?: payment.amountKopecks
@@ -84,7 +84,7 @@ class PaymentService(
                         masterId = payment.booking.master.id!!,
                         masterChatId = payment.booking.master.user.telegramMasterChatId,
                         clientName = payment.booking.client.name,
-                        amountRubles = payment.amountKopecks / 100,
+                        amountRubles = (payment.amountKopecks / 100).toInt(),
                         serviceName = payment.booking.service.name,
                     ),
                 )
@@ -94,7 +94,7 @@ class PaymentService(
 
     // --- Two-stage payment operations ---
 
-    fun capturePayment(bookingId: UUID, amountKopecks: Int? = null) {
+    fun capturePayment(bookingId: UUID, amountKopecks: Long? = null) {
         val payment = txNew.execute {
             val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
             if (p.status == PaymentStatus.CAPTURED) return@execute null  // idempotent
@@ -114,7 +114,7 @@ class PaymentService(
         try {
             providerPort.capturePayment(externalId, amountKopecks, payment.captureIdempotencyKey.toString())
             txNew.execute {
-                val effectiveCaptured = amountKopecks ?: payment.amountKopecks
+                val effectiveCaptured: Long = amountKopecks ?: payment.amountKopecks
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = effectiveCaptured
                 payment.capturedAt = Instant.now()
@@ -166,7 +166,7 @@ class PaymentService(
         }
     }
 
-    fun partialCapture(bookingId: UUID, amountKopecks: Int) {
+    fun partialCapture(bookingId: UUID, amountKopecks: Long) {
         require(amountKopecks > 0) { "Capture amount must be positive" }
         val payment = txNew.execute {
             val p = paymentRepository.findByBookingIdAndRoleForUpdate(bookingId, PaymentRole.DEPOSIT) ?: return@execute null
@@ -211,7 +211,7 @@ class PaymentService(
      *        For full capture this is null (→ falls back to payment.amountKopecks).
      *        For partial capture this is the partial amount.
      */
-    private fun recoverFromCaptureFailure(payment: Payment, cause: Exception, intendedAmountKopecks: Int? = null) {
+    private fun recoverFromCaptureFailure(payment: Payment, cause: Exception, intendedAmountKopecks: Long? = null) {
         val recoveryExternalId = payment.externalId
         if (recoveryExternalId == null) {
             log.error("Cannot recover capture for payment {}: externalId is null", payment.id)

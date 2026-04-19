@@ -29,7 +29,7 @@ object PaymentFeeCalculator {
         calculateAndSaveFeeForAmount(payment, payment.amountKopecks)
     }
 
-    fun calculateAndSaveFeeForAmount(payment: Payment, amountKopecks: Int) {
+    fun calculateAndSaveFeeForAmount(payment: Payment, amountKopecks: Long) {
         // Use snapshot captured at booking time — not current master profile value
         val feePercent = payment.platformFeePercentSnapshot
         require(feePercent >= BigDecimal.ZERO && feePercent <= BigDecimal(100)) {
@@ -41,19 +41,19 @@ object PaymentFeeCalculator {
 
         if (hasPromoDiscount) {
             // Master always gets payout based on full service price (undiscounted)
-            val fullServicePrice = booking.servicePriceSnapshotKopecks
+            val fullServicePrice = booking.servicePriceSnapshotKopecks.toLong()
             val masterFee = BigDecimal(fullServicePrice)
                 .multiply(feePercent)
                 .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
-                .toInt()
+                .toLong()
             payment.masterPayoutKopecks = fullServicePrice - masterFee
             // Platform fee = charged amount - master payout (can be negative = subsidy)
-            payment.platformFeeKopecks = amountKopecks - payment.masterPayoutKopecks!!
+            payment.platformFeeKopecks = amountKopecks - payment.masterPayoutKopecks
         } else {
             val fee = BigDecimal(amountKopecks)
                 .multiply(feePercent)
                 .divide(BigDecimal(100), 0, RoundingMode.HALF_UP)
-                .toInt()
+                .toLong()
             payment.platformFeeKopecks = fee
             payment.masterPayoutKopecks = amountKopecks - fee
         }

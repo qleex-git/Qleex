@@ -44,9 +44,9 @@ class CsvExportServiceTest {
         updatedAt: Instant = Instant.parse("2025-06-15T12:00:00Z"),
         serviceNames: String = "Стрижка",
         clientName: String? = "Анна Иванова",
-        amountKopecks: Int = 300000,
-        platformFeeKopecks: Int = 30000,
-        masterPayoutKopecks: Int = 270000,
+        amountKopecks: Long = 300000L,
+        platformFeeKopecks: Long = 30000L,
+        masterPayoutKopecks: Long = 270000L,
     ) = object : CsvExportProjection {
         override fun getUpdatedAt() = updatedAt
         override fun getServiceNames() = serviceNames
@@ -64,9 +64,9 @@ class CsvExportServiceTest {
                 updatedAt = Instant.parse("2025-06-16T14:30:00Z"),
                 serviceNames = "Маникюр",
                 clientName = "Мария Петрова",
-                amountKopecks = 200000,
-                platformFeeKopecks = 20000,
-                masterPayoutKopecks = 180000,
+                amountKopecks = 200000L,
+                platformFeeKopecks = 20000L,
+                masterPayoutKopecks = 180000L,
             ),
         )
 

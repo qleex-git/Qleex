@@ -115,11 +115,11 @@ class PaymentFlowV2Batch2Test {
         booking: Booking = testBooking(),
         status: PaymentStatus = PaymentStatus.AUTHORIZED,
         captureMode: CaptureMode? = CaptureMode.TWO_STAGE,
-        depositAmountKopecks: Int? = 20000,
+        depositAmountKopecks: Long? = 20000L,
     ): Payment {
         val payment = Payment(
             booking = booking,
-            amountKopecks = 100000,
+            amountKopecks = 100000L,
             status = status,
             externalId = "ext-123",
             platformFeePercentSnapshot = BigDecimal.ZERO,

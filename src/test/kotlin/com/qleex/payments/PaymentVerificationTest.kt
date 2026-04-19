@@ -25,7 +25,7 @@ class PaymentVerificationTest {
         field.set(entity, id)
     }
 
-    private fun makePayment(amountKopecks: Int = 20000): Payment {
+    private fun makePayment(amountKopecks: Long = 20000L): Payment {
         val masterUser = testUser(id = UUID.randomUUID(), role = Role.MASTER)
         val clientUser = testUser(id = UUID.randomUUID(), role = Role.CLIENT)
         val profile = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow").also {
@@ -47,7 +47,7 @@ class PaymentVerificationTest {
     }
 
     private fun details(
-        amountKopecks: Int = 20000,
+        amountKopecks: Long = 20000L,
         currency: String = "RUB",
         bookingIdStr: String? = null,
         recipientAccountId: String? = null,

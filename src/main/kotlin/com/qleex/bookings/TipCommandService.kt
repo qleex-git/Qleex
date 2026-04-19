@@ -57,7 +57,7 @@ class TipCommandService(
         if (amount > maxTip)
             throw BusinessRuleException("Максимальные чаевые — $maxTip₽")
 
-        val amountKopecks = amount * 100
+        val amountKopecks = amount.toLong() * 100L
         val tipOptions = TipOptions(
             savedPaymentMethodId = dto.savedPaymentMethodId,
             deviceId = dto.deviceId,

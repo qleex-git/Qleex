@@ -10,7 +10,7 @@ object PaymentTestFixtures {
 
     fun payment(
         booking: Booking = BookingTestFixtures.booking(),
-        amountKopecks: Int = 200_000,
+        amountKopecks: Long = 200_000L,
         status: PaymentStatus = PaymentStatus.PENDING,
         id: UUID = DEFAULT_PAYMENT_ID,
     ): Payment {

@@ -9,7 +9,7 @@ interface PayoutProviderPort {
 
 data class SubmitPayoutRequest(
     val operationKey: String,
-    val amountKopecks: Int,
+    val amountKopecks: Long,
     val recipientCard: String?,
     val recipientAccount: String?,
     val recipientBik: String?,

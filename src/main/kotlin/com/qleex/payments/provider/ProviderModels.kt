@@ -5,7 +5,7 @@ import java.util.UUID
 
 data class CreatePaymentRequest(
     val idempotencyKey: UUID,
-    val amountKopecks: Int,
+    val amountKopecks: Long,
     val description: String,
     val returnUrl: String,
     val metadata: Map<String, String> = emptyMap(),
@@ -52,7 +52,7 @@ data class CreatePaymentResponse(
 data class RefundRequest(
     val idempotencyKey: UUID,
     val externalId: String,
-    val amountKopecks: Int,
+    val amountKopecks: Long,
 )
 
 data class RefundResponse(
@@ -69,7 +69,7 @@ enum class ProviderPaymentStatus {
 
 data class ProviderPaymentDetails(
     val status: ProviderPaymentStatus,
-    val amountKopecks: Int,
+    val amountKopecks: Long,
     val currency: String = "RUB",
     val metadata: Map<String, String> = emptyMap(),
     val recipientAccountId: String? = null, // null = skip check (STUB mode or field absent in response)

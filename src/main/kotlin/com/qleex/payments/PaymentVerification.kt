@@ -36,7 +36,7 @@ object PaymentVerification {
         expectedAccountId: String? = null,
     ): PaymentVerificationResult {
         // Amount — STUB sentinel: amountKopecks=0 means skip
-        if (details.amountKopecks != 0 && details.amountKopecks != payment.amountKopecks) {
+        if (details.amountKopecks != 0L && details.amountKopecks != payment.amountKopecks) {
             return PaymentVerificationResult(false, PaymentMismatchReason.AMOUNT_MISMATCH,
                 "Amount mismatch: expected ${payment.amountKopecks}, got ${details.amountKopecks}")
         }

@@ -23,7 +23,7 @@ class Refund(
     val payment: Payment,
 
     @Column(name = "amount_kopecks", nullable = false)
-    val amountKopecks: Int,
+    val amountKopecks: Long,
 
     @Column(name = "provider_refund_id")
     var providerRefundId: String?,
@@ -36,7 +36,7 @@ class Refund(
     var status: RefundStatus = RefundStatus.PENDING,
 
     @Column(name = "requested_amount_kopecks")
-    val requestedAmountKopecks: Int? = null,
+    val requestedAmountKopecks: Long? = null,
 
     @Column(name = "provider_operation_key")
     val providerOperationKey: String? = null,

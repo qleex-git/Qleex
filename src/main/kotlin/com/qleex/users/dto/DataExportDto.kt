@@ -92,11 +92,11 @@ data class FavoriteExportItem(
 data class PaymentExportItem(
     val id: UUID,
     val bookingId: UUID?,
-    val amountKopecks: Int,
+    val amountKopecks: Long,
     val status: String,
     val role: String,
     val provider: String,
-    val platformFeeKopecks: Int,
+    val platformFeeKopecks: Long,
     val createdAt: Instant,
 )
 
@@ -183,9 +183,9 @@ data class PortfolioPhotoExportItem(
 
 data class PayoutExportItem(
     val id: UUID,
-    val grossAmountKopecks: Int,
-    val netAmountKopecks: Int,
-    val platformFeeKopecks: Int,
+    val grossAmountKopecks: Long,
+    val netAmountKopecks: Long,
+    val platformFeeKopecks: Long,
     val status: String,
     val type: String,
     val createdAt: Instant,

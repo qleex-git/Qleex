@@ -62,7 +62,7 @@ class PaymentReconciliationServiceTest {
     private fun makePayment(
         externalId: String? = "ext-123",
         status: PaymentStatus = PaymentStatus.PENDING,
-        amountKopecks: Int = 20000,
+        amountKopecks: Long = 20000L,
     ): Payment {
         val masterUser = testUser(id = masterUserId, role = Role.MASTER)
         val clientUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"), role = Role.CLIENT)
@@ -92,7 +92,7 @@ class PaymentReconciliationServiceTest {
 
     private fun details(
         status: ProviderPaymentStatus,
-        amountKopecks: Int = 20000,
+        amountKopecks: Long = 20000L,
         currency: String = "RUB",
         bookingIdStr: String? = null,
         recipientAccountId: String? = null,

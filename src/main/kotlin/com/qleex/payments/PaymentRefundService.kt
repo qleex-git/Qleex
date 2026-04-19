@@ -130,7 +130,7 @@ class PaymentRefundService(
         log.info("Deposit refunded for booking {}", bookingId)
     }
 
-    fun refundPayment(bookingId: UUID, amountKopecks: Int) {
+    fun refundPayment(bookingId: UUID, amountKopecks: Long) {
         data class RefundCtx(val payment: Payment, val refund: Refund)
 
         val ctx = txNew.execute {
