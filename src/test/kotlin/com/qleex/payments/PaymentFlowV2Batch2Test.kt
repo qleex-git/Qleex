@@ -140,6 +140,7 @@ class PaymentFlowV2Batch2Test {
             auditService = auditService,
             meterRegistry = meterRegistry,
             reconfirmationIntentRepository = reconfirmationIntentRepository,
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
     }

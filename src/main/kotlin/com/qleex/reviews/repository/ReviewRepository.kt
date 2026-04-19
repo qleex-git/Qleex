@@ -49,7 +49,7 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     fun countByMasterId(masterId: UUID): Long
 
     @Query(
-        value = "SELECT master_id AS masterId, COUNT(*) AS count FROM reviews WHERE master_id IN :masterIds GROUP BY master_id",
+        value = "SELECT master_id AS masterId, COUNT(*) AS count FROM reviews WHERE master_id IN :masterIds AND moderation_status = 'APPROVED' GROUP BY master_id",
         nativeQuery = true,
     )
     fun countsByMasterIdIn(@Param("masterIds") masterIds: Collection<UUID>): List<MasterReviewCountProjection>

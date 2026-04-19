@@ -153,6 +153,7 @@ class PaymentServiceTest {
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
             reconfirmationIntentRepository = reconfirmationIntentRepository,
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
         paymentCreationService = PaymentCreationService(

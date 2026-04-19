@@ -21,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -44,6 +45,7 @@ class PaymentService(
     private val auditService: com.qleex.audit.AuditService,
     private val meterRegistry: MeterRegistry,
     private val reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -68,8 +70,8 @@ class PaymentService(
         val effectiveCaptured = capturedAmountKopecks ?: payment.amountKopecks
         payment.status = PaymentStatus.CAPTURED
         payment.capturedAmountKopecks = effectiveCaptured
-        payment.capturedAt = Instant.now()
-        payment.updatedAt = Instant.now()
+        payment.capturedAt = Instant.now(clock)
+        payment.updatedAt = Instant.now(clock)
         PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, effectiveCaptured)
         paymentRepository.save(payment)
         log.info("Payment {} (external: {}) marked CAPTURED", payment.id, externalId)
@@ -117,9 +119,9 @@ class PaymentService(
                 val effectiveCaptured: Long = amountKopecks ?: payment.amountKopecks
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = effectiveCaptured
-                payment.capturedAt = Instant.now()
+                payment.capturedAt = Instant.now(clock)
                 payment.holdExpiresAt = null
-                payment.updatedAt = Instant.now()
+                payment.updatedAt = Instant.now(clock)
                 PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, effectiveCaptured)
                 paymentRepository.save(payment)
             }
@@ -154,7 +156,7 @@ class PaymentService(
             txNew.execute {
                 payment.status = PaymentStatus.CANCELED
                 payment.holdExpiresAt = null
-                payment.updatedAt = Instant.now()
+                payment.updatedAt = Instant.now(clock)
                 paymentRepository.save(payment)
             }
             meterRegistry.counter("payments.voided").increment()
@@ -191,9 +193,9 @@ class PaymentService(
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks
-                payment.capturedAt = Instant.now()
+                payment.capturedAt = Instant.now(clock)
                 payment.holdExpiresAt = null
-                payment.updatedAt = Instant.now()
+                payment.updatedAt = Instant.now(clock)
                 // Fee is calculated on the actually captured (partial) amount
                 PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, amountKopecks)
                 paymentRepository.save(payment)
@@ -226,9 +228,9 @@ class PaymentService(
                         val effectiveCaptured = intendedAmountKopecks ?: payment.capturedAmountKopecks ?: payment.amountKopecks
                         payment.status = PaymentStatus.CAPTURED
                         payment.capturedAmountKopecks = effectiveCaptured
-                        payment.capturedAt = payment.capturedAt ?: Instant.now()
+                        payment.capturedAt = payment.capturedAt ?: Instant.now(clock)
                         payment.holdExpiresAt = null
-                        payment.updatedAt = Instant.now()
+                        payment.updatedAt = Instant.now(clock)
                         PaymentFeeCalculator.calculateAndSaveFeeForAmount(payment, effectiveCaptured)
                         paymentRepository.save(payment)
                     }
@@ -241,7 +243,7 @@ class PaymentService(
                     txNew.execute {
                         payment.status = PaymentStatus.CANCELED
                         payment.holdExpiresAt = null
-                        payment.updatedAt = Instant.now()
+                        payment.updatedAt = Instant.now(clock)
                         paymentRepository.save(payment)
                     }
                     log.warn("Capture recovery: payment {} was canceled at provider", payment.id)
@@ -352,12 +354,12 @@ class PaymentService(
      */
     @Transactional
     fun expireReconfirmationIntents(): Int {
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val expired = reconfirmationIntentRepository.findExpiredPendingIntents(now)
         if (expired.isEmpty()) return 0
         expired.forEach { intent ->
             intent.status = "EXPIRED"
-            intent.updatedAt = Instant.now()
+            intent.updatedAt = Instant.now(clock)
             reconfirmationIntentRepository.save(intent)
             meterRegistry.counter("reconfirmation_intents.expired").increment()
         }

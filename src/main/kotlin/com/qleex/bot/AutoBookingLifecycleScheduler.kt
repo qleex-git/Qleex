@@ -59,7 +59,14 @@ class AutoBookingLifecycleScheduler(
         }
     }
 
-    @Transactional
+    /**
+     * Auto-marks CONFIRMED bookings past their end time + delay as NO_SHOW.
+     *
+     * NO outer @Transactional: each booking's status mutation is persisted independently
+     * by Spring Data's implicit save() TX. Payment capture (paymentService.executePaymentAction
+     * → REQUIRES_NEW) commits on its own. This avoids a torn-write where an outer rollback
+     * would leave payment captured but booking status reverted (audit B-BE-MED-7 / re-audit N3).
+     */
     fun markAutoNoShows() {
         val now = Instant.now(clock)
         val cutoff = now.minusSeconds(AUTO_NO_SHOW_DELAY_MINUTES * 60)
@@ -68,11 +75,15 @@ class AutoBookingLifecycleScheduler(
 
         log.debug("Auto-marking {} bookings as NO_SHOW", bookings.size)
         bookings.forEach { booking ->
-            booking.status = BookingStatus.NO_SHOW
-            booking.updatedAt = now
-            bookingRepository.save(booking)
+            try {
+                markBookingNoShow(booking, now)
+            } catch (e: Exception) {
+                log.warn("Failed to mark booking {} as NO_SHOW: {}", booking.id, e.message)
+                return@forEach
+            }
 
-            // Resolve payment action (capture deposit for hold, retain for immediate)
+            // Resolve payment action (capture deposit for hold, retain for immediate).
+            // Runs outside any outer TX — paymentService uses REQUIRES_NEW internally.
             try {
                 val action = paymentService.resolveNoShowAction(booking)
                 paymentService.executePaymentAction(booking.id!!, action)
@@ -83,6 +94,13 @@ class AutoBookingLifecycleScheduler(
             outboxService.publish(DomainEvent.AutoNoShow(booking.id!!, booking.toNotificationData()))
             meterRegistry.counter("bookings.auto_no_show").increment()
         }
+    }
+
+    @Transactional
+    fun markBookingNoShow(booking: com.qleex.bookings.entity.Booking, now: Instant) {
+        booking.status = BookingStatus.NO_SHOW
+        booking.updatedAt = now
+        bookingRepository.save(booking)
     }
 
     @Transactional
@@ -117,7 +135,12 @@ class AutoBookingLifecycleScheduler(
         }
     }
 
-    @Transactional
+    /**
+     * Auto-completes CLIENT_ARRIVED bookings past their arrival + delay.
+     *
+     * NO outer @Transactional: payment capture (REQUIRES_NEW) commits first; booking mutation
+     * commits via Spring Data implicit save() TX. No torn-write between the two (re-audit N3).
+     */
     fun autoCompleteFromArrived() {
         val now = Instant.now(clock)
         val cutoff = now.minus(AUTO_COMPLETE_DELAY)
@@ -134,15 +157,25 @@ class AutoBookingLifecycleScheduler(
                 log.warn("Capture retry failed for booking {}, will complete anyway: {}", booking.id, e.message)
             }
 
-            booking.status = BookingStatus.COMPLETED
-            booking.completedAt = now
-            booking.autoCompletedAt = now
-            booking.updatedAt = now
-            bookingRepository.save(booking)
+            try {
+                markBookingCompleted(booking, now)
+            } catch (e: Exception) {
+                log.warn("Failed to mark booking {} as COMPLETED: {}", booking.id, e.message)
+                return@forEach
+            }
             outboxService.publish(DomainEvent.AutoCompleted(booking.id!!, booking.toNotificationData()))
             auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
             meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").increment()
         }
+    }
+
+    @Transactional
+    fun markBookingCompleted(booking: com.qleex.bookings.entity.Booking, now: Instant) {
+        booking.status = BookingStatus.COMPLETED
+        booking.completedAt = now
+        booking.autoCompletedAt = now
+        booking.updatedAt = now
+        bookingRepository.save(booking)
     }
 
     /**
