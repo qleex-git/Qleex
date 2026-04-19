@@ -224,7 +224,8 @@ class SalonMasterServiceTest {
 
         assertEquals(1, result.size)
         assertEquals("Стрижка", result[0].name)
-        assertEquals(150000, result[0].priceKopecks)
+        // DTO exposes price in rubles (storage in kopecks / 100)
+        assertEquals(1500, result[0].price)
         assertEquals(catalogServiceId, result[0].salonServiceId)
     }
 
