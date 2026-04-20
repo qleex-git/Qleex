@@ -70,11 +70,13 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
           AND b.reminder24hSentAt IS NULL
           AND b.startsAt > :windowStart
           AND b.startsAt <= :windowEnd
+        ORDER BY b.startsAt ASC
     """)
     fun findNeedingReminder24h(
         @Param("windowStart") windowStart: Instant,
         @Param("windowEnd") windowEnd: Instant,
         @Param("statuses") statuses: List<BookingStatus>,
+        pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
     @Query("""
@@ -83,14 +85,19 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
           AND b.reminder1hSentAt IS NULL
           AND b.startsAt > :windowStart
           AND b.startsAt <= :windowEnd
+        ORDER BY b.startsAt ASC
     """)
     fun findNeedingReminder1h(
         @Param("windowStart") windowStart: Instant,
         @Param("windowEnd") windowEnd: Instant,
         @Param("statuses") statuses: List<BookingStatus>,
+        pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
-    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.updatedAt > :since")
+    // Uses b.cancelledAt (set once at cancellation time, never mutated) instead of b.updatedAt —
+    // the latter is bumped by unrelated edits (master notes, reminder timestamps, aftercare flags)
+    // and would cause an old late-cancel to re-enter a "past N days" scoring window.
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.cancelledAt > :since")
     fun countLateCancellationsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
 
     @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff")

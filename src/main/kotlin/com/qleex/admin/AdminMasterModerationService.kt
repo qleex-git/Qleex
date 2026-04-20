@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletRequest
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
+import java.time.Clock
 import java.util.UUID
 
 @Service
@@ -21,6 +21,7 @@ class AdminMasterModerationService(
     private val masterRepository: MasterProfileRepository,
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val adminAuditService: AdminAuditService,
+    private val clock: Clock,
 ) {
 
     @Transactional
@@ -29,7 +30,7 @@ class AdminMasterModerationService(
         val master = masterRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master profile not found") }
         master.isFeatured = dto.featured
-        master.updatedAt = Instant.now()
+        master.updatedAt = clock.instant()
         masterRepository.save(master)
         adminAuditService.logWriteAction(
             action = "TOGGLE_FEATURED", actor = actor, request = request,

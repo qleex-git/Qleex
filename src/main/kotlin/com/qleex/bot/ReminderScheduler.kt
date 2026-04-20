@@ -13,6 +13,7 @@ import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -36,6 +37,9 @@ class ReminderScheduler(
         const val ALERT_MAX = 120
         const val NOTES_MAX = 160
         const val NAME_MAX = 50
+        // Per-tick hard cap. Prevents loading 1k+ Booking rows into heap after an outage window;
+        // the scheduler re-runs every ~5 min (24h) / ~1 min (1h) so backlog drains deterministically.
+        const val REMINDER_QUERY_LIMIT = 500
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-24h-delay:300000}")
@@ -53,8 +57,13 @@ class ReminderScheduler(
             val windowStart = now.plusSeconds(23 * 3600L + 55 * 60L)
             val windowEnd = now.plusSeconds(24 * 3600L + 5 * 60L)
 
-            val bookings = bookingRepository.findNeedingReminder24h(windowStart, windowEnd, activeStatuses)
+            val bookings = bookingRepository.findNeedingReminder24h(
+                windowStart, windowEnd, activeStatuses, PageRequest.of(0, REMINDER_QUERY_LIMIT),
+            )
             if (bookings.isEmpty()) return@execute
+            if (bookings.size >= REMINDER_QUERY_LIMIT) {
+                log.warn("24h reminder query hit LIMIT={} — backlog likely; next tick will pick remainder", REMINDER_QUERY_LIMIT)
+            }
 
             log.debug("Sending 24h reminders for {} bookings", bookings.size)
             val enriched = enrichWithCrm(bookings)
@@ -90,8 +99,13 @@ class ReminderScheduler(
             val windowStart = now.plusSeconds(55 * 60L)
             val windowEnd = now.plusSeconds(65 * 60L)
 
-            val bookings = bookingRepository.findNeedingReminder1h(windowStart, windowEnd, activeStatuses)
+            val bookings = bookingRepository.findNeedingReminder1h(
+                windowStart, windowEnd, activeStatuses, PageRequest.of(0, REMINDER_QUERY_LIMIT),
+            )
             if (bookings.isEmpty()) return@execute
+            if (bookings.size >= REMINDER_QUERY_LIMIT) {
+                log.warn("1h reminder query hit LIMIT={} — backlog likely; next tick will pick remainder", REMINDER_QUERY_LIMIT)
+            }
 
             log.debug("Sending 1h reminders for {} bookings", bookings.size)
             val enriched = enrichWithCrm(bookings)

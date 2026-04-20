@@ -64,6 +64,9 @@ class Booking(
     @Column(name = "is_late_cancellation", nullable = false)
     var isLateCancellation: Boolean = false,
 
+    @Column(name = "cancelled_at")
+    var cancelledAt: Instant? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_mode", nullable = false)
     var paymentMode: PaymentMode = PaymentMode.DEPOSIT_PLUS_CASH,

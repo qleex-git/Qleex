@@ -7,8 +7,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.util.UUID
 
 @Service
@@ -19,6 +19,7 @@ class PhoneCodeDeliveryService(
     private val transactionManager: PlatformTransactionManager,
     private val props: SenderProperties,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(PhoneCodeDeliveryService::class.java)
     private val txNew = TransactionTemplate(transactionManager).apply {
@@ -75,7 +76,7 @@ class PhoneCodeDeliveryService(
         txNew.executeWithoutResult {
             val otp = otpCodeRepository.findById(otpId).orElse(null) ?: return@executeWithoutResult
             if (otp.verifiedAt != null) return@executeWithoutResult
-            if (otp.expiresAt.isBefore(Instant.now())) return@executeWithoutResult
+            if (otp.expiresAt.isBefore(clock.instant())) return@executeWithoutResult
             if (otp.fallbackSent) return@executeWithoutResult
 
             val status = telegramGateway!!.checkDeliveryStatus(requestId)

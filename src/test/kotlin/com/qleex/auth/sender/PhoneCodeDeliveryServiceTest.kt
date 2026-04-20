@@ -48,6 +48,7 @@ class PhoneCodeDeliveryServiceTest {
             transactionManager = transactionManager,
             props = props,
             meterRegistry = meterRegistry,
+            clock = java.time.Clock.systemUTC(),
         )
     }
 

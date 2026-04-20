@@ -25,10 +25,12 @@ class SystemBookingCancellationService(
         val cancelled = mutableListOf<UUID>()
         for (b in bookings) {
             if (b.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) continue
+            val now = Instant.now(clock)
             b.status = BookingStatus.CANCELLED
             b.cancelledBy = CancelledBy.SYSTEM
             b.cancelReason = reason
-            b.updatedAt = Instant.now(clock)
+            b.cancelledAt = now
+            b.updatedAt = now
             bookingRepository.save(b)
             bookingFundingReversalService.reverse(b, CancelledBy.SYSTEM, false)
             outboxService.publish(DomainEvent.BookingCancelled(b.id!!, b.toNotificationData()))

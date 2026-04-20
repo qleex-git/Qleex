@@ -176,6 +176,7 @@ class RescheduleCommandService(
         booking.cancelledBy = CancelledBy.CLIENT
         booking.cancelReason = "Перенос записи"
         booking.isLateCancellation = isLate
+        booking.cancelledAt = now
         booking.updatedAt = now
         bookingRepository.save(booking)
 

@@ -80,7 +80,7 @@ class ReminderSchedulerTest {
     @Test
     fun `send24hReminders sends reminders and marks sent`() {
         val booking = testBooking()
-        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send24hReminders()
@@ -92,7 +92,7 @@ class ReminderSchedulerTest {
 
     @Test
     fun `send24hReminders does nothing when no bookings`() {
-        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(emptyList())
 
         scheduler.send24hReminders()
 
@@ -104,7 +104,7 @@ class ReminderSchedulerTest {
     @Test
     fun `send1hReminders sends reminders and marks sent`() {
         val booking = testBooking()
-        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send1hReminders()
@@ -116,7 +116,7 @@ class ReminderSchedulerTest {
 
     @Test
     fun `send1hReminders does nothing when no bookings`() {
-        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any(), any())).thenReturn(emptyList())
 
         scheduler.send1hReminders()
 
@@ -127,7 +127,7 @@ class ReminderSchedulerTest {
     fun `send24hReminders processes multiple bookings`() {
         val b1 = testBooking()
         val b2 = testBooking().also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any())).thenReturn(listOf(b1, b2))
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(listOf(b1, b2))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send24hReminders()

@@ -120,11 +120,13 @@ class BookingLifecycleCommandService(
         booking.cancelledBy = cancelledBy
         booking.cancelReason = dto.reason
 
+        val now = Instant.now(clock)
         val isLate = cancelledBy == CancelledBy.CLIENT &&
-            Duration.between(Instant.now(clock), booking.startsAt).toHours() < booking.master.cancellationWindowHours
+            Duration.between(now, booking.startsAt).toHours() < booking.master.cancellationWindowHours
         booking.isLateCancellation = isLate
 
-        booking.updatedAt = Instant.now(clock)
+        booking.cancelledAt = now
+        booking.updatedAt = now
         bookingRepository.save(booking)
 
         fundingReversalService.reverseAll(booking, cancelledBy, isLate)
@@ -256,11 +258,13 @@ class BookingLifecycleCommandService(
         }
 
         val trimmedReason = reason.trim()
+        val now = Instant.now(clock)
         booking.status = BookingStatus.CANCELLED
         booking.cancelledBy = CancelledBy.SYSTEM
         booking.cancelReason = trimmedReason
         booking.isLateCancellation = false
-        booking.updatedAt = Instant.now(clock)
+        booking.cancelledAt = now
+        booking.updatedAt = now
         bookingRepository.save(booking)
 
         val financialResult = fundingReversalService.reverseAll(booking, CancelledBy.SYSTEM, false)

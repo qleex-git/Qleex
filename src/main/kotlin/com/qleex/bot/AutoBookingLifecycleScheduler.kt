@@ -103,7 +103,6 @@ class AutoBookingLifecycleScheduler(
         bookingRepository.save(booking)
     }
 
-    @Transactional
     fun sendArrivalReminders() {
         val now = Instant.now(clock)
         val cutoff = now.minus(ARRIVAL_REMINDER_DELAY)
@@ -111,15 +110,25 @@ class AutoBookingLifecycleScheduler(
         if (bookings.isEmpty()) return
 
         log.debug("Sending {} arrival reminders", bookings.size)
+        // Per-booking commit (B-BE-MED-6 / N3 pattern): one bot/notification failure must not
+        // roll back the marks of the 46 reminders already sent in this tick.
         bookings.forEach { booking ->
-            notificationService.notifyMasterArrivalReminder(booking.toNotificationData())
-            booking.arrivedReminderSentAt = now
-            bookingRepository.save(booking)
-            meterRegistry.counter("bookings.arrival_reminder_sent").increment()
+            try {
+                notificationService.notifyMasterArrivalReminder(booking.toNotificationData())
+                markArrivalReminderSent(booking, now)
+                meterRegistry.counter("bookings.arrival_reminder_sent").increment()
+            } catch (e: Exception) {
+                log.warn("Arrival reminder failed for booking {}: {}", booking.id, e.message)
+            }
         }
     }
 
     @Transactional
+    fun markArrivalReminderSent(booking: com.qleex.bookings.entity.Booking, now: Instant) {
+        booking.arrivedReminderSentAt = now
+        bookingRepository.save(booking)
+    }
+
     fun sendCompleteReminders() {
         val now = Instant.now(clock)
         val cutoff = now.minus(COMPLETE_REMINDER_DELAY)
@@ -128,11 +137,20 @@ class AutoBookingLifecycleScheduler(
 
         log.debug("Sending {} complete reminders", bookings.size)
         bookings.forEach { booking ->
-            notificationService.notifyMasterCompleteReminder(booking.toNotificationData())
-            booking.completeReminderSentAt = now
-            bookingRepository.save(booking)
-            meterRegistry.counter("bookings.complete_reminder_sent").increment()
+            try {
+                notificationService.notifyMasterCompleteReminder(booking.toNotificationData())
+                markCompleteReminderSent(booking, now)
+                meterRegistry.counter("bookings.complete_reminder_sent").increment()
+            } catch (e: Exception) {
+                log.warn("Complete reminder failed for booking {}: {}", booking.id, e.message)
+            }
         }
+    }
+
+    @Transactional
+    fun markCompleteReminderSent(booking: com.qleex.bookings.entity.Booking, now: Instant) {
+        booking.completeReminderSentAt = now
+        bookingRepository.save(booking)
     }
 
     /**

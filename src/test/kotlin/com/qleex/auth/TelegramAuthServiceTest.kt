@@ -22,6 +22,7 @@ import org.springframework.security.authentication.BadCredentialsException
 import tools.jackson.databind.json.JsonMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Clock
 import java.time.Duration
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -52,6 +53,7 @@ class TelegramAuthServiceTest {
     )
 
     private var miniAppProps = TelegramMiniAppProperties()
+    private val clock = Clock.systemUTC()
 
     @BeforeEach
     fun setUp() {
@@ -60,7 +62,7 @@ class TelegramAuthServiceTest {
         whenever(valueOps.setIfAbsent(any<String>(), any<String>(), any<Duration>())).thenReturn(true)
         whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>())).thenReturn(counter)
         whenever(meterRegistry.counter(any<String>(), any<String>(), any<String>(), any<String>(), any<String>())).thenReturn(counter)
-        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry)
+        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry, clock)
     }
 
     private fun buildValidInitData(
@@ -282,7 +284,7 @@ class TelegramAuthServiceTest {
     @Test
     fun `authenticate rejects when feature flag disabled`() {
         miniAppProps = TelegramMiniAppProperties(enabled = false)
-        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry)
+        telegramAuthService = TelegramAuthService(authService, objectMapper, props, miniAppProps, redisTemplate, meterRegistry, clock)
 
         val initData = buildValidInitData(12345, clientBotToken)
 

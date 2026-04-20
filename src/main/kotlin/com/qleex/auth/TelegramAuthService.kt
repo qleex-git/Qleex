@@ -14,8 +14,8 @@ import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -27,6 +27,7 @@ class TelegramAuthService(
     private val miniAppProps: TelegramMiniAppProperties,
     private val redisTemplate: StringRedisTemplate,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(TelegramAuthService::class.java)
 
@@ -63,7 +64,7 @@ class TelegramAuthService(
         val authDate = params["auth_date"]?.toLongOrNull()
             ?: throw BadCredentialsException("Authentication failed")
         if (authDate < 0) throw BadCredentialsException("Authentication failed")
-        val now = Instant.now().epochSecond
+        val now = clock.instant().epochSecond
         if (authDate > now + 60) {
             meterRegistry.counter("tma.auth", "result", "future_rejected", "context", contextPrefix).increment()
             throw BadCredentialsException("Authentication failed")
