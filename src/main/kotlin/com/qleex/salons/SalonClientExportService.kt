@@ -51,14 +51,15 @@ class SalonClientExportService(
         val ownerProfile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль владельца салона не найден")
         val ownerMasterId = ownerProfile.id!!
+        val salonId = salon.id!!
 
         // Rate limit keyed by salon (not master) so a salon with multiple admins
         // shares the hourly quota. Uses the same Redis pattern as individual export.
-        val key = "salon-client-export:${salon.id}"
+        val key = "salon-client-export:$salonId"
         val allowed = redisTemplate.opsForValue().setIfAbsent(key, "1", RATE_LIMIT_TTL)
         if (allowed != true) throw BusinessRuleException("Экспорт доступен раз в час")
 
-        val salonMasterIds = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salon.id!!)
+        val salonMasterIds = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)
             .mapNotNull { it.id }
 
         val cap = if (subscriptionService.isPremiumMaster(ownerMasterId)) MAX_ROWS_PREMIUM else MAX_ROWS_FREE
