@@ -19,15 +19,15 @@ class ImageMagicBytesTest {
     }
 
     @Test
-    fun `valid GIF87a magic bytes`() {
+    fun `GIF87a rejected (not in allowed image types)`() {
         val bytes = "GIF87a".toByteArray(Charsets.US_ASCII) + ByteArray(10)
-        assertTrue(ImageMagicBytes.isValidImage(bytes))
+        assertFalse(ImageMagicBytes.isValidImage(bytes))
     }
 
     @Test
-    fun `valid GIF89a magic bytes`() {
+    fun `GIF89a rejected (not in allowed image types)`() {
         val bytes = "GIF89a".toByteArray(Charsets.US_ASCII) + ByteArray(10)
-        assertTrue(ImageMagicBytes.isValidImage(bytes))
+        assertFalse(ImageMagicBytes.isValidImage(bytes))
     }
 
     @Test

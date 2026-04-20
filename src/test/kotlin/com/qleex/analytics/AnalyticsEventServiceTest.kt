@@ -196,4 +196,56 @@ class AnalyticsEventServiceTest {
             first().properties == null
         })
     }
+
+    @Test
+    fun `trackEvents truncates oversized property values`() {
+        val longValue = "x".repeat(1024)
+        val events = listOf(
+            TrackEventDto(
+                eventName = "page_view",
+                properties = mapOf("note" to longValue),
+            ),
+        )
+
+        service.trackEvents(events, null, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties ?: return@argThat false
+            val truncatedValue = "x".repeat(512)
+            props.contains(truncatedValue) && !props.contains(longValue)
+        })
+    }
+
+    @Test
+    fun `trackEvents caps properties to MAX_PROPERTY_ENTRIES`() {
+        val over = (1..100).associate { "k$it" to "v$it" }
+        val events = listOf(
+            TrackEventDto(eventName = "page_view", properties = over),
+        )
+
+        service.trackEvents(events, null, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties ?: return@argThat false
+            // stored as JSON; count number of top-level keys by coarse substring match
+            val kept = (1..100).count { props.contains("\"k$it\":") }
+            kept == com.qleex.analytics.dto.TrackEventConstraints.MAX_PROPERTY_ENTRIES
+        })
+    }
+
+    @Test
+    fun `trackEvents truncates oversized property keys`() {
+        val longKey = "k".repeat(200)
+        val events = listOf(
+            TrackEventDto(eventName = "page_view", properties = mapOf(longKey to "v")),
+        )
+
+        service.trackEvents(events, null, null, null, null)
+
+        verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
+            val props = first().properties ?: return@argThat false
+            val truncatedKey = "k".repeat(64)
+            props.contains("\"$truncatedKey\":") && !props.contains("\"$longKey\":")
+        })
+    }
 }

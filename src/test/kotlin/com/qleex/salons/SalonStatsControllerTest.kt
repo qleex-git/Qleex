@@ -52,6 +52,8 @@ class SalonStatsControllerTest {
 
     @MockitoBean lateinit var salonClientService: SalonClientService
 
+    @MockitoBean lateinit var salonClientExportService: SalonClientExportService
+
     @MockitoBean lateinit var salonCatalogService: SalonCatalogService
 
     @MockitoBean lateinit var salonServiceCatalogService: SalonServiceCatalogService

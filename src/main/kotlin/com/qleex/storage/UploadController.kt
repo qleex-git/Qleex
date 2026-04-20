@@ -32,7 +32,10 @@ class UploadController(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        private val ALLOWED_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")
+        // Keep in sync with MediaUploadPolicy.ALLOWED_IMAGE_TYPES and ImageMagicBytes.
+        // GIF is intentionally excluded — ImageProcessingHandler pipeline is not tested against animated formats
+        // and accepting GIFs here would leave orphan S3 objects when downstream validation rejects them.
+        private val ALLOWED_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
         private const val MAX_FILE_SIZE = 5L * 1024 * 1024 // 5 MB
     }
 
@@ -48,7 +51,7 @@ class UploadController(
     ): ResponseEntity<ApiResponse<PresignedUrlResponseDto>> {
         val normalizedType = dto.contentType.lowercase().trim()
         if (normalizedType !in ALLOWED_TYPES) {
-            throw BusinessRuleException("Допускаются только изображения (jpeg, png, webp, gif)")
+            throw BusinessRuleException("Допускаются только изображения (jpeg, png, webp)")
         }
         if (dto.fileSize > MAX_FILE_SIZE) {
             throw BusinessRuleException("Размер файла не должен превышать 5 МБ")
@@ -65,7 +68,6 @@ class UploadController(
             "image/jpeg", "image/jpg" -> "jpg"
             "image/png" -> "png"
             "image/webp" -> "webp"
-            "image/gif" -> "gif"
             else -> "jpg"
         }
         // S3 key structure: portfolio/original/{userId}/{uuid}.{ext}

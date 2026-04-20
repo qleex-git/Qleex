@@ -1,9 +1,11 @@
 package com.qleex.storage
 
+// Kept in sync with MediaUploadPolicy.ALLOWED_IMAGE_TYPES and UploadController.ALLOWED_TYPES.
+// GIF is intentionally unsupported — ImageProcessingHandler is not tested for animated formats.
 object ImageMagicBytes {
 
     fun isValidImage(bytes: ByteArray): Boolean =
-        isJpeg(bytes) || isPng(bytes) || isGif(bytes) || isWebP(bytes)
+        isJpeg(bytes) || isPng(bytes) || isWebP(bytes)
 
     private fun isJpeg(bytes: ByteArray): Boolean =
         bytes.size >= 3 &&
@@ -21,13 +23,6 @@ object ImageMagicBytes {
             bytes[5] == 0x0A.toByte() &&
             bytes[6] == 0x1A.toByte() &&
             bytes[7] == 0x0A.toByte()
-
-    private fun isGif(bytes: ByteArray): Boolean =
-        bytes.size >= 4 &&
-            bytes[0] == 'G'.code.toByte() &&
-            bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() &&
-            bytes[3] == '8'.code.toByte()
 
     private fun isWebP(bytes: ByteArray): Boolean =
         bytes.size >= 12 &&

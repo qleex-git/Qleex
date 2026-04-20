@@ -1,6 +1,7 @@
 package com.qleex.analytics
 
 import com.qleex.analytics.catalog.EventValidator
+import com.qleex.analytics.dto.TrackEventConstraints
 import com.qleex.analytics.dto.TrackEventDto
 import com.qleex.analytics.entity.AnalyticsEvent
 import com.qleex.analytics.repository.AnalyticsEventRepository
@@ -92,10 +93,31 @@ class AnalyticsEventService(
 
     private fun sanitizeProperties(props: Map<String, Any?>?): Map<String, Any?>? {
         if (props.isNullOrEmpty()) return props
-        val stripped = props.keys.filter { it.lowercase() in PII_KEYS }
-        if (stripped.isEmpty()) return props
-        log.warn("Stripped PII keys from analytics event: {}", stripped)
-        val result = props.filterKeys { it.lowercase() !in PII_KEYS }
+        val stripped = mutableListOf<String>()
+        val truncated = mutableListOf<String>()
+        val result = LinkedHashMap<String, Any?>(props.size.coerceAtMost(TrackEventConstraints.MAX_PROPERTY_ENTRIES))
+        for ((rawKey, rawValue) in props) {
+            if (result.size >= TrackEventConstraints.MAX_PROPERTY_ENTRIES) break
+            val keyNorm = rawKey.lowercase()
+            if (keyNorm in PII_KEYS) {
+                stripped += rawKey
+                continue
+            }
+            val key = if (rawKey.length > TrackEventConstraints.MAX_PROPERTY_KEY_LEN) {
+                truncated += rawKey
+                rawKey.substring(0, TrackEventConstraints.MAX_PROPERTY_KEY_LEN)
+            } else rawKey
+            val value = when (rawValue) {
+                is String -> if (rawValue.length > TrackEventConstraints.MAX_PROPERTY_VALUE_LEN) {
+                    truncated += key
+                    rawValue.substring(0, TrackEventConstraints.MAX_PROPERTY_VALUE_LEN)
+                } else rawValue
+                else -> rawValue
+            }
+            result[key] = value
+        }
+        if (stripped.isNotEmpty()) log.warn("Stripped PII keys from analytics event: {}", stripped)
+        if (truncated.isNotEmpty()) log.warn("Truncated oversized analytics fields: {}", truncated)
         return result.ifEmpty { null }
     }
 
