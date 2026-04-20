@@ -28,7 +28,7 @@ class SalonMasterService(
     val salonService: SalonService,
 
     @Column(name = "price_kopecks_override")
-    var priceKopecksOverride: Int? = null,
+    var priceKopecksOverride: Long? = null,
 
     @Column(name = "duration_minutes_override")
     var durationMinutesOverride: Int? = null,
@@ -50,7 +50,7 @@ class SalonMasterService(
     val id: UUID? = null,
 ) {
     /** Effective price: override if set, otherwise catalog price. */
-    fun effectivePriceKopecks(): Int = priceKopecksOverride ?: salonService.priceKopecks
+    fun effectivePriceKopecks(): Long = priceKopecksOverride ?: salonService.priceKopecks
 
     /** Effective duration: override if set, otherwise catalog duration. */
     fun effectiveDurationMinutes(): Int = durationMinutesOverride ?: salonService.durationMinutes

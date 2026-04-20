@@ -16,9 +16,9 @@ import java.time.Instant
 import java.util.UUID
 
 sealed interface BookingFunding {
-    data class StandardPayment(val amountKopecks: Int) : BookingFunding
-    data class GiftCardOnly(val giftCard: GiftCard, val amountKopecks: Int) : BookingFunding
-    data class GiftCardPlusCard(val giftCard: GiftCard, val giftCardAmountKopecks: Int, val remainderKopecks: Int) : BookingFunding
+    data class StandardPayment(val amountKopecks: Long) : BookingFunding
+    data class GiftCardOnly(val giftCard: GiftCard, val amountKopecks: Long) : BookingFunding
+    data class GiftCardPlusCard(val giftCard: GiftCard, val giftCardAmountKopecks: Long, val remainderKopecks: Long) : BookingFunding
     data class PackageSession(val clientPackage: ClientPackage) : BookingFunding
 }
 
@@ -40,7 +40,7 @@ class BookingFundingResolver(
      */
     @Transactional
     fun resolve(
-        effectivePriceKopecks: Int,
+        effectivePriceKopecks: Long,
         giftCardCode: String?,
         clientPackageId: UUID?,
         user: User,
@@ -98,7 +98,7 @@ class BookingFundingResolver(
             if (deduction <= 0) throw BusinessRuleException("Недостаточно средств на сертификате")
 
             val remainder = effectivePriceKopecks - deduction
-            return if (remainder == 0) {
+            return if (remainder == 0L) {
                 BookingFunding.GiftCardOnly(card, deduction)
             } else {
                 BookingFunding.GiftCardPlusCard(card, deduction, remainder)

@@ -26,7 +26,7 @@ class SalonService(
     var name: String,
 
     @Column(name = "price_kopecks", nullable = false)
-    var priceKopecks: Int,
+    var priceKopecks: Long,
 
     @Column(name = "duration_minutes", nullable = false)
     var durationMinutes: Int = 60,

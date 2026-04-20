@@ -34,7 +34,7 @@ class PromoUsage(
     val booking: Booking,
 
     @Column(name = "discount_kopecks", nullable = false)
-    val discountKopecks: Int,
+    val discountKopecks: Long,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

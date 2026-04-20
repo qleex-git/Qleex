@@ -25,7 +25,7 @@ data class BookingNotificationData(
     @JsonProperty("lateCancellation")
     val isLateCancellation: Boolean = false,
     val masterTimezone: String = "UTC",
-    val priceKopecks: Int = 0,
+    val priceKopecks: Long = 0L,
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,
     val bookingId: java.util.UUID? = null,

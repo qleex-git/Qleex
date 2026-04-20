@@ -50,7 +50,7 @@ class TipCommandService(
             throw BusinessRuleException("Время для чаевых истекло")
 
         val amount = dto.amountRubles ?: throw BusinessRuleException("Укажите сумму чаевых")
-        val bookingPriceRubles = booking.servicePriceSnapshotKopecks / 100
+        val bookingPriceRubles = (booking.servicePriceSnapshotKopecks / 100).toInt()
         val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
         if (amount < TIP_MIN_RUBLES)
             throw BusinessRuleException("Минимальные чаевые — $TIP_MIN_RUBLES₽")

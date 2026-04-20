@@ -48,7 +48,7 @@ class ServiceBundleResolverTest {
         return profile
     }
 
-    private fun testService(id: UUID, name: String, priceKopecks: Int, durationMinutes: Int): MasterService {
+    private fun testService(id: UUID, name: String, priceKopecks: Long, durationMinutes: Int): MasterService {
         val master = testMasterProfile()
         val ms = MasterService(master = master, name = name, priceKopecks = priceKopecks, durationMinutes = durationMinutes)
         setId(ms, id)

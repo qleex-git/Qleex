@@ -69,7 +69,7 @@ class BookingFundingResolverTest {
     }
 
     private fun testGiftCard(
-        balance: Int = 200_000,
+        balance: Long = 200_000L,
         status: GiftCardStatus = GiftCardStatus.ACTIVE,
         expiresAt: Instant = fixedInstant.plusSeconds(86400),
         master: MasterProfile? = null,
@@ -78,7 +78,7 @@ class BookingFundingResolverTest {
         val card = GiftCard(
             code = "QLEEX-TEST-CODE",
             purchaser = otherUser,
-            amountKopecks = 200_000,
+            amountKopecks = 200_000L,
             balanceKopecks = balance,
             status = status,
             master = master,

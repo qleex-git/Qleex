@@ -36,10 +36,10 @@ class PromoCode(
     val discountValue: Int,
 
     @Column(name = "discount_cap_kopecks")
-    val discountCapKopecks: Int? = null,
+    val discountCapKopecks: Long? = null,
 
     @Column(name = "min_order_kopecks", nullable = false)
-    val minOrderKopecks: Int = 100_000,
+    val minOrderKopecks: Long = 100_000L,
 
     @Column(name = "max_uses_total")
     val maxUsesTotal: Int? = null,

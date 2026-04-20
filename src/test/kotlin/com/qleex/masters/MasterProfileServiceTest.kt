@@ -480,7 +480,7 @@ class MasterProfileServiceTest {
 
         serviceCrudService.addService(user, CreateMasterServiceDto(title = "Cut", price = 1500, durationMinutes = 30))
 
-        verify(masterServiceRepository).save(argThat<MasterService> { priceKopecks == 150000 })
+        verify(masterServiceRepository).save(argThat<MasterService> { priceKopecks == 150000L })
     }
 
     // --- updateService ---

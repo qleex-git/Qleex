@@ -148,16 +148,16 @@ class BookingServiceMultiServiceTest {
         return profile
     }
 
-    private fun testService(id: UUID, name: String, priceKopecks: Int, durationMinutes: Int): MasterService {
+    private fun testService(id: UUID, name: String, priceKopecks: Long, durationMinutes: Int): MasterService {
         val master = testMasterProfile()
         val ms = MasterService(master = master, name = name, priceKopecks = priceKopecks, durationMinutes = durationMinutes)
         setId(ms, id)
         return ms
     }
 
-    private val svc1 = testService(serviceId1, "Стрижка", 200000, 60)
-    private val svc2 = testService(serviceId2, "Окрашивание", 500000, 120)
-    private val svc3 = testService(serviceId3, "Укладка", 100000, 30)
+    private val svc1 = testService(serviceId1, "Стрижка", 200000L, 60)
+    private val svc2 = testService(serviceId2, "Окрашивание", 500000L, 120)
+    private val svc3 = testService(serviceId3, "Укладка", 100000L, 30)
 
     @BeforeEach
     fun setUp() {

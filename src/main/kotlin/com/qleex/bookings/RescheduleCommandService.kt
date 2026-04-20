@@ -143,7 +143,7 @@ class RescheduleCommandService(
 
     private data class ServiceItemSnapshot(
         val totalDurationSeconds: Long,
-        val totalPriceKopecks: Int,
+        val totalPriceKopecks: Long,
         val items: List<BookingServiceItem>,
     )
 
@@ -191,7 +191,7 @@ class RescheduleCommandService(
         service: com.qleex.masters.entity.MasterService,
         dto: RescheduleBookingDto,
         endsAt: Instant,
-        totalPriceKopecks: Int,
+        totalPriceKopecks: Long,
         oldServiceItems: List<BookingServiceItem>,
     ): Booking {
         val autoConfirm = service.autoConfirm || subscriptionService.isPremiumMaster(master.id!!)

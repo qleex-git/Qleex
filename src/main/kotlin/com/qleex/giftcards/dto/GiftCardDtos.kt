@@ -25,8 +25,8 @@ data class GiftCardDto(
         fun from(g: GiftCard) = GiftCardDto(
             id = g.id!!,
             code = g.code,
-            amount = g.amountKopecks / 100,
-            balance = g.balanceKopecks / 100,
+            amount = (g.amountKopecks / 100).toInt(),
+            balance = (g.balanceKopecks / 100).toInt(),
             status = g.status,
             recipientName = g.recipientName,
             message = g.message,

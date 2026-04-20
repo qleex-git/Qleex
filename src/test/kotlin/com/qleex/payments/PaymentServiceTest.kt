@@ -96,7 +96,7 @@ class PaymentServiceTest {
             platformFeePercent = feePercent
         }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Int = 100000): MasterService =
+    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Long = 100000L): MasterService =
         MasterTestFixtures.masterService(master = master, priceKopecks = priceKopecks, id = serviceId)
 
     private fun testBooking(

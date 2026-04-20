@@ -63,8 +63,8 @@ class GiftCardServiceTest {
 
     private fun testGiftCard(
         code: String = "QLEEX-ABCD-EFGH",
-        amountKopecks: Int = 300000,
-        balanceKopecks: Int = 300000,
+        amountKopecks: Long = 300000L,
+        balanceKopecks: Long = 300000L,
         status: GiftCardStatus = GiftCardStatus.ACTIVE,
         expiresAt: Instant = fixedNow.plus(Duration.ofDays(365)),
         master: MasterProfile? = null,

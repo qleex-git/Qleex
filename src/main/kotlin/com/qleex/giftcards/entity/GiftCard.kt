@@ -26,8 +26,8 @@ class GiftCard(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "purchaser_id", nullable = false) val purchaser: User,
 
-    @Column(name = "amount_kopecks", nullable = false) val amountKopecks: Int,
-    @Column(name = "balance_kopecks", nullable = false) var balanceKopecks: Int,
+    @Column(name = "amount_kopecks", nullable = false) val amountKopecks: Long,
+    @Column(name = "balance_kopecks", nullable = false) var balanceKopecks: Long,
 
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     var status: GiftCardStatus = GiftCardStatus.PENDING,

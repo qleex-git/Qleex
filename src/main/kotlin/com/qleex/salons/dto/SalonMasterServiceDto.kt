@@ -19,9 +19,9 @@ data class SalonMasterServiceDto(
             id = s.id,
             salonServiceId = s.salonService.id!!,
             name = s.name(),
-            price = s.effectivePriceKopecks() / 100,
+            price = (s.effectivePriceKopecks() / 100).toInt(),
             durationMinutes = s.effectiveDurationMinutes(),
-            priceOverride = s.priceKopecksOverride?.let { it / 100 },
+            priceOverride = s.priceKopecksOverride?.let { (it / 100).toInt() },
             durationOverride = s.durationMinutesOverride,
         )
     }

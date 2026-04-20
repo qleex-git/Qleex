@@ -17,7 +17,7 @@ data class ServiceVariantDto(
 ) {
     companion object {
         fun from(v: ServiceVariant) = ServiceVariantDto(
-            id = v.id!!, name = v.name, price = v.priceKopecks / 100,
+            id = v.id!!, name = v.name, price = (v.priceKopecks / 100).toInt(),
             durationMinutes = v.durationMinutes, sortOrder = v.sortOrder,
         )
     }

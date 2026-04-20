@@ -82,7 +82,7 @@ class NextSlotServiceTest {
     private fun testService(
         id: UUID = serviceId,
         durationMinutes: Int = 60,
-        priceKopecks: Int = 200000,
+        priceKopecks: Long = 200000L,
         master: MasterProfile? = null,
     ): MasterService {
         val m = master ?: testProfile()

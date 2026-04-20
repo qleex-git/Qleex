@@ -24,19 +24,19 @@ object PaymentDisplayFormatter {
     }
 
     /** "2 000₽" — с пробелом-разделителем тысяч */
-    fun formatRub(kopecks: Int): String {
+    fun formatRub(kopecks: Long): String {
         val rub = kopecks / 100
         return "${String.format(Locale.US, "%,d", rub).replace(',', '\u00A0')}₽"
     }
 
     /** Telegram: context-aware payment line. null если данных нет. */
     fun formatPaymentLine(
-        priceKopecks: Int,
+        priceKopecks: Long,
         paymentMode: PaymentMode?,
         depositPercent: Int? = null,
         context: PaymentLineContext = PaymentLineContext.PRE_VISIT,
     ): String? {
-        if (paymentMode == null || priceKopecks <= 0) return null
+        if (paymentMode == null || priceKopecks <= 0L) return null
         return when (paymentMode) {
             PaymentMode.FULL_CARD -> when (context) {
                 PaymentLineContext.PRE_VISIT ->
@@ -56,10 +56,10 @@ object PaymentDisplayFormatter {
     }
 
     /** Inbox: " · 2 000₽" или "" если данных нет */
-    fun priceSuffix(priceKopecks: Int): String =
-        if (priceKopecks > 0) " · ${formatRub(priceKopecks)}" else ""
+    fun priceSuffix(priceKopecks: Long): String =
+        if (priceKopecks > 0L) " · ${formatRub(priceKopecks)}" else ""
 
-    private fun retainedDepositRub(priceKopecks: Int, depositPercent: Int?): String {
+    private fun retainedDepositRub(priceKopecks: Long, depositPercent: Int?): String {
         val pct = depositPercent ?: 20
         return formatRub(priceKopecks * pct / 100)
     }

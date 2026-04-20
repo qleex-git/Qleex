@@ -23,7 +23,7 @@ data class SalonServiceDto(
         fun from(s: SalonService) = SalonServiceDto(
             id = s.id!!,
             title = s.name,
-            price = s.priceKopecks / 100,
+            price = (s.priceKopecks / 100).toInt(),
             durationMinutes = s.durationMinutes,
             category = s.category,
             description = s.description,

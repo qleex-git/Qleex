@@ -26,7 +26,7 @@ class ServicePackage(
     @Column(nullable = false) var name: String,
     @Column var description: String? = null,
     @Column(name = "sessions_total", nullable = false) var sessionsTotal: Int,
-    @Column(name = "price_kopecks", nullable = false) var priceKopecks: Int,
+    @Column(name = "price_kopecks", nullable = false) var priceKopecks: Long,
     @Column(name = "valid_days", nullable = false) var validDays: Int,
     @Column(name = "is_active", nullable = false) var isActive: Boolean = true,
     @Column(name = "sort_order", nullable = false) var sortOrder: Int = 0,

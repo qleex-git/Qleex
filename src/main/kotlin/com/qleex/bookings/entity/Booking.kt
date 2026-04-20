@@ -69,7 +69,7 @@ class Booking(
     var paymentMode: PaymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
 
     @Column(name = "service_price_snapshot_kopecks", nullable = false)
-    val servicePriceSnapshotKopecks: Int = 0,
+    val servicePriceSnapshotKopecks: Long = 0L,
 
     @Column(name = "deposit_percent_snapshot", nullable = false)
     val depositPercentSnapshot: Int = 20,
@@ -103,7 +103,7 @@ class Booking(
     var promoCode: PromoCode? = null,
 
     @Column(name = "discount_amount_kopecks", nullable = false)
-    var discountAmountKopecks: Int = 0,
+    var discountAmountKopecks: Long = 0L,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "recurring_booking_id")
@@ -133,7 +133,7 @@ class Booking(
     var giftCard: GiftCard? = null,
 
     @Column(name = "gift_card_amount_kopecks")
-    var giftCardAmountKopecks: Int = 0,
+    var giftCardAmountKopecks: Long = 0L,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_package_id")

@@ -62,8 +62,8 @@ class PromoCodeServiceTest {
         type: PromoCodeType = PromoCodeType.REFERRAL_FRIEND,
         discountType: DiscountType = DiscountType.PERCENT,
         discountValue: Int = 10,
-        discountCapKopecks: Int? = null,
-        minOrderKopecks: Int = 100_000,
+        discountCapKopecks: Long? = null,
+        minOrderKopecks: Long = 100_000L,
         maxUsesTotal: Int? = null,
         maxUsesPerUser: Int = 1,
         status: PromoCodeStatus = PromoCodeStatus.ACTIVE,
@@ -323,12 +323,12 @@ class PromoCodeServiceTest {
         whenever(promoCodeRepository.findByCodeForUpdate("FRIEND10")).thenReturn(promo)
         whenever(promoUsageRepository.save(any<PromoUsage>())).thenAnswer { it.arguments[0] }
 
-        val result = service.applyToBooking(userId, "friend10", booking, 200_000)
+        val result = service.applyToBooking(userId, "friend10", booking, 200_000L)
 
-        assertEquals(20_000, result.discountKopecks) // 10% of 200000
+        assertEquals(20_000L, result.discountKopecks) // 10% of 200000
         assertEquals(promo, result.promoCode)
         verify(promoUsageRepository).save(argThat<PromoUsage> {
-            discountKopecks == 20_000 && status == PromoUsageStatus.APPLIED
+            discountKopecks == 20_000L && status == PromoUsageStatus.APPLIED
         })
         verify(auditService).log(
             eq("PROMO_CODE_APPLIED"), eq(userId),

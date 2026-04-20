@@ -25,7 +25,7 @@ data class AdminBookingDetailDto(
     val paymentStatus: String?,
     val paymentMode: String,
     val promoCode: String?,
-    val discountAmountKopecks: Int,
+    val discountAmountKopecks: Long,
     val rescheduleCount: Int,
     val cancelledBy: String?,
     val isLateCancellation: Boolean,

@@ -22,7 +22,7 @@ class GiftCardUsage(
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "booking_id", nullable = false)
     val booking: Booking,
 
-    @Column(name = "amount_kopecks", nullable = false) val amountKopecks: Int,
+    @Column(name = "amount_kopecks", nullable = false) val amountKopecks: Long,
 
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant = Instant.now(),
 

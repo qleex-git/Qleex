@@ -89,7 +89,7 @@ class PaymentServiceDepositFlowTest {
         return profile
     }
 
-    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Int = 100000): MasterService {
+    private fun testMasterService(master: MasterProfile = testMasterProfile(), priceKopecks: Long = 100000L): MasterService {
         val ms = MasterService(master = master, name = "Haircut", priceKopecks = priceKopecks, durationMinutes = 60)
         setId(ms, serviceId)
         return ms

@@ -7,8 +7,8 @@ data class SalonCatalogServiceDto(
     val id: UUID,
     val key: String,
     val name: String,
-    val minPriceKopecks: Int,
-    val maxPriceKopecks: Int,
+    val minPriceKopecks: Long,
+    val maxPriceKopecks: Long,
     val minDurationMinutes: Int,
     val maxDurationMinutes: Int,
     val masterCount: Int,
@@ -19,7 +19,7 @@ data class SalonServiceOfferingDto(
     val salonMasterName: String,
     val salonMasterAvatarUrl: String?,
     val serviceId: UUID,
-    val priceKopecks: Int,
+    val priceKopecks: Long,
     val durationMinutes: Int,
     val onVacation: Boolean,
 )
@@ -29,7 +29,7 @@ data class SalonAnySlotDto(
     val endsAt: Instant,
     val salonMasterId: UUID,
     val salonMasterName: String,
-    val priceKopecks: Int,
+    val priceKopecks: Long,
     val durationMinutes: Int,
     val reason: String? = null,
 )

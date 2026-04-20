@@ -42,8 +42,8 @@ class GiftCardService(
             GiftCard(
                 code = code,
                 purchaser = user,
-                amountKopecks = dto.amount * 100,
-                balanceKopecks = dto.amount * 100,
+                amountKopecks = dto.amount.toLong() * 100L,
+                balanceKopecks = dto.amount.toLong() * 100L,
                 status = GiftCardStatus.ACTIVE,
                 recipientEmail = dto.recipientEmail,
                 recipientPhone = dto.recipientPhone,
@@ -63,7 +63,7 @@ class GiftCardService(
         val card = giftCardRepository.findByCode(normalized)
             ?: throw NotFoundException("Сертификат не найден")
         return GiftCardCheckResultDto(
-            balance = card.balanceKopecks / 100,
+            balance = (card.balanceKopecks / 100).toInt(),
             status = card.status,
             expiresAt = card.expiresAt,
             masterName = card.master?.displayName,
@@ -97,14 +97,14 @@ class GiftCardService(
      * Returns the actual deducted amount in kopecks.
      */
     @Transactional
-    fun reserveBalance(giftCardId: UUID, amountKopecks: Int, masterId: UUID): Int {
+    fun reserveBalance(giftCardId: UUID, amountKopecks: Long, masterId: UUID): Long {
         val card = giftCardRepository.findByIdForUpdate(giftCardId)
             ?: throw NotFoundException("Подарочный сертификат не найден")
         validateCardForUse(card, masterId)
         val deductAmount = minOf(card.balanceKopecks, amountKopecks)
         if (deductAmount <= 0) throw BusinessRuleException("Недостаточно средств на сертификате")
         card.balanceKopecks -= deductAmount
-        card.status = if (card.balanceKopecks == 0) GiftCardStatus.FULLY_USED else GiftCardStatus.PARTIALLY_USED
+        card.status = if (card.balanceKopecks == 0L) GiftCardStatus.FULLY_USED else GiftCardStatus.PARTIALLY_USED
         giftCardRepository.save(card)
         return deductAmount
     }
@@ -114,7 +114,7 @@ class GiftCardService(
      * The caller is responsible for deleting the GiftCardUsage row.
      */
     @Transactional
-    fun restoreBalance(giftCardId: UUID, amountKopecks: Int) {
+    fun restoreBalance(giftCardId: UUID, amountKopecks: Long) {
         val card = giftCardRepository.findByIdForUpdate(giftCardId) ?: return
         card.balanceKopecks = minOf(card.balanceKopecks + amountKopecks, card.amountKopecks)
         card.status = when {

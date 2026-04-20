@@ -138,7 +138,7 @@ class SalonMasterService(
                 SalonMasterService(
                     salonMaster = master,
                     salonService = catalogSvc,
-                    priceKopecksOverride = dto.priceOverride?.let { it * 100 },
+                    priceKopecksOverride = dto.priceOverride?.let { it.toLong() * 100L },
                     durationMinutesOverride = dto.durationOverride,
                     sortOrder = idx,
                 )

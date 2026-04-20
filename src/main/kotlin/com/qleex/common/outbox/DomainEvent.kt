@@ -294,7 +294,7 @@ data class RescheduleEventData(
     val masterTimezone: String,
     val wasRefunded: Boolean,
     val rescheduleCount: Int = 0,
-    val priceKopecks: Int = 0,
+    val priceKopecks: Long = 0L,
     val paymentMode: PaymentMode? = null,
     val depositPercent: Int? = null,
     val bookingNumber: String? = null,

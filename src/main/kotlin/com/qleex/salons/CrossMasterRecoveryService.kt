@@ -21,7 +21,7 @@ data class RecoverySuggestion(
     val salonMasterName: String,
     val salonMasterAvatarUrl: String?,
     val serviceId: UUID,
-    val priceKopecks: Int,
+    val priceKopecks: Long,
     val durationMinutes: Int,
     val slot: SlotDto,
     val workloadState: WorkloadState,

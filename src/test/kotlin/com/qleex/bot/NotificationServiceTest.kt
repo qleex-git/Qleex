@@ -40,7 +40,7 @@ class NotificationServiceTest {
         cancelReason: String? = null,
         isLateCancellation: Boolean = false,
         masterTimezone: String = "UTC",
-        priceKopecks: Int = 0,
+        priceKopecks: Long = 0L,
         paymentMode: PaymentMode? = null,
         depositPercent: Int? = null,
     ) = BookingNotificationData(

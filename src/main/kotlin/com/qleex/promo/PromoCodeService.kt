@@ -25,7 +25,7 @@ import java.util.UUID
 
 data class ApplyPromoResult(
     val promoCode: PromoCode,
-    val discountKopecks: Int,
+    val discountKopecks: Long,
 )
 
 @Service
@@ -96,7 +96,7 @@ class PromoCodeService(
         return PromoValidationResultDto(
             valid = true,
             code = promo.code,
-            discountRubles = discount / 100,
+            discountRubles = (discount / 100).toInt(),
             discountKopecks = discount,
             promoCodeId = promo.id,
             discountType = promo.discountType,
@@ -104,10 +104,10 @@ class PromoCodeService(
         )
     }
 
-    fun calculateDiscount(promoCode: PromoCode, servicePriceKopecks: Int): Int {
-        val raw = when (promoCode.discountType) {
-            DiscountType.PERCENT -> (servicePriceKopecks.toLong() * promoCode.discountValue / 100).toInt()
-            DiscountType.FIXED -> promoCode.discountValue
+    fun calculateDiscount(promoCode: PromoCode, servicePriceKopecks: Long): Long {
+        val raw: Long = when (promoCode.discountType) {
+            DiscountType.PERCENT -> servicePriceKopecks * promoCode.discountValue / 100L
+            DiscountType.FIXED -> promoCode.discountValue.toLong()
         }
         val capped = if (promoCode.discountType == DiscountType.PERCENT && promoCode.discountCapKopecks != null) {
             minOf(raw, promoCode.discountCapKopecks)
@@ -118,7 +118,7 @@ class PromoCodeService(
     }
 
     @Transactional
-    fun applyToBooking(userId: UUID, code: String, booking: Booking, servicePriceKopecks: Int): ApplyPromoResult {
+    fun applyToBooking(userId: UUID, code: String, booking: Booking, servicePriceKopecks: Long): ApplyPromoResult {
         require(booking.id != null) { "Booking must be persisted before applying promo" }
 
         val normalized = code.uppercase().trim()
@@ -236,7 +236,7 @@ class PromoCodeService(
                 type = promo.type,
                 typeLabel = typeLabel(promo.type),
                 discountLabel = formatDiscountLabel(promo),
-                minOrderRubles = promo.minOrderKopecks / 100,
+                minOrderRubles = (promo.minOrderKopecks / 100).toInt(),
                 validUntil = promo.validUntil,
                 usedAt = lastUsage?.createdAt,
                 availability = availability,
@@ -254,7 +254,7 @@ class PromoCodeService(
         )
     }
 
-    private fun validateOrThrow(userId: UUID, promo: PromoCode, servicePriceKopecks: Int, paymentMode: PaymentMode) {
+    private fun validateOrThrow(userId: UUID, promo: PromoCode, servicePriceKopecks: Long, paymentMode: PaymentMode) {
         val now = Instant.now(clock)
 
         if (promo.status != PromoCodeStatus.ACTIVE) {

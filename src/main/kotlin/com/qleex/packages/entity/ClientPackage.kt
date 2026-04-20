@@ -36,7 +36,7 @@ class ClientPackage(
 
     @Column(name = "sessions_total", nullable = false) val sessionsTotal: Int,
     @Column(name = "sessions_remaining", nullable = false) var sessionsRemaining: Int,
-    @Column(name = "price_kopecks", nullable = false) val priceKopecks: Int,
+    @Column(name = "price_kopecks", nullable = false) val priceKopecks: Long,
 
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     var status: ClientPackageStatus = ClientPackageStatus.ACTIVE,

@@ -176,7 +176,7 @@ class AnyMasterSlotService(
                         masterRating = rating,
                         serviceId = service.id!!,
                         serviceTitle = service.name,
-                        price = priceKopecks / 100,
+                        price = (priceKopecks / 100).toInt(),
                         variantId = firstVariant?.id,
                         variantName = firstVariant?.name,
                     )

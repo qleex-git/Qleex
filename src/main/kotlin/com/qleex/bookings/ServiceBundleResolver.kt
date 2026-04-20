@@ -20,7 +20,7 @@ class ServiceBundleResolver(
 
     data class ResolvedItem(
         val service: MasterService,
-        val effectivePriceKopecks: Int,
+        val effectivePriceKopecks: Long,
         val effectiveDurationMinutes: Int,
         val variant: ServiceVariant?,
     )
@@ -28,7 +28,7 @@ class ServiceBundleResolver(
     data class ServiceBundle(
         val services: List<MasterService>,
         val totalDurationSeconds: Long,
-        val totalPriceKopecks: Int,
+        val totalPriceKopecks: Long,
         val resolvedItems: List<ResolvedItem> = emptyList(),
     )
 

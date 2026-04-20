@@ -50,7 +50,7 @@ class MasterServiceCrudService(
             MasterService(
                 master = profile,
                 name = dto.title,
-                priceKopecks = dto.price * 100,
+                priceKopecks = dto.price.toLong() * 100L,
                 durationMinutes = dto.durationMinutes,
                 category = dto.category,
                 description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500),
@@ -70,7 +70,7 @@ class MasterServiceCrudService(
         val service = masterServiceRepository.findByIdAndMasterId(serviceId, profile.id!!)
             ?: throw NotFoundException("Услуга не найдена")
         service.name = dto.title
-        service.priceKopecks = dto.price * 100
+        service.priceKopecks = dto.price.toLong() * 100L
         service.durationMinutes = dto.durationMinutes
         service.category = dto.category
         service.description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500)
@@ -146,7 +146,7 @@ class MasterServiceCrudService(
         val variant = try {
             serviceVariantRepository.save(
                 ServiceVariant(
-                    service = service, name = name, priceKopecks = dto.price * 100,
+                    service = service, name = name, priceKopecks = dto.price.toLong() * 100L,
                     durationMinutes = dto.durationMinutes, sortOrder = sortOrder,
                 )
             )
@@ -165,7 +165,7 @@ class MasterServiceCrudService(
         val variant = serviceVariantRepository.findByIdAndServiceId(variantId, service.id!!)
             ?: throw NotFoundException("Вариант не найден")
         variant.name = dto.name.trim()
-        variant.priceKopecks = dto.price * 100
+        variant.priceKopecks = dto.price.toLong() * 100L
         variant.durationMinutes = dto.durationMinutes
         try {
             serviceVariantRepository.save(variant)

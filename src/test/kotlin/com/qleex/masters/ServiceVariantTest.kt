@@ -124,13 +124,13 @@ class ServiceVariantTest {
         return p
     }
 
-    private fun testService(id: UUID = serviceId, name: String = "Haircut", priceKopecks: Int = 200000, durationMinutes: Int = 60): MasterService {
+    private fun testService(id: UUID = serviceId, name: String = "Haircut", priceKopecks: Long = 200000L, durationMinutes: Int = 60): MasterService {
         val ms = MasterService(master = testMasterProfile(), name = name, priceKopecks = priceKopecks, durationMinutes = durationMinutes)
         setId(ms, id)
         return ms
     }
 
-    private fun testVariant(id: UUID, service: MasterService, name: String, priceKopecks: Int, durationMinutes: Int, sortOrder: Int = 0): ServiceVariant {
+    private fun testVariant(id: UUID, service: MasterService, name: String, priceKopecks: Long, durationMinutes: Int, sortOrder: Int = 0): ServiceVariant {
         val v = ServiceVariant(service = service, name = name, priceKopecks = priceKopecks, durationMinutes = durationMinutes, sortOrder = sortOrder)
         setId(v, id)
         return v

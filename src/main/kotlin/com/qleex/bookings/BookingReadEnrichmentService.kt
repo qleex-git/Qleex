@@ -136,7 +136,7 @@ class BookingReadEnrichmentService(
                     serviceId = it.service?.id,
                     title = it.serviceName,
                     durationMinutes = it.durationMinutes,
-                    price = it.priceKopecks / 100,
+                    price = (it.priceKopecks / 100).toInt(),
                     variantId = it.variantId,
                     variantName = it.variantName,
                 )
@@ -147,7 +147,7 @@ class BookingReadEnrichmentService(
                     serviceId = booking.service.id!!,
                     title = booking.service.name,
                     durationMinutes = booking.service.durationMinutes,
-                    price = booking.service.priceKopecks / 100,
+                    price = (booking.service.priceKopecks / 100).toInt(),
                 )
             )
         }
@@ -155,7 +155,7 @@ class BookingReadEnrichmentService(
         val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {
             BookingPromoDto(
                 code = booking.promoCode!!.code,
-                discountRubles = booking.discountAmountKopecks / 100,
+                discountRubles = (booking.discountAmountKopecks / 100).toInt(),
                 promoCodeId = booking.promoCode!!.id!!,
             )
         } else {
@@ -288,12 +288,12 @@ class BookingReadEnrichmentService(
         // Service lines
         if (serviceItems.isNotEmpty()) {
             serviceItems.forEach {
-                lines += ReceiptLineDto(label = it.serviceName, amount = it.priceKopecks / 100, type = "SERVICE")
+                lines += ReceiptLineDto(label = it.serviceName, amount = (it.priceKopecks / 100).toInt(), type = "SERVICE")
             }
         } else {
             lines += ReceiptLineDto(
                 label = booking.service.name,
-                amount = booking.service.priceKopecks / 100,
+                amount = (booking.service.priceKopecks / 100).toInt(),
                 type = "SERVICE",
             )
         }
@@ -302,7 +302,7 @@ class BookingReadEnrichmentService(
         if (booking.discountAmountKopecks > 0) {
             lines += ReceiptLineDto(
                 label = "Скидка" + (booking.promoCode?.let { " (${it.code})" } ?: ""),
-                amount = -(booking.discountAmountKopecks / 100),
+                amount = -(booking.discountAmountKopecks / 100).toInt(),
                 type = "DISCOUNT",
             )
         }

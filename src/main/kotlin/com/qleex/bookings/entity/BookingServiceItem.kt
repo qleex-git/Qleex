@@ -28,7 +28,7 @@ class BookingServiceItem(
     val serviceName: String,
 
     @Column(name = "price_kopecks", nullable = false)
-    val priceKopecks: Int,
+    val priceKopecks: Long,
 
     @Column(name = "duration_minutes", nullable = false)
     val durationMinutes: Int,

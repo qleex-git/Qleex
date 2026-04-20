@@ -147,7 +147,7 @@ class BookingServicePromoTest {
         master: MasterProfile = testMasterProfile(),
         service: MasterService = testMasterService(master),
         promoCode: PromoCode? = null,
-        discountAmountKopecks: Int = 0,
+        discountAmountKopecks: Long = 0L,
     ): Booking {
         val booking = Booking(
             client = clientUser, master = master, service = service,

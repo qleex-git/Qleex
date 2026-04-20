@@ -23,7 +23,7 @@ data class MasterServiceDto(
         fun from(s: MasterService, variants: List<ServiceVariantDto> = emptyList(), hasIntakeForm: Boolean = false) = MasterServiceDto(
             id = s.id!!,
             title = s.name,
-            price = s.priceKopecks / 100,
+            price = (s.priceKopecks / 100).toInt(),
             durationMinutes = s.durationMinutes,
             isActive = s.isActive,
             category = s.category,

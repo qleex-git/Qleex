@@ -173,7 +173,7 @@ data class BookingDto(
                 id = b.service.id!!,
                 title = b.service.name,
                 durationMinutes = b.service.durationMinutes,
-                price = b.service.priceKopecks / 100,
+                price = (b.service.priceKopecks / 100).toInt(),
             ),
             cancellation = cancellation,
             hasReview = hasReview,

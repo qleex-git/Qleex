@@ -25,7 +25,7 @@ object MasterTestFixtures {
     fun masterService(
         master: MasterProfile = masterProfile(),
         name: String = "Haircut",
-        priceKopecks: Int = 200_000,
+        priceKopecks: Long = 200_000L,
         durationMinutes: Int = 60,
         id: UUID = DEFAULT_SERVICE_ID,
     ): MasterService {

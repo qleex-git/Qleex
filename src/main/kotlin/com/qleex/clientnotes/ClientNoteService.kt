@@ -301,7 +301,7 @@ class ClientNoteService(
                     startsAt = b.startsAt,
                     endsAt = b.endsAt,
                     serviceTitle = b.service.name,
-                    priceRubles = b.servicePriceSnapshotKopecks / 100,
+                    priceRubles = (b.servicePriceSnapshotKopecks / 100).toInt(),
                     status = b.status.name,
                     masterNote = b.masterNote,
                     salonMasterName = b.salonMaster?.displayName,

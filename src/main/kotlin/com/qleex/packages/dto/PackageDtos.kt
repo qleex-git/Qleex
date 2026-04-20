@@ -31,8 +31,8 @@ data class ServicePackageDto(
             name = sp.name,
             description = sp.description,
             sessionsTotal = sp.sessionsTotal,
-            price = sp.priceKopecks / 100,
-            pricePerSession = sp.priceKopecks / 100 / sp.sessionsTotal,
+            price = (sp.priceKopecks / 100).toInt(),
+            pricePerSession = (sp.priceKopecks / 100 / sp.sessionsTotal).toInt(),
             validDays = sp.validDays,
             active = sp.isActive,
         )

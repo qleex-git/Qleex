@@ -89,7 +89,7 @@ class AnyMasterSlotServiceTest {
         master: MasterProfile,
         category: ServiceCategory = ServiceCategory.HAIR,
         durationMinutes: Int = 60,
-        priceKopecks: Int = 200000,
+        priceKopecks: Long = 200000L,
     ): MasterService {
         val s = MasterService(
             master = master,

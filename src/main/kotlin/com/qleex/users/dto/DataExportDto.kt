@@ -63,13 +63,13 @@ data class BookingExportItem(
     val serviceTitle: String?,
     val startsAt: Instant,
     val endsAt: Instant,
-    val priceKopecks: Int,
+    val priceKopecks: Long,
     val paymentMode: String,
     val cancelledBy: String?,
     val cancelReason: String?,
     val isLateCancellation: Boolean,
     val rescheduleCount: Int,
-    val discountAmountKopecks: Int,
+    val discountAmountKopecks: Long,
     val createdAt: Instant,
 )
 
@@ -156,7 +156,7 @@ data class MasterProfileExportSection(
 data class MasterServiceExportItem(
     val id: UUID,
     val name: String,
-    val priceKopecks: Int,
+    val priceKopecks: Long,
     val durationMinutes: Int,
     val category: String?,
     val active: Boolean,
