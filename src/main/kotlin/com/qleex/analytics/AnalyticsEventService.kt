@@ -130,6 +130,11 @@ class AnalyticsEventService(
             "card_number", "card", "cvv", "cvc",
             "first_name", "last_name", "surname", "full_name",
             "firstname", "lastname",
+            // S-BE-MED: name/имя/username/login were missing from the strip-list,
+            // so a frontend `track('event', { name: 'Иван' })` would persist real
+            // user names into analytics_events. The display-name properties are
+            // never required for product analytics.
+            "name", "имя", "username", "user_name", "login", "display_name",
             "address", "zip", "postal_code",
         )
     }

@@ -93,14 +93,24 @@ class TelegramAuthService(
         return authService.generateTokens(user, dto.deviceId, isNewUser)
     }
 
-    private fun parseInitData(initData: String): Map<String, String> =
-        initData.split("&").mapNotNull { pair ->
+    // initData with duplicate keys (e.g. `auth_date=1&auth_date=99999999`) was previously
+    // last-write-wins via Map.toMap() — an attacker could craft a payload where the
+    // HMAC-signed copy of a key was overwritten by an unsigned later copy after parsing,
+    // bypassing the auth_date / hash checks. Reject any duplicate key outright.
+    private fun parseInitData(initData: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for (pair in initData.split("&")) {
             val idx = pair.indexOf('=')
-            if (idx < 0) return@mapNotNull null // skip malformed params
+            if (idx < 0) continue // skip malformed params
             val key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8)
             val value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
-            key to value
-        }.toMap()
+            if (result.put(key, value) != null) {
+                meterRegistry.counter("tma.auth", "result", "duplicate_key_rejected").increment()
+                throw BadCredentialsException("Authentication failed")
+            }
+        }
+        return result
+    }
 
     internal fun validateHash(params: Map<String, String>, receivedHash: String, botToken: String): Boolean {
         val dataCheckString = params

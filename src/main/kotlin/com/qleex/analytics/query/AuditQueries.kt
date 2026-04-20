@@ -2,6 +2,7 @@ package com.qleex.analytics.query
 
 import com.qleex.audit.AuditEvent
 import jakarta.persistence.EntityManager
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -9,6 +10,16 @@ import java.util.UUID
 
 @Component
 class AuditQueries(private val em: EntityManager) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        // Hard cap on a single CSV export. Rows are loaded into the Hibernate session
+        // before the controller streams them, so this is effectively a heap budget:
+        // an AuditEvent row is ~1KB on average → 10k = ~10MB. Year-wide queries that
+        // would exceed this need to be re-issued with a tighter date range.
+        const val EXPORT_MAX_ROWS = 10000
+    }
 
     fun findFiltered(
         action: String?,
@@ -104,8 +115,15 @@ class AuditQueries(private val em: EntityManager) {
             AuditEvent::class.java,
         )
         params.forEach { (k, v) -> query.setParameter(k, v) }
-        query.maxResults = 10000 // safety limit
-        return query.resultList
+        query.maxResults = EXPORT_MAX_ROWS
+        val rows = query.resultList
+        if (rows.size >= EXPORT_MAX_ROWS) {
+            log.warn(
+                "Audit CSV export hit row cap {} (filters: action={} actorId={} entityType={} from={} to={}); user should narrow the date range",
+                EXPORT_MAX_ROWS, action, actorId, entityType, from, to,
+            )
+        }
+        return rows
     }
 
     data class AuditPageResult(
