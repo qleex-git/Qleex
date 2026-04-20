@@ -74,6 +74,7 @@ class SalonController(
     private val salonAnalyticsQueries: SalonAnalyticsQueries,
     private val salonMasterScheduleService: SalonMasterScheduleService,
     private val salonClientService: SalonClientService,
+    private val salonClientExportService: SalonClientExportService,
     private val salonCatalogService: SalonCatalogService,
     private val salonServiceCatalogService: SalonServiceCatalogService,
     private val crossMasterRecoveryService: CrossMasterRecoveryService,
@@ -337,6 +338,18 @@ class SalonController(
         @PathVariable clientId: UUID,
     ): ResponseEntity<ApiResponse<List<ClientVisitDto>>> =
         ResponseEntity.ok(ApiResponse.success(salonClientService.getClientVisits(user, clientId)))
+
+    @GetMapping("/api/v1/app/salons/me/clients/export", produces = ["text/csv"])
+    @PreAuthorize("hasRole('MASTER')")
+    fun exportSalonClients(@AuthenticationPrincipal user: User): ResponseEntity<ByteArray> {
+        val csv = salonClientExportService.export(user)
+        val date = java.time.LocalDate.now()
+        return ResponseEntity.ok()
+            .header("Content-Type", "text/csv; charset=UTF-8")
+            .header("Content-Disposition", "attachment; filename=\"salon_clients_$date.csv\"")
+            .header("Cache-Control", "no-store, private")
+            .body(csv)
+    }
 
     // ── Salon Calendar ────────────────────────────────────────────────────────────
 

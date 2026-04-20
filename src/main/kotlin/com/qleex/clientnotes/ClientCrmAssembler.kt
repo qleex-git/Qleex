@@ -308,24 +308,53 @@ class ClientCrmAssembler(
             for (proj in page.content) {
                 if (result.size >= cap) break
                 val summary = summaries[proj.getClientId()] ?: continue
-                result.add(
-                    ClientExportRow(
-                        clientId = summary.clientId,
-                        clientName = summary.name,
-                        tags = summary.tags.map { it.name },
-                        segment = summary.segment,
-                        totalVisits = summary.totalVisits,
-                        lastVisitAt = summary.lastVisitAt,
-                        birthday = summary.birthday,
-                        internalRating = summary.internalRating?.toShort(),
-                        note = summary.note,
-                    )
-                )
+                result.add(toExportRow(summary))
             }
             pageNum++
         }
         return result
     }
+
+    /**
+     * Salon-scoped export: pulls distinct clients across all salon masters and
+     * assembles them with the salon owner's notes/tags. Mirrors [exportClientList]
+     * but uses the salon-aware repository + assembler methods so a salon owner
+     * who is not themselves a master-with-bookings still gets a populated export.
+     */
+    fun exportClientListForSalon(ownerMasterId: UUID, salonMasterIds: List<UUID>, cap: Int): List<ClientExportRow> {
+        if (salonMasterIds.isEmpty()) return emptyList()
+        val result = mutableListOf<ClientExportRow>()
+        val pageSize = cap.coerceAtMost(200)
+        var pageNum = 0
+        val now = Instant.now()
+
+        while (result.size < cap) {
+            val page = bookingRepository.findDistinctClientsBySalonMasters(salonMasterIds, PageRequest.of(pageNum, pageSize))
+            if (page.isEmpty) break
+            val summaries = assembleBatchForSalon(ownerMasterId, salonMasterIds, page.content, now)
+
+            for (proj in page.content) {
+                if (result.size >= cap) break
+                val summary = summaries[proj.getClientId()] ?: continue
+                result.add(toExportRow(summary))
+            }
+            pageNum++
+        }
+        return result
+    }
+
+    private fun toExportRow(summary: ClientCrmSummary): ClientExportRow =
+        ClientExportRow(
+            clientId = summary.clientId,
+            clientName = summary.name,
+            tags = summary.tags.map { it.name },
+            segment = summary.segment,
+            totalVisits = summary.totalVisits,
+            lastVisitAt = summary.lastVisitAt,
+            birthday = summary.birthday,
+            internalRating = summary.internalRating?.toShort(),
+            note = summary.note,
+        )
 
     private fun truncate(text: String, maxLen: Int): String =
         if (text.length <= maxLen) text else text.take(maxLen) + "…"
