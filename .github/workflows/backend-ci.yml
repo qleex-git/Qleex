@@ -116,8 +116,10 @@ jobs:
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
 
       - name: OWASP Dependency Check
+        # Gates CI on HIGH/CRITICAL CVEs only (failBuildOnCVSS=7.0f in
+        # build.gradle.kts). Previously had `continue-on-error: true`,
+        # which neutered the gate — re-audit N20.
         run: ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
-        continue-on-error: true
 
       - name: Upload test reports
         if: always()
