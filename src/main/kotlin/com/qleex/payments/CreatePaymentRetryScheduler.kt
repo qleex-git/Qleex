@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -27,6 +28,7 @@ class CreatePaymentRetryScheduler(
     private val paymentCreationService: PaymentCreationService,
     private val meterRegistry: MeterRegistry,
     private val executor: ScheduledJobExecutor,
+    private val clock: Clock,
     @Value("\${app.payments.creating-expiry-hours:23}") private val creatingExpiryHours: Long,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -42,13 +44,13 @@ class CreatePaymentRetryScheduler(
                 failureMode = FailureMode.CONTINUE_PER_ITEM,
             )
         ) {
-            val threshold = Instant.now().minus(5, ChronoUnit.MINUTES)
+            val threshold = Instant.now(clock).minus(5, ChronoUnit.MINUTES)
             val staleCreating = paymentRepository.findCreatingOlderThan(threshold)
             if (staleCreating.isEmpty()) return@execute
 
             log.info("CreatePaymentRetryScheduler: found {} stale CREATING payments", staleCreating.size)
 
-            val expiryThreshold = Instant.now().minus(creatingExpiryHours, ChronoUnit.HOURS)
+            val expiryThreshold = Instant.now(clock).minus(creatingExpiryHours, ChronoUnit.HOURS)
 
             staleCreating.forEach { payment ->
                 // Provider idempotency window is 24h: expire payments whose key is too old to reuse safely

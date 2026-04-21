@@ -14,7 +14,9 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 @ExtendWith(MockitoExtension::class)
@@ -28,6 +30,7 @@ class CreatePaymentRetrySchedulerTest {
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
+    private val clock = Clock.fixed(Instant.parse("2026-04-21T12:00:00Z"), ZoneOffset.UTC)
     private lateinit var scheduler: CreatePaymentRetryScheduler
 
     @BeforeEach
@@ -38,7 +41,7 @@ class CreatePaymentRetrySchedulerTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentCreationService, meterRegistry, executor, creatingExpiryHours = 23L)
+        scheduler = CreatePaymentRetryScheduler(paymentRepository, paymentCreationService, meterRegistry, executor, clock, creatingExpiryHours = 23L)
     }
 
     @Test

@@ -376,7 +376,7 @@ class AdminBootstrapServiceTest {
         service.seedSuperAdmin(phone, email)
 
         verify(auditRepository).save(argThat<AuditEvent> {
-            metadata != null && metadata!!.contains("+799***67") && metadata!!.contains("ad***@qleex.com")
+            metadata != null && metadata!!.contains("+7***") && !metadata!!.contains("67") && metadata!!.contains("ad***@qleex.com")
         })
     }
 

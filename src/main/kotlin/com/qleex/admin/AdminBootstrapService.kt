@@ -310,8 +310,10 @@ class AdminBootstrapService(
         return outcome
     }
 
+    // Matches AuthService.maskIdentifier — audit log must not leak enough digits to
+    // correlate back to a known MSISDN (take(4)+takeLast(2) exposed 6 of 11 digits).
     private fun maskPhone(phone: String): String =
-        if (phone.length >= 6) phone.take(4) + "***" + phone.takeLast(2) else "***"
+        if (phone.length >= 2) phone.take(2) + "***" else "***"
 
     private fun maskEmail(email: String): String {
         val parts = email.split("@")

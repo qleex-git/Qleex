@@ -440,8 +440,12 @@ class AuthService(
         )
     }
 
+    // Audit-log mask: the result is persisted in audit_events.metadata and read by
+    // support/admin. Keep enough to distinguish identifier TYPE (phone vs email) but
+    // not enough to re-identify a user — the prior "+799***67" shape leaked 4 prefix
+    // + 2 suffix digits, which is enough to correlate against a known MSISDN.
     private fun maskIdentifier(id: String): String = when {
-        id.startsWith("+") -> id.take(4) + "***" + id.takeLast(2)
+        id.startsWith("+") -> id.take(2) + "***" // e.g. "+79991234567" → "+7***"
         id.contains("@") -> {
             val domain = id.substringAfter("@")
             val maskedDomain = if (domain.length > 4) domain.take(2) + "***" else "***"

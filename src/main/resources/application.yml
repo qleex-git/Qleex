@@ -150,7 +150,13 @@ app:
       - "10.0.0.0/8"
       - "172.16.0.0/12"
       - "192.168.0.0/16"
-      - "100.64.0.0/10"   # carrier-grade NAT (RFC 6598)
+      # 100.64.0.0/10 (RFC 6598 carrier-grade NAT) was previously trusted on the
+      # assumption that it only ever appeared inside our infra. In RU, several
+      # mobile ISPs (MTS, Beeline, Megafon) assign CGN addresses directly to
+      # subscribers — if such a subscriber hits the edge while a rogue proxy
+      # sits in front of us, they could spoof X-Forwarded-For. Our L4/L7 in
+      # front of the app always presents itself on 10.0.0.0/8, so CGN is never
+      # a legitimate "proxy" from our perspective.
       - "fc00::/7"        # IPv6 Unique Local
       - "fe80::/10"       # IPv6 Link-local
   rate-limit:

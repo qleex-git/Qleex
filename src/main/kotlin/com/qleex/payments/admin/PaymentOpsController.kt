@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -33,6 +34,7 @@ class PaymentOpsController(
     private val paymentService: PaymentService,
     private val legacyProviderResolver: LegacyProviderResolver,
     private val adminAuditService: AdminAuditService,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -125,9 +127,10 @@ class PaymentOpsController(
     fun getStuckPayments(
         @RequestParam(defaultValue = "6") hours: Long,
     ): ResponseEntity<ApiResponse<List<Map<String, Any?>>>> {
-        val threshold = Instant.now().minus(hours, ChronoUnit.HOURS)
+        val now = Instant.now(clock)
+        val threshold = now.minus(hours, ChronoUnit.HOURS)
         val stuck = paymentRepository.findAuthorizedExpiringBefore(
-            Instant.now().plus(365, ChronoUnit.DAYS)
+            now.plus(365, ChronoUnit.DAYS)
         ).filter { it.createdAt.isBefore(threshold) }
 
         val result = stuck.map { p ->
@@ -140,7 +143,7 @@ class PaymentOpsController(
                 "createdAt" to p.createdAt.toString(),
                 "holdExpiresAt" to p.holdExpiresAt?.toString(),
                 "providerRawStatus" to p.providerRawStatus,
-                "ageHours" to java.time.Duration.between(p.createdAt, Instant.now()).toHours(),
+                "ageHours" to java.time.Duration.between(p.createdAt, now).toHours(),
             )
         }
 
