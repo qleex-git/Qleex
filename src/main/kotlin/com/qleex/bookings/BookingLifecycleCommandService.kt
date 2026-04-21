@@ -177,8 +177,10 @@ class BookingLifecycleCommandService(
             is TransitionResult.Rejected -> throw BusinessRuleException(result.reason, ErrorCode.BOOKING_INVALID_STATUS_TRANSITION)
         }
 
+        val now = Instant.now(clock)
         booking.status = BookingStatus.NO_SHOW
-        booking.updatedAt = Instant.now(clock)
+        booking.updatedAt = now
+        booking.noShowAt = now
         bookingRepository.save(booking)
 
         val paymentAction = paymentService.resolveNoShowAction(booking)
@@ -472,8 +474,10 @@ class BookingLifecycleCommandService(
         }
 
         val trimmedReason = reason.trim()
+        val now = Instant.now(clock)
         booking.status = BookingStatus.NO_SHOW
-        booking.updatedAt = Instant.now(clock)
+        booking.updatedAt = now
+        booking.noShowAt = now
         bookingRepository.save(booking)
 
         val paymentAction = paymentService.resolveNoShowAction(booking)

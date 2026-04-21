@@ -67,6 +67,12 @@ class Booking(
     @Column(name = "cancelled_at")
     var cancelledAt: Instant? = null,
 
+    // V23. Same rationale as cancelledAt: updated_at is bumped by unrelated edits,
+    // so deposit-policy queries must filter on a timestamp that is set once at
+    // the NO_SHOW transition and never mutated afterwards.
+    @Column(name = "no_show_at")
+    var noShowAt: Instant? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_mode", nullable = false)
     var paymentMode: PaymentMode = PaymentMode.DEPOSIT_PLUS_CASH,

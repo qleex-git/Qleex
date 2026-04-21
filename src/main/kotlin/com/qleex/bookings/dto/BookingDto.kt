@@ -214,10 +214,13 @@ data class BookingDto(
             salonName = b.salonMaster?.salon?.name,
             salonOwnerName = b.salonMaster?.salon?.owner?.name,
             arrivedAt = b.arrivedAt,
+            // Use the injected `now` (not Instant.now()) so all time-dependent fields in the
+            // same DTO agree on a single reference instant — matches canTip/tipWindowEndsAt
+            // above. Previously these two fields silently diverged under a fixed test clock.
             elapsedMinutes = if (b.status == com.qleex.bookings.enums.BookingStatus.CLIENT_ARRIVED && b.arrivedAt != null)
-                ChronoUnit.MINUTES.between(b.arrivedAt, Instant.now()).toInt().coerceAtLeast(0) else null,
+                ChronoUnit.MINUTES.between(b.arrivedAt, now).toInt().coerceAtLeast(0) else null,
             isOverdue = if (b.status == com.qleex.bookings.enums.BookingStatus.CLIENT_ARRIVED && b.arrivedAt != null) {
-                val elapsed = ChronoUnit.MINUTES.between(b.arrivedAt, Instant.now())
+                val elapsed = ChronoUnit.MINUTES.between(b.arrivedAt, now)
                 val planned = ChronoUnit.MINUTES.between(b.startsAt, b.endsAt)
                 elapsed > planned
             } else {

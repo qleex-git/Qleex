@@ -56,7 +56,7 @@ class CreatePaymentRetrySchedulerTest {
     @Test
     fun `retries each stale creating payment and increments metric`() {
         val payment = mock<Payment>()
-        whenever(payment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(payment.createdAt).thenReturn(Instant.now(clock).minus(10, ChronoUnit.MINUTES))
         whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(payment))
 
         scheduler.retryCreatingPayments()
@@ -70,8 +70,8 @@ class CreatePaymentRetrySchedulerTest {
     fun `increments failed metric on exception and continues processing remaining payments`() {
         val failPayment = mock<Payment>()
         val okPayment = mock<Payment>()
-        whenever(failPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
-        whenever(okPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(failPayment.createdAt).thenReturn(Instant.now(clock).minus(10, ChronoUnit.MINUTES))
+        whenever(okPayment.createdAt).thenReturn(Instant.now(clock).minus(10, ChronoUnit.MINUTES))
         whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(failPayment, okPayment))
         doThrow(RuntimeException("Provider down")).whenever(paymentCreationService).retryCreatingPayment(failPayment)
 
@@ -94,7 +94,7 @@ class CreatePaymentRetrySchedulerTest {
     @Test
     fun `expires CREATING payments older than 23h instead of retrying`() {
         val expiredPayment = mock<Payment>()
-        whenever(expiredPayment.createdAt).thenReturn(Instant.now().minus(24, ChronoUnit.HOURS))
+        whenever(expiredPayment.createdAt).thenReturn(Instant.now(clock).minus(24, ChronoUnit.HOURS))
         whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(expiredPayment))
 
         scheduler.retryCreatingPayments()
@@ -107,7 +107,7 @@ class CreatePaymentRetrySchedulerTest {
     @Test
     fun `retries fresh CREATING payments within 23h window`() {
         val freshPayment = mock<Payment>()
-        whenever(freshPayment.createdAt).thenReturn(Instant.now().minus(10, ChronoUnit.MINUTES))
+        whenever(freshPayment.createdAt).thenReturn(Instant.now(clock).minus(10, ChronoUnit.MINUTES))
         whenever(paymentRepository.findCreatingOlderThan(any())).thenReturn(listOf(freshPayment))
 
         scheduler.retryCreatingPayments()

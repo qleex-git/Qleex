@@ -11,6 +11,7 @@ import com.qleex.subscriptions.repository.SubscriptionRepository
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -18,6 +19,7 @@ import java.util.UUID
 @Service
 class SubscriptionService(
     private val subscriptionRepository: SubscriptionRepository,
+    private val clock: Clock,
 ) {
 
     fun getActiveSubscription(masterId: UUID): Subscription? =
@@ -25,7 +27,7 @@ class SubscriptionService(
 
     fun isPremiumMaster(masterId: UUID): Boolean {
         val sub = getActiveSubscription(masterId) ?: return false
-        return sub.plan == SubscriptionPlan.PREMIUM && (sub.endsAt == null || sub.endsAt!!.isAfter(Instant.now()))
+        return sub.plan == SubscriptionPlan.PREMIUM && (sub.endsAt == null || sub.endsAt!!.isAfter(Instant.now(clock)))
     }
 
     @Transactional
@@ -52,7 +54,7 @@ class SubscriptionService(
             Subscription(
                 master = master,
                 plan = plan,
-                endsAt = Instant.now().plus(30, ChronoUnit.DAYS),
+                endsAt = Instant.now(clock).plus(30, ChronoUnit.DAYS),
             )
         )
         return SubscriptionDto.from(subscription)

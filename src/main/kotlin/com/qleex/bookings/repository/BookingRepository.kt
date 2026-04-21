@@ -111,6 +111,15 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     fun existsByClientIdAndStatusIn(clientId: UUID, statuses: Collection<BookingStatus>): Boolean
     fun existsByMasterIdAndStatusIn(masterId: UUID, statuses: Collection<BookingStatus>): Boolean
+
+    // Targeted existence check for lifecycle guards (e.g. salon deletion). Replaces
+    // a prior findAllByMasterIdOrderByStartsAtDesc load-and-filter-in-memory path
+    // that pulled every booking for the master into the JPA session.
+    fun existsByMasterIdAndStatusInAndStartsAtAfter(
+        masterId: UUID,
+        statuses: Collection<BookingStatus>,
+        startsAt: Instant,
+    ): Boolean
     fun existsByMasterIdAndClientId(masterId: UUID, clientId: UUID): Boolean
 
     fun countByMasterId(masterId: UUID): Long
@@ -123,7 +132,9 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     // --- Client reputation (batch) ---
 
-    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' AND b.updatedAt > :since GROUP BY b.client.id")
+    // Uses b.noShowAt (set once at NO_SHOW transition, never mutated) instead of
+    // b.updatedAt — same correctness reason as countLateCancellationsByClientSince.
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' AND b.noShowAt > :since GROUP BY b.client.id")
     fun countRecentNoShowsByClientIds(@Param("clientIds") clientIds: List<UUID>, @Param("since") since: Instant): List<ClientCountProjection>
 
     @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' GROUP BY b.client.id")
@@ -139,7 +150,8 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     // --- Client reputation (single) ---
 
-    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = 'NO_SHOW' AND b.updatedAt > :since")
+    // See countRecentNoShowsByClientIds — same b.noShowAt filter for single-client path.
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = 'NO_SHOW' AND b.noShowAt > :since")
     fun countNoShowsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = :status")
@@ -446,10 +458,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         WHERE b.completedAt IS NOT NULL
           AND b.aftercareSentAt IS NULL
           AND b.completedAt BETWEEN :windowStart AND :windowEnd
+        ORDER BY b.completedAt ASC
     """)
     fun findNeedingAftercare(
         @Param("windowStart") windowStart: Instant,
         @Param("windowEnd") windowEnd: Instant,
+        pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
     @Query("""

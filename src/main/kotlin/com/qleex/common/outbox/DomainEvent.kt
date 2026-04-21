@@ -356,7 +356,10 @@ data class AftercareEventData(
 data class GiftCardActivatedEventData(
     val giftCardId: UUID,
     val code: String,
-    val amountKopecks: Int,
+    // V21 widened gift-card money columns to BIGINT; event payload must match
+    // so a >21M ruble card does not silently overflow to a negative value in
+    // downstream notification handlers.
+    val amountKopecks: Long,
     val purchaserName: String?,
     val recipientName: String?,
     val recipientEmail: String?,

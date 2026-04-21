@@ -16,7 +16,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.*
 
@@ -45,9 +47,11 @@ class SubscriptionServiceTest {
         return profile
     }
 
+    private val clock = Clock.fixed(Instant.parse("2026-04-21T12:00:00Z"), ZoneOffset.UTC)
+
     @BeforeEach
     fun setUp() {
-        subscriptionService = SubscriptionService(subscriptionRepository)
+        subscriptionService = SubscriptionService(subscriptionRepository, clock)
     }
 
     @Test

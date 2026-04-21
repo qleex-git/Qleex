@@ -111,6 +111,7 @@ class AutoBookingLifecycleScheduler(
     fun markBookingNoShow(booking: com.qleex.bookings.entity.Booking, now: Instant) {
         booking.status = BookingStatus.NO_SHOW
         booking.updatedAt = now
+        booking.noShowAt = now
         bookingRepository.save(booking)
     }
 

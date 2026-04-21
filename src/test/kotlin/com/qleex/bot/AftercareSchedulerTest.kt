@@ -100,7 +100,7 @@ class AftercareSchedulerTest {
     fun `sendsAftercareAfterCompletion`() {
         val master = masterProfile()
         val booking = testBooking(master)
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
 
         scheduler.sendAftercare()
@@ -117,7 +117,7 @@ class AftercareSchedulerTest {
     fun `skipsBookingWithNoAftercare`() {
         val master = masterProfile()
         val booking = testBooking(master, aftercareText = null)
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
 
         scheduler.sendAftercare()
@@ -130,7 +130,7 @@ class AftercareSchedulerTest {
     fun `marksAftercareSentAtAlways`() {
         val master = masterProfile()
         val booking = testBooking(master, aftercareText = null)
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
 
         scheduler.sendAftercare()
@@ -150,7 +150,7 @@ class AftercareSchedulerTest {
         val item1 = BookingServiceItem(booking = booking, service = service1, serviceName = "Haircut", priceKopecks = 100000, durationMinutes = 30, sortOrder = 0)
         val item2 = BookingServiceItem(booking = booking, service = service2, serviceName = "Coloring", priceKopecks = 200000, durationMinutes = 60, sortOrder = 1)
 
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(listOf(item1, item2))
 
         scheduler.sendAftercare()
@@ -167,7 +167,7 @@ class AftercareSchedulerTest {
     fun `respectsSuppression`() {
         val master = masterProfile()
         val booking = testBooking(master)
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
         whenever(suppressionRepository.existsByUserIdAndCategory(clientUserId, SuppressionCategory.AFTERCARE_TIPS)).thenReturn(true)
 
@@ -180,7 +180,7 @@ class AftercareSchedulerTest {
     @Test
     fun `idempotent_skipsAlreadySent`() {
         // When findNeedingAftercare returns empty (already sent), nothing happens
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(emptyList())
 
         scheduler.sendAftercare()
 
@@ -191,7 +191,7 @@ class AftercareSchedulerTest {
     fun `singleServiceFormat`() {
         val master = masterProfile()
         val booking = testBooking(master, aftercareText = "Простой совет")
-        whenever(bookingRepository.findNeedingAftercare(any(), any())).thenReturn(listOf(booking))
+        whenever(bookingRepository.findNeedingAftercare(any(), any(), any())).thenReturn(listOf(booking))
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
 
         scheduler.sendAftercare()

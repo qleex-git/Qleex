@@ -93,12 +93,15 @@ class SalonLifecycleService(
             }
         }
 
-        // Block if the owner's own master profile has blocking bookings
+        // Block if the owner's own master profile has blocking bookings.
+        // existsBy* pushes the filter down to SQL — the prior load-and-filter
+        // path pulled every booking for the master into the JPA session.
         val ownerProfile = masterProfileRepository.findByUserId(user.id!!)
         if (ownerProfile != null) {
-            val ownerBookings = bookingRepository.findAllByMasterIdOrderByStartsAtDesc(ownerProfile.id!!)
-                .filter { it.status in BLOCKING_STATUSES && it.startsAt.isAfter(now) }
-            if (ownerBookings.isNotEmpty()) {
+            val hasBlockingOwnerBooking = bookingRepository.existsByMasterIdAndStatusInAndStartsAtAfter(
+                ownerProfile.id!!, BLOCKING_STATUSES, now,
+            )
+            if (hasBlockingOwnerBooking) {
                 throw BusinessRuleException("Невозможно удалить салон при наличии активных записей у владельца")
             }
         }

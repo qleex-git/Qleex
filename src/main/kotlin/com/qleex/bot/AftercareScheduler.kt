@@ -52,7 +52,15 @@ class AftercareScheduler(
         val windowEnd = now.minus(Duration.ofMinutes(30))
         val windowStart = now.minus(Duration.ofMinutes(35))
 
-        val bookings = bookingRepository.findNeedingAftercare(windowStart, windowEnd)
+        // Per-tick cap so a backlog after downtime does not load thousands of bookings
+        // into the JPA session; the next 5-min tick picks up the remainder.
+        val bookings = bookingRepository.findNeedingAftercare(
+            windowStart, windowEnd,
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
+        if (bookings.size >= 500) {
+            log.warn("aftercare query hit LIMIT=500 — backlog likely; next tick picks remainder")
+        }
         var sent = 0
 
         for (booking in bookings) {
