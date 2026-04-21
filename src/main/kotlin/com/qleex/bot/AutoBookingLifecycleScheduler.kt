@@ -13,6 +13,7 @@ import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.payments.PaymentService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -38,6 +39,13 @@ class AutoBookingLifecycleScheduler(
         val ARRIVAL_REMINDER_DELAY: Duration = Duration.ofMinutes(30)
         val COMPLETE_REMINDER_DELAY: Duration = Duration.ofMinutes(15)
         val AUTO_COMPLETE_DELAY: Duration = Duration.ofHours(2)
+
+        // Per-tick cap on how many bookings this scheduler pulls into heap
+        // for each stage. Matches the ReminderScheduler pattern from batch
+        // 6b — after extended downtime the catch-up no longer loads
+        // thousands of rows at once; the next tick picks up the remainder.
+        private const val LIFECYCLE_QUERY_LIMIT = 500
+        private val LIFECYCLE_PAGEABLE = PageRequest.of(0, LIFECYCLE_QUERY_LIMIT)
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.lifecycle-delay:300000}")
@@ -70,8 +78,11 @@ class AutoBookingLifecycleScheduler(
     fun markAutoNoShows() {
         val now = Instant.now(clock)
         val cutoff = now.minusSeconds(AUTO_NO_SHOW_DELAY_MINUTES * 60)
-        val bookings = bookingRepository.findByStatusAndEndsAtBefore(BookingStatus.CONFIRMED, cutoff)
+        val bookings = bookingRepository.findByStatusAndEndsAtBefore(BookingStatus.CONFIRMED, cutoff, LIFECYCLE_PAGEABLE)
         if (bookings.isEmpty()) return
+        if (bookings.size >= LIFECYCLE_QUERY_LIMIT) {
+            log.warn("auto-no-show query hit LIMIT={} — backlog likely; next tick picks remainder", LIFECYCLE_QUERY_LIMIT)
+        }
 
         log.debug("Auto-marking {} bookings as NO_SHOW", bookings.size)
         bookings.forEach { booking ->
@@ -106,8 +117,11 @@ class AutoBookingLifecycleScheduler(
     fun sendArrivalReminders() {
         val now = Instant.now(clock)
         val cutoff = now.minus(ARRIVAL_REMINDER_DELAY)
-        val bookings = bookingRepository.findConfirmedNeedingArrivalReminder(cutoff)
+        val bookings = bookingRepository.findConfirmedNeedingArrivalReminder(cutoff, LIFECYCLE_PAGEABLE)
         if (bookings.isEmpty()) return
+        if (bookings.size >= LIFECYCLE_QUERY_LIMIT) {
+            log.warn("arrival-reminder query hit LIMIT={} — backlog likely; next tick picks remainder", LIFECYCLE_QUERY_LIMIT)
+        }
 
         log.debug("Sending {} arrival reminders", bookings.size)
         // Per-booking commit (B-BE-MED-6 / N3 pattern): one bot/notification failure must not
@@ -132,8 +146,11 @@ class AutoBookingLifecycleScheduler(
     fun sendCompleteReminders() {
         val now = Instant.now(clock)
         val cutoff = now.minus(COMPLETE_REMINDER_DELAY)
-        val bookings = bookingRepository.findArrivedNeedingCompleteReminder(cutoff)
+        val bookings = bookingRepository.findArrivedNeedingCompleteReminder(cutoff, LIFECYCLE_PAGEABLE)
         if (bookings.isEmpty()) return
+        if (bookings.size >= LIFECYCLE_QUERY_LIMIT) {
+            log.warn("complete-reminder query hit LIMIT={} — backlog likely; next tick picks remainder", LIFECYCLE_QUERY_LIMIT)
+        }
 
         log.debug("Sending {} complete reminders", bookings.size)
         bookings.forEach { booking ->
@@ -162,8 +179,11 @@ class AutoBookingLifecycleScheduler(
     fun autoCompleteFromArrived() {
         val now = Instant.now(clock)
         val cutoff = now.minus(AUTO_COMPLETE_DELAY)
-        val bookings = bookingRepository.findArrivedForAutoComplete(cutoff)
+        val bookings = bookingRepository.findArrivedForAutoComplete(cutoff, LIFECYCLE_PAGEABLE)
         if (bookings.isEmpty()) return
+        if (bookings.size >= LIFECYCLE_QUERY_LIMIT) {
+            log.warn("auto-complete-from-arrived query hit LIMIT={} — backlog likely; next tick picks remainder", LIFECYCLE_QUERY_LIMIT)
+        }
 
         log.debug("Auto-completing {} CLIENT_ARRIVED bookings", bookings.size)
         bookings.forEach { booking ->
@@ -206,8 +226,11 @@ class AutoBookingLifecycleScheduler(
     fun autoCompleteFromConfirmed() {
         val now = Instant.now(clock)
         val cutoff = now.minus(AUTO_COMPLETE_DELAY)
-        val bookings = bookingRepository.findConfirmedForAutoComplete(cutoff)
+        val bookings = bookingRepository.findConfirmedForAutoComplete(cutoff, LIFECYCLE_PAGEABLE)
         if (bookings.isEmpty()) return
+        if (bookings.size >= LIFECYCLE_QUERY_LIMIT) {
+            log.warn("auto-complete-from-confirmed query hit LIMIT={} — backlog likely; next tick picks remainder", LIFECYCLE_QUERY_LIMIT)
+        }
 
         log.debug("Transitioning {} CONFIRMED bookings to CLIENT_ARRIVED", bookings.size)
         bookings.forEach { booking ->

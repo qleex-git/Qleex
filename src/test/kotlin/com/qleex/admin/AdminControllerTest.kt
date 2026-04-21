@@ -301,7 +301,7 @@ class AdminControllerTest {
     @Test
     fun `GET bookings returns paginated list`() {
         whenever(adminBookingQueryService.listBookings(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
-            .thenReturn(listOf(BookingDto.from(sampleBooking())))
+            .thenReturn(listOf(BookingDto.from(sampleBooking(), now = Instant.now())))
 
         mockMvc.perform(get("/api/v1/admin/bookings").param("page", "0").param("size", "10")
             .with(mockUser(role = Role.ADMIN, userId = actorId)))
@@ -579,7 +579,7 @@ class AdminControllerTest {
 
     // --- Admin Booking Management ---
 
-    private fun sampleBookingDto(): BookingDto = BookingDto.from(sampleBooking())
+    private fun sampleBookingDto(): BookingDto = BookingDto.from(sampleBooking(), now = Instant.now())
 
     private fun sampleActionResult(
         oldStatus: String = "PENDING",
@@ -767,7 +767,7 @@ class AdminControllerTest {
     @Test
     fun `GET bookings with filters works`() {
         whenever(adminBookingQueryService.listBookings(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any()))
-            .thenReturn(listOf(BookingDto.from(sampleBooking())))
+            .thenReturn(listOf(BookingDto.from(sampleBooking(), now = Instant.now())))
 
         mockMvc.perform(
             get("/api/v1/admin/bookings")

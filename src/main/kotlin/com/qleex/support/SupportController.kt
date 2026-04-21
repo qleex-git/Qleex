@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 
 @RestController
@@ -42,6 +44,7 @@ class SupportController(
     private val assembler: AdminUserDtoAssembler,
     private val supportTicketService: SupportTicketService,
     private val supportSalonService: SupportSalonService,
+    private val clock: Clock,
 ) {
 
     @GetMapping("/bookings")
@@ -53,9 +56,10 @@ class SupportController(
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
             .body(ApiResponse.error("page must be >= 0, size must be >= 1"))
         val cappedSize = size.coerceAtMost(100)
+        val now = Instant.now(clock)
         val bookings = bookingRepository
             .findAll(PageRequest.of(page, cappedSize, Sort.by(Sort.Direction.DESC, "createdAt")))
-            .map { BookingDto.from(it) }
+            .map { BookingDto.from(it, now = now) }
             .toList()
         return ResponseEntity.ok(ApiResponse.success(bookings))
     }

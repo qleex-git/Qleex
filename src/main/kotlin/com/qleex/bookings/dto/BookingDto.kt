@@ -105,7 +105,9 @@ data class BookingDto(
             cancellation: CancellationInfoDto = CancellationInfoDto(canCancelFree = false, freeUntil = null, message = ""),
             badges: List<String> = emptyList(),
             hasTip: Boolean = false,
-            now: Instant = Instant.now(),
+            // Required — callers must pass Instant.now(clock). Historically defaulted to
+            // Instant.now(), which made audit/read paths untestable in time-travel tests.
+            now: Instant,
             canReschedule: Boolean = false,
             reschedule: RescheduleInfoDto = RescheduleInfoDto(false, null, "", null, null, 0, 2, 2),
             promo: BookingPromoDto? = null,

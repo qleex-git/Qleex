@@ -104,7 +104,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `markAutoNoShows changes CONFIRMED to NO_SHOW`() {
         val booking = testBooking()
-        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
@@ -116,7 +116,7 @@ class AutoBookingLifecycleSchedulerTest {
 
     @Test
     fun `markAutoNoShows does nothing when no bookings found`() {
-        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
             .thenReturn(emptyList())
 
         scheduler.markAutoNoShows()
@@ -128,7 +128,7 @@ class AutoBookingLifecycleSchedulerTest {
     fun `markAutoNoShows processes multiple bookings`() {
         val b1 = testBooking(UUID.fromString("00000000-0000-0000-0000-000000000041"))
         val b2 = testBooking(UUID.fromString("00000000-0000-0000-0000-000000000042"))
-        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any()))
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
             .thenReturn(listOf(b1, b2))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
@@ -145,7 +145,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `sendArrivalReminders sends notification and sets flag`() {
         val booking = testBooking()
-        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any()))
+        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
@@ -159,7 +159,7 @@ class AutoBookingLifecycleSchedulerTest {
 
     @Test
     fun `sendArrivalReminders does nothing when empty`() {
-        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any()))
+        whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any(), any()))
             .thenReturn(emptyList())
 
         scheduler.sendArrivalReminders()
@@ -172,7 +172,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `sendCompleteReminders sends notification and sets flag`() {
         val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
-        whenever(bookingRepository.findArrivedNeedingCompleteReminder(any()))
+        whenever(bookingRepository.findArrivedNeedingCompleteReminder(any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
@@ -189,7 +189,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `autoCompleteFromArrived completes CLIENT_ARRIVED bookings`() {
         val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
-        whenever(bookingRepository.findArrivedForAutoComplete(any()))
+        whenever(bookingRepository.findArrivedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
@@ -204,7 +204,7 @@ class AutoBookingLifecycleSchedulerTest {
 
     @Test
     fun `autoCompleteFromArrived does nothing when empty`() {
-        whenever(bookingRepository.findArrivedForAutoComplete(any()))
+        whenever(bookingRepository.findArrivedForAutoComplete(any(), any()))
             .thenReturn(emptyList())
 
         scheduler.autoCompleteFromArrived()
@@ -217,7 +217,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `autoCompleteFromConfirmed transitions CONFIRMED to CLIENT_ARRIVED and triggers payment`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+        whenever(bookingRepository.findConfirmedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
@@ -236,7 +236,7 @@ class AutoBookingLifecycleSchedulerTest {
     @Test
     fun `autoCompleteFromConfirmed stays CLIENT_ARRIVED when capture fails`() {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
-        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+        whenever(bookingRepository.findConfirmedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenThrow(RuntimeException("capture timeout"))
@@ -250,7 +250,7 @@ class AutoBookingLifecycleSchedulerTest {
 
     @Test
     fun `autoCompleteFromConfirmed does nothing when empty`() {
-        whenever(bookingRepository.findConfirmedForAutoComplete(any()))
+        whenever(bookingRepository.findConfirmedForAutoComplete(any(), any()))
             .thenReturn(emptyList())
 
         scheduler.autoCompleteFromConfirmed()

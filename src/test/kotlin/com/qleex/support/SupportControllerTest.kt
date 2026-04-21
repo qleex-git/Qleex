@@ -18,6 +18,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
@@ -58,6 +59,16 @@ class SupportControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+
+    @MockitoBean lateinit var clock: java.time.Clock
+
+    @BeforeEach
+    fun stubClock() {
+        // @MockitoBean returns null by default; any call path that resolves Instant.now(clock)
+        // must see a real Instant, otherwise BookingDto.from NPEs at the `now` dereference.
+        whenever(clock.instant()).thenReturn(Instant.now())
+        whenever(clock.zone).thenReturn(java.time.ZoneOffset.UTC)
+    }
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
 

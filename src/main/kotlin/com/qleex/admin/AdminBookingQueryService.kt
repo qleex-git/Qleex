@@ -6,12 +6,14 @@ import com.qleex.bookings.repository.BookingRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
 @Service
 class AdminBookingQueryService(
     private val bookingRepository: BookingRepository,
+    private val clock: Clock,
 ) {
 
     @Transactional(readOnly = true)
@@ -24,9 +26,10 @@ class AdminBookingQueryService(
         page: Int,
         size: Int,
     ): List<BookingDto> {
+        val now = Instant.now(clock)
         return bookingRepository
             .findAllFiltered(status, clientId, masterId, from, to, PageRequest.of(page, size))
-            .map { BookingDto.from(it) }
+            .map { BookingDto.from(it, now = now) }
             .toList()
     }
 }

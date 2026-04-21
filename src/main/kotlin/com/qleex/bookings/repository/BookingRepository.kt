@@ -100,8 +100,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.cancelledAt > :since")
     fun countLateCancellationsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
 
-    @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff")
-    fun findByStatusAndEndsAtBefore(@Param("status") status: BookingStatus, @Param("cutoff") cutoff: Instant): List<Booking>
+    @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff ORDER BY b.endsAt ASC")
+    fun findByStatusAndEndsAtBefore(
+        @Param("status") status: BookingStatus,
+        @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
+    ): List<Booking>
 
     fun countByStatus(status: BookingStatus): Long
 
@@ -368,17 +372,29 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     // --- Lifecycle scheduler ---
 
-    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.startsAt < :cutoff AND b.arrivedReminderSentAt IS NULL")
-    fun findConfirmedNeedingArrivalReminder(@Param("cutoff") cutoff: Instant): List<Booking>
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.startsAt < :cutoff AND b.arrivedReminderSentAt IS NULL ORDER BY b.startsAt ASC")
+    fun findConfirmedNeedingArrivalReminder(
+        @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
+    ): List<Booking>
 
-    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.completeReminderSentAt IS NULL")
-    fun findArrivedNeedingCompleteReminder(@Param("cutoff") cutoff: Instant): List<Booking>
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.completeReminderSentAt IS NULL ORDER BY b.endsAt ASC")
+    fun findArrivedNeedingCompleteReminder(
+        @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
+    ): List<Booking>
 
-    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL")
-    fun findArrivedForAutoComplete(@Param("cutoff") cutoff: Instant): List<Booking>
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
+    fun findArrivedForAutoComplete(
+        @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
+    ): List<Booking>
 
-    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL")
-    fun findConfirmedForAutoComplete(@Param("cutoff") cutoff: Instant): List<Booking>
+    @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
+    fun findConfirmedForAutoComplete(
+        @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
+    ): List<Booking>
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd")
     fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long

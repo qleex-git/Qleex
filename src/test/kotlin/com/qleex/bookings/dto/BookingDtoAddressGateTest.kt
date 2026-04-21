@@ -84,7 +84,7 @@ class BookingDtoAddressGateTest {
     }
 
     private fun dtoFor(status: BookingStatus): BookingMasterDto =
-        BookingDto.from(buildBooking(status)).master
+        BookingDto.from(buildBooking(status), now = Instant.now()).master
 
     @Test
     fun `PENDING hides exact address`() {
