@@ -15,6 +15,7 @@ import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 
 @Service
@@ -98,7 +99,7 @@ class AnalyticsEventService(
         val result = LinkedHashMap<String, Any?>(props.size.coerceAtMost(TrackEventConstraints.MAX_PROPERTY_ENTRIES))
         for ((rawKey, rawValue) in props) {
             if (result.size >= TrackEventConstraints.MAX_PROPERTY_ENTRIES) break
-            val keyNorm = rawKey.lowercase()
+            val keyNorm = rawKey.lowercase(Locale.ROOT)
             if (keyNorm in PII_KEYS) {
                 stripped += rawKey
                 continue

@@ -125,7 +125,9 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.status = 'NO_SHOW' GROUP BY b.client.id")
     fun countNoShowsByClientIds(@Param("clientIds") clientIds: List<UUID>): List<ClientCountProjection>
 
-    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.updatedAt > :since GROUP BY b.client.id")
+    // See countLateCancellationsByClientSince — batch variant must use the same b.cancelledAt filter
+    // so master-dashboard enrichment agrees with the single-client scoring path.
+    @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.cancelledAt > :since GROUP BY b.client.id")
     fun countLateCancellationsByClientIdsSince(@Param("clientIds") clientIds: List<UUID>, @Param("since") since: Instant): List<ClientCountProjection>
 
     @Query("SELECT b.client.id AS clientId, COUNT(b) AS count FROM Booking b WHERE b.client.id IN :clientIds AND b.master.id = :masterId AND b.status = 'COMPLETED' GROUP BY b.client.id")
