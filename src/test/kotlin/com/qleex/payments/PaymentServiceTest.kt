@@ -170,6 +170,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
         paymentQueryService = PaymentQueryService(
@@ -254,6 +255,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
         val booking = testBooking()

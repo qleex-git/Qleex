@@ -5,6 +5,7 @@ import com.qleex.payments.provider.TBankSigner
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentRepository
 import com.qleex.security.ClientIpResolver
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -28,6 +29,7 @@ class WebhookController(
     private val tBankNormalizer: TBankNotificationNormalizer,
     private val objectMapper: ObjectMapper,
     private val clientIpResolver: ClientIpResolver,
+    private val meterRegistry: MeterRegistry,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -83,11 +85,19 @@ class WebhookController(
             return ResponseEntity.status(403).body("Forbidden")
         }
 
-        // Secondary: IP allowlist (if configured)
+        // Secondary: IP allowlist (if configured). Non-blocking by design —
+        // T-Bank's own docs (developer.tbank.ru/eacq/intro/developer/notification)
+        // direct integrators to verify the Token first and treat the
+        // "external networks" list as informational rather than authoritative.
+        // Their egress CIDR set can change without notice; promoting a
+        // mismatch to a hard reject would drop legitimate production
+        // notifications during network reconfigurations. Instead we emit a
+        // metric counter so ops can alert on abnormal mismatch rates
+        // without breaking the webhook contract.
         if (tBankProperties.webhookAllowedIps.isNotEmpty() &&
             !clientIpResolver.isInAnyCidr(clientIp, tBankProperties.webhookAllowedIps)) {
             log.warn("T-Bank webhook: IP {} not in allowlist (non-blocking, logged only)", clientIp)
-            // Non-blocking: Token is primary, IP is secondary. Just log.
+            meterRegistry.counter("payments.webhook.ip_mismatch", "provider", "TBANK").increment()
         }
 
         // Normalize

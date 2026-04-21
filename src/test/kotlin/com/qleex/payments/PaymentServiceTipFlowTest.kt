@@ -143,6 +143,7 @@ class PaymentServiceTipFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
     }
@@ -220,6 +221,7 @@ class PaymentServiceTipFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
 

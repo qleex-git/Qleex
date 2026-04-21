@@ -25,6 +25,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.net.URI
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -52,6 +53,7 @@ class PaymentCreationService(
     private val meterRegistry: MeterRegistry,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val tBankProperties: TBankProperties,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     companion object {
@@ -87,7 +89,7 @@ class PaymentCreationService(
         val depositAmountKopecks: Long = (effectivePrice * booking.depositPercentSnapshot / 100.0).roundToLong()
 
         // Determine capture mode based on time until booking
-        val daysUntilBooking = Duration.between(Instant.now(), booking.startsAt).toDays()
+        val daysUntilBooking = Duration.between(Instant.now(clock), booking.startsAt).toDays()
         val captureMode = if (daysUntilBooking <= 7) CaptureMode.TWO_STAGE else CaptureMode.IMMEDIATE
 
         val idempotencyKey = UUID.randomUUID()
@@ -214,7 +216,7 @@ class PaymentCreationService(
                         deviceId = options.deviceId,
                         providerIdempotenceKey = idempotencyKey,
                         payment = payment,
-                        expiresAt = Instant.now().plus(
+                        expiresAt = Instant.now(clock).plus(
                             deviceTrustProperties.reconfirmationExpirationMinutes,
                             java.time.temporal.ChronoUnit.MINUTES
                         ),
@@ -230,7 +232,7 @@ class PaymentCreationService(
             payment.confirmationUrl = safeConfirmationUrl
             payment.status = status
             payment.holdExpiresAt = resp.expiresAt
-            payment.updatedAt = Instant.now()
+            payment.updatedAt = Instant.now(clock)
             if (reconfirmationIntentId != null) {
                 payment.reconfirmationIntent = reconfirmationIntentRepository.findById(reconfirmationIntentId).orElse(null)
             }
@@ -284,7 +286,7 @@ class PaymentCreationService(
     @Transactional
     fun expireCreatingPayment(payment: Payment) {
         payment.status = PaymentStatus.FAILED
-        payment.updatedAt = Instant.now()
+        payment.updatedAt = Instant.now(clock)
         paymentRepository.save(payment)
         log.warn(
             "CREATING payment {} expired (idempotencyKey older than 23h), marked FAILED",
@@ -325,7 +327,7 @@ class PaymentCreationService(
         payment.confirmationUrl = validateConfirmationUrl(resp.confirmationUrl)
         payment.status = status
         payment.holdExpiresAt = resp.expiresAt ?: payment.holdExpiresAt
-        payment.updatedAt = Instant.now()
+        payment.updatedAt = Instant.now(clock)
         if (status == PaymentStatus.CAPTURED) PaymentFeeCalculator.calculateAndSaveFee(payment)
         paymentRepository.save(payment)
 
@@ -426,7 +428,7 @@ class PaymentCreationService(
             payment.externalId = resp.externalId
             payment.confirmationUrl = safeConfirmationUrl
             payment.status = status
-            payment.updatedAt = Instant.now()
+            payment.updatedAt = Instant.now(clock)
             if (status == PaymentStatus.CAPTURED) {
                 PaymentFeeCalculator.calculateAndSaveFee(payment)
                 outboxService.publish(

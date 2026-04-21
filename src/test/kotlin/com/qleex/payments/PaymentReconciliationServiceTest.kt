@@ -143,6 +143,7 @@ class PaymentReconciliationServiceTest {
     fun setUp() {
         service = PaymentReconciliationService(
             paymentRepository, paymentService, providerPort, refundRepository, meterRegistry,
+            clock = java.time.Clock.systemUTC(),
             refundStaleMinutes = 10L,
         )
     }

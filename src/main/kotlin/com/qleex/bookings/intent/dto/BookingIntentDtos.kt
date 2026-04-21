@@ -1,13 +1,16 @@
 package com.qleex.bookings.intent.dto
 
+import jakarta.validation.constraints.NotNull
 import java.time.Instant
 import java.util.UUID
 
 data class CreateBookingIntentDto(
-    val masterId: UUID,
-    val serviceId: UUID,
+    @field:NotNull val masterId: UUID,
+    @field:NotNull val serviceId: UUID,
     val variantId: UUID? = null,
-    val desiredStart: Instant,
+    // BookingIntentService additionally rejects desiredStart outside the valid window
+    // (MIN_ADVANCE..MAX_ADVANCE) — the bean-validation layer catches only null/missing.
+    @field:NotNull val desiredStart: Instant,
 )
 
 data class BookingIntentDto(

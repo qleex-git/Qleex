@@ -41,6 +41,16 @@ echo "[openapi-dump] fetching → ${OUTPUT}"
 # within one JVM but varies between process restarts. Canonicalise with a recursive
 # key sort so the committed snapshot is deterministic — otherwise the CI diff job
 # would flap on every reboot without any real schema change.
+#
+# Cross-repo note (re-audit N17):
+# This emitter is PyYAML; qleex-web/scripts/fetch-openapi.mjs uses js-yaml. The two
+# produce semantically IDENTICAL content (same recursive key sort over the same
+# source) but textually DIFFERENT output (different quoting rules, string escaping,
+# trailing-newline handling). Each repo's CI compares its OWN committed copy
+# against its OWN live spec — never the two committed files against each other.
+# A byte-identical unification would require a shared serialiser (e.g. JSON then
+# YAML via a single tool); deferred because no CI job actually needs textual
+# equality across repos, and the schema-equivalence property is what matters.
 RAW_FILE="$(mktemp)"
 trap 'rm -f "$RAW_FILE"' EXIT
 curl -sSf "${BACKEND_URL}/v3/api-docs.yaml" > "$RAW_FILE"

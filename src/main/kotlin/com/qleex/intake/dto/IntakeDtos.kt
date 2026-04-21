@@ -3,6 +3,7 @@ package com.qleex.intake.dto
 import com.qleex.intake.entity.IntakeForm
 import com.qleex.intake.entity.IntakeResponse
 import com.qleex.intake.model.IntakeQuestionType
+import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import tools.jackson.databind.ObjectMapper
@@ -49,12 +50,20 @@ data class CreateIntakeFormDto(
 )
 
 data class IntakeAnswerDto(
+    @field:Size(max = 128)
     val questionId: String? = null,
+    @field:Size(max = 2000)
     val textValue: String? = null,
     val booleanValue: Boolean? = null,
 )
 
 data class SubmitIntakeResponseDto(
+    // Cap matches the service-side per-question loop — anything beyond this
+    // is abuse. validateAnswers in IntakeFormService still applies the
+    // domain check (required questions, type match) after the list-size
+    // gate rejects outsized payloads.
+    @field:Valid
+    @field:Size(max = 50)
     val answers: List<IntakeAnswerDto> = emptyList(),
 )
 

@@ -13,6 +13,8 @@ import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
+import org.springframework.cache.annotation.CacheEvict
+import org.springframework.cache.annotation.Caching
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -60,7 +62,19 @@ class AdminUserCommandService(
         return AdminUserDto.from(updated, identities, master)
     }
 
+    // Status change can flip a master's visibility (BANNED / SUSPENDED / DELETED hide
+    // them from the public catalog). isMasterPubliclyVisible in MasterCatalogService
+    // reads this status, but the result is cached under "master-profile-slug" and
+    // "masters-list". Without eviction, a banned master stays visible in the catalog
+    // until their TTL elapses — final-audit M6.
     @Transactional
+    @Caching(
+        evict = [
+            CacheEvict(value = ["master-profile-slug"], allEntries = true),
+            CacheEvict(value = ["masters-list"], allEntries = true),
+            CacheEvict(value = ["master-profile"], allEntries = true),
+        ],
+    )
     fun changeStatus(id: UUID, dto: ChangeStatusDto, actor: User, request: HttpServletRequest): AdminUserDto {
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val reason = dto.reason.trim()

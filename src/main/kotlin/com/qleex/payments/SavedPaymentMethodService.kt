@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -45,6 +46,7 @@ class SavedPaymentMethodService(
     private val deviceTrustProperties: DeviceTrustProperties,
     private val auditService: AuditService,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val objectMapper = JsonMapper.builder().build()
@@ -88,13 +90,13 @@ class SavedPaymentMethodService(
         savedPaymentMethodRepository.findDefaultByUserIdAndStatus(userId, SavedPaymentMethodStatus.ACTIVE)?.let {
             if (it.id != methodId) {
                 it.isDefault = false
-                it.updatedAt = Instant.now()
+                it.updatedAt = Instant.now(clock)
                 savedPaymentMethodRepository.save(it)
             }
         }
 
         method.isDefault = true
-        method.updatedAt = Instant.now()
+        method.updatedAt = Instant.now(clock)
         savedPaymentMethodRepository.save(method)
 
         auditService.log(
@@ -116,8 +118,8 @@ class SavedPaymentMethodService(
         method.status = SavedPaymentMethodStatus.DEACTIVATED
         method.deactivationReason = reason
         method.isDefault = false
-        method.deactivatedAt = Instant.now()
-        method.updatedAt = Instant.now()
+        method.deactivatedAt = Instant.now(clock)
+        method.updatedAt = Instant.now(clock)
         savedPaymentMethodRepository.save(method)
 
         auditService.log(
@@ -140,10 +142,10 @@ class SavedPaymentMethodService(
                 deviceId = deviceId,
                 provider = provider,
                 providerIdempotenceKey = idempotencyKey,
-                consentGivenAt = Instant.now(),
+                consentGivenAt = Instant.now(clock),
                 consentIp = ip,
                 consentUserAgent = ua,
-                expiresAt = Instant.now().plus(deviceTrustProperties.bindingExpirationMinutes, ChronoUnit.MINUTES),
+                expiresAt = Instant.now(clock).plus(deviceTrustProperties.bindingExpirationMinutes, ChronoUnit.MINUTES),
             )
         )
 
@@ -158,7 +160,7 @@ class SavedPaymentMethodService(
         )
 
         intent.externalPaymentId = resp.externalPaymentId
-        intent.updatedAt = Instant.now()
+        intent.updatedAt = Instant.now(clock)
         cardBindingIntentRepository.save(intent)
 
         auditService.log(
@@ -210,8 +212,8 @@ class SavedPaymentMethodService(
         )
 
         intent.status = "COMPLETED"
-        intent.completedAt = Instant.now()
-        intent.updatedAt = Instant.now()
+        intent.completedAt = Instant.now(clock)
+        intent.updatedAt = Instant.now(clock)
         cardBindingIntentRepository.save(intent)
 
         auditService.log(
@@ -259,8 +261,8 @@ class SavedPaymentMethodService(
         method.status = SavedPaymentMethodStatus.REVOKED
         method.deactivationReason = reason
         method.isDefault = false
-        method.deactivatedAt = Instant.now()
-        method.updatedAt = Instant.now()
+        method.deactivatedAt = Instant.now(clock)
+        method.updatedAt = Instant.now(clock)
         savedPaymentMethodRepository.save(method)
 
         auditService.log(
@@ -292,7 +294,7 @@ class SavedPaymentMethodService(
         if (method.status != SavedPaymentMethodStatus.ACTIVE) return
 
         method.lastAutopayFailureReason = cancellationReason
-        method.updatedAt = Instant.now()
+        method.updatedAt = Instant.now(clock)
 
         when (val classification = classifyProviderFailure(cancellationReason)) {
             is FailureClassification.Definitive -> {
@@ -314,8 +316,8 @@ class SavedPaymentMethodService(
             method.status = SavedPaymentMethodStatus.DEACTIVATED
             method.deactivationReason = PaymentMethodDeactivationReason.ACCOUNT_DELETION
             method.isDefault = false
-            method.deactivatedAt = Instant.now()
-            method.updatedAt = Instant.now()
+            method.deactivatedAt = Instant.now(clock)
+            method.updatedAt = Instant.now(clock)
             savedPaymentMethodRepository.save(method)
         }
     }
@@ -340,18 +342,18 @@ class SavedPaymentMethodService(
     @Transactional
     fun markUsed(methodId: UUID) {
         val method = savedPaymentMethodRepository.findById(methodId).orElse(null) ?: return
-        method.lastUsedAt = Instant.now()
-        method.lastAutopayAttemptAt = Instant.now()
-        method.updatedAt = Instant.now()
+        method.lastUsedAt = Instant.now(clock)
+        method.lastAutopayAttemptAt = Instant.now(clock)
+        method.updatedAt = Instant.now(clock)
         savedPaymentMethodRepository.save(method)
     }
 
     @Transactional
     fun expireBindingIntents() {
-        val now = Instant.now()
+        val now = Instant.now(clock)
         cardBindingIntentRepository.findExpiredPendingIntents(now).forEach { intent ->
             intent.status = "EXPIRED"
-            intent.updatedAt = Instant.now()
+            intent.updatedAt = Instant.now(clock)
             cardBindingIntentRepository.save(intent)
             log.info("Binding intent {} expired", intent.id)
         }
@@ -373,8 +375,8 @@ class SavedPaymentMethodService(
             // Reactivate if deactivated
             existing.status = SavedPaymentMethodStatus.ACTIVE
             existing.deactivationReason = null
-            existing.activatedAt = Instant.now()
-            existing.updatedAt = Instant.now()
+            existing.activatedAt = Instant.now(clock)
+            existing.updatedAt = Instant.now(clock)
             return savedPaymentMethodRepository.save(existing)
         }
 
@@ -411,7 +413,7 @@ class SavedPaymentMethodService(
                 consentSource = consent.source,
                 consentIp = consent.ip,
                 consentUserAgent = consent.userAgent,
-                activatedAt = Instant.now(),
+                activatedAt = Instant.now(clock),
                 deviceIdAtBinding = deviceId,
             )
         )
@@ -453,9 +455,9 @@ class SavedPaymentMethodService(
                 cardLast4 = pan?.takeLast(4),
                 cardExpiryMonth = expDate?.take(2)?.toIntOrNull(),
                 cardExpiryYear = expDate?.drop(2)?.toIntOrNull()?.let { 2000 + it },
-                consentGivenAt = Instant.now(),
+                consentGivenAt = Instant.now(clock),
                 consentSource = ConsentSource.PROFILE_BIND,
-                activatedAt = Instant.now(),
+                activatedAt = Instant.now(clock),
                 deviceIdAtBinding = deviceId,
             )
         )

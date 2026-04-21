@@ -57,6 +57,6 @@ class IntakeFormController(private val intakeFormService: IntakeFormService) {
         ResponseEntity.ok(ApiResponse.success(intakeFormService.getFormForBooking(user, bookingId)))
 
     @PostMapping("/api/v1/app/bookings/{bookingId}/intake-response")
-    fun submit(@AuthenticationPrincipal user: User, @PathVariable bookingId: UUID, @RequestBody dto: SubmitIntakeResponseDto): ResponseEntity<ApiResponse<IntakeResponseDto>> =
+    fun submit(@AuthenticationPrincipal user: User, @PathVariable bookingId: UUID, @Valid @RequestBody dto: SubmitIntakeResponseDto): ResponseEntity<ApiResponse<IntakeResponseDto>> =
         ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(intakeFormService.submitResponse(user, bookingId, dto)))
 }

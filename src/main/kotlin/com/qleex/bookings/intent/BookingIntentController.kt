@@ -4,6 +4,7 @@ import com.qleex.bookings.intent.dto.BookingIntentDto
 import com.qleex.bookings.intent.dto.CreateBookingIntentDto
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -22,7 +23,7 @@ class BookingIntentController(private val intentService: BookingIntentService) {
     @PostMapping
     fun create(
         @AuthenticationPrincipal user: User,
-        @RequestBody dto: CreateBookingIntentDto,
+        @Valid @RequestBody dto: CreateBookingIntentDto,
     ): ResponseEntity<ApiResponse<BookingIntentDto>> {
         val intent = intentService.recordIntent(user, dto)
         return ResponseEntity.status(HttpStatus.CREATED)

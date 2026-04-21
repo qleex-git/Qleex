@@ -166,7 +166,7 @@ class BookingController(
     fun tipMaster(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
-        @RequestBody dto: CreateTipDto,
+        @Valid @RequestBody dto: CreateTipDto,
     ): ResponseEntity<ApiResponse<TipResultDto>> =
         ResponseEntity.ok(ApiResponse.success(tipCommandService.tipBooking(user, bookingId, dto)))
 
@@ -189,7 +189,7 @@ class BookingController(
     fun assignSalonMaster(
         @AuthenticationPrincipal user: User,
         @PathVariable bookingId: UUID,
-        @RequestBody dto: AssignSalonMasterDto,
+        @Valid @RequestBody dto: AssignSalonMasterDto,
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.assignSalonMaster(user, bookingId, dto)))
 

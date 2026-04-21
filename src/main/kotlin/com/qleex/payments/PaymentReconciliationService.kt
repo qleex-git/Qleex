@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -24,12 +25,13 @@ class PaymentReconciliationService(
     private val providerPort: PaymentProviderPort,
     private val refundRepository: RefundRepository,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
     @Value("\${app.payments.refund-reconcile-stale-minutes:10}") private val refundStaleMinutes: Long,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun reconcileStalePayments(): ReconcileSummary {
-        val staleThreshold = Instant.now().minus(30, ChronoUnit.MINUTES)
+        val staleThreshold = Instant.now(clock).minus(30, ChronoUnit.MINUTES)
         val stalePending = paymentRepository.findPendingOlderThan(staleThreshold)
         if (stalePending.isEmpty()) return ReconcileSummary(0, 0, 0)
 
@@ -61,7 +63,7 @@ class PaymentReconciliationService(
                     }
                     ProviderPaymentStatus.CANCELED -> {
                         payment.status = PaymentStatus.CANCELED
-                        payment.updatedAt = Instant.now()
+                        payment.updatedAt = Instant.now(clock)
                         paymentRepository.save(payment)
                         updated++
                         log.info("Reconcile: payment {} -> CANCELED", payment.id)
@@ -73,7 +75,7 @@ class PaymentReconciliationService(
                         if (payment.status != PaymentStatus.AUTHORIZED) {
                             payment.status = PaymentStatus.AUTHORIZED
                             payment.holdExpiresAt = details.expiresAt ?: payment.holdExpiresAt
-                            payment.updatedAt = Instant.now()
+                            payment.updatedAt = Instant.now(clock)
                             paymentRepository.save(payment)
                             updated++
                             log.info("Reconcile: payment {} -> AUTHORIZED (waiting_for_capture, holdExpiresAt={})", payment.id, payment.holdExpiresAt)
@@ -98,7 +100,7 @@ class PaymentReconciliationService(
 
     @Transactional
     fun reconcilePendingRefunds(): Int {
-        val threshold = Instant.now().minus(refundStaleMinutes, ChronoUnit.MINUTES)
+        val threshold = Instant.now(clock).minus(refundStaleMinutes, ChronoUnit.MINUTES)
         val staleRefunds = refundRepository.findPendingWithProviderIdOlderThan(threshold)
 
         meterRegistry.gauge("refunds.pending.stale", staleRefunds.size.toDouble())
@@ -117,7 +119,7 @@ class PaymentReconciliationService(
                     ProviderRefundStatus.PENDING -> continue // still pending at provider — retry next run
                 }
                 refund.status = newStatus
-                refund.updatedAt = Instant.now()
+                refund.updatedAt = Instant.now(clock)
                 refundRepository.save(refund)
                 resolved++
 

@@ -56,6 +56,7 @@ class SavedPaymentMethodServiceTest {
             DeviceTrustProperties(),
             auditService,
             paymentFlowProperties = PaymentFlowProperties(provider = "STUB"),
+            clock = java.time.Clock.systemUTC(),
         )
     }
 

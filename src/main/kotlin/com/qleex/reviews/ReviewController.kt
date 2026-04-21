@@ -92,7 +92,7 @@ class ReviewController(
     @PreAuthorize("hasRole('CLIENT')")
     fun getUploadUrl(
         @AuthenticationPrincipal user: User,
-        @RequestBody dto: ReviewPhotoUploadDto,
+        @Valid @RequestBody dto: ReviewPhotoUploadDto,
     ): ResponseEntity<ApiResponse<ReviewPhotoUploadResult>> {
         MediaUploadPolicy.validateContentType(dto.contentType)
         val ext = MediaUploadPolicy.extensionFromContentType(dto.contentType)
