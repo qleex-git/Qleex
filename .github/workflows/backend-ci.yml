@@ -136,7 +136,7 @@ jobs:
       #                           those anyway and Dependabot would
       #                           already surface them.
       - name: CVE scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.36.0
         with:
           scan-type: fs
           scan-ref: .
