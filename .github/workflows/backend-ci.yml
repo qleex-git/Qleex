@@ -115,45 +115,42 @@ jobs:
       - name: License Check
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
 
-      # dependency-check-data holds the NVD CVE feed (~200MB after the
-      # initial download). Caching it across runs is the difference
-      # between a 45-min cold start and a sub-60s warm start. Key by
-      # ISO week so we always pick up fresh CVEs weekly — OWASP itself
-      # then does incremental NVD pulls against the cached snapshot.
-      - name: Cache dependency-check NVD feed
-        uses: actions/cache@v4
+      # CVE gate via Trivy (Aqua Security). Replaces the previous
+      # OWASP dependency-check run that relied on the NVD feed —
+      # anonymous NVD downloads took 30-60 min on cold caches and
+      # routinely timed out. Trivy ships its own bundled CVE DB
+      # (updated hourly on their side, fetched as a compact
+      # OCI artefact) and typically scans a project in ~30s.
+      #
+      # Config:
+      #   scan-type fs          — scan the project filesystem
+      #                           (Gradle deps resolved from Kotlin
+      #                           build scripts by Trivy's jar
+      #                           analyzer).
+      #   severity HIGH,CRITICAL — same gating threshold as the
+      #                           prior failBuildOnCVSS=7.0f.
+      #   exit-code 1           — fail CI on any finding at that
+      #                           severity.
+      #   ignore-unfixed true   — do not block on CVEs without an
+      #                           upstream patch; we cannot fix
+      #                           those anyway and Dependabot would
+      #                           already surface them.
+      - name: CVE scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
         with:
-          path: ~/.gradle/dependency-check-data
-          key: dep-check-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: |
-            dep-check-${{ runner.os }}-
-
-      - name: OWASP Dependency Check
-        # Gates CI on HIGH/CRITICAL CVEs only (failBuildOnCVSS=7.0f in
-        # build.gradle.kts). Previously had `continue-on-error: true`,
-        # which neutered the gate — re-audit N20.
-        #
-        # Runtime budget with cache: ~30s. Cold start (no cache): ~30
-        # min anonymous / ~5 min with NVD_API_KEY. Timeout set to 45
-        # min so the first run that populates the cache completes,
-        # every subsequent run hits the cache path.
-        #
-        # NVD_API_KEY secret is OPTIONAL but HIGHLY recommended to
-        # shorten the cold path. Get a free key at
-        # https://nvd.nist.gov/developers/request-an-api-key and add
-        # it as a repo secret. Fallback (no key) still works.
-        timeout-minutes: 45
-        run: |
-          if [ -n "${NVD_API_KEY}" ]; then
-            ./gradlew dependencyCheckAnalyze \
-              -Dorg.gradle.java.home=$JAVA_HOME \
-              -PnvdApiKey="${NVD_API_KEY}"
-          else
-            echo "::warning::NVD_API_KEY secret not set — anonymous NVD rate limit applies on cold cache (30-60 min). Add the secret to drop it to ~5 min. See backend-ci.yml comment above."
-            ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
-          fi
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: table
+          scanners: vuln
         env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          # Trivy DB is served via ghcr.io — this avoids the 3-hour
+          # anonymous rate limit that fresh runners sometimes hit.
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 10
 
       - name: Upload test reports
         if: always()
