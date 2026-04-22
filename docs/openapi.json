@@ -7985,9 +7985,13 @@
         "properties": {
           "amountRubles": {
             "format": "int32",
+            "maximum": 10000,
+            "minimum": 1,
             "type": "integer"
           },
           "deviceId": {
+            "maxLength": 128,
+            "minLength": 0,
             "type": "string"
           },
           "savedPaymentMethodId": {
@@ -8660,9 +8664,13 @@
             "type": "boolean"
           },
           "questionId": {
+            "maxLength": 128,
+            "minLength": 0,
             "type": "string"
           },
           "textValue": {
+            "maxLength": 2000,
+            "minLength": 0,
             "type": "string"
           }
         },
@@ -11623,6 +11631,8 @@
       "ReviewPhotoUploadDto": {
         "properties": {
           "contentType": {
+            "maxLength": 64,
+            "minLength": 0,
             "type": "string"
           }
         },
@@ -13423,6 +13433,8 @@
             "items": {
               "$ref": "#/components/schemas/IntakeAnswerDto"
             },
+            "maxItems": 50,
+            "minItems": 0,
             "type": "array"
           }
         },
@@ -14176,10 +14188,13 @@
       "TrackEventDto": {
         "properties": {
           "deviceType": {
+            "maxLength": 32,
+            "minLength": 0,
             "type": "string"
           },
           "eventName": {
-            "minLength": 1,
+            "maxLength": 128,
+            "minLength": 0,
             "type": "string"
           },
           "eventVersion": {
@@ -14187,9 +14202,13 @@
             "type": "integer"
           },
           "pageUrl": {
+            "maxLength": 2048,
+            "minLength": 0,
             "type": "string"
           },
           "platform": {
+            "maxLength": 32,
+            "minLength": 0,
             "type": "string"
           },
           "properties": {
@@ -14197,9 +14216,13 @@
             "type": "object"
           },
           "referrer": {
+            "maxLength": 2048,
+            "minLength": 0,
             "type": "string"
           },
           "sessionId": {
+            "maxLength": 128,
+            "minLength": 0,
             "type": "string"
           },
           "timestamp": {
