@@ -29,7 +29,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18
+        image: postgis/postgis:18-3.6
         env:
           POSTGRES_DB: qleex
           POSTGRES_USER: qleex
@@ -171,8 +171,13 @@ jobs:
     needs: build
 
     services:
+      # postgis/postgis image — V1 migration's `CREATE EXTENSION postgis`
+      # needs it. Matches qleex-web/.github/workflows/e2e.yml + the main
+      # backend-ci test service above (which was also bumped in the
+      # parallel fix). Without postgis, Flyway V1 aborts and bootRun
+      # exits before springdoc can serve /v3/api-docs.
       postgres:
-        image: postgres:18
+        image: postgis/postgis:18-3.6
         env:
           POSTGRES_DB: qleex
           POSTGRES_USER: qleex
