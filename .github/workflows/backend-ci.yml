@@ -189,18 +189,18 @@ jobs:
       - name: Dump OpenAPI spec
         run: |
           chmod +x scripts/dump-openapi.sh
-          OUTPUT=/tmp/openapi.live.yaml scripts/dump-openapi.sh
+          OUTPUT=/tmp/openapi.live.json scripts/dump-openapi.sh
 
       - name: Diff live spec against committed snapshot
         run: |
-          if ! diff -u docs/openapi.yaml /tmp/openapi.live.yaml; then
+          if ! diff -u docs/openapi.json /tmp/openapi.live.json; then
             echo ""
-            echo "::error::Backend OpenAPI spec has drifted from docs/openapi.yaml."
+            echo "::error::Backend OpenAPI spec has drifted from docs/openapi.json."
             echo "Run locally: docker-compose up -d && ./gradlew bootRun & sleep 60 && scripts/dump-openapi.sh"
-            echo "Then commit the updated docs/openapi.yaml, and re-run 'npm run gen:schema && npm run gen:api' in qleex-web."
+            echo "Then commit the updated docs/openapi.json, and re-run 'npm run gen:schema && npm run gen:api' in qleex-web."
             exit 1
           fi
-          echo "✓ docs/openapi.yaml matches live backend spec"
+          echo "✓ docs/openapi.json matches live backend spec"
 
       - name: Upload live spec for inspection
         if: failure()
@@ -208,7 +208,7 @@ jobs:
         with:
           name: openapi-live
           path: |
-            /tmp/openapi.live.yaml
+            /tmp/openapi.live.json
             boot.log
           retention-days: 7
 

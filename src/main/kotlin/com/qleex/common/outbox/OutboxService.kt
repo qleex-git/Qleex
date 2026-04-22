@@ -2,18 +2,24 @@ package com.qleex.common.outbox
 
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
 
 @Service
 class OutboxService(
     private val outboxRepository: OutboxRepository,
     private val objectMapper: ObjectMapper,
+    private val clock: Clock,
 ) {
     fun publish(event: DomainEvent) {
+        // occurredAt is stamped here (not on the event itself) so every publish
+        // uses the injected Clock and time-travel tests see deterministic
+        // timestamps without the caller threading Clock everywhere.
         val envelope = EventEnvelope(
             version = 1,
             type = event.type.name,
             aggregateId = event.aggregateId,
-            occurredAt = event.occurredAt,
+            occurredAt = Instant.now(clock),
             data = when (event) {
                 is DomainEvent.BookingCreated -> event.data
                 is DomainEvent.BookingConfirmed -> event.data

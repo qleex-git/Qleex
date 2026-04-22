@@ -3,12 +3,14 @@ package com.qleex.common.outbox
 import com.qleex.bot.dto.BookingNotificationData
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.mockito.InjectMocks
+import org.junit.jupiter.api.BeforeEach
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -18,7 +20,13 @@ class OutboxServiceTest {
 
     @Mock lateinit var objectMapper: ObjectMapper
 
-    @InjectMocks lateinit var outboxService: OutboxService
+    private val clock = Clock.fixed(Instant.parse("2026-04-22T12:00:00Z"), ZoneOffset.UTC)
+    private lateinit var outboxService: OutboxService
+
+    @BeforeEach
+    fun setUp() {
+        outboxService = OutboxService(outboxRepository, objectMapper, clock)
+    }
 
     private val sampleData = BookingNotificationData(
         masterChatId = 123L,

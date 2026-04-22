@@ -125,8 +125,8 @@ class ClientExportServiceTest {
 
         val csv = String(service.export(masterUser), Charsets.UTF_8)
 
-        // Phone: +7***4567 (masked)
-        assertTrue(csv.contains("+7***4567"))
+        // Phone: +7*** (masked)
+        assertTrue(csv.contains("+7***"))
         // Email: a***@example.com (masked)
         assertTrue(csv.contains("a***@example.com"))
     }

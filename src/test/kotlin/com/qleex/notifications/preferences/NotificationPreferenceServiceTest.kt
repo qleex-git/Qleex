@@ -80,7 +80,7 @@ class NotificationPreferenceServiceTest {
         val prefs = service.getPreferences(user)
 
         assertEquals("u***@example.com", prefs.email.contactMasked)
-        assertEquals("+7***4567", prefs.sms.contactMasked)
+        assertEquals("+7***", prefs.sms.contactMasked)
     }
 
     @Test

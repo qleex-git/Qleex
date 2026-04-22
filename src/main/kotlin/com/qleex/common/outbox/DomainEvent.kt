@@ -17,15 +17,18 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
+// `occurredAt` is intentionally NOT a field on the event — it is stamped by
+// OutboxService.publish() using an injected Clock at persistence time. This
+// keeps the contract call-site-trivial (callers just pass aggregateId + data)
+// AND deterministic under time-travel tests without threading Clock through
+// every service that publishes.
 sealed class DomainEvent {
     abstract val type: DomainEventType
     abstract val aggregateId: UUID
-    abstract val occurredAt: Instant
 
     data class BookingCreated(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_CREATED
     }
@@ -33,7 +36,6 @@ sealed class DomainEvent {
     data class BookingConfirmed(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_CONFIRMED
     }
@@ -41,7 +43,6 @@ sealed class DomainEvent {
     data class BookingCancelled(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_CANCELLED
     }
@@ -49,7 +50,6 @@ sealed class DomainEvent {
     data class AutoNoShow(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.AUTO_NO_SHOW
     }
@@ -57,7 +57,6 @@ sealed class DomainEvent {
     data class Reminder24h(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REMINDER_24H
     }
@@ -65,7 +64,6 @@ sealed class DomainEvent {
     data class Reminder1h(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REMINDER_1H
     }
@@ -73,7 +71,6 @@ sealed class DomainEvent {
     data class BookingCompleted(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_COMPLETED
     }
@@ -81,7 +78,6 @@ sealed class DomainEvent {
     data class BookingNoShow(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_NO_SHOW
     }
@@ -89,7 +85,6 @@ sealed class DomainEvent {
     data class BookingClientArrived(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_CLIENT_ARRIVED
     }
@@ -97,7 +92,6 @@ sealed class DomainEvent {
     data class AutoCompleted(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.AUTO_COMPLETED
     }
@@ -105,7 +99,6 @@ sealed class DomainEvent {
     data class ReviewCreated(
         override val aggregateId: UUID,
         val data: BookingNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REVIEW_CREATED
     }
@@ -113,7 +106,6 @@ sealed class DomainEvent {
     data class ReviewReply(
         override val aggregateId: UUID,
         val data: ReviewReplyEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REVIEW_REPLY
     }
@@ -121,7 +113,6 @@ sealed class DomainEvent {
     data class ImageProcessingRequested(
         override val aggregateId: UUID,
         val data: ImageProcessingData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.IMAGE_PROCESSING_REQUESTED
     }
@@ -129,7 +120,6 @@ sealed class DomainEvent {
     data class TicketCreated(
         override val aggregateId: UUID,
         val data: TicketEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TICKET_CREATED
     }
@@ -137,7 +127,6 @@ sealed class DomainEvent {
     data class TicketReplyAdded(
         override val aggregateId: UUID,
         val data: TicketEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TICKET_REPLY_ADDED
     }
@@ -145,7 +134,6 @@ sealed class DomainEvent {
     data class TicketResolved(
         override val aggregateId: UUID,
         val data: TicketEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TICKET_RESOLVED
     }
@@ -153,7 +141,6 @@ sealed class DomainEvent {
     data class TicketReopened(
         override val aggregateId: UUID,
         val data: TicketEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TICKET_REOPENED
     }
@@ -161,7 +148,6 @@ sealed class DomainEvent {
     data class BookingRescheduled(
         override val aggregateId: UUID,
         val data: RescheduleEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_RESCHEDULED
     }
@@ -169,7 +155,6 @@ sealed class DomainEvent {
     data class TipReceived(
         override val aggregateId: UUID,
         val data: TipEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.TIP_RECEIVED
     }
@@ -177,7 +162,6 @@ sealed class DomainEvent {
     data class FavoriteMilestone(
         override val aggregateId: UUID,
         val data: FavoriteMilestoneData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.FAVORITE_MILESTONE
     }
@@ -185,7 +169,6 @@ sealed class DomainEvent {
     data class RecurringSeriesCreated(
         override val aggregateId: UUID,
         val data: RecurringSeriesEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.RECURRING_SERIES_CREATED
     }
@@ -193,7 +176,6 @@ sealed class DomainEvent {
     data class RecurringSeriesCancelled(
         override val aggregateId: UUID,
         val data: RecurringSeriesEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.RECURRING_SERIES_CANCELLED
     }
@@ -201,7 +183,6 @@ sealed class DomainEvent {
     data class ChatMessageSent(
         override val aggregateId: UUID,
         val data: ChatMessageEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.CHAT_MESSAGE_SENT
     }
@@ -209,7 +190,6 @@ sealed class DomainEvent {
     data class RebookReminder(
         override val aggregateId: UUID,
         val data: RebookReminderEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.REBOOK_REMINDER
     }
@@ -217,7 +197,6 @@ sealed class DomainEvent {
     data class WaitlistSlotAvailable(
         override val aggregateId: UUID,
         val data: WaitlistNotificationData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.WAITLIST_SLOT_AVAILABLE
     }
@@ -225,7 +204,6 @@ sealed class DomainEvent {
     data class DailySummary(
         override val aggregateId: UUID,
         val data: DailySummaryEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.DAILY_SUMMARY
     }
@@ -233,7 +211,6 @@ sealed class DomainEvent {
     data class BirthdayGreeting(
         override val aggregateId: UUID,
         val data: BirthdayGreetingEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BIRTHDAY_GREETING
     }
@@ -241,7 +218,6 @@ sealed class DomainEvent {
     data class AftercareSent(
         override val aggregateId: UUID,
         val data: AftercareEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.AFTERCARE_SENT
     }
@@ -249,7 +225,6 @@ sealed class DomainEvent {
     data class GiftCardActivated(
         override val aggregateId: UUID,
         val data: GiftCardActivatedEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.GIFT_CARD_ACTIVATED
     }
@@ -257,7 +232,6 @@ sealed class DomainEvent {
     data class AbandonedBookingRecovery(
         override val aggregateId: UUID,
         val data: AbandonedBookingRecoveryEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.ABANDONED_BOOKING_RECOVERY
     }
@@ -265,7 +239,6 @@ sealed class DomainEvent {
     data class BookingReassigned(
         override val aggregateId: UUID,
         val data: BookingReassignedEventData,
-        override val occurredAt: Instant = Instant.now(),
     ) : DomainEvent() {
         override val type = DomainEventType.BOOKING_REASSIGNED
     }
