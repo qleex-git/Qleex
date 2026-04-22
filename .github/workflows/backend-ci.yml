@@ -213,11 +213,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Boot app in background
+      - name: Pre-compile
+        # Compile before detaching bootRun so the wait-loop doesn't race
+        # against `kotlinCompile` on a cold Gradle cache (each job has
+        # its own daemon, so the ~90s compile pays itself again here).
+        # `-x test -x ktlintCheck` because those already ran in Build &
+        # Test; this job only needs the compiled classes for bootRun.
         run: |
           chmod +x gradlew
+          ./gradlew classes -x test -x ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
+          DATABASE_USERNAME: qleex
+          DATABASE_PASSWORD: qleex
+
+      - name: Boot app in background
+        run: |
           # bootRun blocks, so start detached. stderr merged into the log so the
-          # wait-loop failure diagnostics capture startup errors.
+          # wait-loop failure diagnostics capture startup errors. classes are
+          # already compiled in the previous step, so this is pure start-up.
           nohup ./gradlew bootRun --args='--spring.profiles.active=local' \
             -Dorg.gradle.java.home=$JAVA_HOME > boot.log 2>&1 &
           echo $! > boot.pid
@@ -239,8 +253,11 @@ jobs:
       - name: Print backend log on failure
         if: failure()
         run: |
-          echo "=== boot.log tail ==="
-          tail -200 boot.log || echo "(no boot.log)"
+          echo "=== boot.log — errors only ==="
+          grep -E "ERROR|Exception|Caused by|APPLICATION FAILED|Started .* in" boot.log | tail -30 || echo "(no errors matched)"
+          echo ""
+          echo "=== boot.log — last 80 lines ==="
+          tail -80 boot.log || echo "(no boot.log)"
 
       - name: Diff live spec against committed snapshot
         run: |
