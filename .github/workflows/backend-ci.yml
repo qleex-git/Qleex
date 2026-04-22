@@ -136,7 +136,12 @@ jobs:
       #                           those anyway and Dependabot would
       #                           already surface them.
       - name: CVE scan (Trivy)
-        uses: aquasecurity/trivy-action@0.36.0
+        # Pinned to commit SHA (not tag) — defense against supply-chain
+        # tag-rewrite attacks. CVE-2026-33634 is the textbook example:
+        # trivy-action versions < 0.35.0 had their tag briefly pointed
+        # at a compromised commit. Dependabot will still notify on new
+        # releases; we update the SHA + comment together.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
