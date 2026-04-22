@@ -228,9 +228,19 @@ jobs:
           JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
 
       - name: Dump OpenAPI spec
+        # MAX_WAIT_SECONDS=240: this job has its own Gradle daemon (separate
+        # from Build & Test), so the first bootRun here pays the full
+        # compile cost (~90s) before the app starts listening. 120s was
+        # tight enough that we kept timing out on cold runs.
         run: |
           chmod +x scripts/dump-openapi.sh
-          OUTPUT=/tmp/openapi.live.json scripts/dump-openapi.sh
+          MAX_WAIT_SECONDS=240 OUTPUT=/tmp/openapi.live.json scripts/dump-openapi.sh
+
+      - name: Print backend log on failure
+        if: failure()
+        run: |
+          echo "=== boot.log tail ==="
+          tail -200 boot.log || echo "(no boot.log)"
 
       - name: Diff live spec against committed snapshot
         run: |
