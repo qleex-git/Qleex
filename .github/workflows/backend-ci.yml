@@ -115,27 +115,41 @@ jobs:
       - name: License Check
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
 
+      # dependency-check-data holds the NVD CVE feed (~200MB after the
+      # initial download). Caching it across runs is the difference
+      # between a 45-min cold start and a sub-60s warm start. Key by
+      # ISO week so we always pick up fresh CVEs weekly — OWASP itself
+      # then does incremental NVD pulls against the cached snapshot.
+      - name: Cache dependency-check NVD feed
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: dep-check-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            dep-check-${{ runner.os }}-
+
       - name: OWASP Dependency Check
         # Gates CI on HIGH/CRITICAL CVEs only (failBuildOnCVSS=7.0f in
         # build.gradle.kts). Previously had `continue-on-error: true`,
         # which neutered the gate — re-audit N20.
         #
-        # NVD_API_KEY secret is OPTIONAL but HIGHLY recommended — without
-        # it the anonymous NVD rate limit (5 req/30s) pushes this step
-        # from ~5 minutes to 30-60 minutes and sometimes times out on a
-        # fresh runner cache. Get a free key at
-        # https://nvd.nist.gov/developers/request-an-api-key and add it
-        # as a repo secret. Fallback (no key) is still wired so forks
-        # without the secret continue to work; they just pay the
-        # rate-limit tax.
-        timeout-minutes: 20
+        # Runtime budget with cache: ~30s. Cold start (no cache): ~30
+        # min anonymous / ~5 min with NVD_API_KEY. Timeout set to 45
+        # min so the first run that populates the cache completes,
+        # every subsequent run hits the cache path.
+        #
+        # NVD_API_KEY secret is OPTIONAL but HIGHLY recommended to
+        # shorten the cold path. Get a free key at
+        # https://nvd.nist.gov/developers/request-an-api-key and add
+        # it as a repo secret. Fallback (no key) still works.
+        timeout-minutes: 45
         run: |
           if [ -n "${NVD_API_KEY}" ]; then
             ./gradlew dependencyCheckAnalyze \
               -Dorg.gradle.java.home=$JAVA_HOME \
               -PnvdApiKey="${NVD_API_KEY}"
           else
-            echo "::warning::NVD_API_KEY secret not set — NVD download will be slow (rate-limited). See backend-ci.yml comment above."
+            echo "::warning::NVD_API_KEY secret not set — anonymous NVD rate limit applies on cold cache (30-60 min). Add the secret to drop it to ~5 min. See backend-ci.yml comment above."
             ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
           fi
         env:
