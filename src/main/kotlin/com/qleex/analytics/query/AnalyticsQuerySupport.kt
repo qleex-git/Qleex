@@ -50,9 +50,9 @@ open class AnalyticsQuerySupport(
         if (extraWhere.isBlank()) return
         val allowedTokenPattern = Regex(
             """^[\s()ANDORNOT]+$|""" +
-            """^[a-z_.]+\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$|""" +
-            """^[a-z_.]+\s+IS\s+(NOT\s+)?NULL$|""" +
-            """^[a-z_.]+\s+IN\s*\([?\d,\s]+\)$""",
+                """^[a-z_.]+\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$|""" +
+                """^[a-z_.]+\s+IS\s+(NOT\s+)?NULL$|""" +
+                """^[a-z_.]+\s+IN\s*\([?\d,\s]+\)$""",
             RegexOption.IGNORE_CASE,
         )
         // Split on AND/OR, validate each clause individually. Use matches() so the

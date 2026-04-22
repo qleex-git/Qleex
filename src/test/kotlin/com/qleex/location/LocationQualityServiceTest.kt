@@ -87,7 +87,7 @@ class LocationQualityServiceTest {
     fun `accessNotes score caps at 20`() {
         val heavy = (1..20).associate { "field$it" to "value" } +
             mapOf("entrance" to "3", "apartment" to "45", "floor" to "5",
-                  "intercom" to "123", "parking" to "p", "comment" to "c")
+                "intercom" to "123", "parking" to "p", "comment" to "c")
         val result = service.score(pristine().copy(accessNotes = heavy))
         assertTrue(result.breakdown.accessNotes <= 20)
     }

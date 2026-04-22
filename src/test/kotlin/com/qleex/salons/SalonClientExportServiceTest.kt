@@ -34,12 +34,19 @@ import java.util.*
 class SalonClientExportServiceTest {
 
     @Mock lateinit var salonRepository: SalonRepository
+
     @Mock lateinit var salonMasterRepository: SalonMasterRepository
+
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
+
     @Mock lateinit var subscriptionService: SubscriptionService
+
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @Mock lateinit var redisTemplate: StringRedisTemplate
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var service: SalonClientExportService

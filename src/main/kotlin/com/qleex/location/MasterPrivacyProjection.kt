@@ -74,7 +74,9 @@ object MasterPrivacyProjection {
         val landmark = profile.landmark?.takeIf { it.isNotBlank() }
             ?: if (lat != null && lng != null && landmarkFallback != null) {
                 landmarkFallback(lat, lng)
-            } else null
+            } else {
+                null
+            }
 
         return MasterLocationView(
             // Address hidden: replaced with landmark or city fallback so the

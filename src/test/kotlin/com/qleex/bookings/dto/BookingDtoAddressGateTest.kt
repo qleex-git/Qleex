@@ -8,7 +8,6 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull

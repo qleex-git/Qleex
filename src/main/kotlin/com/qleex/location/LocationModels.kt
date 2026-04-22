@@ -23,9 +23,9 @@ data class LocationSnapshot(
     val geoUpdatedAt: Instant?,
     val confidence: Double?,
     val accessNotes: Map<String, Any?>?,
-    val displayName: String? = null,   // salon name / master display_name
-    val phone: String? = null,         // for listing consistency
-    val hasHours: Boolean = false,     // for listing consistency
+    val displayName: String? = null, // salon name / master display_name
+    val phone: String? = null, // for listing consistency
+    val hasHours: Boolean = false, // for listing consistency
     val isPubliclyVisible: Boolean = true,
     val viewerIsOwnerOrStaff: Boolean = false,
 )
@@ -66,7 +66,7 @@ enum class ListingIssue {
 }
 
 data class ListingConsistency(
-    val score: Int,               // 0..100
+    val score: Int, // 0..100
     val issues: List<ListingIssue>,
 )
 
@@ -85,18 +85,18 @@ data class QualitySuggestion(
 )
 
 data class LocationQualityBreakdown(
-    val precision: Int,       // 0..30
-    val source: Int,          // 0..15
-    val recency: Int,         // 0..15
-    val accessNotes: Int,     // 0..20
-    val landmark: Int,        // 0..10
+    val precision: Int, // 0..30
+    val source: Int, // 0..15
+    val recency: Int, // 0..15
+    val accessNotes: Int, // 0..20
+    val landmark: Int, // 0..10
     val confidence: Int,      // 0..10
 ) {
     val total: Int get() = precision + source + recency + accessNotes + landmark + confidence
 }
 
 data class LocationQualityScore(
-    val score: Int,                            // 0..100
+    val score: Int, // 0..100
     val breakdown: LocationQualityBreakdown,
     val arrivalReadiness: ArrivalReadiness,
     val listingConsistency: ListingConsistency?,

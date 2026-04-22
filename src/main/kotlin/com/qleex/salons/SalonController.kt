@@ -29,13 +29,13 @@ import com.qleex.salons.dto.SalonClientMixDto
 import com.qleex.salons.dto.SalonDashboardDto
 import com.qleex.salons.dto.SalonDto
 import com.qleex.salons.dto.SalonListingDto
-import com.qleex.salons.dto.SalonSearchResultDto
 import com.qleex.salons.dto.SalonMasterDetailStatsDto
 import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
 import com.qleex.salons.dto.SalonMasterServiceDto
 import com.qleex.salons.dto.SalonOccupancyDto
 import com.qleex.salons.dto.SalonPeakTimesDto
+import com.qleex.salons.dto.SalonSearchResultDto
 import com.qleex.salons.dto.SalonServiceBreakdownDto
 import com.qleex.salons.dto.SalonServiceDto
 import com.qleex.salons.dto.SalonServiceOfferingDto

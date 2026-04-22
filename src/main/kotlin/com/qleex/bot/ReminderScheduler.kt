@@ -37,6 +37,7 @@ class ReminderScheduler(
         const val ALERT_MAX = 120
         const val NOTES_MAX = 160
         const val NAME_MAX = 50
+
         // Per-tick hard cap. Prevents loading 1k+ Booking rows into heap after an outage window;
         // the scheduler re-runs every ~5 min (24h) / ~1 min (1h) so backlog drains deterministically.
         const val REMINDER_QUERY_LIMIT = 500

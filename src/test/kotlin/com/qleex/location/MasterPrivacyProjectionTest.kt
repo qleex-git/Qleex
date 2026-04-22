@@ -44,7 +44,7 @@ class MasterPrivacyProjectionTest {
     private fun profile(
         owner: User,
         precision: PrecisionLevel = PrecisionLevel.GENERALIZED,
-        lat: Double? = 55.7650421,    // deliberately >3 decimals
+        lat: Double? = 55.7650421, // deliberately >3 decimals
         lng: Double? = 37.6050987,
         address: String? = "Москва, Тверская 7",
         shortAddress: String? = "Тверская 7",

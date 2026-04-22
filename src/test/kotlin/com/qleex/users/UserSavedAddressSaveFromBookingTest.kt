@@ -12,7 +12,6 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.testUser
-import com.qleex.users.entity.User
 import com.qleex.users.entity.UserSavedAddress
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.SavedAddressLabel
@@ -50,7 +49,9 @@ import java.util.UUID
 class UserSavedAddressSaveFromBookingTest {
 
     @Mock lateinit var repository: UserSavedAddressRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
+
     @Mock lateinit var auditService: AuditService
 
     private val objectMapper = ObjectMapper()

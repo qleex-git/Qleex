@@ -32,6 +32,7 @@ import java.time.ZoneOffset
 class AdminLocationQualityServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var salonRepository: SalonRepository
 
     private val now = Instant.parse("2026-04-18T10:00:00Z")

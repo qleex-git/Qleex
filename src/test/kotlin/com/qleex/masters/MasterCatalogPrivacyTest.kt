@@ -20,17 +20,16 @@ import com.qleex.users.enums.UserStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.quality.Strictness
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -54,12 +53,19 @@ import java.util.UUID
 class MasterCatalogPrivacyTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
     @Mock lateinit var serviceVariantRepository: ServiceVariantRepository
+
     @Mock lateinit var nextSlotService: NextSlotService
+
     @Mock lateinit var intakeFormRepository: IntakeFormRepository
+
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
+
     @Mock lateinit var masterProfileService: MasterProfileService
+
     @Mock lateinit var landmarkService: LandmarkService
 
     private val clock = Clock.fixed(Instant.parse("2026-04-18T10:00:00Z"), ZoneOffset.UTC)

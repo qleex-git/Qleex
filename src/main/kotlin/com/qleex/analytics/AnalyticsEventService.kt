@@ -107,12 +107,16 @@ class AnalyticsEventService(
             val key = if (rawKey.length > TrackEventConstraints.MAX_PROPERTY_KEY_LEN) {
                 truncated += rawKey
                 rawKey.substring(0, TrackEventConstraints.MAX_PROPERTY_KEY_LEN)
-            } else rawKey
+            } else {
+                rawKey
+            }
             val value = when (rawValue) {
                 is String -> if (rawValue.length > TrackEventConstraints.MAX_PROPERTY_VALUE_LEN) {
                     truncated += key
                     rawValue.substring(0, TrackEventConstraints.MAX_PROPERTY_VALUE_LEN)
-                } else rawValue
+                } else {
+                    rawValue
+                }
                 else -> rawValue
             }
             result[key] = value

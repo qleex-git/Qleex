@@ -37,7 +37,9 @@ import java.util.UUID
 class UserSavedAddressServiceTest {
 
     @Mock lateinit var repository: UserSavedAddressRepository
+
     @Mock lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
+
     @Mock lateinit var auditService: AuditService
 
     private val objectMapper = ObjectMapper()

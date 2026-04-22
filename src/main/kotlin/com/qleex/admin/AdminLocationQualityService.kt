@@ -82,7 +82,9 @@ class AdminLocationQualityService(
                         lastUpdatedAt = profile.updatedAt,
                     )
                 }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         val salonRows = if (kind == null || kind == LocationQualityKind.SALON) {
             salonRepository.findAllByIsActiveTrue()
@@ -126,7 +128,9 @@ class AdminLocationQualityService(
                         lastUpdatedAt = salon.updatedAt,
                     )
                 }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
 
         val filtered = (masterRows + salonRows)
             .filter { it.score < threshold }
