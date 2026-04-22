@@ -138,8 +138,23 @@ tasks.named("ktlintKotlinScriptCheck") { enabled = false }
 tasks.named("ktlintKotlinScriptFormat") { enabled = false }
 
 dependencyCheck {
+    // Fail the build on any HIGH or CRITICAL CVE (CVSS >= 7.0). Gated in
+    // .github/workflows/backend-ci.yml — previously had continue-on-error,
+    // re-audit batch 9c restored the gate.
     failBuildOnCVSS = 7.0f
+
+    // Disable .NET assembly scanning — we ship only JVM jars.
     analyzers.assemblyEnabled = false
+
+    // Disable Sonatype OSS Index analyzer in CI. It's API-based and the
+    // anonymous rate limit (~200 requests/day per IP) is exhausted by our
+    // ~180 transitive deps every run, which then reports every analyser
+    // failure as a build error. NVD alone covers every CVE we care about
+    // (OSS Index is primarily a convenience layer over NVD + GitHub
+    // advisories). If component-level reports are ever needed, re-enable
+    // after setting `ossIndexAnalyzerUsername` / `ossIndexAnalyzerPassword`
+    // via a Sonatype account + GitHub secrets.
+    analyzers.ossIndex.enabled = false
 }
 
 licenseReport {
