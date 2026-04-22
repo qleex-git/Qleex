@@ -155,6 +155,15 @@ dependencyCheck {
     // after setting `ossIndexAnalyzerUsername` / `ossIndexAnalyzerPassword`
     // via a Sonatype account + GitHub secrets.
     analyzers.ossIndex.enabled = false
+
+    // NVD API key shortens the CVE feed download from ~30-60 min
+    // (anonymous rate limit, 5 req/30s) to ~5 min. Optional: falls back
+    // to anonymous access when -PnvdApiKey is not passed. See the
+    // `OWASP Dependency Check` step in backend-ci.yml for the
+    // recommended wiring via GitHub secret.
+    (project.findProperty("nvdApiKey") as String?)?.takeIf { it.isNotBlank() }?.let {
+        nvd.apiKey = it
+    }
 }
 
 licenseReport {

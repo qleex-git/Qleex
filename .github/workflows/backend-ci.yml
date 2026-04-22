@@ -119,7 +119,27 @@ jobs:
         # Gates CI on HIGH/CRITICAL CVEs only (failBuildOnCVSS=7.0f in
         # build.gradle.kts). Previously had `continue-on-error: true`,
         # which neutered the gate — re-audit N20.
-        run: ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
+        #
+        # NVD_API_KEY secret is OPTIONAL but HIGHLY recommended — without
+        # it the anonymous NVD rate limit (5 req/30s) pushes this step
+        # from ~5 minutes to 30-60 minutes and sometimes times out on a
+        # fresh runner cache. Get a free key at
+        # https://nvd.nist.gov/developers/request-an-api-key and add it
+        # as a repo secret. Fallback (no key) is still wired so forks
+        # without the secret continue to work; they just pay the
+        # rate-limit tax.
+        timeout-minutes: 20
+        run: |
+          if [ -n "${NVD_API_KEY}" ]; then
+            ./gradlew dependencyCheckAnalyze \
+              -Dorg.gradle.java.home=$JAVA_HOME \
+              -PnvdApiKey="${NVD_API_KEY}"
+          else
+            echo "::warning::NVD_API_KEY secret not set — NVD download will be slow (rate-limited). See backend-ci.yml comment above."
+            ./gradlew dependencyCheckAnalyze -Dorg.gradle.java.home=$JAVA_HOME
+          fi
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
       - name: Upload test reports
         if: always()
