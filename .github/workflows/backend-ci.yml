@@ -110,7 +110,7 @@ jobs:
           DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
           DATABASE_USERNAME: qleex
           DATABASE_PASSWORD: qleex
-          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n
+          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n # gitleaks:allow — CI-only base64 of "ci-test-secret-key-minimum-32-characters-long"
 
       - name: License Check
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
@@ -232,6 +232,11 @@ jobs:
           # bootRun blocks, so start detached. stderr merged into the log so the
           # wait-loop failure diagnostics capture startup errors. classes are
           # already compiled in the previous step, so this is pure start-up.
+          #
+          # application-local.yml (which enables springdoc) is gitignored, so
+          # CI boots against plain application.yml where api-docs is off by
+          # default. Force-on via env vars (Spring Boot maps
+          # SPRINGDOC_API_DOCS_ENABLED → springdoc.api-docs.enabled).
           nohup ./gradlew bootRun --args='--spring.profiles.active=local' \
             -Dorg.gradle.java.home=$JAVA_HOME > boot.log 2>&1 &
           echo $! > boot.pid
@@ -239,7 +244,9 @@ jobs:
           DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
           DATABASE_USERNAME: qleex
           DATABASE_PASSWORD: qleex
-          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n
+          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n # gitleaks:allow — CI-only base64 of "ci-test-secret-key-minimum-32-characters-long"
+          SPRINGDOC_API_DOCS_ENABLED: "true"
+          SPRINGDOC_SWAGGER_UI_ENABLED: "true"
 
       - name: Dump OpenAPI spec
         # MAX_WAIT_SECONDS=240: this job has its own Gradle daemon (separate

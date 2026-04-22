@@ -6,6 +6,12 @@ description = "Known safe patterns in Qleex backend"
 regexes = [
   # Test/CI JWT secrets — not real
   '''ci-test-secret-key-minimum-32-characters-long''',
+  # Base64 encoding of the ASCII test secret above. jjwt requires a
+  # valid-base64 signing key, but the raw ASCII string contains "-"
+  # which isn't in the base64 alphabet, so the CI env must pass the
+  # pre-encoded form. Low-risk: decodes back to the same ASCII secret
+  # that's already allowlisted.
+  '''Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n''',
   # Example placeholders in docs
   '''dev-secret-key-minimum-32-characters-long''',
   # OTP fixed code for tests
