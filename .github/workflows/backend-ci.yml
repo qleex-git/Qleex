@@ -110,7 +110,7 @@ jobs:
           DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
           DATABASE_USERNAME: qleex
           DATABASE_PASSWORD: qleex
-          JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
+          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n
 
       - name: License Check
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
@@ -239,7 +239,7 @@ jobs:
           DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
           DATABASE_USERNAME: qleex
           DATABASE_PASSWORD: qleex
-          JWT_SECRET: ci-test-secret-key-minimum-32-characters-long
+          JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n
 
       - name: Dump OpenAPI spec
         # MAX_WAIT_SECONDS=240: this job has its own Gradle daemon (separate
