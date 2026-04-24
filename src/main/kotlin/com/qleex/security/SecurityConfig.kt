@@ -57,6 +57,7 @@ class SecurityConfig(
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         val isE2e = environment.acceptsProfiles(Profiles.of("e2e"))
+        val isStaging = environment.acceptsProfiles(Profiles.of("staging"))
         val testEnabled = environment.getProperty("app.test.enabled", Boolean::class.java, false)
 
         return http
@@ -98,10 +99,11 @@ class SecurityConfig(
                 }
             }
             .authorizeHttpRequests { auth ->
-                if (isE2e && testEnabled) {
+                if ((isE2e || isStaging) && testEnabled) {
                     // Resolve the real client IP via XFF/Forwarded (only trusts headers from configured
                     // trusted proxies). Prevents external callers from reaching /api/test/** behind a
-                    // reverse proxy where remoteAddr is always the proxy's private IP.
+                    // reverse proxy where remoteAddr is always the proxy's private IP. Belt-and-suspenders
+                    // with profile gate: prod ignores app.test.enabled entirely.
                     auth.requestMatchers("/api/test/**").access { _, ctx ->
                         val clientIp = clientIpResolver.resolve(ctx.request)
                         AuthorizationDecision(isPrivateOrLoopback(clientIp))
@@ -110,6 +112,7 @@ class SecurityConfig(
                     auth.requestMatchers("/api/test/**").denyAll()
                 }
                 auth
+                    .requestMatchers("/.well-known/**").permitAll()
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()

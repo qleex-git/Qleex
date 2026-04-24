@@ -20,6 +20,7 @@ import org.springframework.security.web.FilterChainProxy
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
@@ -85,6 +86,19 @@ class SecurityConfigNonE2ETest {
         // anonymous → denyAll() → ExceptionTranslationFilter → authenticationEntryPoint → 401
         mockMvc.perform(post("/api/test/reset"))
             .andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `well-known security txt is accessible without auth`() {
+        // /.well-known/** is permitAll per RFC 9116; this guards against regressions
+        // if someone reorders security matchers later. We only care that the filter
+        // chain doesn't reject (not 401/403) — the static resource handler may or may
+        // not be wired under @WebMvcTest slice, but security runs before routing.
+        val result = mockMvc.perform(get("/.well-known/security.txt")).andReturn()
+        val httpStatus = result.response.status
+        assert(httpStatus != 401 && httpStatus != 403) {
+            "Expected /.well-known/security.txt to be permitted; got HTTP $httpStatus"
+        }
     }
 
     @Test

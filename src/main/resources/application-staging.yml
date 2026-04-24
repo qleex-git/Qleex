@@ -1,0 +1,59 @@
+server:
+  forward-headers-strategy: framework
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      connection-init-sql: "SET TIME ZONE 'UTC'"
+      maximum-pool-size: 10
+      minimum-idle: 3
+      data-source-properties:
+        prepareThreshold: 0   # PgBouncer: отключить prepared statements
+        options: "-c statement_timeout=30000"  # 30s — prevents runaway queries
+  data:
+    redis:
+      ssl:
+        # Staging часто self-hosted (или managed без TLS) — не форсируем TLS как в prod.
+        # Переопределяется переменной STAGING_REDIS_SSL_ENABLED=true при необходимости.
+        enabled: ${STAGING_REDIS_SSL_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,flyway
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+
+# Swagger ON в staging — integrators / QA пробуют API перед prod-запуском.
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  # /api/test/** endpoints активны в staging (guard в SecurityConfig + IP allowlist).
+  # Для отключения — переопределить STAGING_APP_TEST_ENABLED=false.
+  test:
+    enabled: ${STAGING_APP_TEST_ENABLED:true}
+  # Turnstile по умолчанию off на staging чтобы не ломать QA автоматизацию.
+  security:
+    turnstile:
+      enabled: ${TURNSTILE_ENABLED:false}
+  storage:
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    cors-origins: ${S3_CORS_ORIGINS:https://staging.qleex.com,https://master.staging.qleex.com,https://admin.staging.qleex.com}
+
+logging:
+  level:
+    root: INFO
+    com.qleex: DEBUG

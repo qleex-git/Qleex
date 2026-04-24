@@ -36,7 +36,10 @@ import java.time.LocalTime
 import java.util.UUID
 
 @RestController
-@Profile("e2e")
+// Staging QA reuses /api/test/reset + /api/test/seed endpoints to reset state
+// between runs. SecurityConfig keeps the IP + profile + flag guards in place, so
+// this is not a prod-exposure risk — prod never matches either profile.
+@Profile("e2e | staging")
 @ConditionalOnProperty("app.test.enabled", havingValue = "true")
 @RequestMapping("/api/test")
 class TestDataController(
@@ -57,10 +60,10 @@ class TestDataController(
     @PostConstruct
     fun init() {
         val profiles = environment.activeProfiles.toSet()
-        require("e2e" in profiles) {
-            "TestDataController is only allowed in e2e profile, but active profiles are: $profiles"
+        require("e2e" in profiles || "staging" in profiles) {
+            "TestDataController is only allowed in e2e or staging profiles, but active profiles are: $profiles"
         }
-        log.warn("[E2E] TestDataController active — /api/test/reset and /api/test/seed endpoints enabled")
+        log.warn("[TEST] TestDataController active — /api/test/reset and /api/test/seed endpoints enabled (profiles=$profiles)")
     }
 
     @PostMapping("/reset")
