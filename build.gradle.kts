@@ -137,6 +137,20 @@ tasks.named("ktlintTestSourceSetFormat") { enabled = false }
 tasks.named("ktlintKotlinScriptCheck") { enabled = false }
 tasks.named("ktlintKotlinScriptFormat") { enabled = false }
 
+// Sweep JVM crash dumps on every `./gradlew clean`. Kotlin 2.1.10 + JDK 25
+// occasionally emits hs_err_pid*.log / replay_pid*.log under heavy compile
+// load (see docs/troubleshooting.md). They are gitignored but accumulate
+// locally and inflate repo listings.
+tasks.register<Delete>("cleanCrashDumps") {
+    delete(
+        fileTree(projectDir) {
+            include("hs_err_pid*.log", "replay_pid*.log", "**/hs_err_pid*.log", "**/replay_pid*.log")
+            exclude("**/node_modules/**", "**/build/**/intermediates/**")
+        },
+    )
+}
+tasks.named("clean") { dependsOn("cleanCrashDumps") }
+
 dependencyCheck {
     // Fail the build on any HIGH or CRITICAL CVE (CVSS >= 7.0). Gated in
     // .github/workflows/backend-ci.yml — previously had continue-on-error,
