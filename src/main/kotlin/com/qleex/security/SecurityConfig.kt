@@ -116,7 +116,7 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()
-                val swaggerOpen = environment.acceptsProfiles(Profiles.of("local", "e2e"))
+                val swaggerOpen = environment.acceptsProfiles(Profiles.of("local", "e2e", "staging"))
                 if (swaggerOpen) {
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 } else {

@@ -10,6 +10,7 @@ import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
@@ -96,9 +97,10 @@ class SecurityConfigNonE2ETest {
         // not be wired under @WebMvcTest slice, but security runs before routing.
         val result = mockMvc.perform(get("/.well-known/security.txt")).andReturn()
         val httpStatus = result.response.status
-        assert(httpStatus != 401 && httpStatus != 403) {
-            "Expected /.well-known/security.txt to be permitted; got HTTP $httpStatus"
-        }
+        assertTrue(
+            httpStatus != 401 && httpStatus != 403,
+            "Expected /.well-known/security.txt to be permitted; got HTTP $httpStatus",
+        )
     }
 
     @Test
