@@ -53,6 +53,7 @@ class PaymentCreationService(
     private val meterRegistry: MeterRegistry,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val tBankProperties: TBankProperties,
+    private val receiptBuilder: PaymentReceiptBuilder,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -146,6 +147,7 @@ class PaymentCreationService(
                             paymentMethodId = flow.method.providerPaymentMethodId,
                             merchantCustomerId = merchantCustomerId,
                             capture = captureMode == CaptureMode.IMMEDIATE,
+                            receipt = receiptBuilder.buildForCreate(booking, paymentAmountKopecks, PaymentRole.DEPOSIT),
                         )
                     )
                 }
@@ -159,6 +161,7 @@ class PaymentCreationService(
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             merchantCustomerId = merchantCustomerId,
                             capture = captureMode == CaptureMode.IMMEDIATE,
+                            receipt = receiptBuilder.buildForCreate(booking, paymentAmountKopecks, PaymentRole.DEPOSIT),
                         )
                     )
                 }
@@ -173,6 +176,7 @@ class PaymentCreationService(
                             savePaymentMethod = true,
                             merchantCustomerId = merchantCustomerId,
                             capture = captureMode == CaptureMode.IMMEDIATE,
+                            receipt = receiptBuilder.buildForCreate(booking, paymentAmountKopecks, PaymentRole.DEPOSIT),
                         )
                     )
                 }
@@ -186,6 +190,7 @@ class PaymentCreationService(
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "DEPOSIT"),
                             merchantCustomerId = merchantCustomerId,
                             capture = captureMode == CaptureMode.IMMEDIATE,
+                            receipt = receiptBuilder.buildForCreate(booking, paymentAmountKopecks, PaymentRole.DEPOSIT),
                         )
                     )
                 }
@@ -315,6 +320,7 @@ class PaymentCreationService(
                     "booking_id" to payment.booking.id.toString(),
                     "payment_role" to payment.role.name,
                 ),
+                receipt = receiptBuilder.buildForCreate(payment.booking, payment.amountKopecks, payment.role),
             )
         )
 
@@ -399,6 +405,7 @@ class PaymentCreationService(
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "TIP"),
                             paymentMethodId = tipFlow.method.providerPaymentMethodId,
                             merchantCustomerId = merchantCustomerId,
+                            receipt = receiptBuilder.buildForCreate(booking, amountKopecks, PaymentRole.TIP),
                         )
                     )
                 }
@@ -411,6 +418,7 @@ class PaymentCreationService(
                             returnUrl = resolveReturnUrl(),
                             metadata = mapOf("booking_id" to booking.id.toString(), "payment_role" to "TIP"),
                             merchantCustomerId = merchantCustomerId,
+                            receipt = receiptBuilder.buildForCreate(booking, amountKopecks, PaymentRole.TIP),
                         )
                     )
                 }

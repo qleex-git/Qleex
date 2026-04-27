@@ -37,6 +37,7 @@ class PaymentRefundService(
     private val providerPort: PaymentProviderPort,
     private val auditService: com.qleex.audit.AuditService,
     private val meterRegistry: MeterRegistry,
+    private val receiptBuilder: PaymentReceiptBuilder,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -90,6 +91,9 @@ class PaymentRefundService(
                         idempotencyKey = ctx.refund.idempotencyKey,
                         externalId = ctx.payment.externalId!!,
                         amountKopecks = refundAmount,
+                        receipt = receiptBuilder.buildForRefund(
+                            ctx.payment.booking, refundAmount, ctx.payment.role,
+                        ),
                     )
                 )
             } catch (e: Exception) {
@@ -172,6 +176,9 @@ class PaymentRefundService(
                         idempotencyKey = ctx.refund.idempotencyKey,
                         externalId = ctx.payment.externalId!!,
                         amountKopecks = amountKopecks,
+                        receipt = receiptBuilder.buildForRefund(
+                            ctx.payment.booking, amountKopecks, ctx.payment.role,
+                        ),
                     )
                 )
             } catch (e: Exception) {

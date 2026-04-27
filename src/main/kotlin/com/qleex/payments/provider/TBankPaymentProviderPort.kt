@@ -86,7 +86,11 @@ class TBankPaymentProviderPort(
                     put("DATA", request.metadata)
                 }
 
-                // TODO(ops, 2026-06-01): add Receipt for online cash register (54-ФЗ) — remove when fiscalization is connected
+                // 54-ФЗ онлайн-чек (T-Bank → ОФД → email/SMS клиенту).
+                // Receipt передаётся только если builder включён И вызывающий код собрал Receipt.
+                request.receipt?.takeIf { props.receiptEnabled }?.let { receipt ->
+                    put("Receipt", buildReceiptMap(receipt))
+                }
 
                 // Notification URL
                 if (props.notificationUrl.isNotBlank()) {
@@ -175,7 +179,12 @@ class TBankPaymentProviderPort(
      * Idempotency through internal operation ledger + PaymentId uniqueness.
      */
     @CircuitBreaker(name = "tbank")
-    override fun capturePayment(externalId: String, amountKopecks: Long?, idempotencyKey: String?): CaptureResult =
+    override fun capturePayment(
+        externalId: String,
+        amountKopecks: Long?,
+        idempotencyKey: String?,
+        receipt: Receipt?,
+    ): CaptureResult =
         withRetry(operation = "capturePayment($externalId)") {
             val params = buildMap<String, Any?> {
                 put("TerminalKey", props.terminalKey)
@@ -183,7 +192,14 @@ class TBankPaymentProviderPort(
                 if (amountKopecks != null) put("Amount", amountKopecks)
             }
             val token = signer.sign(params)
-            val body = params + ("Token" to token)
+            val body = buildMap<String, Any?> {
+                putAll(params)
+                put("Token", token)
+                // 54-ФЗ. Confirm Receipt имеет приоритет над Init Receipt для двухстадийных платежей.
+                receipt?.takeIf { props.receiptEnabled }?.let { r ->
+                    put("Receipt", buildReceiptMap(r))
+                }
+            }
 
             @Suppress("UNCHECKED_CAST")
             val resp = restClient.post()
@@ -254,7 +270,15 @@ class TBankPaymentProviderPort(
                 put("ExternalRequestId", request.idempotencyKey.toString())
             }
             val token = signer.sign(params)
-            val body = params + ("Token" to token)
+            val body = buildMap<String, Any?> {
+                putAll(params)
+                put("Token", token)
+                // 54-ФЗ возвратный чек: Items суммой = Amount возврата.
+                // Receipt в Cancel-запросе = пробивает чек "возврат прихода".
+                request.receipt?.takeIf { props.receiptEnabled }?.let { receipt ->
+                    put("Receipt", buildReceiptMap(receipt))
+                }
+            }
 
             @Suppress("UNCHECKED_CAST")
             val resp = restClient.post()
@@ -387,6 +411,52 @@ class TBankPaymentProviderPort(
         }
 
     /**
+     * 54-ФЗ. Закрывающий чек для авансов (PaymentMethod=prepayment/full_prepayment/advance).
+     *
+     * Передаётся когда услуга оказана (booking COMPLETED). Для DEPOSIT-flow это
+     * trigger из BookingService.complete() — depositная позиция «закрывается» чеком
+     * c PaymentMethod=full_payment.
+     *
+     * Source: https://developer.tbank.ru/eacq/api/send-closing-receipt
+     */
+    @CircuitBreaker(name = "tbank")
+    override fun sendClosingReceipt(externalId: String, receipt: Receipt): Boolean =
+        withRetry(operation = "sendClosingReceipt($externalId)") {
+            if (!props.receiptEnabled) {
+                log.info("sendClosingReceipt skipped (receiptEnabled=false) for paymentId={}", externalId)
+                return@withRetry false
+            }
+            val params = buildMap<String, Any?> {
+                put("TerminalKey", props.terminalKey)
+                put("PaymentId", externalId)
+                put("Receipt", buildReceiptMap(receipt))
+            }
+            // T-Bank требует Token для подписи; sign-input — params без поля Receipt
+            // (вложенные объекты в подпись не входят по спеке).
+            val signInput = params.filterKeys { it != "Receipt" }
+            val token = signer.sign(signInput)
+            val body = params + ("Token" to token)
+
+            @Suppress("UNCHECKED_CAST")
+            val resp = restClient.post()
+                .uri("/v2/SendClosingReceipt")
+                .body(body)
+                .retrieve()
+                .body(Map::class.java)!! as Map<String, Any?>
+
+            val success = resp["Success"] as? Boolean ?: false
+            val errorCode = resp["ErrorCode"]?.toString() ?: ""
+            if (!success && errorCode != "0") {
+                log.error(
+                    "T-Bank SendClosingReceipt error: errorCode={}, message={}, paymentId={}",
+                    errorCode, resp["Message"], externalId,
+                )
+                throw BusinessRuleException("Ошибка закрывающего чека: $errorCode — ${resp["Message"]}")
+            }
+            true
+        }
+
+    /**
      * Get card list for a specific customer.
      * Reserved for SavedPaymentMethod enrichment and support tooling.
      * Currently unused — will be connected when card details display is needed.
@@ -418,6 +488,41 @@ class TBankPaymentProviderPort(
     }
 
     // ── Internal helpers ──
+
+    /**
+     * 54-ФЗ Receipt → T-Bank wire format.
+     *
+     * - Email/Phone: T-Bank требует один из двух (ОФД отправляет чек).
+     * - Taxation: per-terminal (не per-payment) — берём из props, fallback к receipt.taxation.
+     * - Items: Name (≤128), Price/Amount в копейках, Quantity (decimal scale 3).
+     *
+     * См. https://www.tinkoff.ru/kassa/dev/payments/#section/Razrabotchikam/Onlajn-kassy
+     */
+    internal fun buildReceiptMap(receipt: Receipt): Map<String, Any?> = buildMap {
+        receipt.email?.let { put("Email", it.take(64)) }
+        receipt.phone?.let { put("Phone", it.take(64)) }
+        // Taxation per-terminal: всегда берём из props (единый для мерчанта). Receipt.taxation
+        // выставляется builder'ом из тех же props — это всегда match, props приоритетнее.
+        put("Taxation", props.taxation.wireValue)
+        put("Items", receipt.items.map { item ->
+            buildMap<String, Any?> {
+                // Защита от control chars: T-Bank рендерит Name в ОФД-чек. Master может задать
+                // вредоносный service.name; truncate уже в ReceiptItem.init, доп. убираем
+                // перевод строки / tab / нулевые байты.
+                put("Name", sanitizeReceiptName(item.name))
+                put("Price", item.priceKopecks)
+                put("Quantity", item.quantity)
+                put("Amount", item.amountKopecks)
+                put("Tax", item.tax.wireValue)
+                put("PaymentMethod", item.paymentMethod.wireValue)
+                put("PaymentObject", item.paymentObject.wireValue)
+            }
+        })
+    }
+
+    /** Удаляет control chars / line breaks / null-bytes из Name перед отправкой в T-Bank. */
+    private fun sanitizeReceiptName(name: String): String =
+        name.replace(Regex("""[\p{Cntrl}<>"']"""), "").take(128)
 
     @Suppress("UNCHECKED_CAST")
     private fun callGetState(paymentId: String): Map<String, Any?> {

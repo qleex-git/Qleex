@@ -225,6 +225,127 @@ class FlywayMigrationIntegrationTest {
         assertFalse(columns.contains("attested_at"), "attested_at column still exists")
     }
 
+    // ── V25 audit_hash_chain ───────────────────────────────────────────
+
+    @Test
+    fun `V25 audit_events has prev_hash and current_hash columns NOT NULL`() {
+        val cols = mutableMapOf<String, String>()
+        connection.prepareStatement(
+            """
+            SELECT column_name, is_nullable
+              FROM information_schema.columns
+             WHERE table_name = 'audit_events' AND column_name IN ('prev_hash', 'current_hash')
+            """.trimIndent()
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) {
+                    cols[rs.getString("column_name")] = rs.getString("is_nullable")
+                }
+            }
+        }
+        assertTrue(cols.containsKey("prev_hash"), "prev_hash column missing")
+        assertTrue(cols.containsKey("current_hash"), "current_hash column missing")
+        assertTrue(cols["prev_hash"] == "NO", "prev_hash should be NOT NULL, got: ${cols["prev_hash"]}")
+        assertTrue(cols["current_hash"] == "NO", "current_hash should be NOT NULL, got: ${cols["current_hash"]}")
+    }
+
+    @Test
+    fun `V25 trigger fills hash on INSERT and forms a chain`() {
+        // Insert two events; trigger must populate hashes and link them.
+        connection.createStatement().use { it.execute("DELETE FROM audit_events WHERE action LIKE 'IT_%'") }
+        connection.prepareStatement(
+            """
+            INSERT INTO audit_events (id, action, metadata, created_at)
+            VALUES (gen_random_uuid(), 'IT_FIRST',  '{"n":1}'::jsonb, NOW()),
+                   (gen_random_uuid(), 'IT_SECOND', '{"n":2}'::jsonb, NOW() + interval '1 millisecond')
+            """.trimIndent()
+        ).use { it.execute() }
+
+        val rows = mutableListOf<Triple<String, String, String>>() // action, prev, curr
+        connection.prepareStatement(
+            "SELECT action, prev_hash, current_hash FROM audit_events WHERE action LIKE 'IT_%' ORDER BY created_at ASC"
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) {
+                    rows.add(Triple(rs.getString("action"), rs.getString("prev_hash"), rs.getString("current_hash")))
+                }
+            }
+        }
+        assertTrue(rows.size == 2, "expected 2 IT_ rows, got ${rows.size}")
+        // Both hashes are 64-hex
+        rows.forEach { (act, prev, curr) ->
+            assertTrue(prev.length == 64 && curr.length == 64, "$act: hash length wrong (prev=${prev.length}, curr=${curr.length})")
+            assertTrue(prev.matches(Regex("[0-9a-f]+")), "$act: prev_hash not hex: $prev")
+            assertTrue(curr.matches(Regex("[0-9a-f]+")), "$act: current_hash not hex: $curr")
+        }
+        // chain link: second.prev_hash == first.current_hash
+        assertTrue(rows[1].second == rows[0].third, "chain link broken: second.prev=${rows[1].second}, first.curr=${rows[0].third}")
+    }
+
+    @Test
+    fun `V25 RLS denies UPDATE and DELETE for non-superuser role (app role contract)`() {
+        // Testcontainers default user (`qleex`) — superuser, bypass'ит RLS. Это именно тот
+        // случай который мы предупреждаем в COMMENT ON TABLE. В проде app-role должна быть
+        // non-superuser. Тест эмулирует prod-конфигурацию через ad-hoc role.
+        connection.createStatement().use { stmt ->
+            stmt.execute("DROP ROLE IF EXISTS qleex_app_test")
+            stmt.execute("CREATE ROLE qleex_app_test LOGIN PASSWORD 'test'")
+            stmt.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON audit_events TO qleex_app_test")
+        }
+
+        // Insert event as superuser (RLS allows INSERT anyway).
+        connection.createStatement().use { it.execute("DELETE FROM audit_events WHERE action = 'IT_RLS'") }
+        connection.prepareStatement(
+            "INSERT INTO audit_events (id, action, created_at) VALUES (gen_random_uuid(), 'IT_RLS', NOW())"
+        ).use { it.execute() }
+
+        // Reconnect как non-superuser → теперь RLS реально применяется.
+        DriverManager.getConnection(postgres.jdbcUrl, "qleex_app_test", "test").use { appConn ->
+            val updated = appConn.createStatement().use {
+                it.executeUpdate("UPDATE audit_events SET action = 'TAMPERED' WHERE action = 'IT_RLS'")
+            }
+            assertTrue(updated == 0, "RLS should deny UPDATE for non-superuser; got $updated rows updated")
+
+            val deleted = appConn.createStatement().use {
+                it.executeUpdate("DELETE FROM audit_events WHERE action = 'IT_RLS'")
+            }
+            assertTrue(deleted == 0, "RLS should deny DELETE for non-superuser; got $deleted rows deleted")
+        }
+    }
+
+    @Test
+    fun `V25 superuser bypasses RLS — documented attack surface (rolsuper must be false in prod)`() {
+        // Этот тест документирует hazard: PostgreSQL superuser ВСЕГДА bypass'ит RLS, даже
+        // с FORCE ROW LEVEL SECURITY. Ops-checklist требует чтобы prod-role была non-superuser.
+        // См. docs/secrets-rotation.md ops checklist.
+        connection.createStatement().use { it.execute("DELETE FROM audit_events WHERE action = 'IT_RLS_SUPER'") }
+        connection.prepareStatement(
+            "INSERT INTO audit_events (id, action, created_at) VALUES (gen_random_uuid(), 'IT_RLS_SUPER', NOW())"
+        ).use { it.execute() }
+
+        // Testcontainers user — superuser → UPDATE проходит, что подтверждает hazard.
+        val updated = connection.createStatement().use {
+            it.executeUpdate("UPDATE audit_events SET action = 'TAMPERED' WHERE action = 'IT_RLS_SUPER'")
+        }
+        assertTrue(updated == 1, "Superuser should bypass RLS — verifies the documented hazard")
+    }
+
+    @Test
+    fun `V25 canonical_audit_payload function exists and is IMMUTABLE`() {
+        val volatility = mutableListOf<String>()
+        connection.prepareStatement(
+            """
+            SELECT provolatile FROM pg_proc WHERE proname = 'canonical_audit_payload'
+            """.trimIndent()
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) volatility.add(rs.getString("provolatile"))
+            }
+        }
+        assertTrue(volatility.isNotEmpty(), "canonical_audit_payload function not found")
+        assertTrue(volatility[0] == "i", "expected IMMUTABLE (i), got: ${volatility[0]}")
+    }
+
     private fun querySet(sql: String, column: String): Set<String> {
         val result = mutableSetOf<String>()
         connection.prepareStatement(sql).use { stmt ->

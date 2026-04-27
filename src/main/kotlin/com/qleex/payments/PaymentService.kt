@@ -45,6 +45,7 @@ class PaymentService(
     private val auditService: com.qleex.audit.AuditService,
     private val meterRegistry: MeterRegistry,
     private val reconfirmationIntentRepository: com.qleex.payments.repository.PaymentReconfirmationIntentRepository,
+    private val receiptBuilder: PaymentReceiptBuilder,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -113,8 +114,15 @@ class PaymentService(
         val externalId = requireNotNull(payment.externalId) {
             "Cannot capture payment ${payment.id}: externalId is null"
         }
+        // 54-ФЗ: при двухстадийном платеже Confirm-Receipt имеет приоритет над Init-Receipt.
+        // Передаём ту же позицию что в Init (DEPOSIT/TIP/...), сумма — фактическая capture.
+        val captureReceipt = receiptBuilder.buildForCreate(
+            payment.booking, amountKopecks ?: payment.amountKopecks, payment.role,
+        )
         try {
-            providerPort.capturePayment(externalId, amountKopecks, payment.captureIdempotencyKey.toString())
+            providerPort.capturePayment(
+                externalId, amountKopecks, payment.captureIdempotencyKey.toString(), captureReceipt,
+            )
             txNew.execute {
                 val effectiveCaptured: Long = amountKopecks ?: payment.amountKopecks
                 payment.status = PaymentStatus.CAPTURED
@@ -188,8 +196,12 @@ class PaymentService(
         val partialCaptureExternalId = requireNotNull(payment.externalId) {
             "Cannot partially capture payment ${payment.id}: externalId is null"
         }
+        // 54-ФЗ partial capture Receipt: сумма = фактический partial-amount.
+        val partialReceipt = receiptBuilder.buildForCreate(payment.booking, amountKopecks, payment.role)
         try {
-            providerPort.capturePayment(partialCaptureExternalId, amountKopecks, payment.captureIdempotencyKey.toString())
+            providerPort.capturePayment(
+                partialCaptureExternalId, amountKopecks, payment.captureIdempotencyKey.toString(), partialReceipt,
+            )
             txNew.execute {
                 payment.status = PaymentStatus.CAPTURED
                 payment.capturedAmountKopecks = amountKopecks

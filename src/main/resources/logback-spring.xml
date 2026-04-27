@@ -2,20 +2,40 @@
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
 
-    <!-- Dev / E2E: human-readable console -->
+    <!-- 152-ФЗ. PII masking для phone (+7***) и email (u***@d.com) — применяется ПЕРЕД записью. -->
+    <conversionRule conversionWord="piiMsg" class="com.qleex.security.PiiMaskingMessageConverter"/>
+
+    <!-- Dev / E2E: human-readable console with PII masking -->
     <springProfile name="default,local,e2e,test">
-        <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %piiMsg%n</pattern>
+            </encoder>
+        </appender>
         <root level="INFO">
             <appender-ref ref="CONSOLE"/>
         </root>
     </springProfile>
 
-    <!-- Prod/Staging: JSON for ELK/Loki -->
+    <!-- Prod/Staging: JSON for ELK/Loki with PII masking -->
     <springProfile name="prod,staging">
         <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
-            <encoder class="net.logstash.logback.encoder.LogstashEncoder">
-                <includeMdcKeyName>requestId</includeMdcKeyName>
-                <includeMdcKeyName>userId</includeMdcKeyName>
+            <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+                <providers>
+                    <timestamp/>
+                    <version/>
+                    <logLevel/>
+                    <threadName/>
+                    <loggerName/>
+                    <!-- PII-masked message replaces default <message/> provider -->
+                    <provider class="com.qleex.security.PiiMaskingJsonProvider"/>
+                    <stackTrace/>
+                    <!-- PII-masked MDC values replace default <mdc/> provider -->
+                    <provider class="com.qleex.security.PiiMaskingMdcJsonProvider">
+                        <includeMdcKeyName>requestId</includeMdcKeyName>
+                        <includeMdcKeyName>userId</includeMdcKeyName>
+                    </provider>
+                </providers>
             </encoder>
         </appender>
         <root level="INFO">

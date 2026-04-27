@@ -1,0 +1,108 @@
+package com.qleex.audit
+
+import com.qleex.common.scheduling.FailureMode
+import com.qleex.common.scheduling.JobCategory
+import com.qleex.common.scheduling.JobConfig
+import com.qleex.common.scheduling.ScheduledJobExecutor
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * W3.6 — еженедельно пересчитывает audit hash chain и сверяет с записанными значениями.
+ *
+ * **Делегирует pg-расчёт SQL-запросу** (`AuditRepository.findTamperedEvents`) — bit-exact match
+ * с trigger'ом гарантирован: обе стороны используют одну и ту же SQL-функцию
+ * `canonical_audit_payload()` (определена в V25__audit_hash_chain.sql).
+ *
+ * **Когда mismatch может случиться легитимно**: только если кто-то залез в БД напрямую и
+ * UPDATE/DELETE. RLS в V25 это блокирует на уровне PG, но verifier — последняя линия защиты
+ * (PostgreSQL superuser bypass'ит RLS — см. ops checklist).
+ *
+ * **Действия при tamper**:
+ *  - ERROR в логах с tampered IDs (без раскрытия full hash в shared log pipeline).
+ *  - Counter `audit.chain.tampered{reason}` инкрементируется.
+ *  - Audit event `AUDIT_CHAIN_TAMPERED` (сама запись попадёт в hash chain — следующий verifier'у).
+ *  - **TODO**: alert в Telegram через AlertEvaluationScheduler (W5).
+ *
+ * **Производительность / scaling**: текущая реализация — single SELECT через window function
+ * над всей таблицей. Для <1M строк (год Qleex MVP) это OK (~5-10 сек). При росте до 10M+
+ * требуется chunked-режим: пересчёт incremental с last sealed head через `findChainAfter`
+ * (deferred — см. infra-plan I40 enhancement).
+ */
+@Component
+class AuditHashVerifier(
+    private val auditRepository: AuditRepository,
+    private val auditService: AuditService,
+    private val executor: ScheduledJobExecutor,
+    private val meterRegistry: MeterRegistry,
+    @Value("\${app.audit.verify-enabled:false}") private val verifyEnabled: Boolean,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        /** Limit для sample tampered IDs в audit_event metadata (не загромождать payload). */
+        private const val MAX_SAMPLE_IDS = 20
+    }
+
+    /** Каждое воскресенье в 04:00 UTC. */
+    @Scheduled(cron = "\${app.audit.verify-cron:0 0 4 * * SUN}")
+    fun verify() {
+        if (!verifyEnabled) {
+            log.debug("AuditHashVerifier disabled (app.audit.verify-enabled=false)")
+            return
+        }
+        executor.execute(
+            JobConfig(
+                name = "audit-hash-verify",
+                lockLease = Duration.ofHours(2),
+                jobCategory = JobCategory.GENERAL,
+                batchSize = 1,
+                failureMode = FailureMode.FAIL_FAST,
+            ),
+        ) {
+            val started = Instant.now()
+            val tampered = auditRepository.findTamperedEvents()
+            val duration = Duration.between(started, Instant.now())
+
+            if (tampered.isNotEmpty()) {
+                val ids = tampered.take(MAX_SAMPLE_IDS).joinToString(",") { (it[0] as? String).orEmpty() }
+                tampered.forEach { row ->
+                    val id = row[0] as? String
+                    val expectedCurr = row[1] as? String
+                    val storedCurr = row[2] as? String
+                    val reason = when {
+                        storedCurr != expectedCurr -> "current_hash_mismatch"
+                        else -> "prev_hash_mismatch"
+                    }
+                    // Логируем только id и reason на ERROR — full hashes идут в DEBUG для forensics.
+                    // Это сужает information exposure через shared log pipeline (Sentry/Loki).
+                    log.error("AuditHashVerifier: TAMPERED id={}, reason={}", id, reason)
+                    log.debug(
+                        "AuditHashVerifier: tamper detail id={}, stored.curr={}, expected.curr={}, " +
+                            "stored.prev={}, expected.prev={}",
+                        id, storedCurr, row[1] as? String, row[4] as? String, row[3] as? String,
+                    )
+                    meterRegistry.counter("audit.chain.tampered", "reason", reason).increment()
+                }
+                val metadataJson = """{"tampered_count":${tampered.size},"sample_ids":"$ids","duration_ms":${duration.toMillis()}}"""
+                auditService.log(
+                    action = "AUDIT_CHAIN_TAMPERED",
+                    metadata = metadataJson,
+                )
+                log.error(
+                    "AuditHashVerifier: completed with {} tampered events (duration={}); sample_ids={}",
+                    tampered.size, duration, ids,
+                )
+            } else {
+                meterRegistry.counter("audit.chain.verified.clean").increment()
+                log.info("AuditHashVerifier: completed clean (duration={})", duration)
+            }
+            meterRegistry.timer("audit.chain.verify.duration").record(duration)
+        }
+    }
+}

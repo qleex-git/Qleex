@@ -61,6 +61,8 @@ class PaymentServiceTest {
 
     @Mock lateinit var auditService: AuditService
 
+    @Mock lateinit var receiptBuilder: PaymentReceiptBuilder
+
     private lateinit var paymentRefundService: PaymentRefundService
 
     private val autopayProperties = AutopayProperties()
@@ -142,6 +144,7 @@ class PaymentServiceTest {
             providerPort = providerPort,
             auditService = auditService,
             meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
@@ -153,6 +156,7 @@ class PaymentServiceTest {
             auditService = auditService,
             meterRegistry = SimpleMeterRegistry(),
             reconfirmationIntentRepository = reconfirmationIntentRepository,
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
@@ -170,6 +174,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
@@ -255,6 +260,7 @@ class PaymentServiceTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = TBankProperties(),
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )

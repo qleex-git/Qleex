@@ -50,6 +50,8 @@ class PaymentServiceDepositFlowTest {
 
     @Mock lateinit var auditService: AuditService
 
+    @Mock lateinit var receiptBuilder: PaymentReceiptBuilder
+
     private val autopayProperties = AutopayProperties()
     private val deviceTrustProperties = DeviceTrustProperties()
 
@@ -142,6 +144,7 @@ class PaymentServiceDepositFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )
@@ -449,6 +452,7 @@ class PaymentServiceDepositFlowTest {
             meterRegistry = SimpleMeterRegistry(),
             paymentFlowProperties = PaymentFlowProperties(depositPercent = 20, provider = "STUB"),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
         )

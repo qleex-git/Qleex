@@ -90,8 +90,19 @@ app:
     client-base-url: ${APP_CLIENT_BASE_URL:http://localhost:3000}
     master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}
     admin-base-url: ${APP_ADMIN_BASE_URL:http://localhost:3000}
+  audit:
+    # W3.6 — ежесуточный seal head в S3 cold bucket. Включить после Yandex Object Storage setup.
+    seal-enabled: ${AUDIT_SEAL_ENABLED:false}
+    seal-key-prefix: ${AUDIT_SEAL_KEY_PREFIX:audit-heads}
+    seal-cron: ${AUDIT_SEAL_CRON:0 30 3 * * *}
+    # Weekly hash chain integrity verification.
+    verify-enabled: ${AUDIT_VERIFY_ENABLED:false}
+    verify-cron: ${AUDIT_VERIFY_CRON:0 0 4 * * SUN}
   jwt:
     secret: ${JWT_SECRET:}
+    # Optional: для rotation. Когда выставлен — verify пробует primary, при mismatch — secondary.
+    # См. docs/secrets-rotation.md.
+    secondary-secret: ${JWT_SECONDARY_SECRET:}
     access-token-expiration: 900000       # 15 минут в мс
     staff-access-token-expiration: 300000  # 5 минут в мс (staff roles)
     refresh-token-expiration: 2592000000  # 30 дней в мс

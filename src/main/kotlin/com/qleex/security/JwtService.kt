@@ -3,10 +3,15 @@ package com.qleex.security
 import com.qleex.auth.AccountContext
 import com.qleex.users.entity.User
 import io.jsonwebtoken.Claims
+import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.io.Decoders
 import io.jsonwebtoken.security.Keys
+import io.jsonwebtoken.security.SignatureException
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.annotation.PostConstruct
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.stereotype.Service
@@ -14,13 +19,42 @@ import java.util.Date
 import java.util.UUID
 import javax.crypto.SecretKey
 
+// W3 audit-fix: MeterRegistry inject через field (optional) — not constructor — чтобы
+// не ломать ~18 существующих JwtService(...) конструкций в тестах. Counter
+// `jwt.secondary_verifications_total` нужен для observability rotation
+// (см. docs/secrets-rotation.md Phase 2 — operator должен видеть когда=0).
+
+/**
+ * JWT issuance + verification with **dual-key rotation** support.
+ *
+ * **Issuance**: всегда primary `app.jwt.secret`.
+ *
+ * **Verification**: пробует primary, при SignatureException проверяет secondary
+ * (`app.jwt.secondary-secret`, опциональный). Это позволяет ротировать JWT-секрет без
+ * invalidation активных сессий:
+ *  1. Deploy: secondary = old_secret, primary = new_secret. Все новые токены подписываются new_secret.
+ *  2. Wait 30 дней (RT lifetime) → все старые AT/RT истекают / ротируются на new_secret.
+ *  3. Deploy: secondary unset.
+ *
+ * Подробнее: docs/secrets-rotation.md.
+ *
+ * **Безопасность**: secondary не используется для issue, только для verify. Если secondary
+ * скомпрометирован — атакующий может проверять подписи (бесполезно), но не подписывать новые.
+ */
 @Service
 class JwtService(
     @Value("\${app.jwt.secret}") private val secret: String,
+    @Value("\${app.jwt.secondary-secret:}") private val secondarySecret: String,
     @Value("\${app.jwt.access-token-expiration}") private val accessTokenExpiration: Long,
     @Value("\${app.jwt.staff-access-token-expiration:300000}") private val staffAccessTokenExpiration: Long,
     private val environment: Environment,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Optional — null in unit tests, injected from Spring context in prod. */
+    @Autowired(required = false)
+    private var meterRegistry: MeterRegistry? = null
+
     companion object {
         /** HMAC-SHA256 requires 32 bytes → 43 Base64 characters minimum. */
         const val MIN_SECRET_LENGTH = 43
@@ -29,6 +63,12 @@ class JwtService(
 
     private val signingKey: SecretKey by lazy {
         Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret))
+    }
+
+    /** Optional fallback key for verification only (never for issuance). null если secondary не задан. */
+    private val secondaryVerifyKey: SecretKey? by lazy {
+        if (secondarySecret.isBlank()) null
+        else Keys.hmacShaKeyFor(Decoders.BASE64.decode(secondarySecret))
     }
 
     @PostConstruct
@@ -52,6 +92,30 @@ class JwtService(
             }
             signingKey // Eager init — triggers WeakKeyException if key too short
         }
+
+        // Validate secondary if set (any profile, only when non-empty).
+        if (secondarySecret.isNotBlank()) {
+            val decodedSecondary = try {
+                Decoders.BASE64.decode(secondarySecret)
+            } catch (e: Exception) {
+                throw IllegalStateException("JWT_SECONDARY_SECRET is set but not valid Base64: ${e.message}", e)
+            }
+            require(decodedSecondary.isNotEmpty()) {
+                "JWT_SECONDARY_SECRET, if set, must not be empty"
+            }
+            // Identical-keys check — UNCONDITIONAL (any profile). Setting secondary == primary
+            // защищает rotation от accidental misconfiguration во ВСЕХ env'ах, включая dev.
+            require(secret != secondarySecret) {
+                "JWT_SECONDARY_SECRET must differ from JWT_SECRET (rotation requires distinct keys)"
+            }
+            if (!isInsecureProfile) {
+                require(secondarySecret.length >= MIN_SECRET_LENGTH) {
+                    "JWT_SECONDARY_SECRET must be at least $MIN_SECRET_LENGTH chars (current: ${secondarySecret.length})"
+                }
+                secondaryVerifyKey // Eager init
+            }
+            log.info("JWT dual-key rotation enabled (verify falls back to secondary key)")
+        }
     }
 
     fun generateAccessToken(user: User): String {
@@ -63,7 +127,7 @@ class JwtService(
             .claim("ctx", user.accountContext.name)
             .issuedAt(Date(now))
             .expiration(Date(now + ttl))
-            .signWith(signingKey)
+            .signWith(signingKey) // ВСЕГДА primary
             .compact()
     }
 
@@ -84,16 +148,36 @@ class JwtService(
         val raw = extractClaims(token).get("ctx", String::class.java)
             ?: return AccountContext.CLIENT  // legacy token without ctx claim
         return AccountContext.fromHeader(raw)
-            ?: throw io.jsonwebtoken.JwtException("Unrecognized account context: $raw")
+            ?: throw JwtException("Unrecognized account context: $raw")
     }
 
     fun isTokenValid(token: String): Boolean =
         runCatching { extractClaims(token).expiration.after(Date()) }.getOrElse { false }
 
+    /**
+     * Парсит токен. Сначала пробует primary key; при SignatureException И наличии secondary
+     * пробует secondary. Все остальные ошибки (expired, malformed, unsupported) пробрасываются
+     * без fallback — secondary не должен расширять класс «валидных» токенов, только подписи.
+     */
     private fun extractClaims(token: String): Claims =
-        Jwts.parser()
-            .verifyWith(signingKey)
-            .build()
-            .parseSignedClaims(token)
-            .payload
+        try {
+            Jwts.parser()
+                .verifyWith(signingKey)
+                .build()
+                .parseSignedClaims(token)
+                .payload
+        } catch (e: SignatureException) {
+            val secondary = secondaryVerifyKey ?: throw e
+            // Secondary verify попытка. Любые exceptions (Expired/Malformed) пробрасываются
+            // без дополнительного fallback — secondary расширяет signing key set, не TTL.
+            val claims = Jwts.parser()
+                .verifyWith(secondary)
+                .build()
+                .parseSignedClaims(token)
+                .payload
+            // Counter для observability rotation: operator должен видеть тренд → 0 после Phase 2.
+            meterRegistry?.counter("jwt.secondary_verifications_total")?.increment()
+            log.debug("JWT verified via secondary key (rotation in progress) for sub={}", claims.subject)
+            claims
+        }
 }

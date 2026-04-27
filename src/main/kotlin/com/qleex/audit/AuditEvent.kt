@@ -45,6 +45,16 @@ class AuditEvent(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
+    /**
+     * Hash chain (W3.5). Заполняется trigger'ом `audit_events_hash_chain_fn` на INSERT.
+     * Не передаётся из приложения (insertable=false). Используется AuditHashVerifier'ом (W3.6).
+     */
+    @Column(name = "prev_hash", insertable = false, updatable = false)
+    val prevHash: String? = null,
+
+    @Column(name = "current_hash", insertable = false, updatable = false)
+    val currentHash: String? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
