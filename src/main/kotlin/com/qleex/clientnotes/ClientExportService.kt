@@ -3,7 +3,6 @@ package com.qleex.clientnotes
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.MasterProfileService
 import com.qleex.notifications.contact.PiiMasker
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -17,13 +16,13 @@ import java.time.format.DateTimeFormatter
 class ClientExportService(
     private val clientCrmAssembler: ClientCrmAssembler,
     private val masterProfileService: MasterProfileService,
-    private val subscriptionService: SubscriptionService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val redisTemplate: StringRedisTemplate,
 ) {
     companion object {
-        const val MAX_ROWS_PREMIUM = 5000
-        const val MAX_ROWS_FREE = 500
+        // Uniform row cap (premium tier removed). Ceiling kept at the old FREE level
+        // to preserve the existing privacy/DB-load guard.
+        const val MAX_ROWS = 500
         val RATE_LIMIT_TTL: Duration = Duration.ofHours(1)
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     }
@@ -37,10 +36,8 @@ class ClientExportService(
         val allowed = redisTemplate.opsForValue().setIfAbsent(key, "1", RATE_LIMIT_TTL)
         if (allowed != true) throw BusinessRuleException("Экспорт доступен раз в час")
 
-        val cap = if (subscriptionService.isPremiumMaster(masterId)) MAX_ROWS_PREMIUM else MAX_ROWS_FREE
-
         // Load clients via CRM assembler
-        val clients = clientCrmAssembler.exportClientList(masterId, cap)
+        val clients = clientCrmAssembler.exportClientList(masterId, MAX_ROWS)
 
         // Load identities for masking
         val clientIds = clients.map { it.clientId }

@@ -28,7 +28,6 @@ import com.qleex.masters.repository.MasterTimeBlockRepository
 import com.qleex.masters.resolveDayAvailability
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.enums.PaymentMode
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.UserStatus
 import org.slf4j.LoggerFactory
@@ -48,7 +47,6 @@ class RecurringBookingService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val timeBlockRepository: MasterTimeBlockRepository,
-    private val subscriptionService: SubscriptionService,
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val paymentFlowProperties: PaymentFlowProperties,
@@ -264,8 +262,9 @@ class RecurringBookingService(
             return GenerationResult.SKIPPED
         }
 
-        // Create booking (wrap in try-catch for GIST constraint violations — concurrent overlap)
-        val autoConfirm = subscriptionService.isPremiumMaster(series.master.id!!)
+        // Create booking (wrap in try-catch for GIST constraint violations — concurrent overlap).
+        // Recurring bookings follow the per-service autoConfirm flag (same rule as ad-hoc bookings).
+        val autoConfirm = series.service.autoConfirm
 
         val booking = try {
             bookingRepository.save(

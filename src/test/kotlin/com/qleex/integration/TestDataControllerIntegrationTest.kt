@@ -90,7 +90,7 @@ class TestDataControllerIntegrationTest {
                 client_tag_assignments, master_tags, client_notes,
                 bookings,
                 master_portfolio_photos, master_schedules, master_services, master_profiles,
-                subscriptions, salons, reviews,
+                salons, reviews,
                 refresh_tokens, user_auth_identities, otp_codes,
                 telegram_login_sessions, telegram_link_tokens,
                 audit_events, analytics_events, users CASCADE

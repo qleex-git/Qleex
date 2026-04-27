@@ -11,7 +11,6 @@ import com.qleex.salons.entity.Salon
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -40,8 +39,6 @@ class SalonClientExportServiceTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
@@ -88,7 +85,7 @@ class SalonClientExportServiceTest {
     fun setUp() {
         service = SalonClientExportService(
             salonRepository, salonMasterRepository, masterProfileRepository,
-            clientCrmAssembler, subscriptionService, userAuthIdentityRepository, redisTemplate,
+            clientCrmAssembler, userAuthIdentityRepository, redisTemplate,
         )
     }
 
@@ -101,12 +98,11 @@ class SalonClientExportServiceTest {
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId))
             .thenReturn(listOf(testSalonMaster(salonMasterId1, salon), testSalonMaster(salonMasterId2, salon)))
-        whenever(subscriptionService.isPremiumMaster(ownerProfileId)).thenReturn(false)
         whenever(
             clientCrmAssembler.exportClientListForSalon(
                 ownerProfileId,
                 listOf(salonMasterId1, salonMasterId2),
-                SalonClientExportService.MAX_ROWS_FREE,
+                SalonClientExportService.MAX_ROWS,
             )
         ).thenReturn(
             listOf(
@@ -158,7 +154,7 @@ class SalonClientExportServiceTest {
     }
 
     @Test
-    fun `export uses premium cap for premium salons`() {
+    fun `export uses uniform MAX_ROWS cap`() {
         val salon = testSalon()
         whenever(salonRepository.findByOwnerId(ownerUserId)).thenReturn(salon)
         whenever(masterProfileRepository.findByUserId(ownerUserId)).thenReturn(testOwnerProfile())
@@ -166,17 +162,16 @@ class SalonClientExportServiceTest {
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId))
             .thenReturn(listOf(testSalonMaster(salonMasterId1, salon)))
-        whenever(subscriptionService.isPremiumMaster(ownerProfileId)).thenReturn(true)
         whenever(
             clientCrmAssembler.exportClientListForSalon(
-                ownerProfileId, listOf(salonMasterId1), SalonClientExportService.MAX_ROWS_PREMIUM,
+                ownerProfileId, listOf(salonMasterId1), SalonClientExportService.MAX_ROWS,
             )
         ).thenReturn(emptyList())
 
         service.export(ownerUser)
 
         verify(clientCrmAssembler).exportClientListForSalon(
-            ownerProfileId, listOf(salonMasterId1), SalonClientExportService.MAX_ROWS_PREMIUM,
+            ownerProfileId, listOf(salonMasterId1), SalonClientExportService.MAX_ROWS,
         )
     }
 
@@ -187,10 +182,9 @@ class SalonClientExportServiceTest {
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(emptyList())
-        whenever(subscriptionService.isPremiumMaster(ownerProfileId)).thenReturn(false)
         whenever(
             clientCrmAssembler.exportClientListForSalon(
-                ownerProfileId, emptyList(), SalonClientExportService.MAX_ROWS_FREE,
+                ownerProfileId, emptyList(), SalonClientExportService.MAX_ROWS,
             )
         ).thenReturn(emptyList())
 

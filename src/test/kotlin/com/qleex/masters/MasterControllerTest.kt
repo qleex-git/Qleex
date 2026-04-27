@@ -57,8 +57,6 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var csvExportService: com.qleex.payments.CsvExportService
 
-    @MockitoBean lateinit var subscriptionService: com.qleex.subscriptions.SubscriptionService
-
     @MockitoBean lateinit var favoriteService: com.qleex.favorites.FavoriteService
 
     @MockitoBean lateinit var qrCodeService: QrCodeService
@@ -82,7 +80,7 @@ class MasterControllerTest {
         bio = "Bio", city = "Moscow", isActive = true, cancellationWindowHours = 24,
         timezone = "Europe/Moscow",
         services = emptyList(), schedule = emptyList(), portfolio = emptyList(),
-        averageRating = null, reviewCount = 0, isPremium = false,
+        averageRating = null, reviewCount = 0,
         slug = slug,
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
         badges = emptyList(),
@@ -91,7 +89,7 @@ class MasterControllerTest {
     private fun sampleSummaryDto() = MasterProfileSummaryDto(
         id = masterId, displayName = "Master", avatarUrl = null, bio = "Bio",
         city = "Moscow", services = emptyList(),
-        averageRating = null, reviewCount = 0, isPremium = false,
+        averageRating = null, reviewCount = 0,
         isFeatured = false, slug = "master-slug", salonId = null, salonName = null,
         badges = emptyList(),
     )
@@ -159,7 +157,6 @@ class MasterControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.displayName").value("Master"))
             .andExpect(jsonPath("$.data.active").value(true))
-            .andExpect(jsonPath("$.data.premium").value(false))
     }
 
     @Test

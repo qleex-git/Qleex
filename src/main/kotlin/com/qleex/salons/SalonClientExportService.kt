@@ -7,7 +7,6 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -23,7 +22,8 @@ import java.time.format.DateTimeFormatter
  * single master profile, so salon owners can export the full client book.
  *
  * Auth: caller must own a salon. Rate-limited to one export per hour per salon
- * through Redis. Premium salons get a higher row cap.
+ * through Redis. Row cap [MAX_ROWS] applies uniformly — the premium tier that
+ * previously unlocked a higher cap has been removed.
  *
  * PII is masked the same way as the individual-master export (phone via
  * [PiiMasker.maskPhone], email via [PiiMasker.maskEmail]).
@@ -34,13 +34,13 @@ class SalonClientExportService(
     private val salonMasterRepository: SalonMasterRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val clientCrmAssembler: ClientCrmAssembler,
-    private val subscriptionService: SubscriptionService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val redisTemplate: StringRedisTemplate,
 ) {
     companion object {
-        const val MAX_ROWS_PREMIUM = 5000
-        const val MAX_ROWS_FREE = 500
+        // Row cap is uniform now (premium tier removed). Keeping the ceiling at the
+        // old FREE level preserves the existing privacy/DB-load guard.
+        const val MAX_ROWS = 500
         val RATE_LIMIT_TTL: Duration = Duration.ofHours(1)
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     }
@@ -62,8 +62,7 @@ class SalonClientExportService(
         val salonMasterIds = salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)
             .mapNotNull { it.id }
 
-        val cap = if (subscriptionService.isPremiumMaster(ownerMasterId)) MAX_ROWS_PREMIUM else MAX_ROWS_FREE
-        val clients = clientCrmAssembler.exportClientListForSalon(ownerMasterId, salonMasterIds, cap)
+        val clients = clientCrmAssembler.exportClientListForSalon(ownerMasterId, salonMasterIds, MAX_ROWS)
 
         val identitiesByUser = if (clients.isNotEmpty()) {
             userAuthIdentityRepository.findAllByUserIdIn(clients.map { it.clientId }).groupBy { it.user.id!! }

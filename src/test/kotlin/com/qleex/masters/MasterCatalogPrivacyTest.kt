@@ -256,7 +256,6 @@ class MasterCatalogPrivacyTest {
         override fun getAvgRating() = 0.0
         override fun getReviewCount() = 0L
         override fun getBookingCount() = 0L
-        override fun getIsPremium() = false
         override fun getSlug() = null
         override fun getVacationStart() = null
         override fun getVacationEnd() = null

@@ -4,7 +4,6 @@ import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
@@ -31,8 +30,6 @@ class ClientExportServiceTest {
     @Mock lateinit var clientCrmAssembler: ClientCrmAssembler
 
     @Mock lateinit var masterProfileService: MasterProfileService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
@@ -64,7 +61,7 @@ class ClientExportServiceTest {
     @BeforeEach
     fun setUp() {
         service = ClientExportService(
-            clientCrmAssembler, masterProfileService, subscriptionService,
+            clientCrmAssembler, masterProfileService,
             userAuthIdentityRepository, redisTemplate,
         )
     }
@@ -75,8 +72,7 @@ class ClientExportServiceTest {
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(master)
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(false)
-        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_FREE)).thenReturn(
+        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS)).thenReturn(
             listOf(
                 ClientExportRow(
                     clientId = clientId1, clientName = "Anna", tags = listOf("VIP"),
@@ -108,8 +104,7 @@ class ClientExportServiceTest {
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(master)
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(false)
-        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_FREE)).thenReturn(
+        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS)).thenReturn(
             listOf(
                 ClientExportRow(
                     clientId = clientId1, clientName = "Test", tags = emptyList(),
@@ -149,8 +144,7 @@ class ClientExportServiceTest {
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(master)
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(false)
-        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_FREE)).thenReturn(emptyList())
+        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS)).thenReturn(emptyList())
 
         val csv = String(service.export(masterUser), Charsets.UTF_8)
 
@@ -162,23 +156,15 @@ class ClientExportServiceTest {
     }
 
     @Test
-    fun `export capEnforced`() {
+    fun `export enforces MAX_ROWS cap`() {
         val master = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(master)
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS)).thenReturn(emptyList())
 
-        // Premium gets MAX_ROWS_PREMIUM
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
-        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_PREMIUM)).thenReturn(emptyList())
         service.export(masterUser)
-        verify(clientCrmAssembler).exportClientList(masterId, ClientExportService.MAX_ROWS_PREMIUM)
 
-        // Free gets MAX_ROWS_FREE
-        reset(clientCrmAssembler)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(false)
-        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_FREE)).thenReturn(emptyList())
-        service.export(masterUser)
-        verify(clientCrmAssembler).exportClientList(masterId, ClientExportService.MAX_ROWS_FREE)
+        verify(clientCrmAssembler).exportClientList(masterId, ClientExportService.MAX_ROWS)
     }
 }

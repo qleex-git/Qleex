@@ -24,7 +24,6 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
@@ -62,8 +61,6 @@ class MasterProfileServiceTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var storageService: StorageService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var slugService: SlugService
 
@@ -137,7 +134,6 @@ class MasterProfileServiceTest {
         salonName: String? = null,
         avgRating: Double = 0.0,
         reviewCount: Long = 0,
-        isPremium: Boolean = false,
         distanceMeters: Double? = null,
     ): MasterSearchProjection = mock {
         on { getId() } doReturn id
@@ -150,7 +146,6 @@ class MasterProfileServiceTest {
         on { getSalonName() } doReturn salonName
         on { getAvgRating() } doReturn avgRating
         on { getReviewCount() } doReturn reviewCount
-        on { getIsPremium() } doReturn isPremium
         on { getSlug() } doReturn null
         on { getVacationStart() } doReturn null
         on { getVacationEnd() } doReturn null
@@ -166,7 +161,6 @@ class MasterProfileServiceTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
         whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         service = MasterProfileService(
@@ -176,7 +170,6 @@ class MasterProfileServiceTest {
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,
@@ -282,17 +275,6 @@ class MasterProfileServiceTest {
         val result = catalogService.listMasters(filters())
 
         assertTrue(result[0].isFeatured)
-    }
-
-    @Test
-    fun `listMasters returns isPremium from projection`() {
-        val projection = mockProjection(isPremium = true)
-        whenever(masterProfileRepository.searchMasters(isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(), isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(listOf(projection))
-        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
-
-        val result = catalogService.listMasters(filters())
-
-        assertTrue(result[0].isPremium)
     }
 
     @Test

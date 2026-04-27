@@ -26,7 +26,6 @@ import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -66,8 +65,6 @@ class BookingServiceMultiServiceTest {
     @Mock lateinit var paymentCreationService: PaymentCreationService
 
     @Mock lateinit var paymentQueryService: PaymentQueryService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -177,7 +174,7 @@ class BookingServiceMultiServiceTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService,
+            outboxService, paymentCreationService,
             promoCodeService, recurringBookingService,
             serviceBundleResolver,
             waitlistService, bookingFundingResolver,
@@ -188,7 +185,7 @@ class BookingServiceMultiServiceTest {
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
-            bookingReadEnrichmentService, subscriptionService,
+            bookingReadEnrichmentService,
             bookingFundingReversalService,
             PaymentFlowProperties(fullCardEnabled = true), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
@@ -207,7 +204,6 @@ class BookingServiceMultiServiceTest {
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())

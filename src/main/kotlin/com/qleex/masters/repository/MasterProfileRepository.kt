@@ -60,7 +60,6 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             COALESCE(r.avg_rating, 0) AS "avgRating",
             COALESCE(r.review_count, 0) AS "reviewCount",
             COALESCE(b.booking_count, 0) AS "bookingCount",
-            CASE WHEN sub.id IS NOT NULL THEN true ELSE false END AS "isPremium",
             mp.slug,
             mp.vacation_start AS "vacationStart",
             mp.vacation_end AS "vacationEnd",
@@ -94,15 +93,6 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.status IN ('COMPLETED', 'CONFIRMED')
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
-        LEFT JOIN LATERAL (
-            SELECT sub2.id
-            FROM subscriptions sub2
-            WHERE sub2.master_id = mp.id
-              AND sub2.status = 'ACTIVE'
-              AND sub2.plan = 'PREMIUM'
-              AND (sub2.ends_at IS NULL OR sub2.ends_at > NOW())
-            LIMIT 1
-        ) sub ON true
         WHERE mp.is_active = true
           AND (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))

@@ -18,7 +18,6 @@ import com.qleex.analytics.dto.RealtimeDto
 import com.qleex.analytics.dto.RevenueDashboardDto
 import com.qleex.analytics.dto.SearchAnalyticsDto
 import com.qleex.analytics.dto.ServiceAnalyticsDto
-import com.qleex.analytics.dto.SubscriptionAnalyticsDto
 import com.qleex.analytics.dto.SupportAnalyticsDto
 import com.qleex.analytics.dto.UserAnalyticsDto
 import com.qleex.analytics.query.ClientInsightsQueries
@@ -29,7 +28,6 @@ import com.qleex.analytics.query.OnboardingQueries
 import com.qleex.analytics.query.PerMasterQueries
 import com.qleex.analytics.query.RevenueQueries
 import com.qleex.analytics.query.SearchAnalyticsQueries
-import com.qleex.analytics.query.SubscriptionQueries
 import com.qleex.analytics.query.SupportAnalyticsQueries
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -57,7 +55,6 @@ class AnalyticsAdminController(
     private val healthQueries: HealthQueries,
     private val supportAnalyticsQueries: SupportAnalyticsQueries,
     private val geographicQueries: GeographicQueries,
-    private val subscriptionQueries: SubscriptionQueries,
     private val searchAnalyticsQueries: SearchAnalyticsQueries,
     private val alertingService: AlertingService,
     private val eventQualityMetrics: EventQualityMetrics,
@@ -231,16 +228,6 @@ class AnalyticsAdminController(
     ): ResponseEntity<ApiResponse<GeographicAnalyticsDto>> {
         val p = period(from, to)
         return ResponseEntity.ok(ApiResponse.success(geographicQueries.getGeographicAnalytics(p)))
-    }
-
-    @GetMapping("/subscriptions")
-    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
-    fun subscriptions(
-        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
-        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
-    ): ResponseEntity<ApiResponse<SubscriptionAnalyticsDto>> {
-        val p = period(from, to)
-        return ResponseEntity.ok(ApiResponse.success(subscriptionQueries.getSubscriptionAnalytics(p)))
     }
 
     @GetMapping("/search")

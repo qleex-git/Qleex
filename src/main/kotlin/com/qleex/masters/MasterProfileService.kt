@@ -29,7 +29,6 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -60,7 +59,6 @@ class MasterProfileService(
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val serviceVariantRepository: ServiceVariantRepository,
     private val reviewRepository: ReviewRepository,
-    private val subscriptionService: SubscriptionService,
     private val slugService: SlugService,
     private val slugHistoryRepository: MasterSlugHistoryRepository,
     private val bookingRepository: BookingRepository,
@@ -434,13 +432,12 @@ class MasterProfileService(
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
         val reviewCount = reviewRepository.countByMasterId(profile.id!!)
-        val isPremium = subscriptionService.isPremiumMaster(profile.id!!)
         val hasVerifiedPhone = userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
             profile.user.id!!, AuthProvider.PHONE, AccountContext.MASTER
         )
         val trust = getMasterTrust(profile)
         return MasterProfileDto.from(
-            profile, services, schedule, portfolio, avgRating, reviewCount, isPremium,
+            profile, services, schedule, portfolio, avgRating, reviewCount,
             hasVerifiedPhone = hasVerifiedPhone,
             trust = trust,
             profileCompleteness = profile.profileCompletenessPercent,

@@ -18,7 +18,6 @@ import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -55,8 +54,6 @@ class ServiceVariantTest {
     @Mock lateinit var outboxService: com.qleex.common.outbox.OutboxService
 
     @Mock lateinit var storageService: com.qleex.storage.StorageService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var slugService: SlugService
 
@@ -138,14 +135,13 @@ class ServiceVariantTest {
 
     @BeforeEach
     fun setUp() {
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
 
         profileService = MasterProfileService(
             masterProfileRepository, masterServiceRepository, masterScheduleRepository,
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
-            reviewRepository, subscriptionService,
+            reviewRepository,
             slugService, slugHistoryRepository, bookingRepository,
             userAuthIdentityRepository, intakeFormRepository,
             bookingOutcomeAggregator,
@@ -164,7 +160,7 @@ class ServiceVariantTest {
         val chatPolicy = com.qleex.chat.BookingChatPolicy()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService,
+            outboxService, paymentCreationService,
             promoCodeService, recurringBookingService,
             bundleResolver,
             waitlistService, bookingFundingResolver = mock(),

@@ -17,7 +17,6 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -51,7 +50,6 @@ class RescheduleCommandService(
     private val auditService: AuditService,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
-    private val subscriptionService: SubscriptionService,
     private val fundingReversalService: BookingFundingReversalService,
     private val paymentFlowProperties: PaymentFlowProperties,
     private val meterRegistry: MeterRegistry,
@@ -195,7 +193,7 @@ class RescheduleCommandService(
         totalPriceKopecks: Long,
         oldServiceItems: List<BookingServiceItem>,
     ): Booking {
-        val autoConfirm = service.autoConfirm || subscriptionService.isPremiumMaster(master.id!!)
+        val autoConfirm = service.autoConfirm
         val newBooking = try {
             bookingRepository.saveAndFlush(
                 Booking(

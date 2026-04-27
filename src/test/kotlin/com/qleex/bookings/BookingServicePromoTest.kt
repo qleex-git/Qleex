@@ -24,7 +24,6 @@ import com.qleex.promo.entity.PromoCode
 import com.qleex.promo.enums.DiscountType
 import com.qleex.promo.enums.PromoCodeType
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -62,8 +61,6 @@ class BookingServicePromoTest {
     @Mock lateinit var paymentCreationService: PaymentCreationService
 
     @Mock lateinit var paymentQueryService: PaymentQueryService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 
@@ -174,7 +171,7 @@ class BookingServicePromoTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService,
+            outboxService, paymentCreationService,
             promoCodeService, recurringBookingService,
             serviceBundleResolver,
             waitlistService, bookingFundingResolver,
@@ -199,7 +196,6 @@ class BookingServicePromoTest {
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())

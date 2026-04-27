@@ -97,7 +97,6 @@ class FavoriteControllerTest {
             services = emptyList(),
             averageRating = null,
             reviewCount = 0,
-            isPremium = false,
             isFeatured = false,
             slug = null,
             salonId = null,

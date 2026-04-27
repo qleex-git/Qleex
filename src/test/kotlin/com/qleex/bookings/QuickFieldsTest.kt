@@ -23,7 +23,6 @@ import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -149,8 +148,6 @@ class QuickFieldsTest {
 
         @Mock lateinit var auditService: AuditService
 
-        @Mock lateinit var subscriptionService: SubscriptionService
-
         @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
         @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
@@ -273,7 +270,6 @@ class QuickFieldsTest {
                 masterServiceRepository,
                 outboxService,
                 paymentCreationService,
-                subscriptionService,
                 promoCodeService,
                 recurringBookingService,
                 serviceBundleResolver,
@@ -316,7 +312,6 @@ class QuickFieldsTest {
             lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
             lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
             lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
-            lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
             lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
             lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
             lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
@@ -441,27 +436,10 @@ class QuickFieldsTest {
             assertEquals(BookingStatus.CONFIRMED, result.status)
         }
 
-        // --- 3d. auto-confirm when premium ---
+        // --- 3e. without autoConfirm → PENDING ---
 
         @Test
-        fun `createBooking auto-confirms when master is premium`() {
-            val master = testMasterProfile()
-            val service = testMasterService(master, autoConfirm = false)
-            stubValidCreateBooking(master, service)
-            whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
-
-            val startsAt = Instant.parse("2025-06-01T10:00:00Z")
-            val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId, startsAt = startsAt)
-
-            val result = bookingService.createBooking(clientUser, dto)
-
-            assertEquals(BookingStatus.CONFIRMED, result.status)
-        }
-
-        // --- 3e. neither auto-confirm nor premium → PENDING ---
-
-        @Test
-        fun `createBooking stays PENDING without autoConfirm or premium`() {
+        fun `createBooking stays PENDING without autoConfirm`() {
             val master = testMasterProfile()
             val service = testMasterService(master, autoConfirm = false)
             stubValidCreateBooking(master, service)

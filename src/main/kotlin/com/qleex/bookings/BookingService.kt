@@ -26,7 +26,6 @@ import com.qleex.payments.PaymentCreationService
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.promo.PromoCodeService
 import com.qleex.salons.repository.SalonMasterRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.users.entity.User
 import com.qleex.waitlist.WaitlistService
 import io.micrometer.core.instrument.MeterRegistry
@@ -47,7 +46,6 @@ class BookingService(
     private val masterServiceRepository: MasterServiceRepository,
     private val outboxService: OutboxService,
     private val paymentCreationService: PaymentCreationService,
-    private val subscriptionService: SubscriptionService,
     private val promoCodeService: PromoCodeService,
     private val recurringBookingService: RecurringBookingService,
     private val serviceBundleResolver: ServiceBundleResolver,
@@ -81,8 +79,7 @@ class BookingService(
         const val MAX_RESCHEDULES = 2
     }
 
-    private fun shouldAutoConfirm(service: MasterService, masterId: UUID): Boolean =
-        service.autoConfirm || subscriptionService.isPremiumMaster(masterId)
+    private fun shouldAutoConfirm(service: MasterService): Boolean = service.autoConfirm
 
     private fun validateBookingLeadTime(startsAt: Instant, master: MasterProfile) {
         val now = Instant.now(clock)
@@ -131,7 +128,7 @@ class BookingService(
 
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
 
-        val autoConfirm = shouldAutoConfirm(service, master.id!!)
+        val autoConfirm = shouldAutoConfirm(service)
 
         // Resolve payment mode
         val paymentsEnabled = paymentFlowProperties.enabled

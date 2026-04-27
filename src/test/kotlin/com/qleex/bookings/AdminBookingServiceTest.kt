@@ -25,7 +25,6 @@ import com.qleex.promo.entity.PromoCode
 import com.qleex.promo.enums.DiscountType
 import com.qleex.promo.enums.PromoCodeType
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -69,8 +68,6 @@ class AdminBookingServiceTest {
     @Mock lateinit var auditService: AuditService
 
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
 

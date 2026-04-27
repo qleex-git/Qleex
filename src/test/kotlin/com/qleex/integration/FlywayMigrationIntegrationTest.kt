@@ -63,7 +63,7 @@ class FlywayMigrationIntegrationTest {
             // Auth
             "otp_codes", "telegram_login_sessions", "telegram_link_tokens",
             // Platform
-            "subscriptions", "salons", "favorites",
+            "salons", "favorites",
             "promo_codes", "promo_usages",
             "gift_cards", "gift_card_usages",
             "service_packages", "client_packages", "service_variants",

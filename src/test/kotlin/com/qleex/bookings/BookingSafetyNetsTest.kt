@@ -30,7 +30,6 @@ import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -122,8 +121,6 @@ class BookingSafetyNetsTest {
 
     @Mock lateinit var storageService: StorageService
 
-    @Mock lateinit var subscriptionService: SubscriptionService
-
     @Mock lateinit var slugService: com.qleex.masters.SlugService
 
     @Mock lateinit var slugHistoryRepository: MasterSlugHistoryRepository
@@ -205,7 +202,7 @@ class BookingSafetyNetsTest {
         // ── BookingService setup ─────────────────────────────────────────────
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -219,14 +216,13 @@ class BookingSafetyNetsTest {
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
-            bookingReadEnrichmentService, subscriptionService,
+            bookingReadEnrichmentService,
             bookingFundingReversalService,
             PaymentFlowProperties(), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
 
         // ── MasterProfileService setup ───────────────────────────────────────
-        whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
         whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         masterProfileService = MasterProfileService(
@@ -236,7 +232,6 @@ class BookingSafetyNetsTest {
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,

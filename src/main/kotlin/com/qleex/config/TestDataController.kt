@@ -82,7 +82,7 @@ class TestDataController(
             client_packages, service_packages,
             booking_intents, gift_card_usages, gift_cards, bookings,
             service_variants, master_portfolio_photos, master_schedules, master_services, master_profiles,
-            subscriptions, salons, reviews,
+            salons, reviews,
             refresh_tokens, user_auth_identities, otp_codes,
             telegram_login_sessions, telegram_link_tokens,
             consent_audit_log, consent_preferences,

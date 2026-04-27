@@ -31,10 +31,6 @@ enum class DomainEventType(val aggregateType: String) {
     MASTER_PROFILE_UPDATED("MASTER"),
     IMAGE_PROCESSING_REQUESTED("MASTER"),
 
-    // Subscription
-    SUBSCRIPTION_ACTIVATED("SUBSCRIPTION"),
-    SUBSCRIPTION_CANCELLED("SUBSCRIPTION"),
-
     // Favorite
     FAVORITE_MILESTONE("MASTER"),
 

@@ -30,7 +30,6 @@ import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentStatus
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -72,8 +71,6 @@ class BookingServiceTest {
     @Mock lateinit var reviewRepository: ReviewRepository
 
     @Mock lateinit var auditService: AuditService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
@@ -178,7 +175,7 @@ class BookingServiceTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -188,7 +185,7 @@ class BookingServiceTest {
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
-            bookingReadEnrichmentService, subscriptionService,
+            bookingReadEnrichmentService,
             bookingFundingReversalService,
             PaymentFlowProperties(), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
@@ -214,7 +211,6 @@ class BookingServiceTest {
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())
@@ -743,29 +739,6 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
-    }
-
-    // --- PREMIUM auto-confirm ---
-
-    @Test
-    fun `createBooking auto-confirms for PREMIUM master`() {
-        val master = testMasterProfile()
-        val ms = testMasterService(master)
-        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
-
-        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
-        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer {
-            val b = it.arguments[0] as Booking
-            setId(b, bookingId)
-            b
-        }
-
-        val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
-
-        assertEquals(BookingStatus.CONFIRMED, result.status)
     }
 
     // --- Timezone support ---

@@ -20,7 +20,6 @@ import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -57,8 +56,6 @@ class BookingServiceClientArrivedTest {
     @Mock lateinit var paymentService: PaymentService
 
     @Mock lateinit var paymentQueryService: PaymentQueryService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var promoCodeService: PromoCodeService
 

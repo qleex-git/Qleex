@@ -23,7 +23,6 @@ import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -67,8 +66,6 @@ class BookingServiceScheduleExceptionTest {
     @Mock lateinit var reviewRepository: ReviewRepository
 
     @Mock lateinit var auditService: AuditService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
@@ -164,7 +161,7 @@ class BookingServiceScheduleExceptionTest {
         )
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -176,7 +173,6 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(BookingFunding.StandardPayment(200_000))
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(serviceBundleResolver.resolveForSlots(any(), any(), anyOrNull())).thenAnswer {

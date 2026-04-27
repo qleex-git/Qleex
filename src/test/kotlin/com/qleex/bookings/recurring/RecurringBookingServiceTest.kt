@@ -21,7 +21,6 @@ import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.payments.PaymentFlowProperties
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
@@ -48,8 +47,6 @@ class RecurringBookingServiceTest {
     @Mock lateinit var masterScheduleExceptionRepository: MasterScheduleExceptionRepository
 
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var outboxService: OutboxService
 
@@ -108,7 +105,6 @@ class RecurringBookingServiceTest {
             masterScheduleRepository,
             masterScheduleExceptionRepository,
             timeBlockRepository,
-            subscriptionService,
             outboxService,
             auditService,
             PaymentFlowProperties(),
@@ -124,7 +120,6 @@ class RecurringBookingServiceTest {
             if (b.id == null) TestIdHelper.setId(b, UUID.randomUUID())
             b
         }
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
     }
 
@@ -447,9 +442,9 @@ class RecurringBookingServiceTest {
     }
 
     @Test
-    fun `generateSingleOccurrence auto-confirms for PREMIUM master`() {
+    fun `generateSingleOccurrence auto-confirms when service autoConfirm=true`() {
         val master = testMasterProfile()
-        val ms = testMasterService(master)
+        val ms = testMasterService(master).apply { autoConfirm = true }
         val series = testSeries(master = master, service = ms)
 
         stubScheduleForDate(master, series.nextOccurrenceDate)
@@ -457,7 +452,6 @@ class RecurringBookingServiceTest {
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
-        whenever(subscriptionService.isPremiumMaster(masterId)).thenReturn(true)
 
         service.generateSingleOccurrence(series)
 

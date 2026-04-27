@@ -58,8 +58,6 @@ class AnalyticsAdminControllerTest {
 
     @MockitoBean lateinit var geographicQueries: com.qleex.analytics.query.GeographicQueries
 
-    @MockitoBean lateinit var subscriptionQueries: com.qleex.analytics.query.SubscriptionQueries
-
     @MockitoBean lateinit var searchAnalyticsQueries: com.qleex.analytics.query.SearchAnalyticsQueries
 
     @MockitoBean lateinit var alertingService: AlertingService
@@ -269,22 +267,6 @@ class AnalyticsAdminControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.cities[0].city").value("екатеринбург"))
             .andExpect(jsonPath("$.data.cities[0].bookings").value(50))
-    }
-
-    @Test
-    fun `GET subscriptions returns subscription analytics`() {
-        val dto = SubscriptionAnalyticsDto(
-            meta = TEST_META,
-            planDistribution = mapOf("FREE" to 40L, "PREMIUM" to 10L),
-            commissionRevenueKopecks = 200000,
-            avgRevenuePerPlanKopecks = mapOf("FREE" to 3000L, "PREMIUM" to 12000L),
-        )
-        whenever(subscriptionQueries.getSubscriptionAnalytics(any())).thenReturn(dto)
-
-        mockMvc.perform(withDates(get("/api/v1/admin/analytics/subscriptions")).with(mockUser(Role.ADMIN)))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.commissionRevenueKopecks").value(200000))
-            .andExpect(jsonPath("$.data.planDistribution.FREE").value(40))
     }
 
     @Test

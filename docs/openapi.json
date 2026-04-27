@@ -5095,64 +5095,6 @@
         ],
         "type": "object"
       },
-      "ApiResponseSubscriptionAnalyticsDto": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/SubscriptionAnalyticsDto"
-          },
-          "details": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "error": {
-            "type": "string"
-          },
-          "errorCode": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "success": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success"
-        ],
-        "type": "object"
-      },
-      "ApiResponseSubscriptionDto": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/SubscriptionDto"
-          },
-          "details": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "error": {
-            "type": "string"
-          },
-          "errorCode": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "success": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success"
-        ],
-        "type": "object"
-      },
       "ApiResponseSupportAnalyticsDto": {
         "properties": {
           "data": {
@@ -13443,76 +13385,6 @@
         ],
         "type": "object"
       },
-      "SubscriptionAnalyticsDto": {
-        "properties": {
-          "avgRevenuePerPlanKopecks": {
-            "additionalProperties": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "commissionRevenueKopecks": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/AnalyticsResponseMeta"
-          },
-          "planDistribution": {
-            "additionalProperties": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "type": "object"
-          }
-        },
-        "required": [
-          "avgRevenuePerPlanKopecks",
-          "commissionRevenueKopecks",
-          "meta",
-          "planDistribution"
-        ],
-        "type": "object"
-      },
-      "SubscriptionDto": {
-        "properties": {
-          "endsAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "plan": {
-            "enum": [
-              "FREE",
-              "PREMIUM"
-            ],
-            "type": "string"
-          },
-          "startsAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "CANCELLED",
-              "EXPIRED"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "plan",
-          "startsAt",
-          "status"
-        ],
-        "type": "object"
-      },
       "SupportAnalyticsDto": {
         "properties": {
           "agentWorkload": {
@@ -14526,8 +14398,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "type": "number"
           },
           "description": {
@@ -14549,8 +14421,8 @@
           },
           "latitude": {
             "format": "double",
-            "maximum": 90.0,
-            "minimum": -90.0,
+            "maximum": 90,
+            "minimum": -90,
             "type": "number"
           },
           "logoUrl": {
@@ -14560,8 +14432,8 @@
           },
           "longitude": {
             "format": "double",
-            "maximum": 180.0,
-            "minimum": -180.0,
+            "maximum": 180,
+            "minimum": -180,
             "type": "number"
           },
           "name": {
@@ -14829,8 +14701,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "type": "number"
           },
           "displayName": {
@@ -14928,8 +14800,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "type": "number"
           },
           "geoSource": {
@@ -14956,14 +14828,14 @@
           },
           "latitude": {
             "format": "double",
-            "maximum": 90.0,
-            "minimum": -90.0,
+            "maximum": 90,
+            "minimum": -90,
             "type": "number"
           },
           "longitude": {
             "format": "double",
-            "maximum": 180.0,
-            "minimum": -180.0,
+            "maximum": 180,
+            "minimum": -180,
             "type": "number"
           },
           "precisionLevel": {
@@ -16013,46 +15885,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseServiceAnalyticsDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "analytics-admin-controller"
-        ]
-      }
-    },
-    "/api/v1/admin/analytics/subscriptions": {
-      "get": {
-        "operationId": "subscriptions",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "from",
-            "required": false,
-            "schema": {
-              "format": "date",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "to",
-            "required": false,
-            "schema": {
-              "format": "date",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSubscriptionAnalyticsDto"
                 }
               }
             },
@@ -21692,62 +21524,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMasterStatsDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "master-controller"
-        ]
-      }
-    },
-    "/api/v1/app/masters/me/subscription": {
-      "delete": {
-        "operationId": "cancelSubscription",
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSubscriptionDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "master-controller"
-        ]
-      },
-      "get": {
-        "operationId": "getSubscription",
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSubscriptionDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "master-controller"
-        ]
-      },
-      "post": {
-        "operationId": "subscribe",
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSubscriptionDto"
                 }
               }
             },

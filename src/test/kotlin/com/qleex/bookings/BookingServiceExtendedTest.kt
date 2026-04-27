@@ -22,7 +22,6 @@ import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.PaymentService
 import com.qleex.promo.PromoCodeService
 import com.qleex.reviews.repository.ReviewRepository
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.WaitlistService
@@ -66,8 +65,6 @@ class BookingServiceExtendedTest {
     @Mock lateinit var reviewRepository: ReviewRepository
 
     @Mock lateinit var auditService: AuditService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
@@ -136,7 +133,7 @@ class BookingServiceExtendedTest {
         val enrichment = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
-            outboxService, paymentCreationService, subscriptionService, promoCodeService,
+            outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
@@ -146,7 +143,7 @@ class BookingServiceExtendedTest {
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,
             outboxService, auditService, slotAvailabilityService,
-            enrichment, subscriptionService,
+            enrichment,
             bookingFundingReversalService,
             PaymentFlowProperties(), meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
@@ -158,7 +155,6 @@ class BookingServiceExtendedTest {
         )
         lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(chatService.getUnreadCountForBookings(any(), any())).thenReturn(emptyMap())
-        lenient().whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
         lenient().whenever(reviewRepository.findBookingIdsWithReview(any())).thenReturn(emptySet())

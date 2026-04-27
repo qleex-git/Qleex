@@ -16,7 +16,6 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.storage.StorageService
-import com.qleex.subscriptions.SubscriptionService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -55,8 +54,6 @@ class PortfolioServiceTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var storageService: StorageService
-
-    @Mock lateinit var subscriptionService: SubscriptionService
 
     @Mock lateinit var slugService: SlugService
 
@@ -118,7 +115,6 @@ class PortfolioServiceTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(subscriptionService.isPremiumMaster(any())).thenReturn(false)
         whenever(slugService.generateSlug(any())).thenReturn("generated-slug")
         whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         profileService = MasterProfileService(
@@ -128,7 +124,6 @@ class PortfolioServiceTest {
             masterPortfolioPhotoRepository,
             serviceVariantRepository,
             reviewRepository,
-            subscriptionService,
             slugService,
             slugHistoryRepository,
             bookingRepository,
