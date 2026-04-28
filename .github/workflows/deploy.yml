@@ -42,10 +42,15 @@ jobs:
     needs: check
     if: needs.check.outputs.infra_ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment: production
     permissions:
       contents: read
+      # Required by Cosign keyless signing — issues an OIDC token bound
+      # to this workflow identity which Sigstore Fulcio exchanges for a
+      # short-lived signing certificate. Audit trail lives in the public
+      # Rekor transparency log.
+      id-token: write
 
     steps:
       - name: Checkout
@@ -71,6 +76,7 @@ jobs:
             | docker login --username json_key --password-stdin cr.yandex
 
       - name: Build & push backend image
+        id: build
         if: steps.vars.outputs.skip_build != 'true'
         uses: docker/build-push-action@v6
         with:
@@ -81,6 +87,57 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             BUILD_SHA=${{ steps.vars.outputs.tag }}
+
+      # Trivy IMAGE scan runs against the registry image (post-push)
+      # rather than the local one — buildx output cannot easily satisfy
+      # both `push: true` and `load: true` in a single pass, and the
+      # registry image is the actual artifact that will run in prod.
+      # ignore-unfixed: do not block on CVEs without an upstream patch
+      # (Dependabot already surfaces those, and the gating threshold
+      # here matches the pre-existing CI fs-scan in backend-ci.yml).
+      - name: Trivy IMAGE scan
+        if: steps.vars.outputs.skip_build != 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.vars.outputs.image }}
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: table
+          scanners: vuln
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 10
+
+      - name: Install Cosign
+        if: steps.vars.outputs.skip_build != 'true'
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+
+      # Keyless signing — no long-lived key material to rotate. Sigstore
+      # records the signing event in the Rekor public transparency log
+      # under the workflow identity (issuer https://token.actions.github
+      # ubusercontent.com, subject github.com/owner/repo/.github/workflows/
+      # deploy.yml@refs/heads/master). Verifiers must pin both.
+      - name: Sign image (Cosign keyless)
+        if: steps.vars.outputs.skip_build != 'true'
+        run: |
+          cosign sign --yes \
+            "${{ steps.vars.outputs.image }}@${{ steps.build.outputs.digest }}"
+
+      # Belt-and-braces: verify our own signature on the runner before
+      # the SSH step pulls. The VM does not need cosign installed; the
+      # signature is already verified here. If we later install cosign
+      # on the VM, the SSH script can also re-verify post-pull.
+      - name: Verify signature (Cosign)
+        if: steps.vars.outputs.skip_build != 'true'
+        run: |
+          cosign verify \
+            --certificate-identity-regexp '^https://github\.com/.+/Qleex/\.github/workflows/deploy\.yml@refs/heads/master$' \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            "${{ steps.vars.outputs.image }}@${{ steps.build.outputs.digest }}"
 
       - name: Deploy on VM
         uses: appleboy/ssh-action@v1.0.3

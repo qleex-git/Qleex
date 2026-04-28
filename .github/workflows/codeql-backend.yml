@@ -1,0 +1,84 @@
+name: CodeQL — Backend
+
+# CodeQL static analysis for Kotlin (matrix `java-kotlin`).
+# Runs on PRs to master, pushes to master, and weekly to catch
+# vulnerabilities in dependencies that surfaced after merge.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    # Sunday 03:17 UTC — off-peak, randomised minute to avoid GH cron stampede.
+    - cron: '17 3 * * 0'
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: codeql-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (java-kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      # CodeQL build mode `manual` runs `./gradlew classes`, which evaluates
+      # build.gradle.kts. Some integration-test classes touch JPA repos at
+      # compile time (Kotlin metaprogramming), so a Postgres service keeps
+      # the build deterministic even though we skip tests.
+      postgres:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_DB: qleex
+          POSTGRES_USER: qleex
+          POSTGRES_PASSWORD: qleex
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 23
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '23'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          # `java-kotlin` is the canonical CodeQL language id since
+          # codeql-action v3 — covers both Kotlin and Java sources.
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-and-quality
+
+      - name: Build (compile only, skip tests)
+        run: |
+          chmod +x gradlew
+          ./gradlew classes -x test -x ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5433/qleex
+          DATABASE_USERNAME: qleex
+          DATABASE_PASSWORD: qleex
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: '/language:java-kotlin'

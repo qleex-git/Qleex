@@ -1,0 +1,49 @@
+name: Dependabot Auto-Merge
+
+# Auto-approves and squashes Dependabot PRs that:
+#   1. are opened by dependabot[bot]
+#   2. propose a `version-update:semver-patch` (and selected
+#      `semver-minor` for devDependencies) bump
+#   3. have a green required CI run
+#
+# Never auto-merges majors or runtime-minor — those need a human read.
+# Manual override: comment "merge OK" on the PR (handled by maintainers
+# directly, not this workflow).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: Approve & merge Dependabot patch PRs
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Approve patch updates
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr review --approve "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # `--auto` queues the merge: GitHub waits for required status
+      # checks before merging. Combined with branch-protection rules,
+      # this is the supported way to auto-merge while still requiring
+      # CI to pass. Squash to keep the master log linear.
+      - name: Enable auto-merge for patch updates
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

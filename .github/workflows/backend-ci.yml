@@ -115,6 +115,50 @@ jobs:
       - name: License Check
         run: ./gradlew checkLicense --no-configuration-cache -Dorg.gradle.java.home=$JAVA_HOME
 
+      # Semgrep is advisory: it surfaces patterns from r/kotlin, r/java,
+      # and r/spring rule packs that catch issues the Java/Kotlin
+      # compiler cannot (insecure SSL contexts, hardcoded creds in test
+      # fixtures, missing CSRF tokens, etc.). Non-blocking so a noisy
+      # ruleset cannot stall releases — review findings via the SARIF
+      # upload below or the GitHub Code Scanning UI.
+      - name: Semgrep
+        # `semgrep ci` is the maintained entrypoint as of 2024. The
+        # legacy `returntocorp/semgrep-action@v1` is archived; running
+        # the CLI from pypi is the upstream-blessed path and keeps us
+        # off a stale action.
+        run: |
+          python3 -m pip install --quiet 'semgrep==1.95.0'
+          semgrep ci \
+            --config p/kotlin \
+            --config p/java \
+            --config p/spring \
+            --sarif --output=semgrep.sarif \
+            || echo "::warning::Semgrep returned findings — see SARIF upload"
+        continue-on-error: true
+        env:
+          SEMGREP_TIMEOUT: '300'
+        timeout-minutes: 8
+
+      - name: Upload Semgrep SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+      # SBOM is generated in CycloneDX JSON format from resolved Gradle
+      # dependencies. Uploaded as a CI artifact so a security review can
+      # diff vulnerable components run-over-run; once we cut releases
+      # via tags, the same step uploads to the GitHub Release.
+      - name: Generate SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          format: cyclonedx-json
+          output-file: sbom-backend.cdx.json
+          artifact-name: sbom-backend
+          upload-artifact: true
+          upload-release-assets: true
+
       # CVE gate via Trivy (Aqua Security). Replaces the previous
       # OWASP dependency-check run that relied on the NVD feed —
       # anonymous NVD downloads took 30-60 min on cold caches and
