@@ -1,0 +1,67 @@
+name: 'Yandex Cloud Auth'
+description: |
+  Installs the yc CLI, authenticates as the deployer service account
+  (using a JSON key passed via Secret), and optionally fetches the s3
+  backend credentials from Lockbox into env vars consumed by the s3
+  backend.
+
+inputs:
+  yc-sa-json-key:
+    description: 'Deployer SA JSON key contents (from secrets.YC_SA_JSON_KEY).'
+    required: true
+  yc-folder-id:
+    description: 'Yandex Cloud folder ID.'
+    required: true
+  yc-cloud-id:
+    description: 'Yandex Cloud cloud ID.'
+    required: true
+  fetch-s3-creds:
+    description: |
+      If "true", fetch AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY from
+      the qleex-bootstrap-deployer Lockbox secret. Required for any
+      tofu init/plan/apply that uses the s3 backend (i.e. anything
+      except the bootstrap stack on its first run).
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Install yc CLI
+      shell: bash
+      run: |
+        curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh \
+          | bash -s -- -i "$HOME/yandex-cloud" -n
+        echo "$HOME/yandex-cloud/bin" >> "$GITHUB_PATH"
+
+    - name: Authenticate yc + provider
+      shell: bash
+      env:
+        YC_SA_JSON_KEY: ${{ inputs.yc-sa-json-key }}
+        YC_FOLDER_ID: ${{ inputs.yc-folder-id }}
+        YC_CLOUD_ID: ${{ inputs.yc-cloud-id }}
+      run: |
+        printf '%s' "$YC_SA_JSON_KEY" > "$HOME/sa-key.json"
+        chmod 600 "$HOME/sa-key.json"
+        yc config profile create ci
+        yc config set service-account-key "$HOME/sa-key.json"
+        yc config set folder-id "$YC_FOLDER_ID"
+        yc config set cloud-id "$YC_CLOUD_ID"
+        echo "YC_SERVICE_ACCOUNT_KEY_FILE=$HOME/sa-key.json" >> "$GITHUB_ENV"
+
+    - name: Fetch S3 backend creds from Lockbox
+      if: ${{ inputs.fetch-s3-creds == 'true' }}
+      shell: bash
+      run: |
+        payload=$(yc lockbox payload get --name qleex-bootstrap-deployer --format json)
+        for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+          value=$(echo "$payload" | jq -r ".entries[] | select(.key==\"$key\") | .text_value")
+          if [ -z "$value" ] || [ "$value" = "null" ]; then
+            echo "::error::Missing $key in Lockbox secret 'qleex-bootstrap-deployer'."
+            echo "::error::Run 'tofu apply' in infra/terraform/bootstrap to populate it."
+            exit 1
+          fi
+          echo "::add-mask::$value"
+          echo "$key=$value" >> "$GITHUB_ENV"
+        done
+        echo "AWS_DEFAULT_REGION=ru-central1" >> "$GITHUB_ENV"

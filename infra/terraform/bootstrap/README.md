@@ -53,6 +53,46 @@ rm terraform.tfstate terraform.tfstate.backup
 
 Subsequent `tofu plan/apply` in this directory uses the remote backend.
 
+## Wire CI
+
+After bootstrap exists, CI needs to authenticate as the deployer SA.
+The workflows in `.github/workflows/terraform-{plan,apply}.yml` expect
+one secret + two vars at the repo level (Settings → Secrets and
+variables → Actions):
+
+| name              | scope  | source                                                              |
+|-------------------|--------|---------------------------------------------------------------------|
+| `YC_SA_JSON_KEY`  | secret | One-off `yc iam key create` JSON — see below                        |
+| `YC_FOLDER_ID`    | var    | `tofu output folder_name` after env apply, or `yc config get folder-id` |
+| `YC_CLOUD_ID`     | var    | `yc config get cloud-id`                                            |
+
+The deployer SA's static-access-key (S3 backend creds) lives in Lockbox
+and is fetched at every CI run; the JSON key (yc CLI / yandex provider
+auth) is the one piece that has to live in GitHub.
+
+### Create the JSON key (one-time)
+
+```bash
+yc iam key create \
+  --service-account-name qleex-deployer \
+  --output qleex-deployer.json \
+  --description "GitHub Actions auth"
+
+# Paste the contents of qleex-deployer.json into the YC_SA_JSON_KEY secret.
+gh secret set YC_SA_JSON_KEY < qleex-deployer.json
+
+# Then DELETE the local file.
+shred -u qleex-deployer.json
+```
+
+### Configure GitHub Environments
+
+Two environments — names must match what the workflow expects:
+
+- **`prod`** — required reviewers (≥1 from infra owners), 5-minute
+  wait timer. Used by `apply prod` and `apply bootstrap` runs.
+- **`staging`** — no protection rules; auto-applies.
+
 ## Day-to-day (post-bootstrap)
 
 You almost never run this stack again. The few cases:

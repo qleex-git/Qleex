@@ -1,0 +1,139 @@
+name: Terraform Plan
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/terraform-plan.yml'
+      - '.github/workflows/terraform-apply.yml'
+      - '.github/actions/yc-auth/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TOFU_VERSION: 1.10.7
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: tofu fmt -check (recursive across infra/terraform)
+        run: tofu fmt -check -recursive infra/terraform
+
+  plan:
+    runs-on: ubuntu-latest
+    needs: fmt
+    strategy:
+      fail-fast: false
+      matrix:
+        root:
+          - bootstrap
+          - environments/prod
+          - environments/staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Authenticate
+        uses: ./.github/actions/yc-auth
+        with:
+          yc-sa-json-key: ${{ secrets.YC_SA_JSON_KEY }}
+          yc-folder-id:   ${{ vars.YC_FOLDER_ID }}
+          yc-cloud-id:    ${{ vars.YC_CLOUD_ID }}
+          fetch-s3-creds: ${{ matrix.root == 'bootstrap' && 'false' || 'true' }}
+
+      - name: Synthesize terraform.tfvars
+        working-directory: infra/terraform/${{ matrix.root }}
+        env:
+          YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+          YC_CLOUD_ID:  ${{ vars.YC_CLOUD_ID }}
+        run: |
+          cat > terraform.tfvars <<EOF
+          cloud_id  = "$YC_CLOUD_ID"
+          folder_id = "$YC_FOLDER_ID"
+          zone      = "ru-central1-a"
+          EOF
+
+      - name: tofu init
+        working-directory: infra/terraform/${{ matrix.root }}
+        run: tofu init -input=false -lockfile=readonly
+
+      - name: tofu validate
+        working-directory: infra/terraform/${{ matrix.root }}
+        run: tofu validate -no-color
+
+      - name: tofu plan
+        id: plan
+        working-directory: infra/terraform/${{ matrix.root }}
+        run: |
+          set +e
+          tofu plan -input=false -no-color -detailed-exitcode \
+            -out=tfplan > plan.txt 2>&1
+          exit_code=$?
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          # Detailed exit codes: 0=clean, 1=error, 2=changes pending.
+          cat plan.txt
+          # Truncate for PR comment (GitHub body limit ~65k; leave headroom).
+          head -c 50000 plan.txt > plan-truncated.txt
+          if [ "$exit_code" = "1" ]; then exit 1; fi
+          exit 0
+
+      - name: Comment plan on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          ROOT: ${{ matrix.root }}
+          EXIT: ${{ steps.plan.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('fs');
+            const root = process.env.ROOT;
+            const exit = process.env.EXIT;
+            const planPath = `infra/terraform/${root}/plan-truncated.txt`;
+            const planOut = fs.existsSync(planPath)
+              ? fs.readFileSync(planPath, 'utf8')
+              : '(no plan output captured — see workflow logs)';
+            const status = {
+              '0': '🟢 no changes',
+              '2': '🟡 changes pending',
+            }[exit] || '🔴 error';
+            const marker = `<!-- tofu-plan:${root} -->`;
+            const body = `${marker}\n### Tofu plan: \`${root}\` — ${status}\n\n<details><summary>Plan output</summary>\n\n\`\`\`hcl\n${planOut}\n\`\`\`\n\n</details>\n\n_Posted by \`terraform-plan.yml\`._`;
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
