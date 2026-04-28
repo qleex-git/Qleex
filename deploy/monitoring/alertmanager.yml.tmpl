@@ -1,10 +1,11 @@
 # Qleex Alertmanager configuration (W5.1).
 #
 # Receivers:
-#   • telegram-critical / telegram-warning — chat for production on-call,
-#     uses Telegram Bot HTTP API directly via webhook_configs (no native
-#     Alertmanager Telegram receiver in v0.27, but webhook + small bot
-#     proxy works well; see ops note below).
+#   • telegram-critical / telegram-warning — uses the native v0.28
+#     `telegram_configs` receiver. The bot token is read from a file
+#     mounted by the container entrypoint (`bot_token_file`); chat
+#     IDs are sed-rendered from env vars at startup because
+#     Alertmanager does NOT expand `${VAR}` in YAML natively.
 #   • email-default — backup channel for when Telegram is degraded.
 #
 # Routing:
@@ -12,17 +13,17 @@
 #   • severity=warning           → Telegram warning chat
 #   • severity=info              → email digest only (4h grouping)
 #
-# Inhibit rules:
-#   • backend down inhibits all dependent alerts (latency, errors, SLO)
-#   • redis down inhibits cache-derived alerts
+# Inhibit rule:
+#   • BackendDown suppresses dependent SLO/burn-rate/pool alerts.
+#   • A redis-down inhibit was previously here but removed: we don't
+#     run a redis_exporter scrape (out of W5 scope), so neither
+#     RedisDown nor any cache-derived alerts exist to inhibit.
 #
-# OPS NOTE — Telegram delivery:
-# Native Alertmanager v0.28 ships a Telegram receiver, but it expects
-# Bot API token + parse_mode HTML. The token must live in
-# `/etc/alertmanager/telegram.tmpl` (template) and be referenced via
-# `bot_token_file:`. Set TG_ALERT_BOT_TOKEN + TG_ALERT_CHAT_ID env in
-# .env.prod, then docker-entrypoint script renders the template before
-# alertmanager start.
+# OPS NOTE — secrets:
+# `bot_token_file` reads the Bot API token from a path written at
+# container startup (mode 0600). chat_id is int64 in YAML, so the
+# entrypoint sed-renders `${TG_*_CHAT_ID}` placeholders before the
+# alertmanager process starts. See docker-compose.prod.yml.
 
 global:
   resolve_timeout: 5m
@@ -100,18 +101,18 @@ receivers:
           Subject: '[Qleex {{ .CommonLabels.severity }}] {{ .CommonAnnotations.summary }}'
 
 inhibit_rules:
-  # If the backend is down, suppress every dependent alert until it is
-  # back up — there is no signal in firing latency/error alerts when
-  # the source service is unreachable.
+  # If the backend is down, suppress every dependent alert until it
+  # is back up — there is no signal in firing latency/error/pool
+  # alerts when the source service is unreachable.
+  #
+  # `equal: []` is intentional: several target alerts come from
+  # PromQL expressions that aggregate (sum/histogram_quantile)
+  # which strip the `service` label; constraining on `equal:
+  # ['service']` would silently fail to inhibit those alerts.
+  # We only run one backend service in this Alertmanager scope, so
+  # alertname-only matching is sufficient and avoids the trap.
   - source_matchers:
       - alertname = "BackendDown"
     target_matchers:
-      - alertname =~ "(HighLatencyP95|HighErrorRate|LowBookingRate|PaymentSuccessLow|HikariPoolSaturated)"
-    equal: ['service']
-
-  # Redis down → cache-related alerts are noise.
-  - source_matchers:
-      - alertname = "RedisDown"
-    target_matchers:
-      - alertname =~ "(CacheMissSpike|RateLimitDegraded)"
-    equal: ['service']
+      - alertname =~ "(HighLatencyP95|ErrorBudgetBurnRateFast|ErrorBudgetBurnRateSlow|LowBookingRate|PaymentSuccessLow|HikariPoolSaturated|HikariPoolPendingThreads|BackendAvailabilityBelowSLO)"
+    equal: []

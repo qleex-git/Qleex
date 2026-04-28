@@ -99,20 +99,24 @@ groups:
     interval: 30s
     rules:
       - alert: ScheduledJobFailing
-        # ScheduledJobExecutor tags `job_failed_total` with the job
-        # name. Any non-zero rate over 15min = real failure (not
-        # transient retry).
+        # ScheduledJobExecutor tags the counter with a Micrometer tag
+        # named `job`. Prometheus already uses `job` for the scrape
+        # label (set by scrape_configs), so on collision Micrometer's
+        # tag is renamed to `exported_job`. The expression filters
+        # by the scrape `job="qleex-backend"`; the annotation surfaces
+        # `exported_job` (the real scheduler name).
+        # Any non-zero rate over 15min = real failure (not transient retry).
         expr: rate(job_failed_total{job="qleex-backend"}[15m]) > 0
         for: 15m
         labels:
           severity: warning
           subsystem: scheduler
         annotations:
-          summary: 'Scheduled job {{ $labels.name }} failing for 15min'
+          summary: 'Scheduled job {{ $labels.exported_job }} failing for 15min'
           description: |
-            `job_failed_total{name="{{ $labels.name }}"}` has a
-            positive rate over 15min. Inspect that scheduler's most
-            recent log lines (search for `[{{ $labels.name }}]`).
+            `job_failed_total{exported_job="{{ $labels.exported_job }}"}`
+            has a positive rate over 15min. Inspect that scheduler's
+            most recent log lines (search for `[{{ $labels.exported_job }}]`).
 
   - name: system-audit-chain
     interval: 30s
