@@ -1,0 +1,149 @@
+# System-level alerts (W5.6).
+#
+# These cover the JVM + connection pools + outbox lag + scheduler
+# health. Disk / RAM / Redis-instance alerts require node_exporter +
+# redis_exporter (out of scope for W5; tracked in infra-plan).
+
+groups:
+  - name: system-jvm
+    interval: 30s
+    rules:
+      - alert: JvmHeapNearLimit
+        # Heap commits routinely sit at ~70-75% under healthy load
+        # (G1GC reserves headroom for full collection). Fire only at
+        # ≥90% sustained — under that threshold it's noise.
+        expr: |
+          jvm_memory_used_bytes{job="qleex-backend", area="heap"}
+          / jvm_memory_max_bytes{job="qleex-backend", area="heap"}
+          > 0.90
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: jvm
+        annotations:
+          summary: 'JVM heap >90% for 10min on {{ $labels.id }}'
+          description: |
+            Heap pool `{{ $labels.id }}` sustained >90% utilisation for
+            10 min. Likely cause: leak, retained query result set, or
+            insufficient -XX:MaxRAMPercentage (current: 75%). Look at
+            heap dump in /tmp via `docker exec qleex-backend ls /tmp`.
+
+      - alert: JvmThreadCountSpike
+        expr: jvm_threads_live_threads{job="qleex-backend"} > 500
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: jvm
+        annotations:
+          summary: 'JVM thread count >500'
+          description: |
+            Live threads above 500 for 5min — runaway pool, blocked
+            executor, or thread leak in a Resilience4j circuit breaker.
+
+  - name: system-pools
+    interval: 30s
+    rules:
+      - alert: HikariPoolSaturated
+        # HikariCP exposes hikaricp_connections_active and _max via
+        # Micrometer. >80% utilisation sustained = pool tuning needed
+        # or a slow query holding connections.
+        expr: |
+          hikaricp_connections_active{job="qleex-backend"}
+          / hikaricp_connections_max{job="qleex-backend"}
+          > 0.80
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: db
+        annotations:
+          summary: 'HikariCP pool >80% utilisation for 5min'
+          description: |
+            Pool `{{ $labels.pool }}` connections-active /
+            connections-max sustained >80% for 5min. Inspect
+            `pg_stat_activity` for slow queries; consider raising
+            spring.datasource.hikari.maximum-pool-size.
+
+      - alert: HikariPoolPendingThreads
+        expr: hikaricp_connections_pending{job="qleex-backend"} > 0
+        for: 2m
+        labels:
+          severity: critical
+          subsystem: db
+        annotations:
+          summary: 'Threads queued waiting for DB connection'
+          description: |
+            `hikaricp_connections_pending` >0 for 2min — request threads
+            are blocked acquiring a DB connection. Latency SLO is
+            already breached at this point.
+
+  - name: system-outbox
+    interval: 30s
+    rules:
+      - alert: OutboxFailureRate
+        # Outbox events emitted by domain services. Failures retry; a
+        # sustained failure-rate above 0.5 events/sec means the
+        # downstream sink (TBank / Telegram bot / Sentry) is degraded.
+        expr: rate(outbox_failed_total[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: outbox
+        annotations:
+          summary: 'Outbox failure rate >0.5/s for 10min'
+          description: |
+            `outbox_failed_total` rate exceeds 0.5/s. Either a
+            downstream is unavailable, or events themselves are
+            malformed (poison-pill). Check OutboxScheduler logs.
+
+  - name: system-scheduler
+    interval: 30s
+    rules:
+      - alert: ScheduledJobFailing
+        # ScheduledJobExecutor tags `job_failed_total` with the job
+        # name. Any non-zero rate over 15min = real failure (not
+        # transient retry).
+        expr: rate(job_failed_total{job="qleex-backend"}[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+          subsystem: scheduler
+        annotations:
+          summary: 'Scheduled job {{ $labels.name }} failing for 15min'
+          description: |
+            `job_failed_total{name="{{ $labels.name }}"}` has a
+            positive rate over 15min. Inspect that scheduler's most
+            recent log lines (search for `[{{ $labels.name }}]`).
+
+  - name: system-audit-chain
+    interval: 30s
+    rules:
+      - alert: AuditChainTampered
+        # The verifier (W3.6) flags every detected mismatch as a
+        # counter increment. Any positive rate is a critical incident:
+        # someone wrote to audit_events bypassing RLS.
+        expr: increase(audit_chain_tampered_total[1h]) > 0
+        for: 0m  # fire immediately
+        labels:
+          severity: critical
+          subsystem: audit
+        annotations:
+          summary: 'Audit hash chain tampered'
+          description: |
+            AuditHashVerifier detected ≥1 row with mismatching
+            current_hash or prev_hash in the last hour. Possible
+            superuser bypass of RLS policy. Pull audit_events offline
+            and reconcile against the daily S3 seal anchor.
+
+      - alert: AuditPitrBreakSuspected
+        expr: increase(audit_chain_pitr_break_suspected_total[1d]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          subsystem: audit
+        annotations:
+          summary: 'Audit chain PITR break suspected'
+          description: |
+            On startup, the live audit_events head was older than the
+            most recent S3-sealed head. This indicates a point-in-time
+            recovery rolled the DB behind the seal anchor. Manual
+            reconciliation required.

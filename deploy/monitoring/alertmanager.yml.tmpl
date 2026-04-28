@@ -1,0 +1,117 @@
+# Qleex Alertmanager configuration (W5.1).
+#
+# Receivers:
+#   • telegram-critical / telegram-warning — chat for production on-call,
+#     uses Telegram Bot HTTP API directly via webhook_configs (no native
+#     Alertmanager Telegram receiver in v0.27, but webhook + small bot
+#     proxy works well; see ops note below).
+#   • email-default — backup channel for when Telegram is degraded.
+#
+# Routing:
+#   • severity=critical (paging) → Telegram critical chat + email
+#   • severity=warning           → Telegram warning chat
+#   • severity=info              → email digest only (4h grouping)
+#
+# Inhibit rules:
+#   • backend down inhibits all dependent alerts (latency, errors, SLO)
+#   • redis down inhibits cache-derived alerts
+#
+# OPS NOTE — Telegram delivery:
+# Native Alertmanager v0.28 ships a Telegram receiver, but it expects
+# Bot API token + parse_mode HTML. The token must live in
+# `/etc/alertmanager/telegram.tmpl` (template) and be referenced via
+# `bot_token_file:`. Set TG_ALERT_BOT_TOKEN + TG_ALERT_CHAT_ID env in
+# .env.prod, then docker-entrypoint script renders the template before
+# alertmanager start.
+
+global:
+  resolve_timeout: 5m
+  # Default SMTP — actual server set via env vars in receiver.
+  smtp_smarthost: '${SMTP_HOST}:${SMTP_PORT}'
+  smtp_from: 'alerts@qleex.com'
+  smtp_auth_username: '${SMTP_USERNAME}'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+  smtp_require_tls: true
+
+# Templates rendered into receiver fields. Telegram uses HTML
+# (parse_mode=HTML); email uses plain text by default.
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+route:
+  # Group alerts by alertname + severity so a single trigger doesn't
+  # spam — burst within 30s collapses into one notification.
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  # Re-send unresolved alert every 4h until ack — prevents an oncall
+  # from missing a paging alert that arrived overnight.
+  repeat_interval: 4h
+  receiver: 'telegram-warning'
+
+  routes:
+    - matchers:
+        - severity = "critical"
+      receiver: 'telegram-critical'
+      group_wait: 10s          # critical alerts page faster
+      repeat_interval: 30m     # …and re-page sooner
+      continue: true           # also fall through to email
+    - matchers:
+        - severity = "critical"
+      receiver: 'email-default'
+    - matchers:
+        - severity = "info"
+      receiver: 'email-default'
+      group_interval: 4h       # info-level: digest, not realtime
+
+receivers:
+  - name: 'telegram-critical'
+    telegram_configs:
+      - bot_token_file: '/etc/alertmanager/telegram-token'
+        chat_id: ${TG_CRITICAL_CHAT_ID}
+        send_resolved: true
+        parse_mode: 'HTML'
+        message: |
+          🚨 <b>{{ .CommonAnnotations.summary }}</b>
+          severity: <code>{{ .CommonLabels.severity }}</code>
+          {{ range .Alerts }}
+          • <b>{{ .Labels.alertname }}</b>
+            {{ .Annotations.description }}
+            started: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+          {{ end }}
+
+  - name: 'telegram-warning'
+    telegram_configs:
+      - bot_token_file: '/etc/alertmanager/telegram-token'
+        chat_id: ${TG_WARNING_CHAT_ID}
+        send_resolved: true
+        parse_mode: 'HTML'
+        message: |
+          ⚠️ <b>{{ .CommonAnnotations.summary }}</b>
+          {{ range .Alerts }}
+          • {{ .Labels.alertname }}: {{ .Annotations.description }}
+          {{ end }}
+
+  - name: 'email-default'
+    email_configs:
+      - to: 'oncall@qleex.com'
+        send_resolved: true
+        headers:
+          Subject: '[Qleex {{ .CommonLabels.severity }}] {{ .CommonAnnotations.summary }}'
+
+inhibit_rules:
+  # If the backend is down, suppress every dependent alert until it is
+  # back up — there is no signal in firing latency/error alerts when
+  # the source service is unreachable.
+  - source_matchers:
+      - alertname = "BackendDown"
+    target_matchers:
+      - alertname =~ "(HighLatencyP95|HighErrorRate|LowBookingRate|PaymentSuccessLow|HikariPoolSaturated)"
+    equal: ['service']
+
+  # Redis down → cache-related alerts are noise.
+  - source_matchers:
+      - alertname = "RedisDown"
+    target_matchers:
+      - alertname =~ "(CacheMissSpike|RateLimitDegraded)"
+    equal: ['service']

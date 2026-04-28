@@ -1,9 +1,44 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+  # External labels are attached to every alert sent to Alertmanager
+  # and to remote-write samples — lets a single Alertmanager fanout
+  # multiple Prometheus instances later (staging vs prod).
+  external_labels:
+    environment: prod
+    service: qleex
+
+# Loaded by Prometheus on startup and reloaded on SIGHUP.
+# All `*.yml` under rules/ are evaluated every `evaluation_interval`.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# Alertmanager target — see docker-compose.prod.yml `alertmanager`
+# service. DNS resolves through the docker network.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+      timeout: 10s
 
 scrape_configs:
   - job_name: qleex-backend
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ["backend:8080"]
+        labels:
+          service: qleex-backend
+
+  # Self-scrape — keeps `up{job="prometheus"}` available for SLO checks
+  # against the monitoring stack itself.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: prometheus
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels:
+          service: alertmanager

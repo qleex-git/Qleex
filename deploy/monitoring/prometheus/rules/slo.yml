@@ -1,0 +1,120 @@
+# SLO alerts (W5.4).
+#
+# Each alert encodes a steady-state SLO. Burn-rate alerts (rules/burn-rate.yml)
+# encode the FAST consumption of the SLO error budget — the two are
+# complementary: the alerts here catch sustained breaches, burn-rate
+# catches a sudden spike eating the monthly budget.
+#
+# Targets (per infra-plan W5.4):
+#   • Availability: 99.5%   (≈ 3h 36m down/month)
+#   • HTTP latency p95:    < 500 ms
+#   • Booking success:     > 99.9%
+#   • Payment success:     > 99%
+
+groups:
+  - name: slo-availability
+    interval: 30s
+    rules:
+      - alert: BackendDown
+        expr: up{job="qleex-backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: 'Backend is unreachable'
+          description: |
+            Prometheus has been unable to scrape qleex-backend for ≥2 min.
+            Either the process is down, the network is partitioned, or the
+            actuator endpoint is unhealthy. Check `docker compose ps backend`
+            and `docker compose logs backend --tail=200`.
+
+      - alert: BackendAvailabilityBelowSLO
+        # 5-min rolling availability — 99.5% means ≥ 99.5% of scrapes succeed.
+        expr: avg_over_time(up{job="qleex-backend"}[5m]) < 0.995
+        for: 5m
+        labels:
+          severity: warning
+          slo: availability
+        annotations:
+          summary: 'Backend availability below 99.5% SLO'
+          description: |
+            5-min rolling avg of `up{job="qleex-backend"}` is below the 99.5%
+            SLO. If this stays for >30 min the monthly error budget burns out.
+
+  - name: slo-latency
+    interval: 30s
+    rules:
+      - alert: HighLatencyP95
+        # Spring Boot Actuator emits http_server_requests_seconds histogram.
+        # We exclude actuator + swagger from the SLO (operator endpoints).
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, uri) (
+              rate(http_server_requests_seconds_bucket{
+                job="qleex-backend",
+                uri!~"/actuator.*|/v3/api-docs.*|/swagger-ui.*"
+              }[5m])
+            )
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: 'HTTP p95 latency >500ms for {{ $labels.uri }}'
+          description: |
+            p95 latency for `{{ $labels.uri }}` exceeded the 500ms SLO over
+            the last 5 min. Check downstream (DB query plans, Redis ping,
+            T-Bank API status) before declaring backend slow.
+
+  - name: slo-booking-success
+    interval: 30s
+    rules:
+      - alert: LowBookingRate
+        # Business-driven proxy for "booking success" — we don't separately
+        # count failures, so a sustained 0 during business hours is the
+        # actionable signal. 1h window smooths over genuinely slow days;
+        # treat as warning rather than critical.
+        expr: rate(bookings_created_total[1h]) == 0
+        for: 1h
+        labels:
+          severity: warning
+          slo: booking-success
+        annotations:
+          summary: 'Zero bookings created in the last hour'
+          description: |
+            `bookings_created_total` rate is 0 over the last hour. Likely
+            causes: payment provider outage, frontend booking flow broken,
+            DB lock on bookings table, or a holiday/quiet period. Check
+            against `bookings_cancelled_total` and recent error rate.
+
+  - name: slo-payment-success
+    interval: 30s
+    rules:
+      - alert: PaymentSuccessLow
+        # Success ratio over a 5-min window. Denominator includes both
+        # authorized (good) and create_payment_failed (bad). We allow the
+        # alert only when there's actual traffic (denominator > 0).
+        expr: |
+          (
+            sum(rate(payments_authorized_total[5m]))
+            /
+            (
+              sum(rate(payments_authorized_total[5m]))
+              + sum(rate(create_payment_failed_total[5m]))
+            )
+          ) < 0.99
+          and
+          sum(rate(payments_authorized_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+          slo: payment-success
+        annotations:
+          summary: 'Payment success rate <99% over 5m'
+          description: |
+            Payment authorize success is below the 99% SLO for ≥10 min.
+            Inspect T-Bank webhook health (`payments_webhook_ip_mismatch`,
+            `webhook_failed_total`) and provider API status before retrying.

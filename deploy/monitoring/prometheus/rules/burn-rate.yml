@@ -1,0 +1,101 @@
+# SLO error-budget burn-rate alerts (W5.5).
+#
+# Multi-window, multi-burn-rate strategy from Google SRE workbook chapter 5.
+# Two thresholds, each with a fast and slow window:
+#   • Fast page (5m + 1h, burn 14.4×) — 2% of monthly budget burns in 1h
+#   • Slow page (1h + 6h, burn 6×)    — 5% of monthly budget burns in 6h
+#
+# Both windows must agree to fire — the short window catches the spike,
+# the long window confirms it is sustained, suppressing flap.
+#
+# Math: for a 99.5% SLO over 30 days, error budget = 0.5% × 30d = ~3.6h.
+#   14.4× burn = 1h × 14.4 / 720h = 2% budget burned in 1h
+#    6×  burn = 6h × 6   / 720h = 5% budget burned in 6h
+#
+# Errors are derived from HTTP 5xx — Spring Boot Actuator emits
+# `http_server_requests_seconds_count{status=~"5.."}` per status.
+
+groups:
+  - name: burn-rate-availability
+    interval: 30s
+    rules:
+      # Recording rule: error rate as ratio. Recorded so the alert
+      # expressions don't recompute the (relatively expensive) ratio
+      # twice per evaluation.
+      - record: qleex:http_error_ratio_rate5m
+        expr: |
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*",
+            status=~"5.."
+          }[5m]))
+          /
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*"
+          }[5m]))
+
+      - record: qleex:http_error_ratio_rate1h
+        expr: |
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*",
+            status=~"5.."
+          }[1h]))
+          /
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*"
+          }[1h]))
+
+      - record: qleex:http_error_ratio_rate6h
+        expr: |
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*",
+            status=~"5.."
+          }[6h]))
+          /
+          sum(rate(http_server_requests_seconds_count{
+            job="qleex-backend",
+            uri!~"/actuator.*"
+          }[6h]))
+
+      - alert: ErrorBudgetBurnRateFast
+        # 14.4× burn for ≥5min, confirmed by 1h window.
+        # Threshold: 1 - 0.995 = 0.005 SLO budget; 14.4 × 0.005 = 0.072 (7.2%)
+        expr: |
+          qleex:http_error_ratio_rate5m  > (14.4 * 0.005)
+          and
+          qleex:http_error_ratio_rate1h  > (14.4 * 0.005)
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+          burn_window: fast
+        annotations:
+          summary: 'Fast error-budget burn — 2% in 1h'
+          description: |
+            HTTP 5xx error ratio over 5min AND 1h both exceed 14.4× burn
+            rate. At this pace, 2% of the monthly availability budget
+            consumed in 1h. Investigate immediately.
+
+      - alert: ErrorBudgetBurnRateSlow
+        # 6× burn for ≥30min, confirmed by 6h window.
+        # 6 × 0.005 = 0.03 (3%)
+        expr: |
+          qleex:http_error_ratio_rate1h  > (6 * 0.005)
+          and
+          qleex:http_error_ratio_rate6h  > (6 * 0.005)
+        for: 30m
+        labels:
+          severity: warning
+          slo: availability
+          burn_window: slow
+        annotations:
+          summary: 'Sustained error-budget burn — 5% in 6h'
+          description: |
+            HTTP 5xx error ratio over 1h AND 6h both exceed 6× burn
+            rate. At this pace, 5% of the monthly availability budget
+            consumed in 6h. Likely a regression that survived a deploy;
+            check recent commits.

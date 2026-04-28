@@ -90,11 +90,68 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./deploy/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+    networks:
+      - qleex
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      # Mounted as `.tmpl` because alertmanager.yml does not natively
+      # expand `${...}` env vars; the entrypoint below renders the
+      # template into `/tmp/alertmanager.yml` at startup. tmpfs `/tmp`
+      # at the daemon level keeps the rendered (secret-bearing) file
+      # off persistent storage.
+      - ./deploy/monitoring/alertmanager.yml.tmpl:/etc/alertmanager/alertmanager.yml.tmpl:ro
+      - alertmanager-data:/alertmanager
+    tmpfs:
+      - /tmp:rw,size=8m,mode=0700
+    # Telegram bot token + chat IDs + SMTP credentials live only in
+    # the rendered `/tmp/alertmanager.yml` and the token file (mode
+    # 0600). `printf '%s'` avoids `echo`'s shell-variable mangling
+    # for tokens that include `-e`-like prefixes.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        printf '%s' "$$TG_ALERT_BOT_TOKEN" > /etc/alertmanager/telegram-token
+        chmod 600 /etc/alertmanager/telegram-token
+        sed \
+          -e "s|\$${TG_CRITICAL_CHAT_ID}|$$TG_CRITICAL_CHAT_ID|g" \
+          -e "s|\$${TG_WARNING_CHAT_ID}|$$TG_WARNING_CHAT_ID|g" \
+          -e "s|\$${SMTP_HOST}|$$SMTP_HOST|g" \
+          -e "s|\$${SMTP_PORT}|$$SMTP_PORT|g" \
+          -e "s|\$${SMTP_USERNAME}|$$SMTP_USERNAME|g" \
+          -e "s|\$${SMTP_PASSWORD}|$$SMTP_PASSWORD|g" \
+          /etc/alertmanager/alertmanager.yml.tmpl \
+          > /tmp/alertmanager.yml
+        chmod 600 /tmp/alertmanager.yml
+        exec /bin/alertmanager \
+             --config.file=/tmp/alertmanager.yml \
+             --storage.path=/alertmanager \
+             --web.external-url=https://alerts.qleex.com
+    environment:
+      TG_ALERT_BOT_TOKEN: ${TG_ALERT_BOT_TOKEN:?}
+      TG_CRITICAL_CHAT_ID: ${TG_CRITICAL_CHAT_ID:?}
+      TG_WARNING_CHAT_ID: ${TG_WARNING_CHAT_ID:?}
+      SMTP_HOST: ${SMTP_HOST:?}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:?}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?}
+      TZ: Europe/Moscow
     logging:
       driver: json-file
       options: {max-size: "5m", max-file: "3"}
@@ -145,6 +202,7 @@ volumes:
   backend-logs:
   prometheus-data:
   grafana-data:
+  alertmanager-data:
   pgadmin-data:
 
 networks:

@@ -1,0 +1,108 @@
+# Business-level alerts (W5.7).
+#
+# These fire on user-visible KPIs rather than infra signals. They are
+# meant to wake on-call when the platform is technically up but
+# functionally broken (booking flow doesn't lead to a row, payments
+# are rejected silently, OTP delivery degraded).
+
+groups:
+  - name: business-bookings
+    interval: 1m
+    rules:
+      # PromQL has no time-of-day primitive (only seconds-since-epoch),
+      # so we use a sustained 0-rate window long enough to span a quiet
+      # period without spam. 2h covers an unusual lunch lull but flags
+      # a real outage. Combine with `LowBookingRate` (1h, warning) in
+      # slo.yml: this is the louder critical version after a longer
+      # silence.
+      - alert: NoBookingsCriticalWindow
+        expr: rate(bookings_created_total[2h]) == 0
+        for: 2h
+        labels:
+          severity: critical
+          domain: bookings
+        annotations:
+          summary: 'No bookings created in the last 2h'
+          description: |
+            `bookings_created_total` rate has been 0 for 2h. Either the
+            booking flow is broken end-to-end (unlikely if the platform
+            is up) or this is genuinely off-hours (00:00-06:00 MSK
+            historically averages ~3 bookings/h). If outside that
+            window, declare a P1 incident and page product on-call.
+
+      - alert: BookingCancellationSpike
+        # Cancellations >2× the rolling 24h baseline indicate a UX
+        # regression (e.g. confirmation flow broken) or a master-side
+        # mass-cancel.
+        expr: |
+          rate(bookings_cancelled_total[10m])
+          > 2 * rate(bookings_cancelled_total[24h])
+          and
+          rate(bookings_cancelled_total[10m]) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+          domain: bookings
+        annotations:
+          summary: 'Booking cancellation rate is 2× the 24h baseline'
+          description: |
+            10-min cancel rate exceeds 2× the rolling 24h baseline.
+            Typical cause: a master rage-cancelled (check audit log) or
+            the confirmation Telegram message is failing to deliver.
+
+  - name: business-payments
+    interval: 1m
+    rules:
+      - alert: PaymentWebhookIpMismatchSpike
+        # Audit-fix counter from full-audit-2026-04-18 Batch 11. Any
+        # sustained increase = T-Bank source IP changed (rotation /
+        # incident) or someone is forging webhooks.
+        expr: increase(payments_webhook_ip_mismatch_total[1h]) > 5
+        for: 0m
+        labels:
+          severity: warning
+          domain: payments
+        annotations:
+          summary: 'T-Bank webhook IP mismatch — {{ $value }} in 1h'
+          description: |
+            More than 5 webhook deliveries failed source-IP check in
+            the last hour. Either T-Bank rotated their callback IPs
+            (verify against developer.tbank.ru/eacq) or a forging
+            attempt is in progress. Token-based verify is still in
+            place so traffic isn't accepted, but investigate.
+
+      - alert: RefundsPendingStale
+        # `refunds.pending.stale` counter increments when reconciler
+        # finds a refund that has been PENDING > expected window.
+        # Customer-visible problem (refund stuck) — paged.
+        expr: increase(refunds_pending_stale_total[30m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          domain: payments
+        annotations:
+          summary: 'Refund pending stale — manual reconciliation needed'
+          description: |
+            One or more refunds remained PENDING beyond the expected
+            window. Customer-facing impact. Pull the refund IDs from
+            the most recent log line and manually reconcile via
+            T-Bank merchant dashboard.
+
+  - name: business-auth
+    interval: 1m
+    rules:
+      - alert: OtpDeliveryFallbackSpike
+        # `otp.delivery.fallback` increments when primary SMS provider
+        # rejects and we fall back to email/secondary. A spike means
+        # primary is degraded.
+        expr: rate(otp_delivery_fallback_total[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          domain: auth
+        annotations:
+          summary: 'OTP delivery falling back >0.5/s for 10min'
+          description: |
+            Primary OTP delivery is failing — fallback rate sustained
+            >0.5/s. Verify SMSC.ru / mobile aggregator status; users
+            authing via fallback see longer delays.
