@@ -2,13 +2,21 @@ name: Dependabot Auto-Merge
 
 # Auto-approves and squashes Dependabot PRs that:
 #   1. are opened by dependabot[bot]
-#   2. propose a `version-update:semver-patch` (and selected
-#      `semver-minor` for devDependencies) bump
+#   2. propose a `version-update:semver-patch` bump
 #   3. have a green required CI run
 #
-# Never auto-merges majors or runtime-minor — those need a human read.
-# Manual override: comment "merge OK" on the PR (handled by maintainers
-# directly, not this workflow).
+# Never auto-merges majors or minors — those need a human read.
+#
+# Ops prerequisites (one-time, set in GitHub repo Settings):
+#   • Settings → Actions → General → Workflow permissions:
+#     "Allow GitHub Actions to create and approve pull requests"
+#     (otherwise gh pr review --approve fails with 403)
+#   • Settings → General → Pull Requests:
+#     "Allow auto-merge" (otherwise gh pr merge --auto errors)
+#   • Settings → Branches → master:
+#     "Require status checks to pass before merging" pinned to the
+#     real CI workflow — auto-merge respects the queue, so without
+#     branch protection a green Dependabot PR would merge instantly.
 
 on:
   pull_request:

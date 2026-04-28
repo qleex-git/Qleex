@@ -95,6 +95,14 @@ jobs:
       # ignore-unfixed: do not block on CVEs without an upstream patch
       # (Dependabot already surfaces those, and the gating threshold
       # here matches the pre-existing CI fs-scan in backend-ci.yml).
+      #
+      # Auth: Trivy reads docker config from the earlier `docker login
+      # cr.yandex` step. Do NOT pass TRIVY_USERNAME/PASSWORD here —
+      # those override docker config globally and would auth with the
+      # GitHub token (used in fs-scan for trivy DB pull from ghcr.io)
+      # against cr.yandex, which would 401 the image pull. Trivy DB
+      # pull falls back to anonymous ghcr.io which is fine for one
+      # scan/run (rate limit is per-IP per-hour).
       - name: Trivy IMAGE scan
         if: steps.vars.outputs.skip_build != 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -105,9 +113,6 @@ jobs:
           ignore-unfixed: true
           format: table
           scanners: vuln
-        env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 10
 
       - name: Install Cosign

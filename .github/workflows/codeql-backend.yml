@@ -3,6 +3,14 @@ name: CodeQL — Backend
 # CodeQL static analysis for Kotlin (matrix `java-kotlin`).
 # Runs on PRs to master, pushes to master, and weekly to catch
 # vulnerabilities in dependencies that surfaced after merge.
+#
+# OPS NOTE — Private repo + GitHub Advanced Security:
+# CodeQL's analyze step uploads SARIF to Code Scanning, which on
+# private repos requires a GitHub Advanced Security license. Without
+# GHAS the analyze step fails with HTTP 403. Either:
+#   • enable GHAS for this repo (Org settings → Code security)
+#   • OR delete this workflow and rely on Semgrep + Trivy alone
+#   • OR make the repo public (CodeQL is free for public repos)
 
 on:
   push:

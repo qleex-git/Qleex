@@ -122,18 +122,22 @@ jobs:
       # ruleset cannot stall releases — review findings via the SARIF
       # upload below or the GitHub Code Scanning UI.
       - name: Semgrep
-        # `semgrep ci` is the maintained entrypoint as of 2024. The
-        # legacy `returntocorp/semgrep-action@v1` is archived; running
-        # the CLI from pypi is the upstream-blessed path and keeps us
-        # off a stale action.
+        # `semgrep scan` is the OSS-rule entrypoint — `semgrep ci`
+        # expects SEMGREP_APP_TOKEN and AppSec Platform connection
+        # which we don't use. The legacy `returntocorp/semgrep-action@v1`
+        # is archived; running the CLI from pypi keeps us off a stale
+        # action while staying upstream-blessed.
+        # `continue-on-error` keeps real failures (network, install)
+        # visible in the run log as a yellow ⚠ without blocking; do
+        # NOT add `|| echo` because that swallows install/network errors
+        # silently and we'd lose all signal.
         run: |
           python3 -m pip install --quiet 'semgrep==1.95.0'
-          semgrep ci \
+          semgrep scan \
             --config p/kotlin \
             --config p/java \
             --config p/spring \
-            --sarif --output=semgrep.sarif \
-            || echo "::warning::Semgrep returned findings — see SARIF upload"
+            --sarif --output=semgrep.sarif
         continue-on-error: true
         env:
           SEMGREP_TIMEOUT: '300'
