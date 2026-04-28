@@ -84,6 +84,39 @@ class BookingQueryService(
             ).content
         }
         val bookings = if (from != null || status == null) allBookings else allBookings.filter { it.status == status }
+        return enrichBookingList(bookings, user, master, isMaster)
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyBookingsPaged(user: User, page: Int, size: Int, status: BookingStatus? = null): PagedResponse<BookingDto> {
+        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
+        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
+        val pageable = PageRequest.of(page, size)
+        val bookingsPage = when {
+            isMaster -> {
+                master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
+                bookingRepository.findAllFiltered(status, null, master.id!!, null, null, pageable)
+            }
+            else -> bookingRepository.findAllFiltered(status, user.id!!, null, null, null, pageable)
+        }
+        val bookings = bookingsPage.content
+        val items = enrichBookingList(bookings, user, master, isMaster)
+        return PagedResponse(
+            items = items,
+            page = bookingsPage.number,
+            size = bookingsPage.size,
+            totalElements = bookingsPage.totalElements,
+            totalPages = bookingsPage.totalPages,
+            hasNext = bookingsPage.hasNext(),
+        )
+    }
+
+    private fun enrichBookingList(
+        bookings: List<com.qleex.bookings.entity.Booking>,
+        user: User,
+        master: com.qleex.masters.entity.MasterProfile?,
+        isMaster: Boolean,
+    ): List<BookingDto> {
         if (bookings.isEmpty()) return emptyList()
 
         val bookingIds = bookings.map { it.id!! }
@@ -96,7 +129,11 @@ class BookingQueryService(
         val paymentsByBookingId = paymentQueryService.findDepositsByBookingIds(bookingIds)
         val tipsByBookingId = paymentQueryService.findTipsByBookingIds(bookingIds)
         val tippedIds = tipsByBookingId.filter { it.value.status == PaymentStatus.CAPTURED }.keys
-        val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
+        val clientDtos = if (isMaster && master != null) {
+            bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!)
+        } else {
+            emptyMap()
+        }
         val serviceItemsByBookingId = bookingServiceItemRepository
             .findAllByBookingIdInOrderBySortOrder(bookingIds)
             .groupBy { it.booking.id!! }
@@ -138,84 +175,6 @@ class BookingQueryService(
                 ratingStats = ratingStatsByMasterId[booking.master.id!!],
             )
         }
-    }
-
-    @Transactional(readOnly = true)
-    fun getMyBookingsPaged(user: User, page: Int, size: Int, status: BookingStatus? = null): PagedResponse<BookingDto> {
-        val isMaster = user.role == Role.MASTER || user.role == Role.ADMIN
-        val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
-        val pageable = PageRequest.of(page, size)
-        val bookingsPage = when {
-            isMaster -> {
-                master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
-                bookingRepository.findAllFiltered(status, null, master.id!!, null, null, pageable)
-            }
-            else -> bookingRepository.findAllFiltered(status, user.id!!, null, null, null, pageable)
-        }
-        val bookings = bookingsPage.content
-        if (bookings.isEmpty()) return PagedResponse(emptyList(), page, size, bookingsPage.totalElements, bookingsPage.totalPages, bookingsPage.hasNext())
-
-        val bookingIds = bookings.map { it.id!! }
-        val reviewedIds = reviewRepository.findBookingIdsWithReview(bookingIds)
-        val reviewsByBookingId = if (reviewedIds.isNotEmpty()) {
-            reviewRepository.findAllByBookingIdIn(reviewedIds).associateBy { it.booking.id!! }
-        } else {
-            emptyMap()
-        }
-        val paymentsByBookingId = paymentQueryService.findDepositsByBookingIds(bookingIds)
-        val tipsByBookingId = paymentQueryService.findTipsByBookingIds(bookingIds)
-        val tippedIds = tipsByBookingId.filter { it.value.status == PaymentStatus.CAPTURED }.keys
-        val clientDtos = if (isMaster && master != null) bookingReadEnrichmentService.batchEnrichClientDtos(bookings, master.id!!) else emptyMap()
-        val serviceItemsByBookingId = bookingServiceItemRepository
-            .findAllByBookingIdInOrderBySortOrder(bookingIds)
-            .groupBy { it.booking.id!! }
-        val unreadChatCounts = bookingReadEnrichmentService.getUnreadChatCounts(user.id!!, bookingIds)
-
-        val serviceIds = bookings.map { it.service.id!! }.toSet()
-        val serviceIdsWithForm = bookingReadEnrichmentService.findServiceIdsWithActiveForm(serviceIds)
-        val bookingIdsWithResponse = bookingReadEnrichmentService.findBookingIdsWithIntakeResponse(bookingIds)
-        val ratingStatsByMasterId = bookingReadEnrichmentService.fetchRatingStatsByMasterIds(bookings.map { it.master.id!! })
-
-        val items = bookings.map { booking ->
-            val payment = paymentsByBookingId[booking.id!!]
-            val tip = tipsByBookingId[booking.id]
-            val svcItems = serviceItemsByBookingId[booking.id!!] ?: emptyList()
-            val review = reviewsByBookingId[booking.id]?.let {
-                BookingReviewDto(
-                    id = it.id!!,
-                    rating = it.rating,
-                    text = it.text,
-                    masterReply = it.masterReply,
-                    masterReplyAt = it.masterReplyAt,
-                    createdAt = it.createdAt,
-                )
-            }
-            val receipt = bookingReadEnrichmentService.buildReceipt(booking, payment, tip, svcItems)
-            bookingReadEnrichmentService.assembleDto(
-                booking,
-                paymentStatus = payment?.status,
-                depositConfirmationUrl = payment?.confirmationUrl,
-                hasReview = booking.id in reviewedIds,
-                hasTip = booking.id in tippedIds,
-                clientDto = clientDtos[booking.client.id!!],
-                serviceItems = svcItems,
-                unreadChatCount = unreadChatCounts[booking.id!!] ?: 0,
-                hasIntakeForm = booking.service.id in serviceIdsWithForm,
-                intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
-                review = review,
-                receipt = receipt,
-                ratingStats = ratingStatsByMasterId[booking.master.id!!],
-            )
-        }
-
-        return PagedResponse(
-            items = items,
-            page = bookingsPage.number,
-            size = bookingsPage.size,
-            totalElements = bookingsPage.totalElements,
-            totalPages = bookingsPage.totalPages,
-            hasNext = bookingsPage.hasNext(),
-        )
     }
 
     @Transactional(readOnly = true)
