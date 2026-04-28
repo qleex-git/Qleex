@@ -27,9 +27,13 @@ object LogPiiMasker {
         """(?:\+7|\b8|\b7)[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d[\s\-()]*\d\b"""
     )
 
-    // Email: liberal regex, ловит большинство user-input email'ов в логах.
+    // Email: liberal regex с bounded length groups для защиты от backtracking на adversarial input
+    // (например crafted User-Agent с длинной "domain"-частью без валидного TLD).
+    // - local-part: ≤64 chars (RFC 5321 limit)
+    // - domain: ≤253 chars total (RFC 1035 limit)
+    // - TLD: 2-24 chars (длиннее — exotic, лучше пропустить чем backtrack)
     // Не покрывает quoted-local или IP-host — для них логирование редкое и риск низкий.
-    private val EMAIL = Regex("""\b([A-Za-z0-9._%+\-]{1,64})@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b""")
+    private val EMAIL = Regex("""\b([A-Za-z0-9._%+\-]{1,64})@([A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24})\b""")
 
     fun mask(message: String?): String? {
         if (message == null) return null

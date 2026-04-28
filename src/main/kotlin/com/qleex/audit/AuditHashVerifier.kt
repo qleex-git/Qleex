@@ -72,9 +72,12 @@ class AuditHashVerifier(
             if (tampered.isNotEmpty()) {
                 val ids = tampered.take(MAX_SAMPLE_IDS).joinToString(",") { (it[0] as? String).orEmpty() }
                 tampered.forEach { row ->
+                    // Bind ALL columns в named locals — защита от mislabel при column reorder в SQL.
                     val id = row[0] as? String
                     val expectedCurr = row[1] as? String
                     val storedCurr = row[2] as? String
+                    val expectedPrev = row[3] as? String
+                    val storedPrev = row[4] as? String
                     val reason = when {
                         storedCurr != expectedCurr -> "current_hash_mismatch"
                         else -> "prev_hash_mismatch"
@@ -85,7 +88,7 @@ class AuditHashVerifier(
                     log.debug(
                         "AuditHashVerifier: tamper detail id={}, stored.curr={}, expected.curr={}, " +
                             "stored.prev={}, expected.prev={}",
-                        id, storedCurr, row[1] as? String, row[4] as? String, row[3] as? String,
+                        id, storedCurr, expectedCurr, storedPrev, expectedPrev,
                     )
                     meterRegistry.counter("audit.chain.tampered", "reason", reason).increment()
                 }

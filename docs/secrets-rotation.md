@@ -52,7 +52,8 @@
 - Refresh-flow при использовании RT выдаст новый AT, подписанный **primary** = новым ключом.
 - К концу 30 дней все live tokens подписаны новым ключом.
 
-Опционально: мониторить metric `jwt.secondary_verifications_total` (TODO: добавить counter в `JwtService.extractClaims`-secondary path) — должен падать к нулю.
+Мониторить metric `jwt.secondary_verifications_total` (инкрементируется в
+`JwtService.extractClaims` на каждом успешном secondary-fallback) — должен падать к нулю.
 
 #### Phase 3 — Remove secondary
 1. Deploy с **одним** env var:

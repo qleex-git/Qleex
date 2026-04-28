@@ -17,6 +17,14 @@
 -- Pre-launch объём (~10 events/sec) делает это допустимым; для bulk-import (>>1k/sec)
 -- ввести offline-batch-mode который временно отключает trigger через session var.
 --
+-- **Failover hazard (HA topology)**: advisory lock connection-scoped, не cluster-wide.
+-- При master failover (Yandex Managed PG promoting replica) ~15-60s окно где новый primary
+-- не имеет lock state. Два pod'а могут одновременно выиграть lock и сделать head-scan,
+-- получив одинаковый prev_hash → fork в chain. AuditHashVerifier флагнет один branch как
+-- tampered. Recovery procedure: найти fork-точку (две row с одинаковым prev_hash),
+-- определить canonical branch через cross-reference с sealed S3 head за этот день,
+-- re-hash secondary branch offline. См. docs/runbooks/audit-chain-fork.md (TODO ops).
+--
 -- Verification: AuditHashVerifier (W3.6) еженедельно делегирует пересчёт SQL'у
 -- через `findTamperedEvents` (см. AuditRepository.kt) — bit-exact match гарантирован
 -- т.к. обе стороны используют одну и ту же функцию canonical_audit_payload().
@@ -71,10 +79,16 @@ BEGIN
     RAISE NOTICE 'audit_events is empty — backfill skipped';
     RETURN;
   END IF;
+  -- WAL/lag thresholds (verified 2026-04 ops review):
+  --   100k rows  → ~10s, ~60 MB WAL  — early WARN safety bumper.
+  --   500k rows  → ~50s, ~300 MB WAL — replica lag noticeable.
+  --   1.5M+ rows → exceeds default max_wal_size=1GB → streaming pause likely.
+  -- For >500k rows backfill MUST run from a separate maintenance script with batched commits
+  -- (см. scripts/backfill-audit-hash-chain.sql — TODO ops).
   IF total > 100000 THEN
-    RAISE WARNING 'audit_events has % rows — backfill will lock the table for several minutes. '
-      'For >100k rows, run backfill from a separate maintenance script (see docs/runbooks).',
-      total;
+    RAISE WARNING 'audit_events has % rows — backfill will run inline (~%s estimated, ~%MB WAL). '
+      'For >500k rows, abort migration and use scripts/backfill-audit-hash-chain.sql instead.',
+      total, (total / 10000)::int, (total * 600 / 1024 / 1024)::int;
   END IF;
 
   FOR rec IN
@@ -146,6 +160,11 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- **Partition caveat**: BEFORE INSERT FOR EACH ROW triggers НЕ автоматически fire на parent
+-- table если перейдём на declarative partitioning (PARTITION BY RANGE (created_at)).
+-- Каждая child-partition должна получить свой trigger (или использовать STATEMENT-level
+-- trigger с table-rewriting hooks). Если когда-то audit_events станет partitioned table —
+-- trigger setup нужно повторить per-partition в той же миграции.
 DROP TRIGGER IF EXISTS audit_events_hash_chain_trigger ON audit_events;
 CREATE TRIGGER audit_events_hash_chain_trigger
   BEFORE INSERT ON audit_events

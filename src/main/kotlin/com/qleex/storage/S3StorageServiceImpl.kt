@@ -6,6 +6,7 @@ import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
@@ -67,5 +68,35 @@ class S3StorageServiceImpl(
         true
     } catch (e: S3Exception) {
         if (e.statusCode() == 404) false else throw e
+    }
+
+    override fun uploadObjectToBucket(bucket: String, key: String, bytes: ByteArray, contentType: String) {
+        require(bucket.isNotBlank()) { "uploadObjectToBucket: bucket must not be blank" }
+        val request = PutObjectRequest.builder()
+            .bucket(bucket)
+            .key(key)
+            .contentType(contentType)
+            .contentLength(bytes.size.toLong())
+            .build()
+        s3Client.putObject(request, RequestBody.fromBytes(bytes))
+    }
+
+    override fun downloadObjectFromBucket(bucket: String, key: String): ByteArray {
+        require(bucket.isNotBlank()) { "downloadObjectFromBucket: bucket must not be blank" }
+        val request = GetObjectRequest.builder()
+            .bucket(bucket)
+            .key(key)
+            .build()
+        return s3Client.getObject(request).readAllBytes()
+    }
+
+    override fun listObjectKeys(bucket: String, prefix: String): List<String> {
+        require(bucket.isNotBlank()) { "listObjectKeys: bucket must not be blank" }
+        val request = ListObjectsV2Request.builder()
+            .bucket(bucket)
+            .prefix(prefix)
+            .maxKeys(1000)
+            .build()
+        return s3Client.listObjectsV2(request).contents().mapNotNull { it.key() }
     }
 }

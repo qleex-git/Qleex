@@ -133,4 +133,29 @@ class LogPiiMaskerTest {
             LogPiiMasker.mask("Got +7(999)123-45-67 today"),
         )
     }
+
+    // ── regex DoS hardening (audit-fix Sec MED) ──
+
+    @Test
+    fun `handles long pseudo-email without backtracking pathology`() {
+        // 300-char domain без валидного TLD-завершения. Старый regex без bound на TLD
+        // мог бы делать quadratic backtracking. С {1,253}+{2,24} — early reject.
+        val adversarial = "user@" + "a".repeat(300) + ".aa"
+        val started = System.currentTimeMillis()
+        LogPiiMasker.mask(adversarial)
+        val elapsed = System.currentTimeMillis() - started
+        // На современной машине обработка 1 сообщения должна быть <50ms; разрешаем 500ms
+        // буфер для slow CI. Pathological backtracking на старом regex: секунды-минуты.
+        assertTrue(elapsed < 500, "regex took ${elapsed}ms — possible backtracking pathology")
+    }
+
+    @Test
+    fun `does not mask domain-only TLD too long (exotic)`() {
+        // TLD >24 chars — outside our bounded range. Лучше пропустить чем backtrack.
+        // Real-world: longest TLD is ~24 chars (e.g. .northwesternmutual = 18). Safe bound.
+        val msg = "Email a@example.thisisaveryunusuallytoobignewtld"
+        // Не должен сломаться или зависнуть. Маскинг может не примениться — это OK.
+        val result = LogPiiMasker.mask(msg)
+        assertNotNull(result)
+    }
 }

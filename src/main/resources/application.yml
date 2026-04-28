@@ -91,8 +91,11 @@ app:
     master-base-url: ${APP_MASTER_BASE_URL:http://localhost:3000}
     admin-base-url: ${APP_ADMIN_BASE_URL:http://localhost:3000}
   audit:
-    # W3.6 — ежесуточный seal head в S3 cold bucket. Включить после Yandex Object Storage setup.
+    # W3.6 — ежесуточный seal head в private S3 bucket (отдельный от media bucket!).
+    # Включить после Yandex Object Storage setup для qleex-cold-backups bucket.
     seal-enabled: ${AUDIT_SEAL_ENABLED:false}
+    # ОБЯЗАТЕЛЬНЫЙ если seal-enabled=true. App fail-fast на startup если blank.
+    seal-bucket: ${AUDIT_SEAL_BUCKET:}
     seal-key-prefix: ${AUDIT_SEAL_KEY_PREFIX:audit-heads}
     seal-cron: ${AUDIT_SEAL_CRON:0 30 3 * * *}
     # Weekly hash chain integrity verification.

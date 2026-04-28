@@ -108,6 +108,10 @@ class RateLimitFilter(
         path == "/api/v1/app/bookings" && method == "POST" -> "booking_create"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
+        // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
+        // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
+        // FOR UPDATE acquisitions/min. Категория ограничивает на edge.
+        path.startsWith("/api/v1/app/me/data-export") -> "data_export"
         else -> "default"
     }
 
@@ -122,6 +126,7 @@ class RateLimitFilter(
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
+        "data_export" -> CategoryLimit(3, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

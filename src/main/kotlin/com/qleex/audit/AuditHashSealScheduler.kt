@@ -6,10 +6,14 @@ import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.storage.StorageService
 import io.micrometer.core.instrument.MeterRegistry
+import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -17,19 +21,24 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * W3.6 — ежесуточно публикует «голову» audit hash chain в S3 cold bucket.
+ * W3.6 — ежесуточно публикует «голову» audit hash chain в private S3 bucket.
  *
  * **Что делает**:
  *  - Берёт последнюю запись `audit_events` (по created_at DESC, id DESC).
- *  - Сериализует {date, head_id, head_hash, head_created_at, count_today} в JSON.
- *  - Пишет в S3 как `audit-heads/YYYY-MM-DD.json`.
+ *  - Сериализует {date, head_id, head_hash, head_created_at, count_today} в JSON через Jackson.
+ *  - Пишет в **app.audit.seal-bucket** как `audit-heads/YYYY-MM-DD.json` (private bucket — отдельный
+ *    от media bucket, чтобы forensic anchor не оказался публично enumerable).
  *  - Audit-event `AUDIT_HEAD_SEALED` для аудит-trail.
+ *  - На startup ([verifyChainContinuity]): сравнивает live DB head с последним sealed head в S3 →
+ *    detect PITR break / chain truncation.
  *
  * **Зачем**: forensic integrity — если кто-то подделает audit_events, hash chain рассыпется,
  * а sealed head в S3 (immutable) даст proof когда и какая запись была последней.
  *
- * **Storage**: bucket `qleex-cold-backups`, configured via `app.audit.seal-bucket`.
- * При отсутствии bucket — scheduler логирует WARN и пропускает iteration (не падает).
+ * **Конфигурация**:
+ *  - `app.audit.seal-enabled` — feature flag (default false, включаем после Yandex Object Storage setup).
+ *  - `app.audit.seal-bucket` — обязательный non-empty bucket name. Пустой → seal skipped с ERROR.
+ *  - `app.audit.seal-key-prefix` — prefix внутри bucket (default `audit-heads`). Validated на startup.
  *
  * **RFC 3161 timestamp** (опционально): TODO в W3.6+ — добавить вызов freetsa.org
  * чтобы сделать seal NTS-подписанным (currently самой Qleex доверяемся).
@@ -41,17 +50,97 @@ class AuditHashSealScheduler(
     private val storageService: StorageService,
     private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
+    private val objectMapper: ObjectMapper,
     private val clock: Clock,
     @Value("\${app.audit.seal-enabled:false}") private val sealEnabled: Boolean,
+    @Value("\${app.audit.seal-bucket:}") private val sealBucket: String,
     @Value("\${app.audit.seal-key-prefix:audit-heads}") private val keyPrefix: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        /** Allowed characters в S3 key prefix — alphanumerics + `_`, `-`, `/`. */
+        private val KEY_PREFIX_PATTERN = Regex("[a-zA-Z0-9_/-]+")
+    }
+
+    @PostConstruct
+    fun validateConfig() {
+        if (sealEnabled) {
+            require(sealBucket.isNotBlank()) {
+                "app.audit.seal-bucket must be set when app.audit.seal-enabled=true " +
+                    "(use a private bucket separate from public media bucket)"
+            }
+        }
+        require(keyPrefix.matches(KEY_PREFIX_PATTERN)) {
+            "Invalid app.audit.seal-key-prefix: '$keyPrefix' — must match $KEY_PREFIX_PATTERN"
+        }
+    }
+
+    /**
+     * Startup PITR detection: сравнивает последний sealed head в S3 с live DB head.
+     * Несовпадение → возможен PITR rollback / chain truncation. Не fail-fast (warning + counter).
+     *
+     * Использует ApplicationReadyEvent (а не @PostConstruct) чтобы не блокировать context-init
+     * сетевыми вызовами и быть корректным при stub-storage в tests.
+     */
+    @EventListener(ApplicationReadyEvent::class)
+    fun verifyChainContinuity() {
+        if (!sealEnabled) {
+            log.debug("AuditHashSeal continuity-check disabled (seal-enabled=false)")
+            return
+        }
+        if (sealBucket.isBlank()) {
+            log.warn("AuditHashSeal continuity-check skipped: seal-bucket not configured")
+            return
+        }
+        try {
+            val keys = storageService.listObjectKeys(sealBucket, "$keyPrefix/")
+            if (keys.isEmpty()) {
+                log.info("AuditHashSeal: no prior seals in s3://{}/{}/ — fresh deployment", sealBucket, keyPrefix)
+                return
+            }
+            val lastKey = keys.maxOrNull() ?: return // ISO date in name → lex-sort = chronological
+            val sealedBytes = storageService.downloadObjectFromBucket(sealBucket, lastKey)
+            val sealed = objectMapper.readTree(sealedBytes)
+            val sealedHash = sealed.get("head_hash")?.asString() ?: run {
+                log.warn("AuditHashSeal: sealed seal {} has no head_hash field", lastKey)
+                return
+            }
+            val liveHead = auditRepository.findFirstByOrderByCreatedAtDescIdDesc()
+            val liveHash = liveHead?.currentHash
+            // Сравнение: если live > sealed по времени, sealed должен матчить ОДНУ из исторических
+            // строк. Минимальная проверка: liveHash должен либо ==sealedHash (no new events since seal)
+            // либо быть позже него. Прямое неравенство при liveHead.createdAt < sealed.head_created_at
+            // = PITR break (live откатилась раньше sealed снимка).
+            val sealedCreatedAt = sealed.get("head_created_at")?.asString()?.let(Instant::parse)
+            if (liveHead != null && sealedCreatedAt != null && liveHead.createdAt.isBefore(sealedCreatedAt)) {
+                log.error(
+                    "AuditHashSeal: PITR break suspected — live head {} ({}) is OLDER than last sealed head {} ({})",
+                    liveHash?.take(16), liveHead.createdAt, sealedHash.take(16), sealedCreatedAt,
+                )
+                meterRegistry.counter("audit.chain.pitr_break_suspected").increment()
+            } else {
+                log.info(
+                    "AuditHashSeal: chain continuity OK (live={}, last sealed={})",
+                    liveHash?.take(16), sealedHash.take(16),
+                )
+            }
+        } catch (e: Exception) {
+            log.warn("AuditHashSeal continuity-check failed: {}", e.message)
+            meterRegistry.counter("audit.chain.continuity_check_failed").increment()
+        }
+    }
 
     /** Каждый день в 03:30 UTC (после DataRetentionScheduler в 03:00). */
     @Scheduled(cron = "\${app.audit.seal-cron:0 30 3 * * *}")
     fun seal() {
         if (!sealEnabled) {
             log.debug("AuditHashSealScheduler disabled (app.audit.seal-enabled=false)")
+            return
+        }
+        if (sealBucket.isBlank()) {
+            log.error("AuditHashSeal: seal-enabled=true but seal-bucket is blank — refusing to write")
+            meterRegistry.counter("audit.seal.skipped", "reason", "no_bucket_configured").increment()
             return
         }
         executor.execute(
@@ -100,30 +189,36 @@ class AuditHashSealScheduler(
             val since = now.minus(Duration.ofDays(1))
             val countToday = auditRepository.countSince(since)
 
-            val payload = buildString {
-                append('{')
-                append("\"date\":\"").append(dateStr).append("\",")
-                append("\"head_id\":\"").append(headId).append("\",")
-                append("\"head_hash\":\"").append(headHash).append("\",")
-                append("\"prev_hash\":\"").append(headPrevHash).append("\",")
-                append("\"head_created_at\":\"").append(head.createdAt).append("\",")
-                append("\"count_24h\":").append(countToday).append(",")
-                append("\"sealed_at\":\"").append(now).append("\",")
-                append("\"algorithm\":\"sha256\"")
-                append('}')
-            }
-            val bytes = payload.toByteArray(Charsets.UTF_8)
+            // Jackson: explicit Map → JSON. Защита от special chars в любом из полей.
+            val payloadMap = mapOf(
+                "date" to dateStr,
+                "head_id" to headId.toString(),
+                "head_hash" to headHash,
+                "prev_hash" to headPrevHash,
+                "head_created_at" to head.createdAt.toString(),
+                "count_24h" to countToday,
+                "sealed_at" to now.toString(),
+                "algorithm" to "sha256",
+            )
+            val bytes = objectMapper.writeValueAsBytes(payloadMap)
 
             try {
-                storageService.uploadObject(key, bytes, "application/json")
+                storageService.uploadObjectToBucket(sealBucket, key, bytes, "application/json")
             } catch (e: Exception) {
-                log.error("AuditHashSeal: upload failed for key={}: {}", key, e.message)
+                log.error("AuditHashSeal: upload failed for s3://{}/{}: {}", sealBucket, key, e.message)
                 meterRegistry.counter("audit.seal.failed", "reason", "upload").increment()
                 throw e
             }
 
             // Audit trail — сама seal-операция тоже идёт в hash chain.
-            val metadataJson = """{"head_hash":"$headHash","key":"$key","count_24h":$countToday}"""
+            val metadataJson = objectMapper.writeValueAsString(
+                mapOf(
+                    "head_hash" to headHash,
+                    "bucket" to sealBucket,
+                    "key" to key,
+                    "count_24h" to countToday,
+                ),
+            )
             auditService.log(
                 action = "AUDIT_HEAD_SEALED",
                 actorId = null,
@@ -132,7 +227,7 @@ class AuditHashSealScheduler(
                 metadata = metadataJson,
             )
 
-            log.info("AuditHashSeal: head={} sealed to s3://{}, count_24h={}", headHash.take(16), key, countToday)
+            log.info("AuditHashSeal: head={} sealed to s3://{}/{}, count_24h={}", headHash.take(16), sealBucket, key, countToday)
             meterRegistry.counter("audit.seal.success").increment()
         }
     }
