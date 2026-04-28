@@ -1,6 +1,27 @@
 # Copy to terraform.tfvars and fill in. Never commit terraform.tfvars.
 
-cloud_id    = "b1g..."
-folder_id   = "b1g..."
-zone        = "ru-central1-a"
-environment = "staging"
+cloud_id  = "b1g..."
+folder_id = "b1g..."
+zone      = "ru-central1-a"
+
+# Single line, including the algorithm prefix.
+ssh_public_key = "ssh-ed25519 AAAA... operator@laptop"
+
+# Tighten before treating staging as semi-public.
+admin_ssh_cidrs = [
+  "0.0.0.0/0",
+]
+
+# Operator-supplied secrets — merged into the app-env Lockbox bundle.
+# Leave {} if you haven't provisioned the upstream services yet; the
+# backend will boot in degraded mode (Telegram bots disabled, payments
+# disabled, Sentry disabled). Fill in once you have real values.
+external_secrets = {
+  # TELEGRAM_CLIENT_BOT_TOKEN = "1234:ABC..."
+  # TELEGRAM_MASTER_BOT_TOKEN = "5678:DEF..."
+  # TBANK_TERMINAL_KEY        = "..."
+  # TBANK_PASSWORD            = "..."
+  # SMTP_PASSWORD             = "..."
+  # SENTRY_DSN                = "https://..."
+  # DADATA_TOKEN              = "..."
+}

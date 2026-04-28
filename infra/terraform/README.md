@@ -1,23 +1,26 @@
 # Qleex Infrastructure (OpenTofu / Yandex Cloud)
 
-> **Status:** W6.3. Bootstrap + 7 modules + remote state. Environment
-> roots compose modules in W6.6.
+> **Status:** W6.6. Bootstrap + 7 modules + remote state + **staging
+> composition live**. Prod composition deferred to a later wave.
 
 OpenTofu (open-source Terraform fork) manages Yandex Cloud resources for
 both `prod` and `staging`. Each environment is a separate root with its
 own state file; modules are shared from `infra/terraform/modules/`.
 
 ```
-infra/terraform/
-├── .tool-versions          # asdf/mise pin: opentofu 1.10.7
-├── bootstrap/              # one-time: state bucket + deployer SA + Lockbox
-├── environments/
-│   ├── prod/               # production root — apply with caution
-│   └── staging/            # staging root — apply freely
-└── modules/
-    ├── vpc/  s3/  lockbox/
-    ├── pg/   redis/  vm/   dns/
-    └── README.md           # composition order + conventions
+infra/
+├── cloud-init/
+│   └── vm-bootstrap.yaml   # first-boot: docker + nginx + certbot + yc CLI + ufw
+└── terraform/
+    ├── .tool-versions      # asdf/mise pin: opentofu 1.10.7
+    ├── bootstrap/          # one-time: state bucket + deployer SA + Lockbox
+    ├── environments/
+    │   ├── prod/           # provider probe only — composition deferred
+    │   └── staging/        # full stack: vpc + vm + pg + redis + s3 + lockbox
+    └── modules/
+        ├── vpc/  s3/  lockbox/
+        ├── pg/   redis/  vm/   dns/
+        └── README.md       # composition order + conventions
 ```
 
 ## Why OpenTofu, not Terraform

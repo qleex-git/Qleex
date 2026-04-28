@@ -4,11 +4,16 @@ provider "yandex" {
   zone      = var.zone
 }
 
-data "yandex_resourcemanager_folder" "this" {
-  folder_id = var.folder_id
+locals {
+  labels = {
+    environment = var.environment
+    managed_by  = "opentofu"
+    project     = "qleex"
+  }
 }
 
-output "folder_name" {
-  description = "Resolved folder name — confirms the provider is wired."
-  value       = data.yandex_resourcemanager_folder.this.name
+# Sanity probe — credential drift surfaces here before any real resource
+# is created.
+data "yandex_resourcemanager_folder" "this" {
+  folder_id = var.folder_id
 }

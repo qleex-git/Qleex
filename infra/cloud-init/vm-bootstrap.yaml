@@ -1,0 +1,60 @@
+#cloud-config
+# Minimal first-boot setup for the qleex application VM.
+# Real deploy + secrets pull happens via fetch-secrets.sh (W6.7) and
+# the deploy workflow (I16).
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - jq
+  - gnupg
+  - lsb-release
+  - ufw
+
+runcmd:
+  # Install Docker (official upstream apt repo, not Ubuntu's old version).
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - |
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+      https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+      > /etc/apt/sources.list.d/docker.list
+  - apt-get update -y
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker ubuntu
+
+  # Install yc CLI for in-VM lockbox payload reads (deploy-time).
+  - curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i /opt/yandex-cloud -n
+  - ln -sf /opt/yandex-cloud/bin/yc /usr/local/bin/yc
+
+  # Install nginx + certbot — actual config templating is left for the
+  # deploy script. We just stage the binaries.
+  - apt-get install -y nginx certbot python3-certbot-nginx
+  - systemctl enable nginx
+
+  # Open the perimeter we expect (must match the SG; UFW is defence in depth).
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw --force enable
+
+  # Layout: /opt/qleex/ holds compose + env + scripts; /var/lib/qleex/ holds data volumes.
+  - mkdir -p /opt/qleex /var/lib/qleex
+  - chown ubuntu:ubuntu /opt/qleex /var/lib/qleex
+
+write_files:
+  - path: /etc/sysctl.d/99-qleex.conf
+    content: |
+      # Lift socket backlog for HTTP burst tolerance (matches nginx's ~1024 default).
+      net.core.somaxconn = 4096
+      # Faster TIME_WAIT recycling — safe behind SNAT (we're not NAT'd to clients).
+      net.ipv4.tcp_fin_timeout = 15
+    permissions: '0644'
+final_message: "qleex vm bootstrap complete after $UPTIME seconds"
