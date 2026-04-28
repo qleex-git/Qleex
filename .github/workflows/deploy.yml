@@ -138,9 +138,15 @@ jobs:
       # on the VM, the SSH script can also re-verify post-pull.
       - name: Verify signature (Cosign)
         if: steps.vars.outputs.skip_build != 'true'
+        # Pin the GitHub owner explicitly. `.+` here would let any
+        # attacker who forks the repo and runs the deploy.yml workflow
+        # produce a valid Sigstore certificate that this regex would
+        # accept — the only thing then stopping the bad image from
+        # being deployed is the `branches: [master]` trigger filter.
+        # Hard-pinning the owner closes that path.
         run: |
           cosign verify \
-            --certificate-identity-regexp '^https://github\.com/.+/Qleex/\.github/workflows/deploy\.yml@refs/heads/master$' \
+            --certificate-identity-regexp '^https://github\.com/qleex-git/Qleex/\.github/workflows/deploy\.yml@refs/heads/master$' \
             --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
             "${{ steps.vars.outputs.image }}@${{ steps.build.outputs.digest }}"
 

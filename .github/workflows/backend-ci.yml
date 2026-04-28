@@ -139,8 +139,6 @@ jobs:
             --config p/spring \
             --sarif --output=semgrep.sarif
         continue-on-error: true
-        env:
-          SEMGREP_TIMEOUT: '300'
         timeout-minutes: 8
 
       - name: Upload Semgrep SARIF

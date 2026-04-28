@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
+import tools.jackson.databind.json.JsonMapper
 
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -21,6 +22,7 @@ class AuditHashVerifierTest {
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
+    private val objectMapper = JsonMapper.builder().build()
 
     private fun newVerifier(enabled: Boolean = true): AuditHashVerifier {
         whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
@@ -30,7 +32,7 @@ class AuditHashVerifierTest {
             JobResult.Completed(Unit, 0)
         }
         return AuditHashVerifier(
-            auditRepository, auditService, executor, meterRegistry,
+            auditRepository, auditService, executor, meterRegistry, objectMapper,
             verifyEnabled = enabled,
         )
     }

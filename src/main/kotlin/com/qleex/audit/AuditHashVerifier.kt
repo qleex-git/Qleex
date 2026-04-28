@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 
@@ -40,6 +41,7 @@ class AuditHashVerifier(
     private val auditService: AuditService,
     private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
+    private val objectMapper: ObjectMapper,
     @Value("\${app.audit.verify-enabled:false}") private val verifyEnabled: Boolean,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -92,7 +94,18 @@ class AuditHashVerifier(
                     )
                     meterRegistry.counter("audit.chain.tampered", "reason", reason).increment()
                 }
-                val metadataJson = """{"tampered_count":${tampered.size},"sample_ids":"$ids","duration_ms":${duration.toMillis()}}"""
+                // Use ObjectMapper to match the seal scheduler's W3 audit-fix
+                // pattern: special chars in any field would otherwise corrupt
+                // the canonical JSON the audit hash chain trigger consumes.
+                // UUIDs in `ids` are safe today, but defensive consistency
+                // matters more than the savings of inline string concat.
+                val metadataJson = objectMapper.writeValueAsString(
+                    mapOf(
+                        "tampered_count" to tampered.size,
+                        "sample_ids" to ids,
+                        "duration_ms" to duration.toMillis(),
+                    ),
+                )
                 auditService.log(
                     action = "AUDIT_CHAIN_TAMPERED",
                     metadata = metadataJson,
