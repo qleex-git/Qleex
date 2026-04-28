@@ -1,0 +1,63 @@
+# Service account that owns the bucket — its static-access-key is what
+# the backend's S3 client uses to sign uploads/downloads.
+resource "yandex_iam_service_account" "bucket" {
+  name        = "qleex-${var.environment}-${var.purpose}-sa"
+  description = "Owns the qleex-${var.environment}-${var.purpose} bucket."
+  folder_id   = var.folder_id
+}
+
+resource "yandex_resourcemanager_folder_iam_member" "storage_editor" {
+  folder_id = var.folder_id
+  role      = "storage.editor"
+  member    = "serviceAccount:${yandex_iam_service_account.bucket.id}"
+}
+
+resource "yandex_iam_service_account_static_access_key" "bucket" {
+  service_account_id = yandex_iam_service_account.bucket.id
+  description        = "Static S3 keys for ${var.purpose} bucket."
+
+  # Force bucket creation to wait for the role binding to propagate. Without
+  # this the bucket creation can race with IAM and 403 on first apply.
+  depends_on = [yandex_resourcemanager_folder_iam_member.storage_editor]
+}
+
+resource "yandex_storage_bucket" "this" {
+  bucket     = "qleex-${var.environment}-${var.purpose}"
+  folder_id  = var.folder_id
+  access_key = yandex_iam_service_account_static_access_key.bucket.access_key
+  secret_key = yandex_iam_service_account_static_access_key.bucket.secret_key
+
+  acl       = var.public_read ? "public-read" : "private"
+  max_size  = var.max_size_bytes
+
+  dynamic "cors_rule" {
+    for_each = length(var.cors_origins) > 0 ? [1] : []
+    content {
+      allowed_methods = ["GET", "PUT", "POST", "DELETE", "HEAD"]
+      allowed_origins = var.cors_origins
+      allowed_headers = ["*"]
+      expose_headers  = ["ETag"]
+      max_age_seconds = 3600
+    }
+  }
+
+  dynamic "lifecycle_rule" {
+    for_each = var.lifecycle_expiration_days > 0 ? [1] : []
+    content {
+      id      = "expire-${var.purpose}"
+      enabled = true
+      expiration {
+        days = var.lifecycle_expiration_days
+      }
+    }
+  }
+
+  versioning {
+    enabled = var.versioning
+  }
+
+  anonymous_access_flags {
+    read = var.public_read
+    list = false
+  }
+}
