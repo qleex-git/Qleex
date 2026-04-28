@@ -12,5 +12,24 @@ terraform {
     }
   }
 
-  # backend "s3" {}  # wired in W6.3
+  # Same bucket as prod, different key. Object-level isolation is enough
+  # — both envs are operated by the same deployer SA today. If/when a
+  # staging-only deployer is introduced, switch to a per-env bucket.
+  backend "s3" {
+    bucket = "qleex-prod-tfstate"
+    key    = "environments/staging/terraform.tfstate"
+    region = "ru-central1"
+
+    endpoints = {
+      s3 = "https://storage.yandexcloud.net"
+    }
+
+    skip_region_validation      = true
+    skip_credentials_validation = true
+    skip_requesting_account_id  = true
+    skip_metadata_api_check     = true
+    skip_s3_checksum            = true
+
+    use_lockfile = true
+  }
 }

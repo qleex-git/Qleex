@@ -1,23 +1,23 @@
 # Qleex Infrastructure (OpenTofu / Yandex Cloud)
 
-> **Status:** W6.1 bootstrap. No real resources yet — modules and remote
-> state land in W6.2 / W6.3.
+> **Status:** W6.3. Bootstrap + 7 modules + remote state. Environment
+> roots compose modules in W6.6.
 
 OpenTofu (open-source Terraform fork) manages Yandex Cloud resources for
 both `prod` and `staging`. Each environment is a separate root with its
-own backend; modules are shared from `infra/terraform/modules/`.
+own state file; modules are shared from `infra/terraform/modules/`.
 
 ```
 infra/terraform/
 ├── .tool-versions          # asdf/mise pin: opentofu 1.10.7
+├── bootstrap/              # one-time: state bucket + deployer SA + Lockbox
 ├── environments/
 │   ├── prod/               # production root — apply with caution
-│   │   ├── versions.tf
-│   │   ├── main.tf
-│   │   ├── variables.tf
-│   │   └── terraform.tfvars.example
 │   └── staging/            # staging root — apply freely
-└── modules/                # vpc, vm, pg, redis, s3, dns, lockbox (W6.2)
+└── modules/
+    ├── vpc/  s3/  lockbox/
+    ├── pg/   redis/  vm/   dns/
+    └── README.md           # composition order + conventions
 ```
 
 ## Why OpenTofu, not Terraform
@@ -31,18 +31,35 @@ mise/asdf get the right binary; contributors with vanilla Terraform CLI
 
 ## First-time bootstrap
 
+The state bucket has to exist before any environment root can use the
+`s3` backend. Run `bootstrap/` once with local state, then migrate.
+
 1. Install OpenTofu: `mise install` (or `brew install opentofu`).
 2. Install yc CLI: `curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash`.
-3. Authenticate yc CLI: `yc init` (interactive — pick cloud + folder).
-4. Confirm IDs: `yc config list` → use these for `cloud_id` / `folder_id`.
-5. `cd infra/terraform/environments/staging`
-6. `cp terraform.tfvars.example terraform.tfvars` and fill in IDs.
-7. `tofu init` (downloads provider, ~50 MB).
-8. `tofu plan` — first plan should print `folder_name` from the data
-   source. If you see an auth error, see [Auth](#auth) below.
+3. `yc init` — authenticate as a human with owner/editor on the folder.
+4. Confirm IDs: `yc config list` → use these for `cloud_id`/`folder_id`.
+5. **Bootstrap** — see [`bootstrap/README.md`](bootstrap/README.md) for
+   the full chicken-and-egg flow. TL;DR:
+   ```bash
+   cd bootstrap
+   cp terraform.tfvars.example terraform.tfvars
+   ${EDITOR:-vim} terraform.tfvars
+   tofu init && tofu apply
+   # then uncomment backend block in versions.tf and:
+   tofu init -migrate-state
+   ```
+6. **Environment** — once the bucket exists:
+   ```bash
+   # Export deployer keys for the s3 backend.
+   eval "$(yc lockbox payload get --name qleex-bootstrap-deployer --format json | \
+     jq -r '.entries[] | "export \(.key)=\(.text_value)"')"
+   export AWS_DEFAULT_REGION=ru-central1
 
-No resources exist yet, so `tofu apply` is a no-op until W6.2 introduces
-modules.
+   cd ../environments/staging
+   cp terraform.tfvars.example terraform.tfvars
+   tofu init       # auto-pulls state from qleex-prod-tfstate
+   tofu plan       # no-op until W6.6 wires modules
+   ```
 
 ## Auth
 

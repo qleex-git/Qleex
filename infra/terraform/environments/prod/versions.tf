@@ -12,7 +12,30 @@ terraform {
     }
   }
 
-  # Backend wired in W6.3 (Object Storage + Lockbox locking). Until then
-  # state is local — see infra/terraform/README.md for the bootstrap flow.
-  # backend "s3" {}
+  # Remote state in YOS — bucket created by `infra/terraform/bootstrap`.
+  # Native S3 lockfile (use_lockfile=true) replaces DynamoDB locking;
+  # supported in OpenTofu >= 1.10.
+  #
+  # Init: `tofu init` after exporting AWS_ACCESS_KEY_ID and
+  # AWS_SECRET_ACCESS_KEY from `yc lockbox payload get
+  # --name qleex-bootstrap-deployer` (see infra/terraform/README.md).
+  backend "s3" {
+    bucket = "qleex-prod-tfstate"
+    key    = "environments/prod/terraform.tfstate"
+    region = "ru-central1"
+
+    endpoints = {
+      s3 = "https://storage.yandexcloud.net"
+    }
+
+    # Yandex-specific skips — the s3 backend was written for AWS and
+    # tries metadata/region/STS calls Yandex doesn't expose.
+    skip_region_validation      = true
+    skip_credentials_validation = true
+    skip_requesting_account_id  = true
+    skip_metadata_api_check     = true
+    skip_s3_checksum            = true
+
+    use_lockfile = true
+  }
 }
