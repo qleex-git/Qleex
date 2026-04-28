@@ -1,0 +1,17 @@
+# Local state — only used before remote backend (W6.3) is wired up.
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Provider plugins, modules cache, lockfile is committed (.terraform.lock.hcl).
+.terraform/
+.terraform.tfstate.lock.info
+
+# Real values — never commit. Each env keeps a `terraform.tfvars.example` template.
+*.tfvars
+!*.tfvars.example
+
+# Service-account keys downloaded via `yc iam key create`. Pass via env or
+# Lockbox once W6.3 is in place; never let one land here.
+*.json.key
+sa-key-*.json

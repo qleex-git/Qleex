@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars and fill in. Never commit terraform.tfvars.
+
+cloud_id    = "b1g..."
+folder_id   = "b1g..."
+zone        = "ru-central1-a"
+environment = "staging"
