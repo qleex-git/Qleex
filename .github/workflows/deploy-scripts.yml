@@ -1,0 +1,33 @@
+name: Deploy Scripts
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/scripts/**'
+      - '.github/workflows/deploy-scripts.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'deploy/scripts/**'
+      - '.github/workflows/deploy-scripts.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+
+      - name: shellcheck (new scripts only)
+        # The pre-existing scripts (diag/prune/rollback/seed-admin/update-env/wait-health)
+        # were checked in with CRLF and would fail SC1017 on every run. Normalise as a
+        # separate cleanup; for now scope shellcheck to new W6.7+ scripts.
+        run: shellcheck deploy/scripts/fetch-secrets.sh deploy/scripts/fetch-secrets.test.sh
+
+      - name: smoke test fetch-secrets.sh
+        run: bash deploy/scripts/fetch-secrets.test.sh
