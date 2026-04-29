@@ -58,20 +58,36 @@ jobs:
           fetch-s3-creds: ${{ matrix.root == 'bootstrap' && 'false' || 'true' }}
 
       - name: Synthesize terraform.tfvars
+        # ci-only.auto.tfvars instead of terraform.tfvars so the file
+        # never collides with an operator-supplied terraform.tfvars
+        # (the latter is gitignored but is the documented local-dev path).
+        # ssh_public_key threaded through from a repo variable — public
+        # keys are not secrets, so vars (not secrets) is correct.
         working-directory: infra/terraform/${{ matrix.root }}
         env:
           YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
           YC_CLOUD_ID:  ${{ vars.YC_CLOUD_ID }}
+          SSH_PUBLIC_KEY: ${{ vars.SSH_PUBLIC_KEY }}
         run: |
-          cat > terraform.tfvars <<EOF
+          cat > ci-only.auto.tfvars <<EOF
           cloud_id  = "$YC_CLOUD_ID"
           folder_id = "$YC_FOLDER_ID"
           zone      = "ru-central1-a"
           EOF
+          # Only env roots that consume vm module need ssh_public_key.
+          # bootstrap doesn't take it, so skip there to avoid "unsupported variable" errors.
+          if [ "${{ matrix.root }}" != "bootstrap" ]; then
+            echo "ssh_public_key = \"$SSH_PUBLIC_KEY\"" >> ci-only.auto.tfvars
+          fi
 
       - name: tofu init
+        # No -lockfile=readonly: lockfile isn't committed yet (would
+        # require a local `tofu init` to generate it first; chicken-and-egg).
+        # CI generates and uses its own lockfile per run; tradeoff is
+        # version drift can land silently, but for the pre-launch IaC
+        # rate-of-change this is acceptable. Revisit when state is hot.
         working-directory: infra/terraform/${{ matrix.root }}
-        run: tofu init -input=false -lockfile=readonly
+        run: tofu init -input=false
 
       - name: tofu validate
         working-directory: infra/terraform/${{ matrix.root }}

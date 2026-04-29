@@ -10,6 +10,10 @@ module "vm" {
   ssh_public_key  = var.ssh_public_key
   admin_ssh_cidrs = var.admin_ssh_cidrs
 
+  # Per-secret lockbox.payloadViewer binding — see modules/vm/main.tf
+  # and security review F3. VM may only read the env's own app-env bundle.
+  lockbox_secret_ids = [module.app_env.secret_id]
+
   # Staging sizing — half of prod's Single-VM MVP preset, burstable, preemptible.
   cpu_cores     = 2
   memory_gb     = 4

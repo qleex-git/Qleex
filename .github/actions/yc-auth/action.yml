@@ -40,14 +40,20 @@ runs:
         YC_SA_JSON_KEY: ${{ inputs.yc-sa-json-key }}
         YC_FOLDER_ID: ${{ inputs.yc-folder-id }}
         YC_CLOUD_ID: ${{ inputs.yc-cloud-id }}
+        RUNNER_TEMP: ${{ runner.temp }}
       run: |
-        printf '%s' "$YC_SA_JSON_KEY" > "$HOME/sa-key.json"
-        chmod 600 "$HOME/sa-key.json"
+        # ${{ runner.temp }} is auto-wiped by GitHub-hosted runners
+        # between jobs; on self-hosted runners the cleanup composite
+        # step below removes the file regardless. ~/sa-key.json was
+        # the previous home and could persist across self-hosted jobs.
+        sa_key_file="$RUNNER_TEMP/yc-sa-key.json"
+        printf '%s' "$YC_SA_JSON_KEY" > "$sa_key_file"
+        chmod 600 "$sa_key_file"
         yc config profile create ci
-        yc config set service-account-key "$HOME/sa-key.json"
+        yc config set service-account-key "$sa_key_file"
         yc config set folder-id "$YC_FOLDER_ID"
         yc config set cloud-id "$YC_CLOUD_ID"
-        echo "YC_SERVICE_ACCOUNT_KEY_FILE=$HOME/sa-key.json" >> "$GITHUB_ENV"
+        echo "YC_SERVICE_ACCOUNT_KEY_FILE=$sa_key_file" >> "$GITHUB_ENV"
 
     - name: Fetch S3 backend creds from Lockbox
       if: ${{ inputs.fetch-s3-creds == 'true' }}

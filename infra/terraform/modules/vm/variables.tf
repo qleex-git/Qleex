@@ -28,6 +28,12 @@ variable "network_id" {
   type        = string
 }
 
+variable "lockbox_secret_ids" {
+  description = "Lockbox secret IDs the VM SA is allowed to read. Per-secret binding, not folder-level — a compromised VM must not see secrets it doesn't need."
+  type        = list(string)
+  default     = []
+}
+
 variable "ssh_public_key" {
   description = "SSH public key (single line, including 'ssh-ed25519 ...'). Loaded for the 'ubuntu' user."
   type        = string

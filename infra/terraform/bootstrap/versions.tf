@@ -15,7 +15,7 @@ terraform {
   # to environment state under bootstrap/terraform.tfstate.
   #
   # backend "s3" {
-  #   bucket   = "qleex-tfstate"
+  #   bucket   = "qleex-prod-tfstate"  # bucket name produced by the s3 module: qleex-${env}-${purpose}
   #   key      = "bootstrap/terraform.tfstate"
   #   region   = "ru-central1"
   #

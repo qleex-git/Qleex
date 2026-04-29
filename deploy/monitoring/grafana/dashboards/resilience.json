@@ -139,11 +139,11 @@
       "title": "Buffered Calls in CB Window",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
-      "description": "How many calls of each kind are currently in the CB's sliding window. Helps debug failure-rate calc.",
+      "description": "How many calls are currently in the CB's sliding window. Until this reaches sliding-window-size, failure_rate is held at -1.",
       "targets": [
         {
           "expr": "resilience4j_circuitbreaker_buffered_calls{name=~\"$instance\"}",
-          "legendFormat": "{{name}} / {{kind}}"
+          "legendFormat": "{{name}}"
         }
       ],
       "fieldConfig": {

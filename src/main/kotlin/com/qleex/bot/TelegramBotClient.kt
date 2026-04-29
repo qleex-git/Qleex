@@ -139,18 +139,27 @@ class TelegramBotClient(
     }
 
     /**
-     * Long-poll. Throws on failure — the poller is responsible for
-     * backing off (the CB already throws CallNotPermittedException
-     * when open, which the poller treats as a back-off signal).
+     * Long-poll. Throws on failure — the poller (TelegramUpdatePoller)
+     * has its own retry/back-off loop and is the right place to gate
+     * the polling cadence.
+     *
+     * Resilience4j is intentionally NOT applied here:
+     *   - slow-call-duration-threshold for the `telegram` CB is 5s,
+     *     but a healthy long-poll holds the socket for `timeout`=25s.
+     *     Every successful long-poll would count as a "slow call" and
+     *     trip the CB on slow-call-rate within minutes of startup.
+     *   - The bulkhead semaphore would be permanently held by the
+     *     polling thread (concurrency = 1), starving any future need.
+     *
+     * If we ever want CB protection on the poll loop, give it a
+     * separate instance name (`telegram-poll`) with
+     * slow-call-duration > read timeout, OR put the CB in the poller
+     * itself around its retry decision.
      */
     fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse =
-        bulkhead.executeSupplier {
-            circuitBreaker.executeSupplier {
-                client.get()
-                    .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
-                    .retrieve()
-                    .body(TelegramUpdatesResponse::class.java)
-                    ?: TelegramUpdatesResponse(ok = false)
-            }
-        }
+        client.get()
+            .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
+            .retrieve()
+            .body(TelegramUpdatesResponse::class.java)
+            ?: TelegramUpdatesResponse(ok = false)
 }

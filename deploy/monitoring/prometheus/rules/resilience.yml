@@ -34,23 +34,11 @@ groups:
             at recent failures in the qleex-backend log.
             Dashboard: https://grafana/d/qleex-resilience/
 
-      - alert: CircuitBreakerFlapping
-        # State transitions counter increases each time CB flips state.
-        # >5 transitions in 10 min = oscillating — half-open keeps
-        # detecting failures and re-opening.
-        expr: |
-          increase(resilience4j_circuitbreaker_state_transitions_total[10m]) > 5
-        for: 5m
-        labels:
-          severity: warning
-          subsystem: resilience
-        annotations:
-          summary: 'Circuit breaker `{{ $labels.name }}` flapping (>5 transitions in 10min)'
-          description: |
-            CB is unable to settle on a stable state. Likely upstream
-            is intermittently degraded (e.g. one of multiple backends
-            in a load-balancer is sick). Half-open trial calls keep
-            pulling the same broken backend.
+      # Flapping detection deferred — Resilience4j does not export a
+      # state-transitions counter via the default Micrometer binder
+      # (transitions are reachable only through the imperative
+      # CircuitBreaker.EventPublisher API). Follow-up: register a
+      # custom MeterBinder on onStateTransition and re-add the alert.
 
       - alert: CircuitBreakerHighFailureRate
         # Below the 50% trip threshold but still concerning. Fires

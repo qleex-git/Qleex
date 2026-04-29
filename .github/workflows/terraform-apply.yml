@@ -66,20 +66,28 @@ jobs:
           fetch-s3-creds: ${{ inputs.root == 'bootstrap' && 'false' || 'true' }}
 
       - name: Synthesize terraform.tfvars
+        # ci-only.auto.tfvars never collides with operator-supplied
+        # terraform.tfvars (gitignored but the documented local-dev path).
         working-directory: infra/terraform/${{ inputs.root }}
         env:
           YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
           YC_CLOUD_ID:  ${{ vars.YC_CLOUD_ID }}
+          SSH_PUBLIC_KEY: ${{ vars.SSH_PUBLIC_KEY }}
         run: |
-          cat > terraform.tfvars <<EOF
+          cat > ci-only.auto.tfvars <<EOF
           cloud_id  = "$YC_CLOUD_ID"
           folder_id = "$YC_FOLDER_ID"
           zone      = "ru-central1-a"
           EOF
+          if [ "${{ inputs.root }}" != "bootstrap" ]; then
+            echo "ssh_public_key = \"$SSH_PUBLIC_KEY\"" >> ci-only.auto.tfvars
+          fi
 
       - name: tofu init
+        # No -lockfile=readonly: lockfile not committed (would need a
+        # local `tofu init` to seed it first). CI seeds + uses its own.
         working-directory: infra/terraform/${{ inputs.root }}
-        run: tofu init -input=false -lockfile=readonly
+        run: tofu init -input=false
 
       - name: tofu validate
         working-directory: infra/terraform/${{ inputs.root }}

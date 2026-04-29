@@ -1,13 +1,21 @@
-# Service account for the VM — pulls secrets from Lockbox + S3, pushes
-# logs/metrics. Caller passes lockbox_secret_ids; we bind viewer role per id.
+# Service account for the VM — pulls specific Lockbox secrets, pushes
+# logs/metrics. Lockbox access is per-secret, NOT folder-level: a
+# compromised VM must not be able to read the bootstrap deployer keys
+# or other envs' app-env bundles.
 resource "yandex_iam_service_account" "vm" {
   name        = "qleex-${var.environment}-vm-sa"
   description = "Compute SA for the qleex-${var.environment} app VM."
   folder_id   = var.folder_id
 }
 
-resource "yandex_resourcemanager_folder_iam_member" "vm_lockbox" {
-  folder_id = var.folder_id
+# Per-secret lockbox.payloadViewer bindings. Caller passes the secret
+# IDs the VM is allowed to read (typically just the env's app-env
+# bundle). Folder-level binding is intentionally avoided — see security
+# review F3.
+resource "yandex_lockbox_secret_iam_member" "vm_lockbox" {
+  for_each = toset(var.lockbox_secret_ids)
+
+  secret_id = each.value
   role      = "lockbox.payloadViewer"
   member    = "serviceAccount:${yandex_iam_service_account.vm.id}"
 }

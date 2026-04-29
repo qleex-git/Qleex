@@ -36,8 +36,13 @@ resource "yandex_iam_service_account" "deployer" {
   folder_id   = var.folder_id
 }
 
-# Folder-level role grants. Scope is intentionally one folder; lift to
-# cloud-level only if we need multi-folder operations.
+# Folder-level role grants. Each *.admin role covers a single resource
+# family; together they give Terraform exactly what it needs to plan/
+# apply the modules. NO `editor` — combined with `iam.serviceAccounts.admin`
+# below, `editor` would let a leaked deployer key trivially escalate
+# (create new SA, grant owner, generate key, operate outside scope).
+# The explicit role list is auditable; if a future module needs a role
+# not in this set, the apply fails loudly and we add it here.
 resource "yandex_resourcemanager_folder_iam_member" "deployer_roles" {
   for_each = toset([
     "storage.admin",
@@ -51,7 +56,6 @@ resource "yandex_resourcemanager_folder_iam_member" "deployer_roles" {
     "monitoring.admin",
     "dns.admin",
     "container-registry.admin",
-    "editor",
   ])
 
   folder_id = var.folder_id
