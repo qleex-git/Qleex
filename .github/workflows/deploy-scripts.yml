@@ -23,11 +23,15 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
 
-      - name: shellcheck (new scripts only)
+      - name: shellcheck (LF-clean scripts only)
         # The pre-existing scripts (diag/prune/rollback/seed-admin/update-env/wait-health)
         # were checked in with CRLF and would fail SC1017 on every run. Normalise as a
-        # separate cleanup; for now scope shellcheck to new W6.7+ scripts.
-        run: shellcheck deploy/scripts/fetch-secrets.sh deploy/scripts/fetch-secrets.test.sh
+        # separate cleanup; for now scope shellcheck to new W6.7+/W9.6 scripts.
+        run: |
+          shellcheck \
+            deploy/scripts/fetch-secrets.sh \
+            deploy/scripts/fetch-secrets.test.sh \
+            deploy/scripts/incident-post.sh
 
       - name: smoke test fetch-secrets.sh
         run: bash deploy/scripts/fetch-secrets.test.sh
