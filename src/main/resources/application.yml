@@ -270,6 +270,16 @@ app:
     max-entries-per-master-service-date: 50
     offer-expiry-minutes: 60
 
+  # Yandex CDN cache invalidation. Off by default — enable in prod
+  # once a CDN resource fronts the media bucket. When off,
+  # NoopCdnPurgeClient is wired and callers are no-ops; stale-cache
+  # risk is bounded by the bucket's Cache-Control headers.
+  cdn:
+    yandex:
+      enabled: ${YC_CDN_ENABLED:false}
+      resource-id: ${YC_CDN_RESOURCE_ID:}
+      iam-token: ${YC_CDN_IAM_TOKEN:}
+
   # Feature flags. Default provider is `env` — flag values are read
   # straight from this file (or env vars). Switch to `unleash` once a
   # self-hosted Unleash is up; the SDK polls every 10s and caches

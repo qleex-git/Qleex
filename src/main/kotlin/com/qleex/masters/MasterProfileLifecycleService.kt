@@ -7,6 +7,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.storage.CdnPurgeClient
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
@@ -22,6 +23,7 @@ class MasterProfileLifecycleService(
     private val bookingRepository: BookingRepository,
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val storageService: StorageService,
+    private val cdnPurgeClient: CdnPurgeClient,
     private val auditService: AuditService,
     private val clock: Clock,
 ) {
@@ -128,11 +130,19 @@ class MasterProfileLifecycleService(
             profile.updatedAt = Instant.now(clock)
             masterProfileRepository.save(profile)
 
-            // Delete portfolio photos
+            // Delete portfolio photos. Collect S3 keys for batch CDN
+            // purge after the storage delete loop — purge limit is 100
+            // paths/call which is well above any realistic photo count
+            // (UI caps at 20 photos/master).
             val photos = portfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+            val purgePaths = mutableListOf<String>()
             for (photo in photos) {
                 try { storageService.deleteObject(photo.url) } catch (_: Exception) { /* log & continue */ }
+                purgePaths += "/${photo.url}"
                 portfolioPhotoRepository.delete(photo)
+            }
+            if (purgePaths.isNotEmpty()) {
+                runCatching { cdnPurgeClient.purge(purgePaths) }
             }
 
             auditService.log("MASTER_PROFILE_DELETION_FINALIZED", profile.user.id, "MASTER_PROFILE", profile.id.toString())

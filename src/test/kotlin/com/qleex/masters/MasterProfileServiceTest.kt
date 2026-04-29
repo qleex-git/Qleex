@@ -191,7 +191,7 @@ class MasterProfileServiceTest {
         )
         portfolioService = MasterPortfolioService(
             masterPortfolioPhotoRepository, masterServiceRepository, masterProfileRepository,
-            outboxService, storageService, service,
+            outboxService, storageService, com.qleex.storage.NoopCdnPurgeClient(), service,
         )
     }
 

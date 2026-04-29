@@ -139,6 +139,7 @@ class PortfolioServiceTest {
             masterProfileRepository,
             outboxService,
             storageService,
+            com.qleex.storage.NoopCdnPurgeClient(),
             profileService,
         )
         serviceCrudService = MasterServiceCrudService(

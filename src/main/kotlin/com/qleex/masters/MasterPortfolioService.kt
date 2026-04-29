@@ -13,6 +13,7 @@ import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.storage.CdnPurgeClient
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import org.springframework.cache.annotation.CacheEvict
@@ -32,6 +33,7 @@ class MasterPortfolioService(
     private val masterProfileRepository: MasterProfileRepository,
     private val outboxService: OutboxService,
     private val storageService: StorageService,
+    private val cdnPurgeClient: CdnPurgeClient,
     private val masterProfileService: MasterProfileService,
 ) {
 
@@ -118,13 +120,23 @@ class MasterPortfolioService(
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
             ?: throw NotFoundException("Фото не найдено")
-        // Best-effort S3 cleanup for S3-uploaded photos
+        // Best-effort S3 cleanup for S3-uploaded photos. CDN purge is
+        // best-effort too — stale-cache is not data loss.
         if (photo.storageKey != null) {
             runCatching {
                 storageService.deleteObject(photo.storageKey!!)
                 val keyParts = PortfolioKeyParts.parse(photo.storageKey!!)
                 storageService.deleteObject(keyParts.thumbKey)
                 storageService.deleteObject(keyParts.mediumKey)
+            }
+            runCatching {
+                cdnPurgeClient.purge(
+                    listOfNotNull(
+                        photo.storageKey?.let { "/$it" },
+                        PortfolioKeyParts.parse(photo.storageKey!!).thumbKey.let { "/$it" },
+                        PortfolioKeyParts.parse(photo.storageKey!!).mediumKey.let { "/$it" },
+                    )
+                )
             }
         }
         masterPortfolioPhotoRepository.delete(photo)
