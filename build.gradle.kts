@@ -54,6 +54,10 @@ dependencies {
     // Resilience (circuit breaker for T-Bank payment provider)
     implementation("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")
 
+    // Feature flags (Unleash). Adapter is opt-in via app.feature-flags.provider=unleash;
+    // default impl reads Spring Environment, no Unleash server needed.
+    implementation("io.getunleash:unleash-client-java:9.2.6")
+
     // Structured logging (JSON)
     implementation("net.logstash.logback:logstash-logback-encoder:8.0")
 

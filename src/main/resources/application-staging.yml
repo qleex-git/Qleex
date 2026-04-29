@@ -44,6 +44,10 @@ app:
   # Для отключения — переопределить STAGING_APP_TEST_ENABLED=false.
   test:
     enabled: ${STAGING_APP_TEST_ENABLED:true}
+  # Chaos injection by default OFF в staging тоже — флипается через
+  # Unleash или env var когда нужно прогнать chaos drill.
+  feature-flags:
+    chaos.injector.enabled: ${CHAOS_INJECTOR_ENABLED:false}
   # Turnstile по умолчанию off на staging чтобы не ломать QA автоматизацию.
   security:
     turnstile:

@@ -270,6 +270,27 @@ app:
     max-entries-per-master-service-date: 50
     offer-expiry-minutes: 60
 
+  # Feature flags. Default provider is `env` — flag values are read
+  # straight from this file (or env vars). Switch to `unleash` once a
+  # self-hosted Unleash is up; the SDK polls every 10s and caches
+  # locally, so isEnabled() stays a memory hit.
+  feature-flags:
+    provider: ${FEATURE_FLAGS_PROVIDER:env}
+    unleash:
+      app-name: qleex-backend
+      instance-id: ${HOSTNAME:default}
+      url: ${UNLEASH_URL:}
+      token: ${UNLEASH_TOKEN:}
+
+# Chaos Monkey-lite. Staging only (bean is @Profile("staging") gated);
+# behind feature flag chaos.injector.enabled (default false). Numbers
+# below are the per-request injection probability — keep small.
+chaos:
+  injector:
+    error-rate: ${CHAOS_ERROR_RATE:0.01}
+    latency-rate: ${CHAOS_LATENCY_RATE:0.01}
+    latency-ms: ${CHAOS_LATENCY_MS:500}
+
 # Resilience4j config for every external integration.
 #
 # Naming: one instance name per upstream — used by @CircuitBreaker(name="X"),
