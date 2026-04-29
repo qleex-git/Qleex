@@ -4,6 +4,9 @@ import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import io.github.resilience4j.bulkhead.BulkheadRegistry
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.retry.RetryRegistry
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -15,12 +18,20 @@ import org.springframework.context.annotation.Configuration
 class TelegramBotConfig(private val props: TelegramBotProperties) {
 
     @Bean("clientBotClient")
-    fun clientBotClient(): TelegramBotClient =
-        TelegramBotClient(props.clientBot.token)
+    fun clientBotClient(
+        cbRegistry: CircuitBreakerRegistry,
+        bulkheadRegistry: BulkheadRegistry,
+        retryRegistry: RetryRegistry,
+    ): TelegramBotClient =
+        TelegramBotClient(props.clientBot.token, cbRegistry, bulkheadRegistry, retryRegistry)
 
     @Bean("masterBotClient")
-    fun masterBotClient(): TelegramBotClient =
-        TelegramBotClient(props.masterBot.token)
+    fun masterBotClient(
+        cbRegistry: CircuitBreakerRegistry,
+        bulkheadRegistry: BulkheadRegistry,
+        retryRegistry: RetryRegistry,
+    ): TelegramBotClient =
+        TelegramBotClient(props.masterBot.token, cbRegistry, bulkheadRegistry, retryRegistry)
 
     @Bean("clientUpdateHandler")
     fun clientUpdateHandler(

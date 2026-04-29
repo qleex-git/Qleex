@@ -1,5 +1,7 @@
 package com.qleex.storage
 
+import io.github.resilience4j.bulkhead.annotation.Bulkhead
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import org.springframework.stereotype.Service
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
@@ -37,6 +39,8 @@ class S3StorageServiceImpl(
 
     override fun getPublicUrl(key: String): String = "${properties.publicUrl}/$key"
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun downloadObject(key: String): ByteArray {
         val request = GetObjectRequest.builder()
             .bucket(properties.bucket)
@@ -45,6 +49,8 @@ class S3StorageServiceImpl(
         return s3Client.getObject(request).readAllBytes()
     }
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun uploadObject(key: String, bytes: ByteArray, contentType: String) {
         val request = PutObjectRequest.builder()
             .bucket(properties.bucket)
@@ -55,6 +61,8 @@ class S3StorageServiceImpl(
         s3Client.putObject(request, RequestBody.fromBytes(bytes))
     }
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun deleteObject(key: String) {
         val request = DeleteObjectRequest.builder()
             .bucket(properties.bucket)
@@ -63,6 +71,8 @@ class S3StorageServiceImpl(
         s3Client.deleteObject(request)
     }
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun verifyObjectExists(key: String): Boolean = try {
         s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
         true
@@ -70,6 +80,8 @@ class S3StorageServiceImpl(
         if (e.statusCode() == 404) false else throw e
     }
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun uploadObjectToBucket(bucket: String, key: String, bytes: ByteArray, contentType: String) {
         require(bucket.isNotBlank()) { "uploadObjectToBucket: bucket must not be blank" }
         val request = PutObjectRequest.builder()
@@ -81,6 +93,8 @@ class S3StorageServiceImpl(
         s3Client.putObject(request, RequestBody.fromBytes(bytes))
     }
 
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun downloadObjectFromBucket(bucket: String, key: String): ByteArray {
         require(bucket.isNotBlank()) { "downloadObjectFromBucket: bucket must not be blank" }
         val request = GetObjectRequest.builder()

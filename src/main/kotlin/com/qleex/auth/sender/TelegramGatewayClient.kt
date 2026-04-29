@@ -1,6 +1,7 @@
 package com.qleex.auth.sender
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -29,6 +30,7 @@ class TelegramGatewayClient(
         )
         .build()
 
+    @CircuitBreaker(name = "tg-gateway")
     fun sendVerificationMessage(phone: String, code: String): GatewaySendResult {
         val request = mapOf(
             "phone_number" to phone,

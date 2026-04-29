@@ -1,6 +1,9 @@
 package com.qleex.auth.sender
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import io.github.resilience4j.bulkhead.annotation.Bulkhead
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
+import io.github.resilience4j.retry.annotation.Retry
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -28,6 +31,9 @@ class SmsRuSender(
         )
         .build()
 
+    @CircuitBreaker(name = "sms")
+    @Bulkhead(name = "sms")
+    @Retry(name = "sms")
     override fun sendSms(phone: String, message: String) {
         try {
             apiMetrics.record(

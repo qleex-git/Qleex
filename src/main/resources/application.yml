@@ -270,9 +270,23 @@ app:
     max-entries-per-master-service-date: 50
     offer-expiry-minutes: 60
 
-# Circuit breaker for T-Bank payment provider.
-# Counts ResourceAccessException (timeout/network) and HttpServerErrorException (5xx proxy).
-# Ignores BusinessRuleException (T-Bank responded correctly with business error).
+# Resilience4j config for every external integration.
+#
+# Naming: one instance name per upstream — used by @CircuitBreaker(name="X"),
+# @Bulkhead(name="X"), @Retry(name="X"). Same name across decorators
+# means metrics aggregate per-upstream in Grafana.
+#
+# Bulkhead is SEMAPHORE-based: caps in-flight concurrent calls without
+# spawning a separate thread pool. Right choice for blocking RestClient
+# calls that already run in Tomcat's request thread.
+#
+# TimeLimiter is intentionally absent — it requires CompletionStage
+# return types. Our integration clients are blocking; HTTP-level
+# read/connect timeouts on each RestClient already cap wall-clock per call.
+#
+# Failure semantics shared across instances:
+#   record-exceptions  → counted as failures (network/5xx)
+#   ignore-exceptions  → not counted (4xx, business rule violations)
 resilience4j:
   circuitbreaker:
     instances:
@@ -280,6 +294,8 @@ resilience4j:
         sliding-window-type: COUNT_BASED
         sliding-window-size: 10
         failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 5s
         wait-duration-in-open-state: 60s
         permitted-number-of-calls-in-half-open-state: 3
         automatic-transition-from-open-to-half-open-enabled: true
@@ -289,3 +305,71 @@ resilience4j:
         ignore-exceptions:
           - com.qleex.common.exception.BusinessRuleException
           - org.springframework.web.client.HttpClientErrorException
+      telegram:
+        sliding-window-size: 20
+        failure-rate-threshold: 60
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 5s
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 4
+        automatic-transition-from-open-to-half-open-enabled: true
+      smtp:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 10s
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+      sms:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 5s
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+      tg-gateway:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+      s3:
+        sliding-window-size: 20
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 15s
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 4
+        record-exceptions:
+          - software.amazon.awssdk.core.exception.SdkException
+          - software.amazon.awssdk.services.s3.model.S3Exception
+
+  # Semaphore bulkheads — cap concurrent in-flight calls to one upstream.
+  # Sized to match the integration's typical fan-out budget; further
+  # callers wait up to max-wait-duration then fast-fail.
+  bulkhead:
+    instances:
+      tbank:        { max-concurrent-calls: 8,  max-wait-duration: 100ms }
+      telegram:     { max-concurrent-calls: 16, max-wait-duration: 100ms }
+      smtp:         { max-concurrent-calls: 4,  max-wait-duration: 200ms }
+      sms:          { max-concurrent-calls: 4,  max-wait-duration: 200ms }
+      s3:           { max-concurrent-calls: 16, max-wait-duration: 200ms }
+
+  # Exponential-backoff retries. TBank has its own withRetry; everything
+  # else routes through @Retry. Don't retry 4xx — those are deterministic.
+  retry:
+    instances:
+      telegram:
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0
+      smtp:
+        max-attempts: 3
+        wait-duration: 1s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0
+      sms:
+        max-attempts: 2
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0

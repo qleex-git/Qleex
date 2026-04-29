@@ -1,17 +1,44 @@
 package com.qleex.bot
 
 import com.qleex.bot.dto.TelegramUpdatesResponse
+import io.github.resilience4j.bulkhead.BulkheadRegistry
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.retry.RetryRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.web.client.RestClient
 
+/**
+ * Telegram Bot API client.
+ *
+ * Resilience4j is wired programmatically (not via @CircuitBreaker
+ * annotations) because the public send* methods deliberately swallow
+ * exceptions — Telegram notifications are fire-and-forget; a failed
+ * notification must not break the calling business flow. AOP's
+ * @CircuitBreaker on a swallowed exception would never count
+ * failures, so we wrap the inner HTTP call with a Decorators chain
+ * that throws, then catch outside it. CB sees the failure; caller
+ * sees a no-op.
+ *
+ * getUpdates() is the long-poll on the bot main thread — it throws
+ * to let the poller back off. CB protects the poller from a
+ * Telegram outage spinning the loop.
+ */
 class TelegramBotClient(
     private val botToken: String,
+    cbRegistry: CircuitBreakerRegistry,
+    bulkheadRegistry: BulkheadRegistry,
+    retryRegistry: RetryRegistry,
 ) {
     companion object {
         const val MAX_MESSAGE_LENGTH = 4096
+        const val INSTANCE_NAME = "telegram"
     }
 
     private val log = LoggerFactory.getLogger(TelegramBotClient::class.java)
+
+    private val circuitBreaker = cbRegistry.circuitBreaker(INSTANCE_NAME)
+    private val bulkhead = bulkheadRegistry.bulkhead(INSTANCE_NAME)
+    private val retry = retryRegistry.retry(INSTANCE_NAME)
 
     val isConfigured: Boolean get() = botToken.isNotBlank()
 
@@ -34,14 +61,28 @@ class TelegramBotClient(
         return text.take(MAX_MESSAGE_LENGTH)
     }
 
+    /**
+     * Decorate a blocking supplier with bulkhead → CB → retry. Order matters:
+     * bulkhead outermost so we fast-fail on saturation without consuming a CB
+     * slot; retry innermost so it spins inside one CB slot, not across slots.
+     */
+    private fun <T> protectedCall(action: () -> T): T =
+        bulkhead.executeSupplier {
+            circuitBreaker.executeSupplier {
+                retry.executeSupplier(action)
+            }
+        }
+
     fun sendMessage(chatId: Long, text: String) {
         if (!isConfigured) return
         try {
-            client.post()
-                .uri("/sendMessage")
-                .body(mapOf("chat_id" to chatId, "text" to truncateMessage(text), "parse_mode" to "HTML"))
-                .retrieve()
-                .toBodilessEntity()
+            protectedCall {
+                client.post()
+                    .uri("/sendMessage")
+                    .body(mapOf("chat_id" to chatId, "text" to truncateMessage(text), "parse_mode" to "HTML"))
+                    .retrieve()
+                    .toBodilessEntity()
+            }
         } catch (ex: Exception) {
             log.warn("Failed to send Telegram message to chatId={}: {}", chatId, ex.message)
         }
@@ -60,11 +101,13 @@ class TelegramBotClient(
                     )
                 )
             )
-            client.post()
-                .uri("/sendMessage")
-                .body(body)
-                .retrieve()
-                .toBodilessEntity()
+            protectedCall {
+                client.post()
+                    .uri("/sendMessage")
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity()
+            }
         } catch (ex: Exception) {
             log.warn("Failed to send Telegram message with button to chatId={}: {}", chatId, ex.message)
         }
@@ -76,26 +119,38 @@ class TelegramBotClient(
         val normalizedText = text.trim()
         if (normalizedUrl.isBlank() || normalizedText.isBlank()) return
         try {
-            client.post()
-                .uri("/setChatMenuButton")
-                .body(mapOf(
-                    "chat_id" to chatId,
-                    "menu_button" to mapOf(
-                        "type" to "web_app",
-                        "text" to normalizedText,
-                        "web_app" to mapOf("url" to normalizedUrl)
-                    )
-                ))
-                .retrieve()
-                .toBodilessEntity()
+            protectedCall {
+                client.post()
+                    .uri("/setChatMenuButton")
+                    .body(mapOf(
+                        "chat_id" to chatId,
+                        "menu_button" to mapOf(
+                            "type" to "web_app",
+                            "text" to normalizedText,
+                            "web_app" to mapOf("url" to normalizedUrl)
+                        )
+                    ))
+                    .retrieve()
+                    .toBodilessEntity()
+            }
         } catch (ex: Exception) {
             log.warn("Failed to setChatMenuButton for chatId={}, url={}: {}", chatId, normalizedUrl, ex.message)
         }
     }
 
-    fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse = client.get()
-        .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
-        .retrieve()
-        .body(TelegramUpdatesResponse::class.java)
-        ?: TelegramUpdatesResponse(ok = false)
+    /**
+     * Long-poll. Throws on failure — the poller is responsible for
+     * backing off (the CB already throws CallNotPermittedException
+     * when open, which the poller treats as a back-off signal).
+     */
+    fun getUpdates(offset: Long, timeout: Int = 25): TelegramUpdatesResponse =
+        bulkhead.executeSupplier {
+            circuitBreaker.executeSupplier {
+                client.get()
+                    .uri("/getUpdates?offset=$offset&timeout=$timeout&allowed_updates=[\"message\"]")
+                    .retrieve()
+                    .body(TelegramUpdatesResponse::class.java)
+                    ?: TelegramUpdatesResponse(ok = false)
+            }
+        }
 }

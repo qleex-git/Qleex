@@ -1,5 +1,8 @@
 package com.qleex.auth.sender
 
+import io.github.resilience4j.bulkhead.annotation.Bulkhead
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
+import io.github.resilience4j.retry.annotation.Retry
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.mail.internet.InternetAddress
 import org.slf4j.LoggerFactory
@@ -20,6 +23,9 @@ class SmtpEmailSender(
 ) : EmailSender {
     private val log = LoggerFactory.getLogger(SmtpEmailSender::class.java)
 
+    @CircuitBreaker(name = "smtp")
+    @Bulkhead(name = "smtp")
+    @Retry(name = "smtp")
     override fun sendEmail(to: String, subject: String, body: String) {
         try {
             apiMetrics.record(
@@ -42,6 +48,9 @@ class SmtpEmailSender(
         }
     }
 
+    @CircuitBreaker(name = "smtp")
+    @Bulkhead(name = "smtp")
+    @Retry(name = "smtp")
     override fun sendEmail(to: String, subject: String, htmlBody: String, plainBody: String) {
         try {
             apiMetrics.record(

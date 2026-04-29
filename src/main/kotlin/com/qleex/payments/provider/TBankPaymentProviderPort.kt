@@ -1,6 +1,7 @@
 package com.qleex.payments.provider
 
 import com.qleex.common.exception.BusinessRuleException
+import io.github.resilience4j.bulkhead.annotation.Bulkhead
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
@@ -53,6 +54,7 @@ class TBankPaymentProviderPort(
      * CustomerKey = merchantCustomerId.
      */
     @CircuitBreaker(name = "tbank")
+    @Bulkhead(name = "tbank")
     override fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse =
         withRetry(operation = "createPayment") {
             // Ensure customer exists (lazy, idempotent)
@@ -179,6 +181,7 @@ class TBankPaymentProviderPort(
      * Idempotency through internal operation ledger + PaymentId uniqueness.
      */
     @CircuitBreaker(name = "tbank")
+    @Bulkhead(name = "tbank")
     override fun capturePayment(
         externalId: String,
         amountKopecks: Long?,
@@ -225,6 +228,7 @@ class TBankPaymentProviderPort(
      * cancelPayment — maps to T-Bank POST /v2/Cancel without Amount (void authorization).
      */
     @CircuitBreaker(name = "tbank")
+    @Bulkhead(name = "tbank")
     override fun cancelPayment(externalId: String, idempotencyKey: String?): CancelResult =
         withRetry(operation = "cancelPayment($externalId)") {
             val params = buildMap<String, Any?> {
@@ -261,6 +265,7 @@ class TBankPaymentProviderPort(
      * ExternalRequestId = idempotencyKey for refund idempotency.
      */
     @CircuitBreaker(name = "tbank")
+    @Bulkhead(name = "tbank")
     override fun refundPayment(request: RefundRequest): RefundResponse =
         withRetry(operation = "refundPayment(${request.externalId})") {
             val params = buildMap<String, Any?> {
@@ -420,6 +425,7 @@ class TBankPaymentProviderPort(
      * Source: https://developer.tbank.ru/eacq/api/send-closing-receipt
      */
     @CircuitBreaker(name = "tbank")
+    @Bulkhead(name = "tbank")
     override fun sendClosingReceipt(externalId: String, receipt: Receipt): Boolean =
         withRetry(operation = "sendClosingReceipt($externalId)") {
             if (!props.receiptEnabled) {

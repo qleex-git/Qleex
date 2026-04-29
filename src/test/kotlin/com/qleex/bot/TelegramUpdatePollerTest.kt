@@ -2,6 +2,9 @@ package com.qleex.bot
 
 import com.qleex.bot.dto.TelegramUpdate
 import com.qleex.bot.dto.TelegramUpdatesResponse
+import io.github.resilience4j.bulkhead.BulkheadRegistry
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.retry.RetryRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -88,7 +91,12 @@ class TelegramUpdatePollerTest {
 
     @Test
     fun `unconfigured bot skips polling`() {
-        val botClient = TelegramBotClient("")
+        val botClient = TelegramBotClient(
+            "",
+            CircuitBreakerRegistry.ofDefaults(),
+            BulkheadRegistry.ofDefaults(),
+            RetryRegistry.ofDefaults(),
+        )
         val handler: TelegramUpdateHandler = mock()
 
         assertFalse(botClient.isConfigured)
