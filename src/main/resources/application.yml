@@ -342,6 +342,11 @@ resilience4j:
         record-exceptions:
           - software.amazon.awssdk.core.exception.SdkException
           - software.amazon.awssdk.services.s3.model.S3Exception
+          # AbortableInputStream.readAllBytes() can throw IOException
+          # directly on mid-stream network reset — IOException is NOT a
+          # subtype of SdkException, so without this entry the failure
+          # path silently propagates without counting toward the CB.
+          - java.io.IOException
 
   # Semaphore bulkheads — cap concurrent in-flight calls to one upstream.
   # Sized to match the integration's typical fan-out budget; further

@@ -63,6 +63,22 @@ class TelegramGatewayClient(
         }
     }
 
+    /**
+     * @CircuitBreaker(name="tg-gateway") shares the CB instance with
+     * sendVerificationMessage. Annotated specifically for the fail-fast
+     * benefit when the CB is already OPEN (contributed by send failures):
+     * a CallNotPermittedException is thrown before the 5s read timeout,
+     * caught by the inner try, and the fallback "unknown" returns
+     * immediately. Caller (PhoneCodeDeliveryService) treats "unknown"
+     * as "deliver via SMS", so faster fallback = better UX.
+     *
+     * Note: from the CB's POV every successful invocation here counts
+     * as a "successful call" (the AOP proxy sees the catch-and-return).
+     * That under-reports failure rate, but the dominant traffic is
+     * sendVerificationMessage, which DOES count failures correctly,
+     * so the CB stays accurate at the instance level.
+     */
+    @CircuitBreaker(name = "tg-gateway")
     fun checkDeliveryStatus(requestId: String): String = try {
         val response = restClient.post()
             .uri("/checkVerificationStatus")
