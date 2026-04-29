@@ -1,0 +1,159 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "title": "Qleex — Resilience (Circuit Breakers / Bulkheads / Retries)",
+  "uid": "qleex-resilience",
+  "tags": ["qleex", "resilience4j", "infra"],
+  "schemaVersion": 39,
+  "links": [],
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "label": "Upstream",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(resilience4j_circuitbreaker_state, name)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "title": "Circuit Breaker State",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+      "description": "0 = closed (healthy), 1 = state matched. Open or half-open should be transient — sustained open = degraded upstream.",
+      "targets": [
+        {
+          "expr": "resilience4j_circuitbreaker_state{name=~\"$instance\", state=~\"open|half_open\"}",
+          "legendFormat": "{{name}} / {{state}}"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "closed" }, "1": { "text": "TRIPPED" } } }
+          ]
+        }
+      }
+    },
+    {
+      "title": "Failure Rate (%)",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
+      "description": "Rolling failure rate as computed by the CB's sliding window. -1 = window not yet full.",
+      "targets": [
+        {
+          "expr": "resilience4j_circuitbreaker_failure_rate{name=~\"$instance\"}",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "max": 100, "min": -1 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Slow Call Rate (%)",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
+      "description": "Slow calls as % of recent window. Slow-call threshold per upstream lives in application.yml.",
+      "targets": [
+        {
+          "expr": "resilience4j_circuitbreaker_slow_call_rate{name=~\"$instance\"}",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "max": 100, "min": -1 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Call Outcomes (rate / 1m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "description": "Per-second rate of CB-protected calls split by kind. 'not_permitted' = CB was open and rejected the call.",
+      "targets": [
+        {
+          "expr": "sum by (name, kind) (rate(resilience4j_circuitbreaker_calls_total{name=~\"$instance\"}[1m]))",
+          "legendFormat": "{{name}} / {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Bulkhead Saturation",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "description": "In-flight concurrent calls / max allowed. Sustained ratio close to 1.0 means the bulkhead is the bottleneck — bump max-concurrent-calls or fan-out fewer calls.",
+      "targets": [
+        {
+          "expr": "1 - (resilience4j_bulkhead_available_concurrent_calls{name=~\"$instance\"} / resilience4j_bulkhead_max_allowed_concurrent_calls{name=~\"$instance\"})",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "max": 1, "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Retry Outcomes (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "description": "successful_without_retry should dominate. 'failed_with_retry' = retry budget exhausted; 'successful_with_retry' = transient failure recovered.",
+      "targets": [
+        {
+          "expr": "sum by (name, kind) (rate(resilience4j_retry_calls_total{name=~\"$instance\"}[5m]))",
+          "legendFormat": "{{name}} / {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Buffered Calls in CB Window",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "description": "How many calls of each kind are currently in the CB's sliding window. Helps debug failure-rate calc.",
+      "targets": [
+        {
+          "expr": "resilience4j_circuitbreaker_buffered_calls{name=~\"$instance\"}",
+          "legendFormat": "{{name}} / {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      }
+    }
+  ],
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "timepicker": {},
+  "version": 1
+}

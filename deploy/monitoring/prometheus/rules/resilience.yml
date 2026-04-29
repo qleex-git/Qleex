@@ -1,0 +1,111 @@
+# Resilience4j alerts (W8.6).
+#
+# Resilience4j metrics naming under Micrometer + Prometheus:
+#   resilience4j_circuitbreaker_state{name, state}              gauge 0/1
+#   resilience4j_circuitbreaker_failure_rate{name}              gauge %
+#   resilience4j_circuitbreaker_slow_call_rate{name}            gauge %
+#   resilience4j_circuitbreaker_calls_total{name, kind}         counter
+#   resilience4j_bulkhead_available_concurrent_calls{name}      gauge
+#   resilience4j_bulkhead_max_allowed_concurrent_calls{name}    gauge
+#
+# `state` label values: closed | open | half_open | disabled | metrics_only.
+# A state line is exposed for every value; gauge=1 marks the active state.
+
+groups:
+  - name: resilience-circuit-breakers
+    interval: 30s
+    rules:
+      - alert: CircuitBreakerOpen
+        # Open for >5 min = the upstream is consistently failing OR our
+        # thresholds are wrong. Either way, paging-grade — bookings,
+        # OTP, payments rely on these integrations.
+        expr: |
+          resilience4j_circuitbreaker_state{state="open"} == 1
+        for: 5m
+        labels:
+          severity: critical
+          subsystem: resilience
+        annotations:
+          summary: 'Circuit breaker `{{ $labels.name }}` OPEN for >5min'
+          description: |
+            CB `{{ $labels.name }}` has been open for at least 5 minutes —
+            new calls fail-fast with CallNotPermittedException. Check
+            the upstream's status page; if upstream is healthy, look
+            at recent failures in the qleex-backend log.
+            Dashboard: https://grafana/d/qleex-resilience/
+
+      - alert: CircuitBreakerFlapping
+        # State transitions counter increases each time CB flips state.
+        # >5 transitions in 10 min = oscillating — half-open keeps
+        # detecting failures and re-opening.
+        expr: |
+          increase(resilience4j_circuitbreaker_state_transitions_total[10m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: resilience
+        annotations:
+          summary: 'Circuit breaker `{{ $labels.name }}` flapping (>5 transitions in 10min)'
+          description: |
+            CB is unable to settle on a stable state. Likely upstream
+            is intermittently degraded (e.g. one of multiple backends
+            in a load-balancer is sick). Half-open trial calls keep
+            pulling the same broken backend.
+
+      - alert: CircuitBreakerHighFailureRate
+        # Below the 50% trip threshold but still concerning. Fires
+        # before the breaker actually opens so we get heads-up.
+        expr: |
+          resilience4j_circuitbreaker_failure_rate > 30
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: resilience
+        annotations:
+          summary: 'Circuit breaker `{{ $labels.name }}` failure rate >30% for 10min'
+          description: |
+            Sustained failure rate above 30%. Below the 50% trip
+            threshold but worth investigating before it escalates.
+
+  - name: resilience-bulkheads
+    interval: 30s
+    rules:
+      - alert: BulkheadSaturated
+        # In-flight ≥ 90% of capacity sustained = bulkhead is the
+        # bottleneck. Either bump max-concurrent-calls or fix the
+        # upstream's tail latency.
+        expr: |
+          (resilience4j_bulkhead_available_concurrent_calls
+            / resilience4j_bulkhead_max_allowed_concurrent_calls) < 0.10
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: resilience
+        annotations:
+          summary: 'Bulkhead `{{ $labels.name }}` ≥90% saturated for 5min'
+          description: |
+            Available slots are <10% of capacity. New callers
+            queue/fast-fail. If sustained, bump
+            resilience4j.bulkhead.instances.{{ $labels.name }}.max-concurrent-calls
+            or investigate upstream latency.
+
+  - name: resilience-retries
+    interval: 1m
+    rules:
+      - alert: RetryBudgetExhausted
+        # failed_with_retry = retries didn't recover. >5/min for 10min
+        # means the upstream is genuinely down for ≥10min.
+        expr: |
+          sum by (name) (
+            rate(resilience4j_retry_calls_total{kind="failed_with_retry"}[5m])
+          ) > 5 / 60
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: resilience
+        annotations:
+          summary: 'Upstream `{{ $labels.name }}` retry budget exhausted >5/min'
+          description: |
+            Retry mechanism kept failing despite full retry budget.
+            Combined with `CircuitBreakerOpen` this is the canonical
+            "upstream really is down" signal.
