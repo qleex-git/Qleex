@@ -1,14 +1,10 @@
 package com.qleex.payments.provider
 
 import com.qleex.payments.fiscal.Receipt
-import com.qleex.payments.fiscal.ReceiptItem
-import com.qleex.payments.fiscal.ReceiptTaxation
-import com.qleex.payments.fiscal.ReceiptTaxRate
-import com.qleex.payments.fiscal.ReceiptPaymentMethod
-import com.qleex.payments.fiscal.ReceiptPaymentObject
 
 interface PaymentProviderPort {
     fun createPayment(request: CreatePaymentRequest): CreatePaymentResponse
+
     /**
      * Подтвердить двухстадийный платёж (T-Bank Confirm).
      * @param receipt 54-ФЗ чек. Для Confirm priority над Init-Receipt по T-Bank спеке.

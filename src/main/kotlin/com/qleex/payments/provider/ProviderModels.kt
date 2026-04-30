@@ -1,12 +1,6 @@
 package com.qleex.payments.provider
 
 import com.qleex.payments.fiscal.Receipt
-import com.qleex.payments.fiscal.ReceiptItem
-import com.qleex.payments.fiscal.ReceiptTaxation
-import com.qleex.payments.fiscal.ReceiptTaxRate
-import com.qleex.payments.fiscal.ReceiptPaymentMethod
-import com.qleex.payments.fiscal.ReceiptPaymentObject
-
 import java.time.Instant
 import java.util.UUID
 
@@ -122,4 +116,3 @@ data class ProviderPaymentMethodDetails(
     val cardExpiryMonth: Int? = null,
     val cardExpiryYear: Int? = null,
 )
-

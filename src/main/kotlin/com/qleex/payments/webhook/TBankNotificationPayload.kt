@@ -12,9 +12,9 @@ data class TBankNotificationPayload(
     val paymentId: Long,
     val errorCode: String,
     val amount: Long, // kopecks — Long not Int because Int.MAX_VALUE
-                      // (~2.1 billion kopecks = ~21 475 RUB) overflows
-                      // for any payment >= ~21 475 RUB. T-Bank sends
-                      // Amount as a JSON integer that may exceed 32-bit.
+    // (~2.1 billion kopecks = ~21 475 RUB) overflows
+    // for any payment >= ~21 475 RUB. T-Bank sends
+    // Amount as a JSON integer that may exceed 32-bit.
     val cardId: Long?,
     val pan: String?,
     val expDate: String?, // MMYY

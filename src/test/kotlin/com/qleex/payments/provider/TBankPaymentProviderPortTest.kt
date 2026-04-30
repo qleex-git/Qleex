@@ -275,6 +275,7 @@ class TBankPaymentProviderPortTest {
             ),
         )
         val map = port.buildReceiptMap(receipt)
+
         @Suppress("UNCHECKED_CAST")
         val items = map["Items"] as List<Map<String, Any?>>
         val name = items[0]["Name"] as String

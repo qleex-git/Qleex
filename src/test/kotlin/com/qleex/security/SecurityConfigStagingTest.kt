@@ -122,21 +122,37 @@ class SecurityConfigStagingTestDisabledTest {
     lateinit var mockMvc: MockMvc
 
     @MockitoBean lateinit var corsProperties: CorsProperties
+
     @MockitoBean lateinit var jdbcTemplate: JdbcTemplate
+
     @MockitoBean lateinit var userRepository: UserRepository
+
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+
     @MockitoBean lateinit var masterProfileService: MasterProfileService
+
     @MockitoBean lateinit var masterServiceCrudService: com.qleex.masters.MasterServiceCrudService
+
     @MockitoBean lateinit var masterScheduleCommandService: MasterScheduleCommandService
+
     @MockitoBean lateinit var masterProfileRepository: MasterProfileRepository
+
     @MockitoBean lateinit var masterServiceRepository: MasterServiceRepository
+
     @MockitoBean lateinit var cacheManager: CacheManager
+
     @MockitoBean lateinit var jwtService: JwtService
+
     @MockitoBean lateinit var masterActivityService: MasterActivityService
+
     @MockitoBean lateinit var rateLimitProperties: RateLimitProperties
+
     @MockitoBean lateinit var clientIpResolver: ClientIpResolver
+
     @MockitoBean lateinit var accessTokenBlocklistService: AccessTokenBlocklistService
+
     @MockitoBean lateinit var meterRegistry: MeterRegistry
+
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
 
     @BeforeEach

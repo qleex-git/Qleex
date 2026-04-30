@@ -178,7 +178,9 @@ class BookingService(
                 throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
             }
             sm
-        } else null
+        } else {
+            null
+        }
 
         val booking = try {
             bookingRepository.saveAndFlush(

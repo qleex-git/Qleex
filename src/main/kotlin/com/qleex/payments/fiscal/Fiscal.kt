@@ -62,12 +62,16 @@ data class ReceiptItem(
 enum class ReceiptTaxation(val wireValue: String) {
     /** Общая система налогообложения (ОСН). */
     OSN("osn"),
+
     /** УСН доходы. */
     USN_INCOME("usn_income"),
+
     /** УСН доходы минус расходы. */
     USN_INCOME_OUTCOME("usn_income_outcome"),
+
     /** Патентная система. */
     PATENT("patent"),
+
     /** Единый сельскохозяйственный налог. */
     ESN("esn"),
 }
@@ -86,12 +90,16 @@ enum class ReceiptTaxRate(val wireValue: String) {
     VAT7("vat7"),
     VAT10("vat10"),
     VAT22("vat22"),
+
     /** Расчётная 5/105 (для предоплат). */
     VAT105("vat105"),
+
     /** Расчётная 7/107. */
     VAT107("vat107"),
+
     /** Расчётная 10/110. */
     VAT110("vat110"),
+
     /** Расчётная 22/122 (для предоплат на ОСН). */
     VAT122("vat122"),
 }
@@ -100,16 +108,22 @@ enum class ReceiptTaxRate(val wireValue: String) {
 enum class ReceiptPaymentMethod(val wireValue: String) {
     /** Полная предоплата 100% до получения услуги. */
     FULL_PREPAYMENT("full_prepayment"),
+
     /** Частичная предоплата (часть стоимости). */
     PREPAYMENT("prepayment"),
+
     /** Аванс (без указания услуги). */
     ADVANCE("advance"),
+
     /** Полный расчёт в момент оказания услуги. */
     FULL_PAYMENT("full_payment"),
+
     /** Частичный расчёт + кредит. */
     PARTIAL_PAYMENT("partial_payment"),
+
     /** Передача в кредит. */
     CREDIT("credit"),
+
     /** Оплата кредита. */
     CREDIT_PAYMENT("credit_payment"),
 }
@@ -118,18 +132,25 @@ enum class ReceiptPaymentMethod(val wireValue: String) {
 enum class ReceiptPaymentObject(val wireValue: String) {
     /** Товар. */
     COMMODITY("commodity"),
+
     /** Подакцизный товар. */
     EXCISE("excise"),
+
     /** Работа. */
     JOB("job"),
+
     /** Услуга. */
     SERVICE("service"),
+
     /** Платёж (например, аванс/задаток без указания товара). */
     PAYMENT("payment"),
+
     /** Агентское вознаграждение. */
     AGENT_COMMISSION("agent_commission"),
+
     /** Составной предмет. */
     COMPOSITE("composite"),
+
     /** Иной. */
     ANOTHER("another"),
 }

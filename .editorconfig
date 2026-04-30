@@ -66,6 +66,14 @@ ktlint_standard_trailing-comma-on-declaration-site = disabled
 ktlint_standard_no-empty-first-line-in-class-body = disabled
 ktlint_standard_function-naming = disabled
 ktlint_standard_function-expression-body = disabled
+# KDoc/EOL-comment placement preferences — high false-positive on enum entries
+# with per-variant KDoc and on declarations with EOL annotations like @Volatile.
+ktlint_standard_spacing-between-declarations-with-comments = disabled
+ktlint_standard_spacing-between-declarations-with-annotations = disabled
+ktlint_standard_no-consecutive-comments = disabled
+# Aligned-equals style for tightly related properties (counters, atomics) is a
+# project preference; ktlint treats it as a multi-spaces violation.
+ktlint_standard_parameter-list-spacing = disabled
 # Allow jakarta.persistence.* and org.springframework.* wildcards in existing code.
 # ktlint has no baseline — so we expand wildcards now and enforce going forward.
 ij_kotlin_packages_to_use_import_on_demand = unset

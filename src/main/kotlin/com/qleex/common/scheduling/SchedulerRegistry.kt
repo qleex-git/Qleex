@@ -50,9 +50,9 @@ data class JobStatus(
     val skippedCount: Long,
     val lastRunAt: Instant?,
     val lastDurationMs: Long?,
-    val lastOutcome: String?,         // "Completed" | "Failed" | "Skipped"
-    val lastErrorClass: String?,      // null unless lastOutcome == "Failed"
-    val lastErrorMessage: String?,    // null unless lastOutcome == "Failed"
+    val lastOutcome: String?, // "Completed" | "Failed" | "Skipped"
+    val lastErrorClass: String?, // null unless lastOutcome == "Failed"
+    val lastErrorMessage: String?, // null unless lastOutcome == "Failed"
     val lastSkipReason: String?,      // null unless lastOutcome == "Skipped"
 )
 
@@ -66,10 +66,15 @@ private class MutableJobStatus(private val config: JobConfig) {
     private val skippedCount   = AtomicLong(0)
 
     @Volatile private var lastRunAt: Instant? = null
+
     @Volatile private var lastDurationMs: Long? = null
+
     @Volatile private var lastOutcome: String? = null
+
     @Volatile private var lastErrorClass: String? = null
+
     @Volatile private var lastErrorMessage: String? = null
+
     @Volatile private var lastSkipReason: String? = null
 
     fun update(result: JobResult<*>) {
