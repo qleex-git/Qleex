@@ -9,13 +9,28 @@ import java.util.UUID
 
 interface WebhookEventRepository : JpaRepository<WebhookEvent, UUID> {
 
-    @Query("""
-        SELECT e FROM WebhookEvent e
-        WHERE e.processedAt IS NULL
-          AND (e.nextRetryAt IS NULL OR e.nextRetryAt <= :now)
-        ORDER BY e.receivedAt
-        LIMIT 50
-    """)
+    /**
+     * `FOR UPDATE SKIP LOCKED` — concurrent WebhookProcessor runs
+     * across multiple pods get disjoint batches. Without it, two pods
+     * read the same 50 events, both dispatch downstream, and we
+     * double-emit (two T-Bank confirmations, two booking-status
+     * notifications, etc.). Native query because JPQL doesn't expose
+     * `SKIP LOCKED` (even @Lock(PESSIMISTIC_WRITE) doesn't emit it).
+     * Caller's @Transactional must wrap processing so the row locks
+     * survive until COMMIT.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT *
+              FROM webhook_events
+             WHERE processed_at IS NULL
+               AND (next_retry_at IS NULL OR next_retry_at <= :now)
+             ORDER BY received_at ASC
+             LIMIT 50
+             FOR UPDATE SKIP LOCKED
+        """,
+    )
     fun findReadyForProcessing(now: Instant): List<WebhookEvent>
 
     /**

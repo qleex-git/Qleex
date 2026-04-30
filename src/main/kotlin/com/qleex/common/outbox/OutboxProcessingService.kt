@@ -24,7 +24,11 @@ class OutboxProcessingService(
 
     @Transactional
     fun processEvents() {
-        val events = outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()
+        // FOR UPDATE SKIP LOCKED — see OutboxRepository for why.
+        // The transaction must stay open through the loop body so the
+        // row locks survive until the COMMIT — they release the moment
+        // we mark processed_at and the @Transactional method returns.
+        val events = outboxRepository.findUnprocessedForUpdate()
         if (events.isEmpty()) return
 
         log.debug("Processing {} outbox events", events.size)

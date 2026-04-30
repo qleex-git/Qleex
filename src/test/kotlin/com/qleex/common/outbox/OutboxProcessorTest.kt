@@ -67,7 +67,7 @@ class OutboxProcessorTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(emptyList())
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(emptyList())
 
         outboxProcessor.processOutbox()
 
@@ -76,7 +76,7 @@ class OutboxProcessorTest {
 
     @Test
     fun `processEvents does nothing when no unprocessed events`() {
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(emptyList())
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(emptyList())
 
         processingService.processEvents()
 
@@ -86,7 +86,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CREATED to handler and marks processed`() {
         val event = testEvent("BOOKING_CREATED")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -107,7 +107,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CONFIRMED to handler`() {
         val event = testEvent("BOOKING_CONFIRMED")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -126,7 +126,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CANCELLED to handler`() {
         val event = testEvent("BOOKING_CANCELLED")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -144,7 +144,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches AUTO_NO_SHOW to handler`() {
         val event = testEvent("AUTO_NO_SHOW")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -162,7 +162,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches REMINDER_24H to handler`() {
         val event = testEvent("REMINDER_24H")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -180,7 +180,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches REMINDER_1H to handler`() {
         val event = testEvent("REMINDER_1H")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -199,7 +199,7 @@ class OutboxProcessorTest {
     fun `processEvents continues processing after failure on one event`() {
         val event1 = testEvent("BOOKING_CREATED")
         val event2 = testEvent("BOOKING_CONFIRMED")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event1, event2))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event1, event2))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -224,7 +224,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents skips unknown event type`() {
         val event = testEvent("UNKNOWN_EVENT")
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
         processingService.processEvents()
@@ -246,7 +246,7 @@ class OutboxProcessorTest {
         val field = OutboxEvent::class.java.getDeclaredField("id")
         field.isAccessible = true
         field.set(event, UUID.randomUUID())
-        whenever(outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()).thenReturn(listOf(event))
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(false)
         whenever(objectMapper.readTree(legacyPayload)).thenReturn(mockTree)

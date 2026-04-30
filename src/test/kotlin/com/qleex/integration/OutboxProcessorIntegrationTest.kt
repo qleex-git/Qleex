@@ -47,7 +47,7 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
             ),
         )
 
-        val events = outboxRepository.findTop100ByProcessedAtIsNullOrderByCreatedAtAsc()
+        val events = outboxRepository.findUnprocessedForUpdate()
         assertEquals(1, events.size)
         assertEquals("BOOKING_CREATED", events[0].eventType)
         assertNull(events[0].processedAt)
