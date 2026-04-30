@@ -19,7 +19,7 @@ interface TelegramLoginSessionRepository : JpaRepository<TelegramLoginSession, U
 
     /**
      * Удаляет Telegram-login сессии, созданные ранее [cutoff].
-     * Используется DataRetentionScheduler — деплинк-сессии короткоживущие (5 мин TTL),
+     * Используется RetentionScheduler — деплинк-сессии короткоживущие (5 мин TTL),
      * после 7 дней токен бесполезен и должен быть удалён по 152-ФЗ.
      */
     @Modifying

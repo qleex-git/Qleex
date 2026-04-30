@@ -56,7 +56,7 @@ class ArchitectureTest {
             "ReconfirmationExpirationScheduler",
             "DeviceTrustExpirationScheduler",
             "BindingExpirationScheduler",
-            "DataRetentionScheduler",
+            "RetentionScheduler",
             "PayoutScheduler",
             "PayoutReconcileScheduler",
             // notifications (service-delegated)

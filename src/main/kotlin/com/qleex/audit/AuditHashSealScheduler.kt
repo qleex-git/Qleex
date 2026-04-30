@@ -131,7 +131,7 @@ class AuditHashSealScheduler(
         }
     }
 
-    /** Каждый день в 03:30 UTC (после DataRetentionScheduler в 03:00). */
+    /** Каждый день в 03:30 UTC (после RetentionScheduler в 03:00). */
     @Scheduled(cron = "\${app.audit.seal-cron:0 30 3 * * *}")
     fun seal() {
         if (!sealEnabled) {
