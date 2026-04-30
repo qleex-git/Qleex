@@ -163,6 +163,23 @@ class BookingService(
         }
 
         val primaryResolved = bundle.resolvedItems.first()
+
+        // Resolve+validate salon master BEFORE INSERT so the booking
+        // row hits the DB with salon_master_id already set. This makes
+        // the V23 `no_salon_master_double_booking` EXCLUDE GIST fire
+        // atomically with the first INSERT — no race window between
+        // INSERT (with NULL salon_master_id) and a follow-up UPDATE
+        // that sets it.
+        val salonMaster = if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            val sm = salonMasterRepository.findById(dto.salonMasterId)
+                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
+            if (!sm.isActive) throw BusinessRuleException("Мастер салона неактивен")
+            if (sm.salon.owner.id != master.user.id) {
+                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
+            }
+            sm
+        } else null
+
         val booking = try {
             bookingRepository.saveAndFlush(
                 Booking(
@@ -179,23 +196,12 @@ class BookingService(
                     bookingNumber = bookingRepository.nextBookingNumber(),
                     variant = primaryResolved.variant,
                     variantNameSnapshot = primaryResolved.variant?.name,
-                )
+                ).also { it.salonMaster = salonMaster }
             )
         } catch (ex: DataIntegrityViolationException) {
             if (BookingConstraintHelper.isOverlapViolation(ex))
                 throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
             throw ex
-        }
-
-        // Assign salon master for SALON_OWNER bookings
-        if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
-            val salonMaster = salonMasterRepository.findById(dto.salonMasterId)
-                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
-            if (!salonMaster.isActive) throw BusinessRuleException("Мастер салона неактивен")
-            if (salonMaster.salon.owner.id != master.user.id) {
-                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
-            }
-            booking.salonMaster = salonMaster
         }
 
         // Create service line items through aggregate (cascade will persist)
