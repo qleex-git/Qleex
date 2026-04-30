@@ -47,7 +47,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        # `schedulers` (W3.9) — backed by SchedulerActuatorEndpoint;
+        # exposes /actuator/schedulers + /actuator/schedulers/{name}.
+        # Auth via SecurityConfig (non-public; requires authenticated session).
+        include: health,info,metrics,prometheus,schedulers
   endpoint:
     health:
       show-details: when-authorized

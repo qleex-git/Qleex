@@ -28,7 +28,7 @@ class ScheduledJobExecutorTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
-        executor = ScheduledJobExecutor(lockService, meterRegistry)
+        executor = ScheduledJobExecutor(lockService, meterRegistry, SchedulerRegistry())
     }
 
     // --- Singleton lock behavior ---

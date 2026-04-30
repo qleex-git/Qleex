@@ -25,23 +25,31 @@ import java.time.Duration
 class ScheduledJobExecutor(
     private val lockService: SchedulerLockService,
     private val meterRegistry: MeterRegistry,
+    private val registry: SchedulerRegistry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun <T> execute(config: JobConfig, work: () -> T): JobResult<T> {
-        if (!config.singleton) {
-            return runJob(config, work)
-        }
-
-        val result = lockService.withLock(config.lockKey, config.lockLease) {
+        val result: JobResult<T> = if (!config.singleton) {
             runJob(config, work)
+        } else {
+            lockService.withLock(config.lockKey, config.lockLease) {
+                runJob(config, work)
+            } ?: run {
+                meterRegistry.counter(
+                    "job.skipped",
+                    "job", config.name, "category", config.jobCategory.name,
+                ).increment()
+                log.debug("Job {} skipped: lock held by another instance", config.name)
+                JobResult.Skipped("lock_held")
+            }
         }
 
-        return result ?: run {
-            meterRegistry.counter("job.skipped", "job", config.name, "category", config.jobCategory.name).increment()
-            log.debug("Job {} skipped: lock held by another instance", config.name)
-            JobResult.Skipped("lock_held")
-        }
+        // Hook into SchedulerRegistry — every execution (including
+        // lock-skipped ones) lands in the in-memory snapshot exposed
+        // via /actuator/schedulers.
+        registry.recordExecution(config, result)
+        return result
     }
 
     private fun <T> runJob(config: JobConfig, work: () -> T): JobResult<T> {
