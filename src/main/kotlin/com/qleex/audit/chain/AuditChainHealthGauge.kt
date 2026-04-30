@@ -1,4 +1,4 @@
-package com.qleex.audit
+package com.qleex.audit.chain
 
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tag
@@ -42,9 +42,9 @@ class AuditChainHealthGauge(
 ) {
     private val log = LoggerFactory.getLogger(AuditChainHealthGauge::class.java)
 
-    private val rlsEnabled       = AtomicInteger(0)
-    private val forceRlsEnabled  = AtomicInteger(0)
-    private val triggerEnabled   = AtomicInteger(0)
+    private val rlsEnabled = AtomicInteger(0)
+    private val forceRlsEnabled = AtomicInteger(0)
+    private val triggerEnabled = AtomicInteger(0)
 
     init {
         meterRegistry.gauge(

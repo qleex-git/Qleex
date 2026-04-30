@@ -1,5 +1,7 @@
-package com.qleex.audit
+package com.qleex.audit.chain
 
+import com.qleex.audit.AuditRepository
+import com.qleex.audit.AuditService
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -18,7 +20,9 @@ import tools.jackson.databind.json.JsonMapper
 class AuditHashVerifierTest {
 
     @Mock lateinit var auditRepository: AuditRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

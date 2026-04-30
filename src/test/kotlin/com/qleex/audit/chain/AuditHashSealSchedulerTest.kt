@@ -1,5 +1,8 @@
-package com.qleex.audit
+package com.qleex.audit.chain
 
+import com.qleex.audit.AuditEvent
+import com.qleex.audit.AuditRepository
+import com.qleex.audit.AuditService
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.fixtures.TestIdHelper
@@ -25,8 +28,11 @@ import java.util.UUID
 class AuditHashSealSchedulerTest {
 
     @Mock lateinit var auditRepository: AuditRepository
+
     @Mock lateinit var auditService: AuditService
+
     @Mock lateinit var storageService: StorageService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()

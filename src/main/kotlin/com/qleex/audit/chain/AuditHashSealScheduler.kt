@@ -1,5 +1,7 @@
-package com.qleex.audit
+package com.qleex.audit.chain
 
+import com.qleex.audit.AuditRepository
+import com.qleex.audit.AuditService
 import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
