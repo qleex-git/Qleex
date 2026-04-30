@@ -119,9 +119,14 @@ class TBankPaymentProviderPortTest {
     }
 
     @Test
-    fun `mapStatus - PARTIAL_REVERSED is SUCCEEDED (payment alive)`() {
+    fun `mapStatus - PARTIAL_REVERSED falls through to PENDING (undocumented T-Bank status)`() {
+        // PARTIAL_REVERSED is NOT in T-Bank's documented status set
+        // (verified 2026-04 against developer.tbank.ru/eacq/api).
+        // If it ever appears, fall through to PENDING — safe default
+        // (won't auto-mark payment as terminal). Previous mapping to
+        // SUCCEEDED was speculative and removed in W3.9 audit pass.
         val port = createPort()
-        assertEquals(ProviderPaymentStatus.SUCCEEDED, port.mapStatus("PARTIAL_REVERSED"))
+        assertEquals(ProviderPaymentStatus.PENDING, port.mapStatus("PARTIAL_REVERSED"))
     }
 
     @Test
@@ -203,7 +208,11 @@ class TBankPaymentProviderPortTest {
         with(items[0]) {
             assertEquals("Депозит: маникюр", get("Name"))
             assertEquals(50_000L, get("Price"))
-            assertEquals(1, get("Quantity"))
+            // Quantity now serialised as BigDecimal scale=3 ("1.000")
+            // to match T-Bank's documented decimal contract; previously
+            // an Int (`1`) which T-Bank coerced but spec-lints would
+            // flag.
+            assertEquals(java.math.BigDecimal("1.000"), get("Quantity"))
             assertEquals(50_000L, get("Amount"))
             assertEquals("none", get("Tax"))
             assertEquals("prepayment", get("PaymentMethod"))

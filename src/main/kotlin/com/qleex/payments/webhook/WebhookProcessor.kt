@@ -176,6 +176,15 @@ class WebhookProcessor(
                     }
                 }
             }
+            // CONFIRMING is a transient T-Bank status that may arrive
+            // between AUTHORIZED and CONFIRMED for two-stage payments.
+            // Treat identically to CONFIRMED — capture the funds. If a
+            // subsequent CONFIRMED arrives, the handler is idempotent
+            // (markDepositCaptured + status=CAPTURED already-CAPTURED
+            // path falls through to no-op). Without this case, a payment
+            // could get stuck in AUTHORIZED if T-Bank never delivers
+            // the trailing CONFIRMED webhook for any reason.
+            "tbank.confirming",
             "tbank.confirmed" -> {
                 when (currentStatus) {
                     PaymentStatus.CREATING, PaymentStatus.PENDING -> {

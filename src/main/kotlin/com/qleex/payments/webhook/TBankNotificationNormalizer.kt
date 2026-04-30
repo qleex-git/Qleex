@@ -57,7 +57,7 @@ class TBankNotificationNormalizer(
             status = status,
             paymentId = paymentIdLong,
             errorCode = fields["ErrorCode"]?.toString() ?: "",
-            amount = (fields["Amount"] as? Number)?.toInt() ?: 0,
+            amount = (fields["Amount"] as? Number)?.toLong() ?: 0L,
             cardId = (fields["CardId"] as? Number)?.toLong(),
             pan = fields["Pan"]?.toString(),
             expDate = fields["ExpDate"]?.toString(),

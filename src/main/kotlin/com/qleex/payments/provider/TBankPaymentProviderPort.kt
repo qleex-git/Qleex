@@ -155,7 +155,19 @@ class TBankPaymentProviderPort(
             "RebillId" to rebillId,
         )
         val chargeToken = signer.sign(chargeParams)
-        val chargeBody = chargeParams + ("Token" to chargeToken)
+        val chargeBody = buildMap<String, Any?> {
+            putAll(chargeParams)
+            put("Token", chargeToken)
+            // 54-ФЗ. Receipt also belongs on the recurring Charge call,
+            // not just the parent Init — the OFD receipt for an autopay
+            // charge needs to register at the moment funds move, which
+            // is the Charge transaction. Without it, recurring charges
+            // bypass fiscalisation. Receipt is excluded from Token
+            // signing by TBankSigner.EXCLUDED_KEYS.
+            request.receipt?.takeIf { props.receiptEnabled }?.let { receipt ->
+                put("Receipt", buildReceiptMap(receipt))
+            }
+        }
 
         @Suppress("UNCHECKED_CAST")
         val chargeResp = restClient.post()
@@ -536,7 +548,13 @@ class TBankPaymentProviderPort(
                 // перевод строки / tab / нулевые байты.
                 put("Name", sanitizeReceiptName(item.name))
                 put("Price", item.priceKopecks)
-                put("Quantity", item.quantity)
+                // T-Bank spec defines Quantity as a decimal with up to
+                // 3 fractional digits. Sending Int (`1`) is currently
+                // accepted (T-Bank coerces), but BigDecimal.scale=3
+                // matches the documented contract and is robust against
+                // future tightening of T-Bank validation. Jackson
+                // serialises BigDecimal as a JSON number `1.000`.
+                put("Quantity", java.math.BigDecimal(item.quantity).setScale(3))
                 put("Amount", item.amountKopecks)
                 put("Tax", item.tax.wireValue)
                 put("PaymentMethod", item.paymentMethod.wireValue)
@@ -570,21 +588,36 @@ class TBankPaymentProviderPort(
      *
      * Two-level: raw → ProviderPaymentStatus (4 values) → PaymentStatus (handled by callers).
      */
+    // T-Bank documented statuses (developer.tbank.ru/eacq/api as of 2026-04):
+    //   NEW, FORM_SHOWED, AUTHORIZING, AUTHORIZED, AUTH_FAIL, REJECTED,
+    //   3DS_CHECKING, 3DS_CHECKED, CONFIRMING, CONFIRMED,
+    //   REVERSING, REVERSED, REFUNDING, REFUNDED, PARTIAL_REFUNDED,
+    //   CANCELED, DEADLINE_EXPIRED.
+    //
+    // `PARTIAL_REVERSED` is NOT in T-Bank's documented set — removed
+    // from the mapping. If T-Bank ever sends it, fall through to
+    // PENDING (safe — won't auto-mark a payment as terminal).
     internal fun mapStatus(rawStatus: String?): ProviderPaymentStatus = when (rawStatus) {
         "AUTHORIZED" -> ProviderPaymentStatus.WAITING_FOR_CAPTURE
         "CONFIRMING", "CONFIRMED" -> ProviderPaymentStatus.SUCCEEDED
         "CANCELED", "REVERSED", "REVERSING" -> ProviderPaymentStatus.CANCELED
         "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED" -> ProviderPaymentStatus.CANCELED
         "REFUNDED" -> ProviderPaymentStatus.CANCELED
-        // PARTIAL_REFUNDED / PARTIAL_REVERSED → payment is still alive
-        "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> ProviderPaymentStatus.SUCCEEDED
-        // Intermediate: NEW, FORM_SHOWED, AUTHORIZING, 3DS_CHECKING, 3DS_CHECKED, REFUNDING
+        // PARTIAL_REFUNDED → payment is still alive (subsequent refund possible).
+        "PARTIAL_REFUNDED" -> ProviderPaymentStatus.SUCCEEDED
+        // Explicit transient mapping — without these `REFUNDING` would
+        // fall to `else → PENDING` anyway, but the explicit branch
+        // documents intent and prevents silent drift.
+        "REFUNDING" -> ProviderPaymentStatus.PENDING
+        // Intermediate: NEW, FORM_SHOWED, AUTHORIZING, 3DS_CHECKING, 3DS_CHECKED.
         else -> ProviderPaymentStatus.PENDING
     }
 
     private fun mapRefundStatus(rawStatus: String?): ProviderRefundStatus = when (rawStatus) {
-        "REFUNDED", "REVERSED", "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> ProviderRefundStatus.SUCCEEDED
+        "REFUNDED", "REVERSED", "PARTIAL_REFUNDED" -> ProviderRefundStatus.SUCCEEDED
         "REJECTED", "AUTH_FAIL" -> ProviderRefundStatus.FAILED
+        // Explicit transient: REFUNDING + REVERSING. Same defensive intent as mapStatus.
+        "REFUNDING", "REVERSING" -> ProviderRefundStatus.PENDING
         else -> ProviderRefundStatus.PENDING
     }
 
