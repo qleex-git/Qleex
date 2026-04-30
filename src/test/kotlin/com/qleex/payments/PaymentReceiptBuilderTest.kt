@@ -5,10 +5,10 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
 import com.qleex.payments.enums.PaymentRole
-import com.qleex.payments.provider.ReceiptPaymentMethod
-import com.qleex.payments.provider.ReceiptPaymentObject
-import com.qleex.payments.provider.ReceiptTaxRate
-import com.qleex.payments.provider.ReceiptTaxation
+import com.qleex.payments.fiscal.ReceiptPaymentMethod
+import com.qleex.payments.fiscal.ReceiptPaymentObject
+import com.qleex.payments.fiscal.ReceiptTaxRate
+import com.qleex.payments.fiscal.ReceiptTaxation
 import com.qleex.payments.provider.TBankProperties
 import com.qleex.testUser
 import com.qleex.users.entity.UserAuthIdentity

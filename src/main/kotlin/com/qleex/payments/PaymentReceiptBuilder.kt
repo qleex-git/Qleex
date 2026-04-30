@@ -2,11 +2,11 @@ package com.qleex.payments
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.payments.enums.PaymentRole
-import com.qleex.payments.provider.Receipt
-import com.qleex.payments.provider.ReceiptItem
-import com.qleex.payments.provider.ReceiptPaymentMethod
-import com.qleex.payments.provider.ReceiptPaymentObject
-import com.qleex.payments.provider.ReceiptTaxRate
+import com.qleex.payments.fiscal.Receipt
+import com.qleex.payments.fiscal.ReceiptItem
+import com.qleex.payments.fiscal.ReceiptPaymentMethod
+import com.qleex.payments.fiscal.ReceiptPaymentObject
+import com.qleex.payments.fiscal.ReceiptTaxRate
 import com.qleex.payments.provider.TBankProperties
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository

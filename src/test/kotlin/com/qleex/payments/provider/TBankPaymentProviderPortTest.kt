@@ -1,5 +1,11 @@
 package com.qleex.payments.provider
 
+import com.qleex.payments.fiscal.Receipt
+import com.qleex.payments.fiscal.ReceiptItem
+import com.qleex.payments.fiscal.ReceiptPaymentMethod
+import com.qleex.payments.fiscal.ReceiptPaymentObject
+import com.qleex.payments.fiscal.ReceiptTaxRate
+import com.qleex.payments.fiscal.ReceiptTaxation
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -172,18 +178,18 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `buildReceiptMap with email only writes Email + Taxation + Items`() {
         val port = createPort()
-        val receipt = com.qleex.payments.provider.Receipt(
+        val receipt = com.qleex.payments.fiscal.Receipt(
             email = "client@example.com",
             phone = null,
-            taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+            taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
             items = listOf(
-                com.qleex.payments.provider.ReceiptItem(
+                com.qleex.payments.fiscal.ReceiptItem(
                     name = "Депозит: маникюр",
                     priceKopecks = 50_000L,
                     quantity = 1,
-                    tax = com.qleex.payments.provider.ReceiptTaxRate.NONE,
-                    paymentMethod = com.qleex.payments.provider.ReceiptPaymentMethod.PREPAYMENT,
-                    paymentObject = com.qleex.payments.provider.ReceiptPaymentObject.PAYMENT,
+                    tax = com.qleex.payments.fiscal.ReceiptTaxRate.NONE,
+                    paymentMethod = com.qleex.payments.fiscal.ReceiptPaymentMethod.PREPAYMENT,
+                    paymentObject = com.qleex.payments.fiscal.ReceiptPaymentObject.PAYMENT,
                 ),
             ),
         )
@@ -208,12 +214,12 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `buildReceiptMap with phone uses Phone field in T-Bank format`() {
         val port = createPort()
-        val receipt = com.qleex.payments.provider.Receipt(
+        val receipt = com.qleex.payments.fiscal.Receipt(
             email = null,
             phone = "+79991234567",
-            taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+            taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
             items = listOf(
-                com.qleex.payments.provider.ReceiptItem(
+                com.qleex.payments.fiscal.ReceiptItem(
                     name = "Чаевые мастеру",
                     priceKopecks = 10_000L,
                 ),
@@ -226,7 +232,7 @@ class TBankPaymentProviderPortTest {
 
     @Test
     fun `buildReceiptMap honours props taxation over receipt taxation`() {
-        val customProps = props.copy(taxation = com.qleex.payments.provider.ReceiptTaxation.PATENT)
+        val customProps = props.copy(taxation = com.qleex.payments.fiscal.ReceiptTaxation.PATENT)
         val customSigner = TBankSigner(customProps)
         val customMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(
             io.micrometer.core.instrument.simple.SimpleMeterRegistry()
@@ -236,12 +242,12 @@ class TBankPaymentProviderPortTest {
             org.springframework.web.client.RestClient.builder().baseUrl("http://localhost:1").build(),
         )
         val port = TBankPaymentProviderPort(customProps, customSigner, customCustomer, customMetrics)
-        val receipt = com.qleex.payments.provider.Receipt(
+        val receipt = com.qleex.payments.fiscal.Receipt(
             phone = "+79991234567",
             // receipt запрашивает OSN, но properties выставлены в patent — приоритет у properties.
-            taxation = com.qleex.payments.provider.ReceiptTaxation.OSN,
+            taxation = com.qleex.payments.fiscal.ReceiptTaxation.OSN,
             items = listOf(
-                com.qleex.payments.provider.ReceiptItem(name = "Услуга", priceKopecks = 10_000L),
+                com.qleex.payments.fiscal.ReceiptItem(name = "Услуга", priceKopecks = 10_000L),
             ),
         )
         val map = port.buildReceiptMap(receipt)
@@ -252,11 +258,11 @@ class TBankPaymentProviderPortTest {
     fun `buildReceiptMap sanitizes control chars and HTML metachars in Name`() {
         val port = createPort()
         val maliciousName = "Услуга\n<script>alert(1)</script>\r\t\"' "
-        val receipt = com.qleex.payments.provider.Receipt(
+        val receipt = com.qleex.payments.fiscal.Receipt(
             phone = "+79991234567",
-            taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+            taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
             items = listOf(
-                com.qleex.payments.provider.ReceiptItem(name = maliciousName, priceKopecks = 1_000L),
+                com.qleex.payments.fiscal.ReceiptItem(name = maliciousName, priceKopecks = 1_000L),
             ),
         )
         val map = port.buildReceiptMap(receipt)
@@ -276,12 +282,12 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `Receipt requires at least email or phone`() {
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.Receipt(
+            com.qleex.payments.fiscal.Receipt(
                 email = null,
                 phone = null,
-                taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+                taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
                 items = listOf(
-                    com.qleex.payments.provider.ReceiptItem(name = "x", priceKopecks = 1L),
+                    com.qleex.payments.fiscal.ReceiptItem(name = "x", priceKopecks = 1L),
                 ),
             )
         }
@@ -290,9 +296,9 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `Receipt rejects empty items`() {
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.Receipt(
+            com.qleex.payments.fiscal.Receipt(
                 phone = "+79991234567",
-                taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+                taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
                 items = emptyList(),
             )
         }
@@ -301,12 +307,12 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `Receipt rejects more than 100 items`() {
         val tooManyItems = (1..101).map {
-            com.qleex.payments.provider.ReceiptItem(name = "item-$it", priceKopecks = 1L)
+            com.qleex.payments.fiscal.ReceiptItem(name = "item-$it", priceKopecks = 1L)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.Receipt(
+            com.qleex.payments.fiscal.Receipt(
                 phone = "+79991234567",
-                taxation = com.qleex.payments.provider.ReceiptTaxation.USN_INCOME,
+                taxation = com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME,
                 items = tooManyItems,
             )
         }
@@ -315,7 +321,7 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `ReceiptItem rejects name longer than 128 chars`() {
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.ReceiptItem(
+            com.qleex.payments.fiscal.ReceiptItem(
                 name = "x".repeat(129),
                 priceKopecks = 1L,
             )
@@ -325,50 +331,50 @@ class TBankPaymentProviderPortTest {
     @Test
     fun `ReceiptItem rejects non-positive price and quantity`() {
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.ReceiptItem(name = "x", priceKopecks = 0L)
+            com.qleex.payments.fiscal.ReceiptItem(name = "x", priceKopecks = 0L)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            com.qleex.payments.provider.ReceiptItem(name = "x", priceKopecks = 100L, quantity = 0)
+            com.qleex.payments.fiscal.ReceiptItem(name = "x", priceKopecks = 100L, quantity = 0)
         }
     }
 
     @Test
     fun `Tax wire values match T-Bank API spec`() {
         // Source: https://developer.tbank.ru/eacq/api/init (verified 2026-04)
-        assertEquals("none", com.qleex.payments.provider.ReceiptTaxRate.NONE.wireValue)
-        assertEquals("vat0", com.qleex.payments.provider.ReceiptTaxRate.VAT0.wireValue)
-        assertEquals("vat10", com.qleex.payments.provider.ReceiptTaxRate.VAT10.wireValue)
-        assertEquals("vat22", com.qleex.payments.provider.ReceiptTaxRate.VAT22.wireValue)
-        assertEquals("vat110", com.qleex.payments.provider.ReceiptTaxRate.VAT110.wireValue)
-        assertEquals("vat122", com.qleex.payments.provider.ReceiptTaxRate.VAT122.wireValue)
+        assertEquals("none", com.qleex.payments.fiscal.ReceiptTaxRate.NONE.wireValue)
+        assertEquals("vat0", com.qleex.payments.fiscal.ReceiptTaxRate.VAT0.wireValue)
+        assertEquals("vat10", com.qleex.payments.fiscal.ReceiptTaxRate.VAT10.wireValue)
+        assertEquals("vat22", com.qleex.payments.fiscal.ReceiptTaxRate.VAT22.wireValue)
+        assertEquals("vat110", com.qleex.payments.fiscal.ReceiptTaxRate.VAT110.wireValue)
+        assertEquals("vat122", com.qleex.payments.fiscal.ReceiptTaxRate.VAT122.wireValue)
     }
 
     @Test
     fun `Taxation wire values match T-Bank API spec`() {
-        assertEquals("osn", com.qleex.payments.provider.ReceiptTaxation.OSN.wireValue)
-        assertEquals("usn_income", com.qleex.payments.provider.ReceiptTaxation.USN_INCOME.wireValue)
-        assertEquals("usn_income_outcome", com.qleex.payments.provider.ReceiptTaxation.USN_INCOME_OUTCOME.wireValue)
-        assertEquals("patent", com.qleex.payments.provider.ReceiptTaxation.PATENT.wireValue)
-        assertEquals("esn", com.qleex.payments.provider.ReceiptTaxation.ESN.wireValue)
+        assertEquals("osn", com.qleex.payments.fiscal.ReceiptTaxation.OSN.wireValue)
+        assertEquals("usn_income", com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME.wireValue)
+        assertEquals("usn_income_outcome", com.qleex.payments.fiscal.ReceiptTaxation.USN_INCOME_OUTCOME.wireValue)
+        assertEquals("patent", com.qleex.payments.fiscal.ReceiptTaxation.PATENT.wireValue)
+        assertEquals("esn", com.qleex.payments.fiscal.ReceiptTaxation.ESN.wireValue)
     }
 
     @Test
     fun `Taxation does not include ENVD (отменён, отсутствует в T-Bank API)`() {
         assertFalse(
-            com.qleex.payments.provider.ReceiptTaxation.entries.any { it.wireValue == "envd" },
+            com.qleex.payments.fiscal.ReceiptTaxation.entries.any { it.wireValue == "envd" },
             "ENVD не должен присутствовать в enum (T-Bank API его не принимает)",
         )
     }
 
     @Test
     fun `PaymentMethod wire values match T-Bank API spec`() {
-        assertEquals("full_prepayment", com.qleex.payments.provider.ReceiptPaymentMethod.FULL_PREPAYMENT.wireValue)
-        assertEquals("prepayment", com.qleex.payments.provider.ReceiptPaymentMethod.PREPAYMENT.wireValue)
-        assertEquals("advance", com.qleex.payments.provider.ReceiptPaymentMethod.ADVANCE.wireValue)
-        assertEquals("full_payment", com.qleex.payments.provider.ReceiptPaymentMethod.FULL_PAYMENT.wireValue)
-        assertEquals("partial_payment", com.qleex.payments.provider.ReceiptPaymentMethod.PARTIAL_PAYMENT.wireValue)
-        assertEquals("credit", com.qleex.payments.provider.ReceiptPaymentMethod.CREDIT.wireValue)
-        assertEquals("credit_payment", com.qleex.payments.provider.ReceiptPaymentMethod.CREDIT_PAYMENT.wireValue)
+        assertEquals("full_prepayment", com.qleex.payments.fiscal.ReceiptPaymentMethod.FULL_PREPAYMENT.wireValue)
+        assertEquals("prepayment", com.qleex.payments.fiscal.ReceiptPaymentMethod.PREPAYMENT.wireValue)
+        assertEquals("advance", com.qleex.payments.fiscal.ReceiptPaymentMethod.ADVANCE.wireValue)
+        assertEquals("full_payment", com.qleex.payments.fiscal.ReceiptPaymentMethod.FULL_PAYMENT.wireValue)
+        assertEquals("partial_payment", com.qleex.payments.fiscal.ReceiptPaymentMethod.PARTIAL_PAYMENT.wireValue)
+        assertEquals("credit", com.qleex.payments.fiscal.ReceiptPaymentMethod.CREDIT.wireValue)
+        assertEquals("credit_payment", com.qleex.payments.fiscal.ReceiptPaymentMethod.CREDIT_PAYMENT.wireValue)
     }
 
     private fun createPort(): TBankPaymentProviderPort {

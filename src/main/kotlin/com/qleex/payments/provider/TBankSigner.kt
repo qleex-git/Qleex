@@ -1,5 +1,12 @@
 package com.qleex.payments.provider
 
+import com.qleex.payments.fiscal.Receipt
+import com.qleex.payments.fiscal.ReceiptItem
+import com.qleex.payments.fiscal.ReceiptTaxation
+import com.qleex.payments.fiscal.ReceiptTaxRate
+import com.qleex.payments.fiscal.ReceiptPaymentMethod
+import com.qleex.payments.fiscal.ReceiptPaymentObject
+
 import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 
