@@ -97,6 +97,14 @@ jobs:
       - name: Lint (ktlint)
         run: chmod +x gradlew && ./gradlew ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
 
+      - name: Stale feature flags guard
+        # Reconciles `flags.isEnabled("X")` / `flags.variant("X")` calls
+        # against the inventory in docs/feature-flags.md. Catches:
+        #   - Unknown flags (typo in call site, silently default forever).
+        #   - Stale flags (in docs, no code ref — flag is dead, remove it).
+        # Tracked in W3.9 architect refactor (part 5).
+        run: bash scripts/check-feature-flags.sh
+
       - name: Build
         run: ./gradlew build -x test -Dorg.gradle.java.home=$JAVA_HOME
         env:

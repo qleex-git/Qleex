@@ -122,8 +122,12 @@ need to flip them at runtime.)
 ## Anti-patterns
 
 - **Flags that never get removed.** A flag at 100% rollout for >180
-  days is technical debt. CI will eventually fail-build on stale
-  flags (tracked in W3.9 architect refactor).
+  days is technical debt. CI fails the build on stale flags via
+  `scripts/check-feature-flags.sh` — reconciles every
+  `flags.isEnabled("X")` / `flags.variant("X")` call against the
+  inventory table above. Two failure modes:
+    - Unknown: in code, not in inventory (typo or doc gap).
+    - Stale: in inventory, no code reference (flag is dead — remove it).
 - **Branching on environment.** Use a flag, not `if (profile == "staging")`.
   Profile checks are less observable, less toggleable, and fragment
   the test surface.
