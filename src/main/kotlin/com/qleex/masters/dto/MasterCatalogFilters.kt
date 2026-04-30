@@ -13,8 +13,12 @@ data class MasterCatalogFilters(
     val q: String? = null,
     val sort: MasterSort = MasterSort.DEFAULT,
     val category: ServiceCategory? = null,
-    val priceMinKopecks: Int? = null,
-    val priceMaxKopecks: Int? = null,
+    // *Kopecks fields are Long-everywhere per project convention.
+    // API surface still accepts Int rubles (caller-side), then multiplies
+    // ×100 to kopecks here in the factory; the multiplied value can
+    // exceed Int.MAX_VALUE (~21 475 RUB), so the persisted form is Long.
+    val priceMinKopecks: Long? = null,
+    val priceMaxKopecks: Long? = null,
     val minRating: Double? = null,
     val availableToday: Boolean = false,
     val today: LocalDate? = null,
@@ -75,8 +79,9 @@ data class MasterCatalogFilters(
                 q = q?.trim()?.takeIf { it.isNotBlank() },
                 sort = effectiveSort,
                 category = category,
-                priceMinKopecks = priceMin?.times(100),
-                priceMaxKopecks = priceMax?.times(100),
+                // toLong() before ×100 — Int overflow at ~21 475 000 kopecks (≈ 215 000 RUB filter ceiling).
+                priceMinKopecks = priceMin?.toLong()?.times(100L),
+                priceMaxKopecks = priceMax?.toLong()?.times(100L),
                 minRating = minRating,
                 availableToday = isAvailableToday,
                 today = today,

@@ -75,13 +75,15 @@ object SlotScoring {
         timeMinutesFromNow: Long,
         gapScore: Int,
         workloadPercent: Double?,
-        priceKopecks: Int,
-        cheapestPriceKopecks: Int,
+        // *Kopecks fields are Long-everywhere per project convention
+        // (kopecks values can exceed Int.MAX_VALUE = ~21 475 RUB).
+        priceKopecks: Long,
+        cheapestPriceKopecks: Long,
     ): Double {
         val timeNorm = (timeMinutesFromNow.coerceIn(0, 1440) / 1440.0) * 100  // 0-100
         val gapNorm = gapScore.coerceIn(0, 200).toDouble() / 2.0              // 0-100
         val workloadNorm = workloadPercent ?: 50.0                             // 0-100
-        val priceNorm = if (cheapestPriceKopecks > 0)
+        val priceNorm = if (cheapestPriceKopecks > 0L)
             ((priceKopecks - cheapestPriceKopecks).toDouble() / cheapestPriceKopecks * 100).coerceIn(0.0, 100.0)
         else 0.0
 
