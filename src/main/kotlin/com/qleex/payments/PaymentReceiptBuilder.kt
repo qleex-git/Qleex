@@ -23,9 +23,10 @@ import java.util.UUID
  * **Контракт**:
  * - Email/Phone: первый EMAIL/PHONE identity клиента (один из двух обязателен по 54-ФЗ).
  *   Если ни одного нет → null (Receipt не пробивается, провайдер пропускает чек, метрика растёт).
- * - DEPOSIT: paymentMethod=PREPAYMENT, paymentObject=PAYMENT (аванс).
+ * - DEPOSIT: paymentMethod=PREPAYMENT, paymentObject=PAYMENT (частичный аванс).
  * - REMAINING/TIP: paymentMethod=FULL_PAYMENT, paymentObject=SERVICE.
- * - GIFT_CARD/PACKAGE: paymentMethod=FULL_PAYMENT, paymentObject=PAYMENT (платёж за будущие услуги).
+ * - GIFT_CARD/PACKAGE: paymentMethod=FULL_PREPAYMENT, paymentObject=PAYMENT
+ *   (100% оплата сейчас за будущие сессии — fixed 2026-04-30 W3.9).
  * - Refund: см. [buildForRefund] — те же items, но как «возврат прихода».
  * - Tax: NONE (Qleex/самозанятые на УСН без НДС). Поднимем когда платформа перейдёт на ОСН.
  * - Taxation: per-terminal из [TBankProperties.taxation] (enum, валидируется на старте).
@@ -71,12 +72,21 @@ class PaymentReceiptBuilder(
             PaymentRole.GIFT_CARD_PURCHASE -> "Покупка подарочного сертификата"
             PaymentRole.PACKAGE_PURCHASE -> "Покупка пакета услуг"
         }).take(128)
+        // 54-ФЗ tag 1214 PaymentMethod semantics:
+        //   PREPAYMENT       = partial prepay for unrendered service
+        //   FULL_PREPAYMENT  = 100% prepay for unrendered service
+        //   FULL_PAYMENT     = paid at-or-after service delivery
+        // GIFT_CARD/PACKAGE buyers pay NOW for sessions redeemed
+        // LATER → FULL_PREPAYMENT, not FULL_PAYMENT (which would imply
+        // service was rendered at checkout). REMAINING/TIP stay
+        // FULL_PAYMENT — they're paid online but at-or-near the
+        // appointment, treated as point-of-service settlement.
         val paymentMethod = when (role) {
             PaymentRole.DEPOSIT -> ReceiptPaymentMethod.PREPAYMENT
-            PaymentRole.REMAINING,
-            PaymentRole.TIP,
             PaymentRole.GIFT_CARD_PURCHASE,
-            PaymentRole.PACKAGE_PURCHASE -> ReceiptPaymentMethod.FULL_PAYMENT
+            PaymentRole.PACKAGE_PURCHASE -> ReceiptPaymentMethod.FULL_PREPAYMENT
+            PaymentRole.REMAINING,
+            PaymentRole.TIP -> ReceiptPaymentMethod.FULL_PAYMENT
         }
         val paymentObject = when (role) {
             // Авансы (депозит, подарочные карты, пакеты) = "payment" (54-ФЗ tag 1212).

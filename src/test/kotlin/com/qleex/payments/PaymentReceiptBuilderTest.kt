@@ -143,26 +143,32 @@ class PaymentReceiptBuilderTest {
     }
 
     @Test
-    fun `GIFT_CARD_PURCHASE maps to FULL_PAYMENT and PAYMENT (advance)`() {
+    fun `GIFT_CARD_PURCHASE maps to FULL_PREPAYMENT and PAYMENT (advance)`() {
+        // Buying a gift card is 100% prepay for sessions redeemed
+        // later — that's FULL_PREPAYMENT per 54-ФЗ tag 1214, not
+        // FULL_PAYMENT (which would imply service was rendered at
+        // the moment of payment). Fixed in W3.9 part 2 follow-up.
         whenever(identityRepo.findAllByUserId(clientId)).thenReturn(
             listOf(authIdentity(AuthProvider.PHONE, "+79991234567"))
         )
         val receipt = builderWith().buildForCreate(newBooking(), 500_000L, PaymentRole.GIFT_CARD_PURCHASE)!!
         with(receipt.items[0]) {
-            assertEquals(ReceiptPaymentMethod.FULL_PAYMENT, paymentMethod)
+            assertEquals(ReceiptPaymentMethod.FULL_PREPAYMENT, paymentMethod)
             assertEquals(ReceiptPaymentObject.PAYMENT, paymentObject)
             assertEquals("Покупка подарочного сертификата", name)
         }
     }
 
     @Test
-    fun `PACKAGE_PURCHASE maps to FULL_PAYMENT and PAYMENT (advance)`() {
+    fun `PACKAGE_PURCHASE maps to FULL_PREPAYMENT and PAYMENT (advance)`() {
+        // Same logic as GIFT_CARD_PURCHASE — buying a package now
+        // for sessions used later = FULL_PREPAYMENT.
         whenever(identityRepo.findAllByUserId(clientId)).thenReturn(
             listOf(authIdentity(AuthProvider.PHONE, "+79991234567"))
         )
         val receipt = builderWith().buildForCreate(newBooking(), 1_000_000L, PaymentRole.PACKAGE_PURCHASE)!!
         with(receipt.items[0]) {
-            assertEquals(ReceiptPaymentMethod.FULL_PAYMENT, paymentMethod)
+            assertEquals(ReceiptPaymentMethod.FULL_PREPAYMENT, paymentMethod)
             assertEquals(ReceiptPaymentObject.PAYMENT, paymentObject)
             assertEquals("Покупка пакета услуг", name)
         }

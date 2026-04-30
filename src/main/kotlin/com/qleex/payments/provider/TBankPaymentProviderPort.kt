@@ -518,6 +518,18 @@ class TBankPaymentProviderPort(
         // выставляется builder'ом из тех же props — это всегда match, props приоритетнее.
         put("Taxation", props.taxation.wireValue)
         put("Items", receipt.items.map { item ->
+            // Defensive guard: T-Bank rejects items with PaymentObject=
+            // agent_commission unless AgentSign + SupplierInfo are
+            // also set on the item. Our fiscal model (V3.9 W3.9 part 2)
+            // does NOT model those fields — Qleex doesn't operate as a
+            // payment agent today. If a future flow ever sets
+            // AGENT_COMMISSION, fail-fast here so the gap surfaces in
+            // tests/staging instead of as a T-Bank 4xx in prod.
+            require(item.paymentObject != ReceiptPaymentObject.AGENT_COMMISSION) {
+                "AGENT_COMMISSION PaymentObject requires AgentSign + SupplierInfo " +
+                    "(54-ФЗ tags 1222/1223/1226) — extend the fiscal model first " +
+                    "if Qleex starts operating as a payment agent."
+            }
             buildMap<String, Any?> {
                 // Защита от control chars: T-Bank рендерит Name в ОФД-чек. Master может задать
                 // вредоносный service.name; truncate уже в ReceiptItem.init, доп. убираем
