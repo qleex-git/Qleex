@@ -5,6 +5,34 @@
 # redis_exporter (out of scope for W5; tracked in infra-plan).
 
 groups:
+  - name: audit-chain-protection
+    interval: 1m
+    rules:
+      - alert: AuditChainProtectionDisabled
+        # AuditChainHealthGauge polls pg_class + pg_trigger every 24h
+        # at 04:30 UTC. Each gauge is 1 when the protection layer is
+        # active, 0 when disabled (or before first poll on startup).
+        # The `for: 25h` window covers one full poll cycle plus
+        # buffer — fire only if the disabled state persists across
+        # one scheduled poll, not on startup blind-window.
+        expr: |
+          audit_chain_protection_state{type=~"rls|force_rls|trigger"} == 0
+        for: 25h
+        labels:
+          severity: critical
+          subsystem: audit
+        annotations:
+          summary: 'audit_events tamper-evidence DISABLED ({{ $labels.type }})'
+          description: |
+            One of the audit-chain protection layers is reporting OFF:
+            type={{ $labels.type }}. This means an INSERT to
+            audit_events can land without prev_hash/current_hash, or
+            an UPDATE/DELETE can succeed bypassing the chain.
+            Likely causes: someone ran ALTER TABLE ... DISABLE TRIGGER
+            or DISABLE/NO FORCE ROW LEVEL SECURITY without restoring.
+            Recovery: docs/runbooks/audit-chain-failover.md →
+            "Re-enable protection layer".
+
   - name: system-jvm
     interval: 30s
     rules:
