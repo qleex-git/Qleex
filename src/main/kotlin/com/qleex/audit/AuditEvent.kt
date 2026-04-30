@@ -55,6 +55,14 @@ class AuditEvent(
     @Column(name = "current_hash", insertable = false, updatable = false)
     val currentHash: String? = null,
 
+    /**
+     * Monotonic strict-total-order sequence (V26). Replaces the
+     * (created_at, id) tuple as the canonical chain ordering key.
+     * Populated by IDENTITY ALWAYS at insert; never set by app code.
+     */
+    @Column(name = "seq_num", insertable = false, updatable = false)
+    val seqNum: Long? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,

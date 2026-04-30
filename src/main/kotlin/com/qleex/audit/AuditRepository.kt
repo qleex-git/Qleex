@@ -47,7 +47,11 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
               SELECT id, created_at, actor_id, action, metadata,
                      prev_hash AS stored_prev_hash,
                      current_hash AS stored_current_hash,
-                     LAG(current_hash) OVER (ORDER BY created_at ASC, id ASC) AS expected_prev_hash
+                     -- V26: ORDER BY seq_num matches the trigger's strict-
+                     -- total-order key. Pre-V26 events were backfilled with
+                     -- seq_num in (created_at ASC, id ASC) order, so the
+                     -- chain links are unchanged for legacy rows.
+                     LAG(current_hash) OVER (ORDER BY seq_num ASC) AS expected_prev_hash
                 FROM audit_events
             ),
             recomputed AS (
