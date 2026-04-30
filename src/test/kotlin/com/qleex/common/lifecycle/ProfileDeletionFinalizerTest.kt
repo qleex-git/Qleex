@@ -1,5 +1,7 @@
 package com.qleex.common.lifecycle
 
+import com.qleex.common.scheduling.JobResult
+import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.MasterProfileLifecycleService
 import com.qleex.salons.SalonLifecycleService
 import org.junit.jupiter.api.BeforeEach
@@ -16,11 +18,25 @@ class ProfileDeletionFinalizerTest {
 
     @Mock lateinit var salonLifecycleService: SalonLifecycleService
 
+    @Mock lateinit var executor: ScheduledJobExecutor
+
     private lateinit var finalizer: ProfileDeletionFinalizer
 
     @BeforeEach
     fun setUp() {
-        finalizer = ProfileDeletionFinalizer(masterProfileLifecycleService, salonLifecycleService)
+        // Run the executor's work block synchronously — the per-service
+        // try/catch is what's under test; the executor is plumbing.
+        whenever(executor.execute<Unit>(any(), any())).thenAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val work = invocation.arguments[1] as () -> Unit
+            work.invoke()
+            JobResult.Completed(Unit, 0)
+        }
+        finalizer = ProfileDeletionFinalizer(
+            masterProfileLifecycleService,
+            salonLifecycleService,
+            executor,
+        )
     }
 
     @Test
