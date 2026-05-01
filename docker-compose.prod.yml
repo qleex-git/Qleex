@@ -178,6 +178,60 @@ services:
     networks:
       - qleex
 
+  loki:
+    # I20 — log aggregation. Single-binary mode (filesystem-backed
+    # storage) is the simplest production-ready deployment for our
+    # ≤1k req/s scale; switching to S3-backed storage is a config
+    # change in `loki-config.yml` (no service-level changes).
+    image: grafana/loki:3.2.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    ports:
+      # Bind to localhost only — Loki is consumed by Grafana on the
+      # internal network; no external surface area.
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./deploy/monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - ./deploy/monitoring/loki/rules:/etc/loki/rules:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+    networks:
+      - qleex
+
+  promtail:
+    # Promtail tails Docker container logs and ships them to Loki.
+    # Reads `/var/lib/docker/containers/**/*-json.log` (the json-file
+    # driver's on-disk format) plus container metadata via the Docker
+    # socket — labels arrive on every line so Grafana can filter by
+    # service.
+    image: grafana/promtail:3.2.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./deploy/monitoring/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail-data:/tmp
+    depends_on:
+      loki:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+    networks:
+      - qleex
+
   pgadmin:
     # Pinned: avoid `latest` for tools image — supply chain hardening.
     # Renovate должен bumpить tag (см. infra-plan W4 Renovate setup).
@@ -204,6 +258,8 @@ volumes:
   grafana-data:
   alertmanager-data:
   pgadmin-data:
+  loki-data:
+  promtail-data:
 
 networks:
   qleex:

@@ -1,0 +1,81 @@
+# I20-6 — Loki ruler: log-volume alerts that complement the
+# metric-based alerts in `deploy/monitoring/prometheus/rules/`.
+#
+# Why "fake/" subdir: Loki's ruler expects rules grouped under a
+# tenant directory; in single-tenant mode (auth_enabled: false) the
+# tenant is "fake". Don't rename — it's a Loki convention, not a
+# Qleex naming choice.
+#
+# Routing: alerts fire to the same Alertmanager that owns the
+# Prometheus rules (see loki-config.yml ruler.alertmanager_url).
+# Severity routing happens in alertmanager.yml.tmpl.
+
+groups:
+  - name: qleex-backend-logs
+    interval: 1m
+    rules:
+      - alert: BackendErrorBurst
+        expr: |
+          sum (count_over_time({app="qleex-backend"} |= "ERROR" [5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: qleex-backend
+          source: loki
+        annotations:
+          summary: "Backend error rate >10/5min"
+          description: |
+            More than 10 ERROR-level log lines in the last 5 minutes for
+            qleex-backend. Drill into Grafana → Logs dashboard with
+            filter=$ to see what's firing.
+
+      - alert: BackendErrorStorm
+        expr: |
+          sum (count_over_time({app="qleex-backend"} |= "ERROR" [5m])) > 100
+        for: 2m
+        labels:
+          severity: critical
+          service: qleex-backend
+          source: loki
+        annotations:
+          summary: "Backend error storm — >100/5min"
+          description: |
+            More than 100 ERROR-level log lines in the last 5 minutes.
+            Likely a regression or downstream outage; check Grafana
+            Resilience dashboard for circuit-breaker state and Sentry
+            for top stack traces.
+
+      - alert: BackendOtpFailureBurst
+        expr: |
+          sum (count_over_time({app="qleex-backend"} |~ "(?i)otp" |= "ERROR" [10m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+          service: qleex-backend
+          source: loki
+          subsystem: auth
+        annotations:
+          summary: "OTP failures >20/10min"
+          description: |
+            Repeated OTP-related errors in the backend. Could be SMS
+            provider outage, Telegram Gateway down, or a flood of
+            invalid attempts (rate-limit should already be rejecting,
+            but check `auth.otp.failed` Prometheus counter for shape).
+
+  - name: qleex-frontend-logs
+    interval: 1m
+    rules:
+      - alert: FrontendErrorBurst
+        expr: |
+          sum (count_over_time({app="qleex-frontend"} |~ "(?i)error" [5m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: qleex-frontend
+          source: loki
+        annotations:
+          summary: "Frontend error log rate >50/5min"
+          description: |
+            Either a Next.js runtime regression or a downstream API
+            issue surfacing through the BFF. Sentry frontend dashboard
+            usually has higher fidelity for diagnosis.

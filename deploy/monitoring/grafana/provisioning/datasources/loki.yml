@@ -1,0 +1,23 @@
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: false
+    editable: false
+    jsonData:
+      # 30d retention matches loki-config; setting maxLines so a runaway
+      # Explore query doesn't blow up the browser.
+      maxLines: 5000
+      # Trace-to-log correlation: when a log line carries `traceId`,
+      # Grafana renders it as a clickable link to the corresponding
+      # Tempo trace. We don't ship Tempo today, so pointed at a
+      # placeholder; flip the datasource UID when Tempo lands.
+      derivedFields:
+        - matcherType: label
+          matcherRegex: ""
+          name: traceId
+          datasourceUid: ""
+          url: ""

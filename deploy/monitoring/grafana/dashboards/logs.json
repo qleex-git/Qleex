@@ -1,0 +1,119 @@
+{
+  "title": "Logs",
+  "uid": "qleex-logs",
+  "tags": ["qleex", "logs", "loki"],
+  "timezone": "Europe/Moscow",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "app",
+        "type": "query",
+        "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+        "query": "label_values(app)",
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": { "selected": false, "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "level",
+        "type": "custom",
+        "query": "ALL,ERROR,WARN,INFO,DEBUG",
+        "current": { "selected": false, "text": "ALL", "value": "ALL" },
+        "options": [
+          { "selected": true, "text": "ALL", "value": "ALL" },
+          { "selected": false, "text": "ERROR", "value": "ERROR" },
+          { "selected": false, "text": "WARN", "value": "WARN" },
+          { "selected": false, "text": "INFO", "value": "INFO" },
+          { "selected": false, "text": "DEBUG", "value": "DEBUG" }
+        ]
+      },
+      {
+        "name": "filter",
+        "type": "textbox",
+        "current": { "selected": false, "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Error rate (per minute)",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (app) (count_over_time({app=~\"$app\"} |= \"ERROR\" [1m]))",
+          "legendFormat": "{{app}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Total log volume (per minute)",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (app) (count_over_time({app=~\"$app\"} [1m]))",
+          "legendFormat": "{{app}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Slow requests (>1s, backend)",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 7 },
+      "targets": [
+        {
+          "expr": "sum (count_over_time({app=\"qleex-backend\"} | json | duration_ms != \"\" | unwrap duration_ms | __error__ = \"\" > 1000 [5m]))",
+          "legendFormat": "slow >1s"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "OTP / payment errors (backend)",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 7 },
+      "targets": [
+        {
+          "expr": "sum (count_over_time({app=\"qleex-backend\"} |~ \"(?i)otp\" |= \"ERROR\" [5m]))",
+          "legendFormat": "otp errors"
+        },
+        {
+          "expr": "sum (count_over_time({app=\"qleex-backend\"} |~ \"(?i)payment|tbank\" |= \"ERROR\" [5m]))",
+          "legendFormat": "payment errors"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Live tail (filtered)",
+      "type": "logs",
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 14 },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      },
+      "targets": [
+        {
+          "expr": "{app=~\"$app\"} | line_format \"$filter\" |~ \"(?i)$filter\"",
+          "legendFormat": ""
+        }
+      ]
+    }
+  ]
+}

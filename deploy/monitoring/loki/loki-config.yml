@@ -1,0 +1,97 @@
+# I20 — Loki single-binary config (filesystem-backed storage).
+#
+# Phase 1: filesystem on a Docker volume (`loki-data`) — works for ≤1k
+# req/s scale, no S3 dependency. Phase 2 swap to S3-backed (Yandex
+# Object Storage) by replacing the `storage_config.filesystem` block
+# with `storage_config.aws` pointing at `qleex-logs`. Schema config
+# stays on `tsdb` (current best-practice index) so the migration
+# does not require a backfill — only forward writes.
+#
+# 30d retention via the compactor. Tune up to 90d once we move to S3.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+  # Slim down inbound limits — the only writer is Promtail running on
+  # the same node. A large limit just lets a misconfigured client OOM
+  # the Loki container.
+  grpc_server_max_recv_msg_size: 8388608  # 8 MB
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+ingester:
+  chunk_idle_period: 5m
+  max_chunk_age: 1h
+  chunk_target_size: 1048576  # 1 MiB
+  chunk_retain_period: 30s
+  wal:
+    enabled: true
+    dir: /loki/wal
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+
+compactor:
+  working_directory: /loki/compactor
+  delete_request_store: filesystem
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 50
+
+limits_config:
+  # 30d retention. Bump to 90d once migrated to S3 storage.
+  retention_period: 720h
+  # Reject huge labels at ingest — these usually indicate a misuse
+  # (label cardinality explosion).
+  max_label_name_length: 1024
+  max_label_value_length: 4096
+  max_label_names_per_series: 30
+  # Per-stream rate limit prevents a stuck-restarting container from
+  # drowning Loki in repeated bytes.
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+
+ruler:
+  storage:
+    type: local
+    local:
+      # Read-only bind mount; Loki only loads + evaluates, never writes here.
+      directory: /etc/loki/rules
+  rule_path: /loki/rules-temp
+  alertmanager_url: http://alertmanager:9093
+  ring:
+    kvstore:
+      store: inmemory
+  enable_api: true
+
+analytics:
+  # Disable phone-home telemetry — no business value, possible leak
+  # of stack signature in shared error reports.
+  reporting_enabled: false

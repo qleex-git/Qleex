@@ -1,0 +1,111 @@
+# I20 — Promtail config: tails Docker JSON logs from this host and
+# ships them to Loki with stable labels.
+#
+# Discovery: docker_sd_configs uses the local Docker socket to enumerate
+# containers, so a new service comes online with logs streaming the
+# moment the container starts — no Promtail restart needed.
+#
+# Labels we keep:
+#   - container_name (stable identifier; survives container recreate)
+#   - compose_service (logical service from docker-compose.prod.yml)
+#   - compose_project (always "qleex" per the top-level `name:`)
+#   - app (high-cardinality "qleex-backend" / "qleex-frontend" / etc.)
+#
+# Labels we drop:
+#   - container_id (32-char hex changes on every recreate → cardinality
+#     explosion in Loki's index)
+#   - logstream (stdout/stderr — keep it as a log field, not a label)
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  # /tmp is mounted as a named volume (`promtail-data`) so positions
+  # survive container restarts; otherwise Promtail re-tails every log
+  # from the start on each redeploy and floods Loki.
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    # Loki rejects samples older than 168h (limits_config); back off
+    # if it returns 429/5xx, don't drop.
+    backoff_config:
+      min_period: 500ms
+      max_period: 30s
+      max_retries: 10
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+
+    relabel_configs:
+      # Compose project — surface as a static label. Containers from
+      # other compose stacks on the same host (rare in our setup, but
+      # defensive) won't get scraped because of the `keep` below.
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_project']
+        regex: 'qleex'
+        action: keep
+
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_project']
+        target_label: compose_project
+
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        target_label: compose_service
+
+      # Container name without the leading slash that Docker prepends.
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container_name
+
+      # Map service → "app" label so dashboards have a stable filter
+      # token. Backend / frontend / monitoring stack each get their
+      # own; everything else collapses to `other`.
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        regex: 'backend'
+        target_label: app
+        replacement: 'qleex-backend'
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        regex: 'frontend'
+        target_label: app
+        replacement: 'qleex-frontend'
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_service']
+        regex: '(prometheus|alertmanager|grafana|loki|promtail|pgadmin)'
+        target_label: app
+        replacement: 'qleex-infra'
+      - source_labels: ['app']
+        regex: ''
+        target_label: app
+        replacement: 'other'
+
+    pipeline_stages:
+      # Backend emits structured JSON to stdout (logback JSON encoder
+      # in `logback-spring.xml`). Parse the `level`, `traceId`, and
+      # `message` fields out so LogQL queries can filter on them
+      # without regex.
+      - match:
+          selector: '{app="qleex-backend"}'
+          stages:
+            - json:
+                expressions:
+                  level: level
+                  traceId: traceId
+                  msg: message
+                  thread: thread
+            - labels:
+                # Promote `level` to a label so `{level="ERROR"}` is a
+                # cheap query. Don't promote traceId — high cardinality.
+                level:
+
+      # Frontend writes plain console output; tag the level via a
+      # regex on common Next.js patterns (`error -`, `warn -`, etc.).
+      - match:
+          selector: '{app="qleex-frontend"}'
+          stages:
+            - regex:
+                expression: '^(?P<lvl>error|warn|info|debug|trace)\b'
+            - labels:
+                level: lvl
