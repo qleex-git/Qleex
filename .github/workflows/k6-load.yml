@@ -1,0 +1,125 @@
+name: Load Test (k6)
+
+# I47 — quarterly k6 load test against staging.
+#
+# Two triggers:
+#   1. Quarterly cron — first Monday of each quarter at 06:00 UTC.
+#      Runs the smoke + catalog + concurrent-slots scenarios against
+#      staging. The k6 results upload as a CI artifact for retention;
+#      regressions show up against the previous quarter's baseline
+#      (`docs/load-test-baseline.md`).
+#   2. workflow_dispatch — on-demand for ad-hoc drills (chaos drill
+#      day, post-launch capacity test, before a major rollout).
+#
+# Scenarios:
+#   - smoke (5 VUs, 30s) — cheapest "did anything break in the last
+#     quarter" signal. Always runs.
+#   - catalog (ramp 1→50 VUs over 3 min) — read-heavy hot path.
+#   - concurrent-slots (50 VUs hammer the slot endpoint, 2 min) —
+#     exercises booking-overlap exclusion + cache.
+#
+# Skipped intentionally:
+#   - auth-booking writes real OTPs and would consume SMS budget.
+#     Run manually via workflow_dispatch with TEST_PROFILE inputs
+#     when targeting a fixture-seeded environment.
+#   - soak (30 min) — too slow for cron; reserve for chaos drill day.
+#
+# Staging URL is required; without `STAGING_API_URL` in repo secrets
+# the cron is a no-op (we don't run k6 against prod automatically).
+
+on:
+  schedule:
+    # First Monday of Jan/Apr/Jul/Oct at 06:00 UTC. GitHub cron
+    # doesn't support "first Monday of quarter" directly, so we use
+    # a daily window guarded by a date check inside the job.
+    - cron: '0 6 1-7 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'Comma-separated scenarios (smoke, catalog, concurrent-slots, auth-booking, soak)'
+        required: false
+        default: 'smoke,catalog,concurrent-slots'
+      target_url:
+        description: 'BASE_URL override (default: STAGING_API_URL secret)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    name: k6 load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Quarterly first-Monday gate
+        # Cron fires every weekday in the 1-7 day window of cron months;
+        # we only want first Monday. `dayofweek` 1 == Mon.
+        if: github.event_name == 'schedule'
+        run: |
+          DOW=$(date -u +%u)
+          if [ "$DOW" != "1" ]; then
+            echo "Not a Monday (DOW=$DOW). Skipping until next first Monday."
+            echo "SKIP=true" >> $GITHUB_ENV
+          fi
+
+      - name: Checkout
+        if: env.SKIP != 'true'
+        uses: actions/checkout@v4
+
+      - name: Resolve target URL
+        if: env.SKIP != 'true'
+        run: |
+          TARGET="${{ inputs.target_url }}"
+          if [ -z "$TARGET" ]; then
+            TARGET="${{ secrets.STAGING_API_URL }}"
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::warning::STAGING_API_URL secret is not set — skipping k6 run."
+            echo "SKIP=true" >> $GITHUB_ENV
+          else
+            echo "BASE_URL=$TARGET" >> $GITHUB_ENV
+          fi
+
+      - name: Install k6
+        if: env.SKIP != 'true'
+        run: |
+          # Pinned to v0.51.0 — semantics of summary/threshold output
+          # changed between minor versions; locking insulates the
+          # quarterly baseline diff from k6 churn.
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.51.0/k6-v0.51.0-linux-amd64.tar.gz \
+            | tar -xz
+          sudo mv k6-v0.51.0-linux-amd64/k6 /usr/local/bin/k6
+          k6 version
+
+      - name: Run scenarios
+        if: env.SKIP != 'true'
+        run: |
+          mkdir -p k6-results
+          IFS=',' read -ra SCENARIOS <<< "${{ inputs.scenarios || 'smoke,catalog,concurrent-slots' }}"
+          for scenario in "${SCENARIOS[@]}"; do
+            scenario=$(echo "$scenario" | xargs)  # trim
+            script="load-tests/k6/scenarios/${scenario}.js"
+            if [ ! -f "$script" ]; then
+              echo "::warning::Scenario script not found: $script"
+              continue
+            fi
+            echo "::group::k6 :: $scenario"
+            k6 run \
+              --summary-export "k6-results/${scenario}.summary.json" \
+              --out json="k6-results/${scenario}.json" \
+              "$script" || echo "::warning::Scenario $scenario reported threshold failure"
+            echo "::endgroup::"
+          done
+        env:
+          BASE_URL: ${{ env.BASE_URL }}
+
+      - name: Upload k6 results
+        if: env.SKIP != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-results-${{ github.run_id }}
+          path: k6-results/
+          retention-days: 90
