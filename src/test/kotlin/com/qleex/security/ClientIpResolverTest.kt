@@ -21,11 +21,45 @@ class ClientIpResolverTest {
     // ── Behind nginx (remoteAddr = 127.0.0.1) ────────────────────────────────
 
     @Test
-    fun `behind nginx XFF picks first public IP`() {
+    fun `behind nginx XFF picks rightmost non-trusted IP`() {
         val req = MockHttpServletRequest()
         req.remoteAddr = "127.0.0.1"
         req.addHeader("X-Forwarded-For", "203.0.113.1, 10.0.0.1")
         assertEquals("203.0.113.1", resolver.resolve(req))
+    }
+
+    // F1 — nginx default appends remoteAddr to any incoming XFF. An attacker
+    // sending `X-Forwarded-For: 1.2.3.4` from a real client at 5.6.7.8 produces
+    // `1.2.3.4, 5.6.7.8` at the app. Rightmost-non-trusted returns the real
+    // client (5.6.7.8). Leftmost-non-trusted (the previous behaviour) would
+    // return the spoofed value.
+    @Test
+    fun `XFF spoof prepended by attacker is ignored — rightmost non-trusted wins`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
+        assertEquals("5.6.7.8", resolver.resolve(req))
+    }
+
+    @Test
+    fun `XFF spoof targeting loopback cannot reach test endpoint guard`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        // Attacker-supplied `127.0.0.1` is the leftmost; nginx appended the
+        // real public client IP. We must NOT report `127.0.0.1` (which would
+        // pass `isPrivateOrLoopback` in the SecurityConfig staging gate).
+        req.addHeader("X-Forwarded-For", "127.0.0.1, 5.6.7.8")
+        assertEquals("5.6.7.8", resolver.resolve(req))
+    }
+
+    @Test
+    fun `XFF with multiple proxies — only rightmost non-trusted is returned`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        // Two trusted proxies appended, one public client. Walking right-to-left:
+        // 192.168.1.1 trusted, 10.0.0.1 trusted, 5.6.7.8 returned.
+        req.addHeader("X-Forwarded-For", "5.6.7.8, 10.0.0.1, 192.168.1.1")
+        assertEquals("5.6.7.8", resolver.resolve(req))
     }
 
     @Test

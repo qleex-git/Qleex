@@ -55,12 +55,17 @@ class OutboxService(
             },
         )
         val json = objectMapper.writeValueAsString(envelope)
+        // F76: OutboxEvent.createdAt defaults to wall-clock Instant.now() in
+        // its ctor; pass through the same envelope timestamp so test clocks
+        // see consistent values and the row's createdAt agrees with the
+        // payload's `occurredAt` (sort order is by created_at ASC).
         outboxRepository.save(
             OutboxEvent(
                 aggregateType = event.type.aggregateType,
                 aggregateId = event.aggregateId,
                 eventType = event.type.name,
                 payload = json,
+                createdAt = envelope.occurredAt,
             )
         )
     }

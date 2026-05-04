@@ -6,6 +6,7 @@ import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.MasterProfileLifecycleService
 import com.qleex.salons.SalonLifecycleService
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -28,6 +29,12 @@ class ProfileDeletionFinalizer(
     private val masterProfileLifecycleService: MasterProfileLifecycleService,
     private val salonLifecycleService: SalonLifecycleService,
     private val executor: ScheduledJobExecutor,
+    // F86: emit failure counters so ops can alert on silent finalizer
+    // failures at 03:30 UTC. Without this the only signal was an ERROR
+    // log line. RetentionScheduler / AccountDeletionFinalizer already
+    // emit equivalent counters; this brings the lifecycle finalizer in
+    // line with them.
+    private val meterRegistry: MeterRegistry,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -47,11 +54,13 @@ class ProfileDeletionFinalizer(
                 masterProfileLifecycleService.finalizeExpiredDeletions()
             } catch (e: Exception) {
                 log.error("Error finalizing master profile deletions", e)
+                meterRegistry.counter("profile.deletion.failed", "type", "master").increment()
             }
             try {
                 salonLifecycleService.finalizeExpiredDeletions()
             } catch (e: Exception) {
                 log.error("Error finalizing salon deletions", e)
+                meterRegistry.counter("profile.deletion.failed", "type", "salon").increment()
             }
             log.info("Profile deletion finalization complete")
         }

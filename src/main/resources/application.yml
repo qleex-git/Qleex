@@ -412,3 +412,16 @@ resilience4j:
         wait-duration: 500ms
         enable-exponential-backoff: true
         exponential-backoff-multiplier: 2.0
+
+  # F45: Telegram Bot API enforces ~30 messages/sec global per token. Cap at
+  # 25/sec per token to leave headroom for retries within the same window. A
+  # caller blocked by the limiter waits up to 200ms then fast-fails (caught and
+  # logged at the send-site). Per-chat 1 msg/sec budget is delegated to
+  # Telegram's own 429 + retry_after response — in-process per-chat limiters
+  # would need keyed instances scaling with the user base.
+  ratelimiter:
+    instances:
+      telegram-send:
+        limit-for-period: 25
+        limit-refresh-period: 1s
+        timeout-duration: 200ms

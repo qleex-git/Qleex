@@ -1,10 +1,26 @@
 package com.qleex.common.outbox
 
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.util.UUID
 
 interface OutboxRepository : JpaRepository<OutboxEvent, UUID> {
+
+    /**
+     * F82: bulk-delete successfully-processed outbox rows older than [cutoff].
+     * Outbox payloads carry PII (BookingNotificationData has client names,
+     * timestamps, master details) so unbounded retention is a 152-ФЗ
+     * exposure point even though each row was processed long ago.
+     * Dead-lettered rows stay (forensic forever — see [OutboxEvent]).
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM OutboxEvent e WHERE e.processedAt IS NOT NULL AND e.processedAt < :cutoff")
+    fun deleteProcessedOlderThan(@Param("cutoff") cutoff: Instant): Int
 
     /**
      * Fetch up to 100 unprocessed events with `FOR UPDATE SKIP LOCKED` —
@@ -31,6 +47,7 @@ interface OutboxRepository : JpaRepository<OutboxEvent, UUID> {
             SELECT *
               FROM outbox_events
              WHERE processed_at IS NULL
+               AND dead_lettered_at IS NULL
              ORDER BY created_at ASC
              LIMIT 100
              FOR UPDATE SKIP LOCKED

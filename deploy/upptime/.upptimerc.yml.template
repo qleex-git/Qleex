@@ -1,0 +1,123 @@
+# Qleex status-page Upptime config — drop into the root of the
+# `qleex-status` companion repo (NOT this repo).
+#
+# Setup flow (see docs/status-page.md for full walkthrough):
+#   1. gh repo create qleex-git/qleex-status --public --template=upptime/upptime
+#   2. cp deploy/upptime/.upptimerc.yml.template ../qleex-status/.upptimerc.yml
+#   3. Configure GitHub secrets in qleex-status repo (see "secrets" below)
+#   4. Enable GitHub Pages on the repo (Settings → Pages → main branch / docs)
+#   5. Point CNAME `status.qleex.com` → `qleex-git.github.io`
+#
+# Reference: https://upptime.js.org/docs/configuration
+
+owner: qleex-git
+repo: qleex-status
+
+sites:
+  - name: Qleex (client)
+    url: https://qleex.com
+    expectedStatusCodes: [200]
+    maxRedirects: 0
+    method: GET
+    icon: https://qleex.com/icons/favicon-32x32.png
+    tags:
+      - production
+      - public
+
+  - name: Qleex API
+    url: https://api.qleex.com/actuator/health/liveness
+    # liveness endpoint returns 200 if JVM is up, even if health=DOWN
+    # because of an optional component. We page on full backend death.
+    expectedStatusCodes: [200]
+    method: GET
+    tags:
+      - production
+      - api
+
+  - name: Master cabinet
+    url: https://master.qleex.com
+    expectedStatusCodes: [200]
+    method: GET
+    tags:
+      - production
+      - master
+
+  - name: Admin cabinet
+    url: https://admin.qleex.com
+    expectedStatusCodes: [200]
+    method: GET
+    tags:
+      - production
+      - admin
+
+  - name: CDN media
+    url: https://cdn.qleex.com/_probe.png
+    # 1×1 sentinel — if CDN can't serve this, image-heavy pages
+    # show broken thumbnails. Probe must exist in the bucket.
+    expectedStatusCodes: [200]
+    method: GET
+    tags:
+      - production
+      - cdn
+
+  - name: Status page itself
+    url: https://status.qleex.com
+    # Self-check — catches Upptime / GitHub Pages outages.
+    expectedStatusCodes: [200]
+    method: GET
+    tags:
+      - meta
+
+status-website:
+  cname: status.qleex.com
+  name: Qleex Status
+  introTitle: "**Qleex** — текущий статус сервисов"
+  introMessage: |
+    Здесь публикуется состояние всех публичных сервисов Qleex.
+    Если страница не открывается, проверьте:
+    <https://uptime.statuspage.qleex.com> (UptimeRobot mirror, не зависит от GitHub Pages).
+  navbar:
+    - title: Status
+      href: /
+    - title: GitHub
+      href: https://github.com/qleex-git/qleex-status
+  logoUrl: https://qleex.com/logo.svg
+  theme: dark
+  i18n:
+    activeIncidents: Активные инциденты
+    allSystemsOperational: Все системы работают
+    incidentReport: Отчёт об инциденте
+    timeDay: 'д'
+    timeHour: 'ч'
+    timeMinute: 'мин'
+    timeSecond: 'с'
+
+# How often workflows run. Every 5 min is the GHA cron minimum.
+workflowSchedule:
+  graphs: '0 * * * *'        # hourly
+  responseTime: '0 23 * * *' # daily 23:00 UTC
+  staticSite: '0 1 * * *'    # daily 01:00 UTC
+  summary: '0 0 * * *'       # daily midnight UTC
+  updates: '0 3 * * *'       # daily 03:00 UTC
+  uptime: '*/5 * * * *'      # every 5 min
+
+# Per-service notification override — OUR config relies on UptimeRobot
+# for paging (1-min, SMS), so Upptime stays silent on Telegram.
+# Comment out the `notifications` block entirely UNLESS you want
+# extra alerting on top of UptimeRobot.
+#
+# notifications:
+#   - type: telegram
+#     telegramBotToken: $UPPTIME_TELEGRAM_BOT_TOKEN
+#     telegramChats: $UPPTIME_TELEGRAM_CHAT_ID
+
+# Required GitHub secrets (Settings → Secrets and variables → Actions):
+#
+#   GH_PAT                — personal access token with repo scope
+#                           (Upptime commits status updates back)
+#   # If notifications enabled, also:
+#   UPPTIME_TELEGRAM_BOT_TOKEN
+#   UPPTIME_TELEGRAM_CHAT_ID
+#
+# Required CNAME at DNS provider:
+#   status.qleex.com  CNAME  qleex-git.github.io.

@@ -13,6 +13,20 @@ import org.springframework.web.client.RestClient
 import java.net.http.HttpClient
 import java.time.Duration
 
+/**
+ * W12.E #2: All three T-Bank beans gate on `app.payments.provider=TBANK`,
+ * not on `app.payments.tbank.terminal-key`. The terminal-key gate looked
+ * cleaner but `@ConditionalOnProperty` matches "property exists with any
+ * non-empty value", and the test profile sets `terminal-key=""` to keep
+ * Spring config schema-valid — that empty string would still register
+ * the beans, then `TBankSigner.init {}` would throw on the empty key
+ * inside the constructor and crash test boot. The provider-name gate is
+ * an explicit, single-source switch that doesn't depend on credential
+ * truthiness, so it's the durable choice. Production sets
+ * `app.payments.provider=TBANK` + populates the credentials; tests leave
+ * the property unset and fall through to [stubPort] via
+ * `@ConditionalOnMissingBean`.
+ */
 @Configuration
 @EnableConfigurationProperties(TBankProperties::class, PaymentFlowProperties::class)
 class PaymentProviderConfig {
@@ -22,14 +36,11 @@ class PaymentProviderConfig {
     fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService, apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics): PaymentProviderPort =
         TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
 
-    // TODO: revert to @ConditionalOnProperty("app.payments.tbank.terminal-key") before prod
-    //  Workaround: empty terminal-key matches "property exists" → TBankSigner.init{} throws in test profile
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
     fun tbankSigner(props: TBankProperties): TBankSigner =
         TBankSigner(props)
 
-    // TODO: revert to @ConditionalOnProperty("app.payments.tbank.terminal-key") before prod
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
     fun tbankCustomerService(props: TBankProperties, signer: TBankSigner): TBankCustomerService {

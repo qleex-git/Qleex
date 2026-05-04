@@ -38,6 +38,7 @@ class AuditHashVerifierTest {
         return AuditHashVerifier(
             auditRepository, auditService, executor, meterRegistry, objectMapper,
             verifyEnabled = enabled,
+            verifyMaxRows = 10000,
         )
     }
 
@@ -53,11 +54,11 @@ class AuditHashVerifierTest {
     @Test
     fun `clean chain emits clean counter and INFO log only`() {
         val verifier = newVerifier()
-        whenever(auditRepository.findTamperedEvents()).thenReturn(emptyList())
+        whenever(auditRepository.findTamperedEvents(any())).thenReturn(emptyList())
 
         verifier.verify()
 
-        verify(auditRepository).findTamperedEvents()
+        verify(auditRepository).findTamperedEvents(any())
         verifyNoInteractions(auditService) // no AUDIT_CHAIN_TAMPERED
         assertEquals(1.0, meterRegistry.counter("audit.chain.verified.clean").count(), 0.01)
     }
@@ -65,7 +66,7 @@ class AuditHashVerifierTest {
     @Test
     fun `tampered current_hash mismatch increments counter and logs audit event`() {
         val verifier = newVerifier()
-        whenever(auditRepository.findTamperedEvents()).thenReturn(
+        whenever(auditRepository.findTamperedEvents(any())).thenReturn(
             listOf(
                 arrayOf<Any?>(
                     "11111111-1111-1111-1111-111111111111",
@@ -98,7 +99,7 @@ class AuditHashVerifierTest {
     @Test
     fun `tampered prev_hash mismatch maps to prev_hash_mismatch reason`() {
         val verifier = newVerifier()
-        whenever(auditRepository.findTamperedEvents()).thenReturn(
+        whenever(auditRepository.findTamperedEvents(any())).thenReturn(
             listOf(
                 arrayOf<Any?>(
                     "22222222-2222-2222-2222-222222222222",
@@ -127,7 +128,7 @@ class AuditHashVerifierTest {
                 "p", "p",
             )
         }
-        whenever(auditRepository.findTamperedEvents()).thenReturn(tampered)
+        whenever(auditRepository.findTamperedEvents(any())).thenReturn(tampered)
 
         verifier.verify()
 

@@ -37,6 +37,7 @@ import java.util.UUID
     "app.storage.secret-key=test",
     "app.storage.bucket=test",
     "app.storage.public-url=http://localhost:9000/test",
+    "app.storage.cors-origins=*", // F91: satisfies the new @NotBlank guard.
     "app.storage.upload-rate-limit=5",
     "app.storage.upload-rate-limit-window-minutes=60",
 ])

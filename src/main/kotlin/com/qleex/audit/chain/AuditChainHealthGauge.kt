@@ -8,6 +8,8 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tag
 import jakarta.persistence.EntityManager
 import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -80,6 +82,22 @@ class AuditChainHealthGauge(
     }
 
     /**
+     * F14: prime the gauges on startup. Without this, the @Scheduled
+     * fire window (next 04:30 UTC) leaves a blind period of up to ~24h
+     * where the gauges read 0 and the Prometheus rule
+     * `AuditChainProtectionDisabled` would fire spurious criticals on
+     * a freshly-deployed pod. ApplicationReadyEvent ensures we poll
+     * once Spring + DataSource are fully initialised; failures fall
+     * back to the same try/catch path (gauges keep last-known state).
+     */
+    @EventListener(ApplicationReadyEvent::class)
+    @Transactional(readOnly = true)
+    fun primeOnStartup() {
+        runCatching { pollProtectionState() }
+            .onFailure { log.warn("[audit-chain-health] startup prime failed: {}", it.message) }
+    }
+
+    /**
      * Daily 04:30 UTC (after the 04:00 weekly verifier — staggered to
      * avoid contention on the same lock-namespace).
      */
@@ -120,7 +138,11 @@ class AuditChainHealthGauge(
                     """.trimIndent()
                 ).singleResult as Char
 
-                triggerEnabled.set(if (triggerEnabledChar != 'D') 1 else 0)
+                // F15: positive enumeration — only 'O' (origin/local) and 'A' (always)
+                // mean the trigger fires for application writes. 'R' (replica-only)
+                // would silently disable the trigger on the primary; the previous
+                // `!= 'D'` check would still report 1 in that case and miss the alert.
+                triggerEnabled.set(if (triggerEnabledChar == 'O' || triggerEnabledChar == 'A') 1 else 0)
 
                 log.info(
                     "[audit-chain-health] rls={} force_rls={} trigger={}",

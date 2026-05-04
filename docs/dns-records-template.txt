@@ -1,0 +1,97 @@
+; ────────────────────────────────────────────────────────────────────
+; Qleex DNS zone template — qleex.com
+; ────────────────────────────────────────────────────────────────────
+; Use this as the source-of-truth when configuring records at the DNS
+; provider (Yandex Cloud DNS via Terraform OR registrar like reg.ru /
+; RU-CENTER if delegating away from YC).
+;
+; Replace placeholders <...> before applying:
+;   <vm-ip>            — Static IP of the prod VM (Yandex Cloud)
+;   <dkim-public-key>  — DKIM TXT body from Yandex 360 (see I37-2)
+;   <bimi-vmc-cert>    — BIMI Verified Mark Certificate URL (optional)
+;
+; Format below is BIND zone-file syntax for portability. Yandex Cloud
+; DNS UI / Terraform resource takes the same data.
+; ────────────────────────────────────────────────────────────────────
+
+$TTL 300
+@   IN  SOA  ns1.yandexcloud.net.  hostmaster.qleex.com. (
+            2026050401  ; serial — bump on every edit (YYYYMMDDNN)
+            3600        ; refresh
+            900         ; retry
+            1209600     ; expire (14 days)
+            300 )       ; minimum
+
+; ── Apex ──────────────────────────────────────────────────────────
+@   IN  A      <vm-ip>
+@   IN  AAAA   ; (skip — single-stack IPv4 prod)
+
+; ── Public web subdomains (all → same VM, nginx routes by Host) ───
+www     IN  CNAME  qleex.com.
+api     IN  CNAME  qleex.com.
+master  IN  CNAME  qleex.com.
+admin   IN  CNAME  qleex.com.
+support IN  CNAME  qleex.com.
+
+; ── Operational subdomains ────────────────────────────────────────
+status  IN  CNAME  qleex-git.github.io.   ; GitHub Pages → Upptime
+cdn     IN  CNAME  cdn.yandexcloud.net.   ; Yandex CDN endpoint
+alerts  IN  CNAME  qleex.com.             ; Alertmanager UI (auth-gated)
+mta-sts IN  A      <vm-ip>                ; serves /.well-known/mta-sts.txt
+
+; ── Email — MX ────────────────────────────────────────────────────
+@   IN  MX  10  mx.yandex.net.
+
+; ── Email — SPF (RFC 7208) ────────────────────────────────────────
+; -all = strict (rejects unauthorized senders); flip to ~all only if
+; transactional email vendors lag behind.
+@   IN  TXT  "v=spf1 include:_spf.yandex.net -all"
+
+; ── Email — DKIM (RFC 6376) ───────────────────────────────────────
+; Selector "mail" is the Yandex 360 default. Get the public-key body
+; from: Yandex 360 → Domains → DKIM → "Show key".
+mail._domainkey   IN  TXT  ( "v=DKIM1; k=rsa; "
+                             "p=<dkim-public-key>" )
+
+; ── Email — DMARC (RFC 7489) ──────────────────────────────────────
+; Start at p=none for 2 weeks (collect reports, no rejection); then
+; p=quarantine; finally p=reject. adkim/aspf=s = strict alignment.
+;
+; Reports inbox: dmarc@qleex.com (set up forwarder or alias to ops).
+_dmarc  IN  TXT  ( "v=DMARC1; p=none; "
+                   "rua=mailto:dmarc@qleex.com; "
+                   "ruf=mailto:dmarc-forensic@qleex.com; "
+                   "fo=1; pct=100; adkim=s; aspf=s" )
+
+; After 2 weeks of clean DMARC reports, replace the line above with:
+; _dmarc  IN  TXT  ( "v=DMARC1; p=quarantine; rua=...; pct=100; adkim=s; aspf=s" )
+; After 4-6 more weeks: p=reject
+
+; ── BIMI (RFC 9092 — optional, after DMARC p=quarantine+) ─────────
+; default._bimi  IN  TXT  ( "v=BIMI1; "
+;                           "l=https://qleex.com/.well-known/bimi/logo.svg; "
+;                           "a=<bimi-vmc-cert>" )
+
+; ── MTA-STS (RFC 8461) ────────────────────────────────────────────
+; The TXT record advertises a policy; the policy itself lives at
+; https://mta-sts.qleex.com/.well-known/mta-sts.txt (already
+; deployed in static/.well-known/mta-sts.txt of both repos).
+;
+; "id" must change every time the policy file content changes.
+_mta-sts  IN  TXT  "v=STSv1; id=2026050401"
+
+; ── TLS-RPT (RFC 8460 — optional, captures MTA-STS failure reports)
+_smtp._tls  IN  TXT  ( "v=TLSRPTv1; "
+                        "rua=mailto:tls-rpt@qleex.com" )
+
+; ── Reverse DNS (PTR) ─────────────────────────────────────────────
+; PTR records are configured at the IP-allocation provider (Yandex
+; Cloud) NOT in this zone. Set:
+;   <vm-ip-reverse>.in-addr.arpa.  IN  PTR  qleex.com.
+; via:  yc compute instance update <vm-id> --metadata "ptr=qleex.com"
+
+; ── DNSSEC ────────────────────────────────────────────────────────
+; Yandex Cloud DNS does not support DNSSEC as of 2026-05.
+; See infra/terraform/modules/dns/README.md for workaround paths.
+
+; ── End ───────────────────────────────────────────────────────────

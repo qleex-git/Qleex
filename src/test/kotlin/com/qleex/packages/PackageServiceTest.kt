@@ -117,7 +117,9 @@ class PackageServiceTest {
     fun setUp() {
         service = PackageService(
             servicePackageRepository, clientPackageRepository,
-            masterServiceRepository, masterProfileService, clock,
+            masterServiceRepository, masterProfileService,
+            com.qleex.payments.PaymentFlowProperties(enabled = true),
+            clock,
         )
     }
 

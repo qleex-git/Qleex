@@ -78,15 +78,24 @@ class ReviewService(
             throw BusinessRuleException("Максимум $MAX_REVIEW_PHOTOS фото на отзыв")
         }
 
-        val review = reviewRepository.save(
-            Review(
-                booking = booking,
-                client = user,
-                master = booking.master,
-                rating = dto.rating,
-                text = dto.text,
+        // F27: TOCTOU on `existsByBookingId` — two concurrent submissions both
+        // pass the guard and both reach `save`. The second hits the
+        // `reviews_booking_id_key` UNIQUE constraint and surfaces a 500. Map the
+        // DB-side rejection to the same user-friendly BusinessRuleException
+        // emitted by ReviewPolicy.canCreate above.
+        val review = try {
+            reviewRepository.save(
+                Review(
+                    booking = booking,
+                    client = user,
+                    master = booking.master,
+                    rating = dto.rating,
+                    text = dto.text,
+                )
             )
-        )
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            throw BusinessRuleException("Отзыв уже существует")
+        }
 
         val photoDtos = if (keys.isNotEmpty()) {
             keys.forEachIndexed { index, key ->

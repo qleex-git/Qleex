@@ -20,11 +20,13 @@ enum class DomainEventType(val aggregateType: String) {
     REVIEW_REPLY("REVIEW"),
 
     // Payment
-    PAYMENT_AUTHORIZED("PAYMENT"),
-    PAYMENT_CAPTURED("PAYMENT"),
-    PAYMENT_VOIDED("PAYMENT"),
-    PAYMENT_PARTIAL_CAPTURED("PAYMENT"),
-    PAYMENT_REFUNDED("PAYMENT"),
+    // F83: PAYMENT_AUTHORIZED / PAYMENT_CAPTURED / PAYMENT_VOIDED /
+    // PAYMENT_PARTIAL_CAPTURED / PAYMENT_REFUNDED were dead-on-arrival —
+    // never published via OutboxService.publish() (PaymentService logs
+    // direct via auditService.log instead) and no DomainEvent subclass
+    // existed. Removed to keep the enum honest. If outbox-routed payment
+    // events become a roadmap item, they should be re-introduced together
+    // with their DomainEvent subclasses + handler registrations.
     TIP_RECEIVED("PAYMENT"),
 
     // Master

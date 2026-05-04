@@ -223,6 +223,14 @@ class BookingLifecycleCommandService(
         val action = paymentService.resolveArrivalAction(booking)
         paymentService.executePaymentAction(booking.id!!, action)
 
+        // F84: BookingClientArrived has no notification handler today —
+        // OutboxProcessingService logs a single "No handlers registered" WARN
+        // per event. Kept emitted on purpose: lifecycle audit + downstream
+        // consumers (analytics, salon presence dashboards) may want to
+        // subscribe later, and the outbox row preserves the chain. To wire
+        // a real notification, add the event to BookingEmailSmsNotificationHandler
+        // / BookingPushNotificationHandler `supportedTypes()` plus content
+        // branches in NotificationContentBuilder.
         outboxService.publish(DomainEvent.BookingClientArrived(booking.id!!, booking.toNotificationData()))
         meterRegistry.counter("bookings.client_arrived").increment()
         auditService.log("CLIENT_ARRIVED", masterUser.id, "BOOKING", bookingId.toString())

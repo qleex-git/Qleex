@@ -134,7 +134,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal with empty audit_events skips upload`() {
         val scheduler = newScheduler()
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(null)
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(null)
 
         scheduler.seal()
 
@@ -147,7 +147,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal aborts and increments null_hash counter when head currentHash is null`() {
         val scheduler = newScheduler()
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc())
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc())
             .thenReturn(headEvent(currentHash = null))
 
         scheduler.seal()
@@ -160,7 +160,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal aborts and increments null_prev_hash counter when head prevHash is null`() {
         val scheduler = newScheduler()
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc())
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc())
             .thenReturn(headEvent(prevHash = null))
 
         scheduler.seal()
@@ -175,7 +175,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal uploads JSON to configured bucket with expected key`() {
         val scheduler = newScheduler(sealBucket = "qleex-cold-backups")
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(headEvent())
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(headEvent())
         whenever(auditRepository.countSince(any())).thenReturn(42L)
 
         scheduler.seal()
@@ -202,7 +202,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal logs AUDIT_HEAD_SEALED audit event with bucket in metadata`() {
         val scheduler = newScheduler(sealBucket = "qleex-cold-backups")
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(headEvent())
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(headEvent())
         whenever(auditRepository.countSince(any())).thenReturn(7L)
 
         scheduler.seal()
@@ -229,7 +229,7 @@ class AuditHashSealSchedulerTest {
     @Test
     fun `seal records failure metric on storage exception`() {
         val scheduler = newScheduler()
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(headEvent())
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(headEvent())
         whenever(auditRepository.countSince(any())).thenReturn(0L)
         whenever(storageService.uploadObjectToBucket(any(), any(), any(), any()))
             .thenThrow(RuntimeException("S3 down"))
@@ -275,7 +275,7 @@ class AuditHashSealSchedulerTest {
         AuditEvent::class.java.getDeclaredField("prevHash").apply {
             isAccessible = true; set(olderLive, "prev-live")
         }
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(olderLive)
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(olderLive)
 
         scheduler.verifyChainContinuity()
 
@@ -296,7 +296,7 @@ class AuditHashSealSchedulerTest {
         AuditEvent::class.java.getDeclaredField("prevHash").apply {
             isAccessible = true; set(newerLive, "prev")
         }
-        whenever(auditRepository.findFirstByOrderByCreatedAtDescIdDesc()).thenReturn(newerLive)
+        whenever(auditRepository.findFirstByOrderBySeqNumDesc()).thenReturn(newerLive)
 
         scheduler.verifyChainContinuity()
 

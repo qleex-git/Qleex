@@ -423,12 +423,40 @@ class NotificationService(
         log.debug("Sent abandoned booking recovery to client (chatId={})", data.clientChatId)
     }
 
-    fun sendRawTelegram(chatId: Long, text: String) {
-        // Try client bot first, then master bot
-        if (clientBot.isConfigured) {
-            clientBot.sendMessage(chatId, text)
-        } else if (masterBot.isConfigured) {
-            masterBot.sendMessage(chatId, text)
+    /**
+     * Recipient bot scope — picks which bot connection delivers the
+     * message. Wrong scope → message goes to a chat the user has not
+     * started, which Telegram silently drops (no error surfaced here).
+     */
+    enum class BotScope { CLIENT, MASTER }
+
+    /**
+     * Send a pre-built message to a specific chat. The message is delivered
+     * via [TelegramBotClient.sendMessage] which forces `parse_mode=HTML`, so
+     * **the caller is responsible for HTML-escaping any user-controlled
+     * substring** in [text]. Unescaped `<`, `&`, `>`, `"` will either break
+     * the rendered markup or cause a Telegram HTTP 400 (silently swallowed
+     * here → notification dropped). See [e] for the canonical escape helper.
+     *
+     * F51: [scope] selects the bot whose token owns the recipient's chat —
+     * a client chat must be sent through @QleexBot, a master chat through
+     * @QleexProBot. The fallback chain (try-other-on-unconfigured) only
+     * helps in single-bot dev setups; in prod each chat ID is bound to
+     * exactly one bot and the wrong-bot path silently drops the message.
+     */
+    fun sendRawTelegram(chatId: Long, text: String, scope: BotScope = BotScope.CLIENT) {
+        val (primary, fallback) = when (scope) {
+            BotScope.CLIENT -> clientBot to masterBot
+            BotScope.MASTER -> masterBot to clientBot
+        }
+        if (primary.isConfigured) {
+            primary.sendMessage(chatId, text)
+        } else if (fallback.isConfigured) {
+            log.warn(
+                "tg_notify_fallback_bot: scope={} primary not configured, using fallback bot for chatId={}",
+                scope, chatId,
+            )
+            fallback.sendMessage(chatId, text)
         } else {
             log.warn("tg_notify_skipped: no bot configured for chatId={}", chatId)
         }

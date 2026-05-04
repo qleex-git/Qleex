@@ -14,9 +14,16 @@ data class StorageProperties(
     @field:NotBlank val bucket: String,
     @field:NotBlank val publicUrl: String,
     val pathStyle: Boolean = true,
-    // Comma-separated origins allowed to PUT directly to S3 (browser presigned upload)
-    // Local: "*"  |  Prod: "https://qleex.com,https://master.qleex.com,https://admin.qleex.com"
-    val corsOrigins: String = "*",
+    // F91: comma-separated origins allowed to PUT directly to S3 (browser
+    // presigned upload). Default empty + @NotBlank — a misconfigured prod
+    // deploy without `APP_STORAGE_CORS_ORIGINS` set will fail-fast at
+    // startup rather than silently falling back to the previous "*"
+    // wildcard, which combined with `allowCredentials` made the bucket
+    // accessible from any origin.
+    //
+    // Local dev:  app.storage.cors-origins=*
+    // Prod:       app.storage.cors-origins=https://qleex.com,https://master.qleex.com,https://admin.qleex.com
+    @field:NotBlank val corsOrigins: String = "",
     val uploadRateLimit: Int = 50,
     val uploadRateLimitWindowMinutes: Long = 60,
 )

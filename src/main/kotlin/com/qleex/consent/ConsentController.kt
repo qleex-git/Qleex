@@ -72,7 +72,7 @@ class ConsentController(
         @Valid @RequestBody dto: UpdateConsentDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<ConsentPreferencesDto>> {
-        val deviceId = request.getHeader(DEVICE_ID_HEADER) ?: UNKNOWN_DEVICE
+        val deviceId = resolveDeviceId(request, user)
         validateAnalyticsModeConsistency(dto)
         return ResponseEntity.ok(
             ApiResponse.success(consentService.updatePreferences(deviceId, user.id, dto, ip(request), ua(request))),
@@ -85,7 +85,7 @@ class ConsentController(
         @Valid @RequestBody dto: BulkConsentDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<ConsentPreferencesDto>> {
-        val deviceId = request.getHeader(DEVICE_ID_HEADER) ?: UNKNOWN_DEVICE
+        val deviceId = resolveDeviceId(request, user)
         return ResponseEntity.ok(
             ApiResponse.success(consentService.applyPreset(deviceId, user.id, dto.preset, ip(request), ua(request))),
         )
@@ -96,6 +96,23 @@ class ConsentController(
     private fun requireDeviceId(request: HttpServletRequest): String =
         request.getHeader(DEVICE_ID_HEADER)
             ?: throw BusinessRuleException("X-Device-Id header is required")
+
+    /**
+     * F94: Resolve the deviceId for an authenticated request. The earlier
+     * fallback `?: "unknown"` collapsed every header-less request from any
+     * user onto the same anonymous row, so the first user to write without
+     * a header would create `("unknown", null)`, then a later authenticated
+     * write attached `userId=A`, and the next authenticated write would
+     * find the same `unknown` row already owned by user A and either
+     * silently link user B's writes to A's row or hit a unique-key
+     * violation.
+     *
+     * The per-user sentinel `user:<id>` is unique by construction and
+     * keeps all of one user's anonymous-mode writes on a single row.
+     * Real device IDs (UUIDs from the SDK) never collide with this prefix.
+     */
+    private fun resolveDeviceId(request: HttpServletRequest, user: User): String =
+        request.getHeader(DEVICE_ID_HEADER) ?: "$DEVICE_ID_USER_PREFIX${user.id}"
 
     private fun validateAnalyticsModeConsistency(dto: UpdateConsentDto) {
         if (dto.analytics == ConsentDecision.GRANTED && dto.analyticsMode == null) {
@@ -108,6 +125,6 @@ class ConsentController(
 
     companion object {
         private const val DEVICE_ID_HEADER = "X-Device-Id"
-        private const val UNKNOWN_DEVICE = "unknown"
+        private const val DEVICE_ID_USER_PREFIX = "user:"
     }
 }

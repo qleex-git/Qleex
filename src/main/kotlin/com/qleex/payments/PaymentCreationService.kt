@@ -448,7 +448,7 @@ class PaymentCreationService(
                             masterId = booking.master.id!!,
                             masterChatId = booking.master.user.telegramMasterChatId,
                             clientName = booking.client.name,
-                            amountRubles = (amountKopecks / 100).toInt(),
+                            amountRubles = amountKopecks / 100,
                             serviceName = booking.service.name,
                         ),
                     )

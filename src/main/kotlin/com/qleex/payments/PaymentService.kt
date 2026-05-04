@@ -87,7 +87,7 @@ class PaymentService(
                         masterId = payment.booking.master.id!!,
                         masterChatId = payment.booking.master.user.telegramMasterChatId,
                         clientName = payment.booking.client.name,
-                        amountRubles = (payment.amountKopecks / 100).toInt(),
+                        amountRubles = payment.amountKopecks / 100,
                         serviceName = payment.booking.service.name,
                     ),
                 )
@@ -367,7 +367,11 @@ class PaymentService(
     @Transactional
     fun expireReconfirmationIntents(): Int {
         val now = Instant.now(clock)
-        val expired = reconfirmationIntentRepository.findExpiredPendingIntents(now)
+        // F73: bounded page. Matches the scheduler's declarative batchSize=100.
+        val expired = reconfirmationIntentRepository.findExpiredPendingIntents(
+            now,
+            org.springframework.data.domain.PageRequest.of(0, 100),
+        )
         if (expired.isEmpty()) return 0
         expired.forEach { intent ->
             intent.status = "EXPIRED"

@@ -53,7 +53,17 @@ class FavoriteService(
 
         val oldCount = master.favoritesCount
 
-        favoriteRepository.save(Favorite(user = user, master = master))
+        // F28: rapid double-tap on the heart icon races the existsBy check.
+        // Both calls see false, both reach save, second hits the
+        // `favorites_user_id_master_id_key` UNIQUE constraint. Treat as
+        // idempotent — the desired end state ("user has favorited master")
+        // is already true. No counter increment / milestone fan-out on the
+        // duplicate path so cached counts stay accurate.
+        try {
+            favoriteRepository.save(Favorite(user = user, master = master))
+        } catch (_: org.springframework.dao.DataIntegrityViolationException) {
+            return
+        }
         masterProfileRepository.incrementFavoritesCount(masterId)
 
         auditService.log(
@@ -192,6 +202,21 @@ class FavoriteService(
     }
 }
 
+/**
+ * F44 — every field MUST be the viewer's own relationship with the master.
+ *
+ * `GET /api/v1/app/masters/{masterId}/viewer-context` is intentionally
+ * authenticated-only without a role guard so that any signed-in user can ask
+ * "do I have this master favorited / what was my last booking with them?".
+ * The trade is acceptable while every field describes the **viewer's** state
+ * — never private data about the master that other clients do not already
+ * see in the public profile. Adding fields here that leak master-side
+ * information (revenue, internal flags, banned state, contact info) would
+ * regress this trade-off and turn a benign relationship endpoint into an
+ * IDOR vector. Service-layer queries already scope by `user.id` (see
+ * [FavoriteService.getViewerContext]); this contract pins the DTO shape
+ * itself.
+ */
 data class ViewerContextDto(
     val isFavorite: Boolean,
     val lastBookedServiceTitle: String?,

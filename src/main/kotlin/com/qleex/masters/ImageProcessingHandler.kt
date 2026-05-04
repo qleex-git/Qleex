@@ -6,6 +6,7 @@ import com.qleex.common.outbox.ImageProcessingData
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.storage.ImageMagicBytes
+import com.qleex.storage.MediaUploadPolicy
 import com.qleex.storage.StorageService
 import net.coobird.thumbnailator.Thumbnails
 import org.slf4j.LoggerFactory
@@ -32,6 +33,27 @@ class ImageProcessingHandler(
         val data = objectMapper.readValue(payload, ImageProcessingData::class.java)
 
         log.info("Processing image for photo={}, key={}", data.photoId, data.storageKey)
+
+        // F81: HEAD-check the object size BEFORE downloading. Presigned-URL upload
+        // declares contentLength as advisory only — AWS S3 does not enforce it on
+        // PUT, so an attacker can upload arbitrarily large bodies through a 5 MB
+        // presign. Without this guard we would load N×heap (orig + thumb + medium
+        // ByteArrays) on a single image-processing tick. Reject oversized objects
+        // before the resource cost lands on the JVM.
+        val size = storageService.getObjectSize(data.storageKey)
+        if (size == null) {
+            log.warn("S3 object missing for photo={}, key={}", data.photoId, data.storageKey)
+            rejectPhoto(data)
+            return
+        }
+        if (size > MediaUploadPolicy.MAX_FILE_SIZE) {
+            log.warn(
+                "S3 object exceeds MAX_FILE_SIZE for photo={}, key={}, size={} > {}",
+                data.photoId, data.storageKey, size, MediaUploadPolicy.MAX_FILE_SIZE,
+            )
+            rejectPhoto(data)
+            return
+        }
 
         val originalBytes = storageService.downloadObject(data.storageKey)
 

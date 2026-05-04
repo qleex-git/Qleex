@@ -70,6 +70,22 @@ class NotificationDelivery(
     @Column(name = "failed_at")
     var failedAt: Instant? = null,
 
+    // F47: rendered content persisted at first-attempt time so the retry
+    // processor can replay the same message on subsequent attempts. SKIPPED
+    // rows leave these null; EMAIL rows carry subject/htmlBody/plainBody;
+    // SMS rows carry textBody only.
+    @Column(name = "subject", length = 512)
+    var subject: String? = null,
+
+    @Column(name = "html_body", columnDefinition = "TEXT")
+    var htmlBody: String? = null,
+
+    @Column(name = "plain_body", columnDefinition = "TEXT")
+    var plainBody: String? = null,
+
+    @Column(name = "text_body", columnDefinition = "TEXT")
+    var textBody: String? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,

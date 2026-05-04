@@ -77,6 +77,7 @@ class WebhookProcessorExtendedTest {
             savedPaymentMethodService, deviceTrustService, cardBindingIntentRepository, reconfirmationIntentRepository,
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
+            refundRepository = mock(),
             transactionManager = txManager,
         )
     }

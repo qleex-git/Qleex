@@ -28,6 +28,10 @@ app:
       token: ""
     master-bot:
       token: ""
+  # F91: explicit cors-origins so StorageProperties @NotBlank guard does
+  # not block e2e startup against a fresh config without `S3_CORS_ORIGINS`.
+  storage:
+    cors-origins: "*"
 
 spring:
   mail:

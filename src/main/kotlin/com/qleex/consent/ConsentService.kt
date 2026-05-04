@@ -147,9 +147,10 @@ class ConsentService(
             }
         }
 
-        dto.analyticsMode?.let { new ->
-            // Mode change handled after analytics field
-        }
+        // F88: analyticsMode mutation handled below after normalization so we
+        // record only effective changes, not user-requested ones the
+        // normalizer ends up coercing back to the existing value (e.g.
+        // requesting BASIC while ANALYTICS is DENIED → forced to OFF).
 
         dto.marketing?.let { new ->
             if (new != entity.marketing) {
@@ -164,6 +165,26 @@ class ConsentService(
             dto.analyticsMode ?: entity.analyticsMode,
             entity.marketing,
         )
+        val previousMode = entity.analyticsMode
+        if (normalized.analyticsMode != previousMode) {
+            // F88: emit a structured log + counter so analytics-mode changes
+            // are observable for 152-FZ DPIA review. We do not write to
+            // consent_audit_log because that table's `new_decision` column
+            // is typed as ConsentDecision (granted/denied/undecided), not a
+            // mode enum — adding a typed mode column requires a migration
+            // and is tracked as a separate follow-up. Until then, the
+            // grant/revoke of ANALYTICS itself is the legally controlling
+            // event and is already audited above.
+            log.info(
+                "consent.analytics_mode.changed userId={} deviceId={} from={} to={} version={}",
+                entity.userId, entity.deviceId, previousMode, normalized.analyticsMode,
+                consentProperties.policyVersion,
+            )
+            meterRegistry.counter(
+                "consent.analytics_mode.changed",
+                "from", previousMode.name, "to", normalized.analyticsMode.name,
+            ).increment()
+        }
         entity.analyticsMode = normalized.analyticsMode
     }
 

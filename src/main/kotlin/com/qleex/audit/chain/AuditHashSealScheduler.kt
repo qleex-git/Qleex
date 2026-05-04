@@ -108,7 +108,12 @@ class AuditHashSealScheduler(
                 log.warn("AuditHashSeal: sealed seal {} has no head_hash field", lastKey)
                 return
             }
-            val liveHead = auditRepository.findFirstByOrderByCreatedAtDescIdDesc()
+            // F10: head must be selected by `seq_num DESC` to match the V26
+            // trigger's strict total order. Selecting by `(created_at DESC, id DESC)`
+            // can return a different row when sub-microsecond inserts share
+            // `created_at`, causing the seal to capture a head that does not
+            // match the trigger's view.
+            val liveHead = auditRepository.findFirstByOrderBySeqNumDesc()
             val liveHash = liveHead?.currentHash
             // Сравнение: если live > sealed по времени, sealed должен матчить ОДНУ из исторических
             // строк. Минимальная проверка: liveHash должен либо ==sealedHash (no new events since seal)
@@ -159,7 +164,19 @@ class AuditHashSealScheduler(
             val dateStr = DateTimeFormatter.ISO_LOCAL_DATE.format(date)
             val key = "$keyPrefix/$dateStr.json"
 
-            val head = auditRepository.findFirstByOrderByCreatedAtDescIdDesc()
+            // F22: idempotent seal-per-day. Without this guard, a same-day re-run
+            // (pod restart, duplicate cron trigger, clock skew) would overwrite
+            // today's existing seal with a different head_id/head_hash if any
+            // events were inserted between the two runs — silently corrupting
+            // forensic immutability. HEAD-check is cheap and explicit.
+            if (storageService.verifyObjectExistsInBucket(sealBucket, key)) {
+                meterRegistry.counter("audit.seal.skipped", "reason", "already_sealed").increment()
+                log.info("AuditHashSeal: seal for {} already exists, skipping re-run", dateStr)
+                return@execute
+            }
+
+            // F10: see commentary above — seal head must use `seq_num DESC`.
+            val head = auditRepository.findFirstByOrderBySeqNumDesc()
             if (head == null) {
                 log.warn("AuditHashSeal: no events in audit_events — nothing to seal")
                 meterRegistry.counter("audit.seal.skipped", "reason", "empty").increment()

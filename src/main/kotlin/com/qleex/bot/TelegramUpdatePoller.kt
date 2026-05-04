@@ -7,7 +7,38 @@ object TelegramUpdatePoller {
     private val log = LoggerFactory.getLogger(TelegramUpdatePoller::class.java)
     private val activePollers = ConcurrentHashMap.newKeySet<String>()
 
-    fun startPolling(threadName: String, botClient: TelegramBotClient, handler: TelegramUpdateHandler) {
+    /**
+     * F50: Telegram retains `getUpdates` updates for ~24h. After a JVM restart
+     * with an in-memory `offset = 0`, the poller would re-fetch every buffered
+     * update — replaying `/start` commands, link tokens, login OTP delivery,
+     * etc. This callback persists each new offset so the next process boot
+     * resumes from the last acknowledged update. Default no-op is safe for
+     * tests / single-pod dev where replay risk is bounded.
+     */
+    fun interface OffsetStore {
+        fun load(threadName: String): Long
+        fun save(threadName: String, offset: Long) {}
+    }
+
+    private object NoOpOffsetStore : OffsetStore {
+        override fun load(threadName: String): Long = 0L
+    }
+
+    /**
+     * Cross-instance leader gate (F46). Telegram's `getUpdates` is a competing-
+     * consumer protocol with no locking — two pods polling the same bot token
+     * race for updates and silently drop the loser's batches. The default
+     * `{ true }` preserves single-instance behaviour for tests / single-pod
+     * dev. Production should pass a Redis-backed predicate that gates polling
+     * on a distributed lock; see `BotPollerLeaderElection`.
+     */
+    fun startPolling(
+        threadName: String,
+        botClient: TelegramBotClient,
+        handler: TelegramUpdateHandler,
+        isLeader: () -> Boolean = { true },
+        offsetStore: OffsetStore = NoOpOffsetStore,
+    ) {
         if (!botClient.isConfigured) {
             log.info("{}: bot token not set — polling disabled", threadName)
             return
@@ -19,12 +50,27 @@ object TelegramUpdatePoller {
         }
 
         val thread = Thread({
-            var offset = 0L
+            var offset = runCatching { offsetStore.load(threadName) }.getOrElse {
+                log.warn("{}: offsetStore.load failed: {} — starting from 0", threadName, it.message)
+                0L
+            }
             var backoffMs = 1_000L
             val maxBackoffMs = 60_000L
+            val standbyMs = 15_000L
 
-            log.info("{}: polling started", threadName)
+            log.info("{}: polling started (offset={})", threadName, offset)
             while (!Thread.currentThread().isInterrupted) {
+                if (!isLeader()) {
+                    // Not the leader for this bot token. Sleep briefly and re-check.
+                    // Avoids racing with the leader pod for getUpdates and the
+                    // resulting silent update loss documented in F46.
+                    try {
+                        Thread.sleep(standbyMs)
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                    continue
+                }
                 try {
                     val response = botClient.getUpdates(offset, timeout = 25)
                     if (response.ok) {
@@ -36,10 +82,28 @@ object TelegramUpdatePoller {
                                 log.error("{}: error handling update id={}: {}", threadName, update.updateId, ex.message, ex)
                             }
                             offset = update.updateId + 1
+                            // F50: persist offset after each handled update so a crash
+                            // mid-batch only loses unacked updates, not the entire window.
+                            runCatching { offsetStore.save(threadName, offset) }
+                                .onFailure { log.warn("{}: offsetStore.save failed: {}", threadName, it.message) }
                         }
                     } else {
-                        log.warn("{}: getUpdates returned ok=false, backing off {}ms", threadName, backoffMs)
-                        Thread.sleep(backoffMs)
+                        // F56: surface error_code/description from the typed
+                        // response so 401 (revoked token), 404 (bot deleted),
+                        // and 429 (retry_after) are diagnosable in logs
+                        // instead of an opaque "ok=false". For 429 we also
+                        // honour `retry_after` (capped at maxBackoffMs) so
+                        // we don't double-back-off and miss real updates.
+                        val retryAfterMs = response.parameters?.retryAfter
+                            ?.toLong()
+                            ?.times(1_000L)
+                            ?.coerceIn(1_000L, maxBackoffMs)
+                        val sleepMs = retryAfterMs ?: backoffMs
+                        log.warn(
+                            "{}: getUpdates ok=false (code={}, description={}), backing off {}ms",
+                            threadName, response.errorCode, response.description, sleepMs,
+                        )
+                        Thread.sleep(sleepMs)
                         backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
                     }
                 } catch (ex: InterruptedException) {

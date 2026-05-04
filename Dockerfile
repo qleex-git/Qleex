@@ -1,7 +1,7 @@
 # ── Build stage ───────────────────────────────────────────────────────
-# Builder использует full JDK image (не pinned digest — собираемый артефакт
-# идентичен между разными JDK patch-версиями, supply-chain-риск низкий).
-FROM eclipse-temurin:23-jdk AS builder
+# Builder digest pinned (W12.D #10 supply-chain hardening). Renovate должен
+# обновлять digest вместе с тегом — см. renovate.json (W4).
+FROM eclipse-temurin:23-jdk@sha256:83177670e43c17769a5402a60601545318e45e63adf634fb5022340e516cded4 AS builder
 WORKDIR /app
 
 COPY gradle gradle

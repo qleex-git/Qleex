@@ -117,6 +117,19 @@ class PromoCodeService(
         return minOf(capped, servicePriceKopecks)
     }
 
+    /**
+     * F63: The `maxUsesTotal` check + insert pair is safe via the
+     * `findByCodeForUpdate` PESSIMISTIC_WRITE lock on the `PromoCode` row:
+     * concurrent appliers serialize at this lock, so the second
+     * transaction's `countEffectiveUses` (under PostgreSQL READ COMMITTED)
+     * observes the first transaction's committed `PromoUsage` insert and
+     * trips the cap. The PromoCode row is the natural serialization point
+     * for the global cap — no atomic counter column is required for
+     * correctness. A `uses_count` column would be a perf optimization
+     * (avoids count-scan growth) and would also let us tighten this with
+     * a CHECK constraint as DB-level defense-in-depth, but adding it is a
+     * separate migration.
+     */
     @Transactional
     fun applyToBooking(userId: UUID, code: String, booking: Booking, servicePriceKopecks: Long): ApplyPromoResult {
         require(booking.id != null) { "Booking must be persisted before applying promo" }

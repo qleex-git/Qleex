@@ -25,7 +25,12 @@ class HoldExpiryScheduler(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        val SAFETY_MARGIN: Duration = Duration.ofHours(1)
+        // F72: scheduler runs every 15 min (`hold-expiry-delay=900000`); a
+        // 60-min margin made the same payment surface in 4 consecutive runs
+        // before its hold actually expired, costing 4× redundant T-Bank
+        // capture/void calls (idempotent under FOR UPDATE, but still wasted
+        // outbound rate). 20 min covers one scheduler cycle plus retry slack.
+        val SAFETY_MARGIN: Duration = Duration.ofMinutes(20)
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.hold-expiry-delay:900000}")

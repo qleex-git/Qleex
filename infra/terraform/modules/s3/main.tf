@@ -52,6 +52,23 @@ resource "yandex_storage_bucket" "this" {
     }
   }
 
+  # Per-prefix orphan cleanup (W12.D #11). One lifecycle rule per
+  # configured prefix — V27 / Yandex Object Storage applies them
+  # independently of the bucket-wide rule above.
+  dynamic "lifecycle_rule" {
+    for_each = var.orphan_prefixes
+    content {
+      id      = "orphan-${replace(lifecycle_rule.key, "/", "-")}"
+      enabled = true
+      filter {
+        prefix = lifecycle_rule.key
+      }
+      expiration {
+        days = lifecycle_rule.value.days
+      }
+    }
+  }
+
   versioning {
     enabled = var.versioning
   }
@@ -60,4 +77,63 @@ resource "yandex_storage_bucket" "this" {
     read = var.public_read
     list = false
   }
+}
+
+# Bucket policy (W12.D #11). Even when `public_read = true`, anonymous
+# writes are explicitly denied — the owner SA's static keys remain the
+# only path to mutate the bucket. Defence-in-depth: anonymous_access_flags
+# already forbids anonymous PUT, but a future flag-flip / Yandex-side
+# default change cannot bypass an explicit Deny statement.
+resource "yandex_storage_bucket_policy" "this" {
+  count = var.enforce_signed_writes ? 1 : 0
+
+  access_key = yandex_iam_service_account_static_access_key.bucket.access_key
+  secret_key = yandex_iam_service_account_static_access_key.bucket.secret_key
+
+  bucket = yandex_storage_bucket.this.bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [
+        {
+          Sid       = "DenyAnonymousWrites"
+          Effect    = "Deny"
+          Principal = "*"
+          Action = [
+            "s3:PutObject",
+            "s3:DeleteObject",
+            "s3:AbortMultipartUpload",
+            "s3:PutObjectAcl",
+          ]
+          Resource = "arn:aws:s3:::${yandex_storage_bucket.this.bucket}/*"
+          Condition = {
+            StringNotEquals = {
+              "aws:userid" = yandex_iam_service_account.bucket.id
+            }
+          }
+        },
+        {
+          Sid       = "DenyAnonymousList"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:ListBucket"
+          Resource  = "arn:aws:s3:::${yandex_storage_bucket.this.bucket}"
+          Condition = {
+            StringNotEquals = {
+              "aws:userid" = yandex_iam_service_account.bucket.id
+            }
+          }
+        },
+      ],
+      var.public_read ? [
+        {
+          Sid       = "AllowAnonymousRead"
+          Effect    = "Allow"
+          Principal = "*"
+          Action    = "s3:GetObject"
+          Resource  = "arn:aws:s3:::${yandex_storage_bucket.this.bucket}/*"
+        },
+      ] : []
+    )
+  })
 }

@@ -444,6 +444,15 @@ class AuthService(
     // support/admin. Keep enough to distinguish identifier TYPE (phone vs email) but
     // not enough to re-identify a user — the prior "+799***67" shape leaked 4 prefix
     // + 2 suffix digits, which is enough to correlate against a known MSISDN.
+    //
+    // F18 — DO NOT change the masking format without a chain-rebuild plan.
+    // The metadata produced here is hashed into the audit chain by the V25
+    // trigger via `canonical_audit_payload(metadata::text)`. Once a row is
+    // committed, its metadata bytes are immutable — any code path that
+    // re-serialises an audit row's metadata through a different masker and
+    // writes it back will trigger a spurious tamper alert in
+    // AuditHashVerifier. Sentry/log-pipeline scrubbers (LogPiiMasker) are
+    // free to evolve independently because logs are not chained.
     private fun maskIdentifier(id: String): String = when {
         id.startsWith("+") -> id.take(2) + "***" // e.g. "+79991234567" → "+7***"
         id.contains("@") -> {

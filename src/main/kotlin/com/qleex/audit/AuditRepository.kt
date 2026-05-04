@@ -22,6 +22,18 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
      */
     fun findFirstByOrderByCreatedAtDescIdDesc(): AuditEvent?
 
+    /**
+     * F10/F20: canonical chain head — same total-order key as the V26 trigger
+     * (`seq_num DESC`). Use this in preference to
+     * [findFirstByOrderByCreatedAtDescIdDesc] anywhere the seal/verifier
+     * needs to read the row that the trigger considers "latest". At
+     * sub-microsecond insert rates two rows can share `created_at` while
+     * differing in `seq_num`; the older method silently returns the wrong
+     * branch and produces spurious tamper alerts on the next continuity
+     * check.
+     */
+    fun findFirstByOrderBySeqNumDesc(): AuditEvent?
+
     /** Считает все события за период — мера delta между двумя seal'ами. */
     @Query("SELECT COUNT(a) FROM AuditEvent a WHERE a.createdAt > :since")
     fun countSince(@Param("since") since: Instant): Long
@@ -37,6 +49,15 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
      * **Производительность**: window function над всей таблицей. Для <1M строк OK.
      * Для 10M+ нужен chunked-режим: см. TODO в AuditHashVerifier.
      *
+     * **V26 ordering**: `ORDER BY seq_num ASC` matches the trigger's strict
+     * total-order key. Pre-V26 events were backfilled with seq_num in
+     * (created_at ASC, id ASC) order so chain links are unchanged for legacy rows.
+     *
+     * **No SQL `--` line comments inside the query body** — Spring Data JPA's
+     * native-query bootstrapping parser (Hibernate 7 / Spring Boot 4) chokes
+     * on them at startup with `IllegalArgumentException` while resolving the
+     * method's projection.
+     *
      * Возвращает row-tuple `(id, expected_current_hash, stored_current_hash, expected_prev_hash, stored_prev_hash)`.
      * Пустой результат = chain integrity OK.
      */
@@ -47,10 +68,6 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
               SELECT id, created_at, actor_id, action, metadata,
                      prev_hash AS stored_prev_hash,
                      current_hash AS stored_current_hash,
-                     -- V26: ORDER BY seq_num matches the trigger's strict-
-                     -- total-order key. Pre-V26 events were backfilled with
-                     -- seq_num in (created_at ASC, id ASC) order, so the
-                     -- chain links are unchanged for legacy rows.
                      LAG(current_hash) OVER (ORDER BY seq_num ASC) AS expected_prev_hash
                 FROM audit_events
             ),
@@ -76,7 +93,8 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
               FROM recomputed
              WHERE stored_current_hash IS DISTINCT FROM expected_current_hash
                 OR stored_prev_hash    IS DISTINCT FROM expected_prev_hash
+             LIMIT :limit
         """,
     )
-    fun findTamperedEvents(): List<Array<Any?>>
+    fun findTamperedEvents(@org.springframework.data.repository.query.Param("limit") limit: Int): List<Array<Any?>>
 }

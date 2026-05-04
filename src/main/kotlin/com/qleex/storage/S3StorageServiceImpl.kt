@@ -11,6 +11,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
+import software.amazon.awssdk.services.s3.model.ServerSideEncryption
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
 import java.time.Duration
@@ -82,15 +83,43 @@ class S3StorageServiceImpl(
 
     @CircuitBreaker(name = "s3")
     @Bulkhead(name = "s3")
+    override fun getObjectSize(key: String): Long? = try {
+        s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
+            .contentLength()
+    } catch (e: S3Exception) {
+        if (e.statusCode() == 404) null else throw e
+    }
+
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun uploadObjectToBucket(bucket: String, key: String, bytes: ByteArray, contentType: String) {
         require(bucket.isNotBlank()) { "uploadObjectToBucket: bucket must not be blank" }
+        // F11: explicit SSE-AES256 directive. The audit seal bucket is a forensic
+        // anchor; relying on bucket-level default encryption is not sufficient
+        // since (a) Yandex Object Storage default-encryption settings can be
+        // toggled per-bucket without code-side awareness, and (b) the
+        // application code should be self-evidently correct under audit. The
+        // overhead is identical (server-side, transparent to the client).
         val request = PutObjectRequest.builder()
             .bucket(bucket)
             .key(key)
             .contentType(contentType)
             .contentLength(bytes.size.toLong())
+            .serverSideEncryption(ServerSideEncryption.AES256)
             .build()
         s3Client.putObject(request, RequestBody.fromBytes(bytes))
+    }
+
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
+    override fun verifyObjectExistsInBucket(bucket: String, key: String): Boolean {
+        require(bucket.isNotBlank()) { "verifyObjectExistsInBucket: bucket must not be blank" }
+        return try {
+            s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build())
+            true
+        } catch (e: S3Exception) {
+            if (e.statusCode() == 404) false else throw e
+        }
     }
 
     @CircuitBreaker(name = "s3")
@@ -106,11 +135,19 @@ class S3StorageServiceImpl(
 
     override fun listObjectKeys(bucket: String, prefix: String): List<String> {
         require(bucket.isNotBlank()) { "listObjectKeys: bucket must not be blank" }
+        // F12: paginate. Without pagination the seal-continuity check silently
+        // saw a truncated list at 1000 keys (~2.7 years of daily seals), which
+        // would identify the wrong "latest" seal and produce false PITR-break
+        // detections. listObjectsV2Paginator iterates all pages transparently.
         val request = ListObjectsV2Request.builder()
             .bucket(bucket)
             .prefix(prefix)
-            .maxKeys(1000)
             .build()
-        return s3Client.listObjectsV2(request).contents().mapNotNull { it.key() }
+        return s3Client.listObjectsV2Paginator(request)
+            .stream()
+            .flatMap { it.contents().stream() }
+            .map { it.key() }
+            .filter { it != null }
+            .toList()
     }
 }

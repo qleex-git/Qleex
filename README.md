@@ -366,6 +366,19 @@ com/qleex/                              758 Kotlin-файлов, 30 пакето
 
 ---
 
+## Операции
+
+Production runbooks и playbooks для on-call в [`docs/runbooks/`](docs/runbooks/README.md):
+
+- **Incident response**: payments-failing, database-down, redis-down, high-latency, telegram-bot-down, deploy-rollback, disaster-recovery, data-breach, audit-chain-failover, dns-monitoring
+- **Routine ops**: on-call rotation, postmortem template, severity matrix
+- **Scripts**: `deploy/scripts/` — verify-audit-chain, backfill-audit-hash-chain, fetch-secrets, incident-post, rollback, smoke-test, v27-pre-migration-audit
+- **Secrets rotation**: [`docs/secrets-rotation.md`](docs/secrets-rotation.md) — JWT dual-key window, OTP_PEPPER, T-Bank credentials, S3 keys
+- **Status page**: [`docs/status-page.md`](docs/status-page.md) — Upptime + UptimeRobot setup
+- **Disaster recovery**: RTO 1h / RPO 5min — see `docs/runbooks/disaster-recovery.md`
+
+---
+
 ## Лицензия
 
 Proprietary. © 2026 Qleex. See [LICENSE](LICENSE).

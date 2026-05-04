@@ -108,7 +108,20 @@ class PayoutService(
                 providerOperationKey = "payout_${payment.id}",
             )
 
-            payoutRepository.save(payout)
+            // F10: the existence check above is racy across two concurrent scheduler
+            // ticks (e.g. distributed-lock momentary lapse during a Redis hiccup).
+            // Two pods can both see "no payout yet" and both reach `save`. The
+            // `payouts.payment_id` UNIQUE constraint catches the dupe at the DB,
+            // but without a catch the `DataIntegrityViolationException` propagates
+            // through CONTINUE_PER_ITEM and surfaces as a noisy ERROR every time.
+            // Catch it explicitly — the constraint did its job; treat as info.
+            try {
+                payoutRepository.save(payout)
+            } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+                meterRegistry.counter("payouts.duplicate_skipped").increment()
+                log.info("Payout already exists for payment {} (race-skipped): {}", payment.id, e.message?.take(120))
+                return@forEach
+            }
             auditService.log(
                 action = "PAYOUT_CREATED",
                 actorId = null,
@@ -483,11 +496,11 @@ class PayoutService(
         id = id!!,
         paymentId = payment.id!!,
         grossAmountKopecks = grossAmountKopecks,
-        grossAmount = (grossAmountKopecks / 100).toInt(),
+        grossAmount = grossAmountKopecks / 100,
         platformFeeKopecks = platformFeeKopecks,
-        platformFee = (platformFeeKopecks / 100).toInt(),
+        platformFee = platformFeeKopecks / 100,
         netAmountKopecks = netAmountKopecks,
-        netAmount = (netAmountKopecks / 100).toInt(),
+        netAmount = netAmountKopecks / 100,
         status = status,
         flowType = providerFlowType,
         availableAt = availableAt,

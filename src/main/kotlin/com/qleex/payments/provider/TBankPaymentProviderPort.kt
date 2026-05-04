@@ -144,10 +144,17 @@ class TBankPaymentProviderPort(
         rebillId: String,
         request: CreatePaymentRequest,
     ): CreatePaymentResponse {
+        // F61: Mastercard / Visa stored-credential mandates require recurring
+        // charges to carry `OperationInitiatorType=R` so the issuer can
+        // distinguish merchant-initiated transactions (MIT) from cardholder-
+        // initiated ones. Without this, the Init that established the
+        // RebillId correctly tagged the parent payment, but the Charge call
+        // sat in CIT space and could be declined by stricter issuers.
         val chargeParams = mapOf<String, Any?>(
             "TerminalKey" to props.terminalKey,
             "PaymentId" to paymentId,
             "RebillId" to rebillId,
+            "OperationInitiatorType" to mapOperationContext(OperationContext.RECURRING),
         )
         val chargeToken = signer.sign(chargeParams)
         val chargeBody = buildMap<String, Any?> {
@@ -178,9 +185,41 @@ class TBankPaymentProviderPort(
             throw BusinessRuleException("Ошибка автоплатежа: $chargeErrorCode — ${chargeResp["Message"]}")
         }
 
+        // F64: T-Bank's Charge response can return Status="NEW" or omit it
+        // entirely while the issuer call is still in flight. Treating that
+        // as the terminal status causes the booking to remain PENDING forever
+        // even though GetState a moment later reports CONFIRMED/REJECTED.
+        // Fall back to GetState so the synchronous return value reflects
+        // the actual issuer outcome — webhook will still arrive later but
+        // we don't need to wait for it.
+        val rawChargeStatus = chargeResp["Status"]?.toString()
+        val chargeStatus = mapStatus(rawChargeStatus)
+        val finalStatus = if (rawChargeStatus.isNullOrBlank() ||
+            rawChargeStatus.equals("NEW", ignoreCase = true) ||
+            rawChargeStatus.equals("AUTHORIZING", ignoreCase = true)
+        ) {
+            try {
+                val state = callGetState(paymentId)
+                val polled = mapStatus(state["Status"]?.toString())
+                log.debug(
+                    "T-Bank Charge fallback to GetState: paymentId={}, chargeStatus={}, polledStatus={}",
+                    paymentId, rawChargeStatus, state["Status"],
+                )
+                polled
+            } catch (ex: Exception) {
+                log.warn(
+                    "T-Bank Charge GetState fallback failed for paymentId={}: {} (using charge status={})",
+                    paymentId, ex.message, rawChargeStatus,
+                )
+                chargeStatus
+            }
+        } else {
+            chargeStatus
+        }
+
         return CreatePaymentResponse(
             externalId = paymentId,
-            status = mapStatus(chargeResp["Status"]?.toString()),
+            status = finalStatus,
             confirmationUrl = null,  // autopay — no redirect
             paymentMethodSaved = false,
             paymentMethodId = null,

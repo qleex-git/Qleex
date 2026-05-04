@@ -2,6 +2,7 @@ package com.qleex.notifications.push.transport
 
 import com.interaso.webpush.VapidKeys
 import com.interaso.webpush.WebPushService
+import com.interaso.webpush.WebPushStatusException
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.entity.PushEndpoint
@@ -58,10 +59,25 @@ class WebPushTransport(
         }
     }
 
-    private fun extractStatusCode(e: Exception): Int {
+    /**
+     * F54: Prefer the typed status from [WebPushStatusException]. The
+     * earlier regex `(\d{3})` was brittle — endpoint URLs (`fcm/send/...`)
+     * or numeric content in the message could be mistaken for an HTTP
+     * status. We still walk the cause chain since the library wraps the
+     * underlying transport call. If no typed status is reachable, fall
+     * back to a final regex sweep so we degrade gracefully rather than
+     * losing all classification signal.
+     */
+    private fun extractStatusCode(e: Throwable): Int {
+        var current: Throwable? = e
+        var hops = 0
+        while (current != null && hops < 8) {
+            if (current is WebPushStatusException) return current.statusCode
+            current = current.cause
+            hops += 1
+        }
         val message = e.message ?: return 0
-        val match = Regex("(\\d{3})").find(message)
-        return match?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        return Regex("\\b(\\d{3})\\b").find(message)?.groupValues?.get(1)?.toIntOrNull() ?: 0
     }
 
     private fun classifyError(statusCode: Int, e: Exception): FailureClass = when {

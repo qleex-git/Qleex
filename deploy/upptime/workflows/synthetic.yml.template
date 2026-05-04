@@ -1,0 +1,60 @@
+# Synthetic critical-path probe via Playwright — runs every 15 minutes.
+#
+# Different from Upptime's HTTP-only checks: simulates a real user
+# loading the home page, opening the masters catalog, hitting the
+# auth screen. Catches HTML/JS regressions that return 200 but
+# present a broken page.
+#
+# Copy to qleex-status/.github/workflows/synthetic.yml when
+# bootstrapping the status repo. ALSO already lives in qleex-web
+# repo as a private internal alert path (`synthetic.yml`); duplicating
+# here makes the public-facing failure visible faster on the
+# status page (Upptime issue auto-created on workflow failure).
+
+name: synthetic
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write   # to file an incident on failure
+
+concurrency:
+  group: synthetic
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci --omit=dev
+      - run: npx playwright install --with-deps chromium
+
+      - name: Run smoke spec
+        env:
+          BASE_URL: https://qleex.com
+        run: npx playwright test e2e/synthetic/smoke.spec.ts --reporter=line
+
+      - name: File incident on failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = `[INCIDENT] Synthetic probe failed at ${new Date().toISOString()}`;
+            const body = `Synthetic Playwright probe failed.\n\n[Run logs](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID})\n\nStarting investigation.`;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body,
+              labels: ['incident', 'auto-filed'],
+            });

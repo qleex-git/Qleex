@@ -8,7 +8,13 @@ import java.util.UUID
 class AuditService(
     private val auditRepository: AuditRepository,
 ) {
-    @Async
+    /**
+     * F16: routed through the bounded `auditExecutor` (see AsyncConfig).
+     * The hash-chain advisory lock serialises INSERTs at the DB level; the
+     * bounded executor + CALLER_RUNS rejection prevents JVM-side queue
+     * blow-up + HikariCP saturation by giving the caller back-pressure.
+     */
+    @Async("auditExecutor")
     fun log(
         action: String,
         actorId: UUID? = null,

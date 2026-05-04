@@ -12,7 +12,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 
 @ExtendWith(MockitoExtension::class)
 class ChatRetentionSchedulerTest {
@@ -24,10 +26,12 @@ class ChatRetentionSchedulerTest {
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private lateinit var scheduler: ChatRetentionScheduler
+    private val fixedNow: Instant = Instant.parse("2026-05-01T12:00:00Z")
+    private val clock: Clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
 
     @BeforeEach
     fun setUp() {
-        scheduler = ChatRetentionScheduler(messageRepository, threadRepository, executor)
+        scheduler = ChatRetentionScheduler(messageRepository, threadRepository, executor, clock, retentionDays = 730)
     }
 
     @Test
@@ -55,9 +59,8 @@ class ChatRetentionSchedulerTest {
 
         argumentCaptor<Instant>().apply {
             verify(messageRepository).deleteOlderThanExcludingReported(capture())
-            // cutoff should be ~730 days ago
-            val daysAgo = java.time.Duration.between(firstValue, Instant.now()).toDays()
-            assertTrue(daysAgo in 728..732, "expected ~730 days ago, got $daysAgo")
+            val daysAgo = java.time.Duration.between(firstValue, fixedNow).toDays()
+            assertEquals(730L, daysAgo)
         }
     }
 

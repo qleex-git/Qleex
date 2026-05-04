@@ -1,0 +1,85 @@
+# Issue template for incident reports in the qleex-status repo.
+#
+# Copy to qleex-status/.github/ISSUE_TEMPLATE/incident.yml during repo
+# bootstrap. Upptime renders the issue body on the status page when
+# labels match `incident`.
+
+name: Incident
+description: Public-facing incident announcement
+title: "[INCIDENT] "
+labels: ["incident"]
+body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: |
+        Pulled from `docs/runbooks/README.md` severity matrix.
+        Match this to the internal SEV used in #ops-critical.
+      options:
+        - SEV1 — full outage / data loss / security breach
+        - SEV2 — partial outage, >25% users affected
+        - SEV3 — degraded experience, no data loss
+        - SEV4 — cosmetic
+    validations:
+      required: true
+
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      options:
+        - investigating
+        - identified
+        - monitoring
+        - resolved
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: affected
+    attributes:
+      label: Affected services
+      options:
+        - label: Qleex (client)
+        - label: Qleex API
+        - label: Master cabinet
+        - label: Admin cabinet
+        - label: CDN media
+        - label: Email / OTP delivery
+        - label: Telegram bots
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One-sentence plain-language description for users.
+      placeholder: "Платежи временно недоступны; бронирования принимаются."
+    validations:
+      required: true
+
+  - type: textarea
+    id: timeline
+    attributes:
+      label: Timeline (UTC)
+      description: |
+        Update on every status change. Format:
+          HH:MM — investigating: T-Bank API returning 5xx on Init.
+          HH:MM — identified: T-Bank scheduled maintenance, ETA 15:00.
+          HH:MM — resolved: traffic restored, monitoring 30 min.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround for users
+      description: What can users do RIGHT NOW (if anything)?
+      placeholder: "Booking без онлайн-оплаты — выберите 'Оплата при посещении'."
+
+  - type: textarea
+    id: postmortem
+    attributes:
+      label: Postmortem link (after resolution)
+      description: Link to the internal postmortem in `docs/postmortems/` once filed.

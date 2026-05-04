@@ -6,6 +6,7 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.github.resilience4j.bulkhead.BulkheadRegistry
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.ratelimiter.RateLimiterRegistry
 import io.github.resilience4j.retry.RetryRegistry
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.ApplicationRunner
@@ -22,16 +23,18 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         cbRegistry: CircuitBreakerRegistry,
         bulkheadRegistry: BulkheadRegistry,
         retryRegistry: RetryRegistry,
+        rateLimiterRegistry: RateLimiterRegistry,
     ): TelegramBotClient =
-        TelegramBotClient(props.clientBot.token, cbRegistry, bulkheadRegistry, retryRegistry)
+        TelegramBotClient(props.clientBot.token, cbRegistry, bulkheadRegistry, retryRegistry, rateLimiterRegistry)
 
     @Bean("masterBotClient")
     fun masterBotClient(
         cbRegistry: CircuitBreakerRegistry,
         bulkheadRegistry: BulkheadRegistry,
         retryRegistry: RetryRegistry,
+        rateLimiterRegistry: RateLimiterRegistry,
     ): TelegramBotClient =
-        TelegramBotClient(props.masterBot.token, cbRegistry, bulkheadRegistry, retryRegistry)
+        TelegramBotClient(props.masterBot.token, cbRegistry, bulkheadRegistry, retryRegistry, rateLimiterRegistry)
 
     @Bean("clientUpdateHandler")
     fun clientUpdateHandler(
@@ -71,15 +74,35 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
     fun clientPollerRunner(
         @Qualifier("clientBotClient") botClient: TelegramBotClient,
         @Qualifier("clientUpdateHandler") handler: TelegramUpdateHandler,
+        leaderElection: BotPollerLeaderElection,
+        offsetStore: RedisBotOffsetStore,
     ) = ApplicationRunner {
-        TelegramUpdatePoller.startPolling("client-bot-poller", botClient, handler)
+        val name = "client-bot-poller"
+        leaderElection.register(name)
+        TelegramUpdatePoller.startPolling(
+            threadName = name,
+            botClient = botClient,
+            handler = handler,
+            isLeader = { leaderElection.isLeader(name) },
+            offsetStore = offsetStore,
+        )
     }
 
     @Bean
     fun masterPollerRunner(
         @Qualifier("masterBotClient") botClient: TelegramBotClient,
         @Qualifier("masterUpdateHandler") handler: TelegramUpdateHandler,
+        leaderElection: BotPollerLeaderElection,
+        offsetStore: RedisBotOffsetStore,
     ) = ApplicationRunner {
-        TelegramUpdatePoller.startPolling("master-bot-poller", botClient, handler)
+        val name = "master-bot-poller"
+        leaderElection.register(name)
+        TelegramUpdatePoller.startPolling(
+            threadName = name,
+            botClient = botClient,
+            handler = handler,
+            isLeader = { leaderElection.isLeader(name) },
+            offsetStore = offsetStore,
+        )
     }
 }

@@ -10,6 +10,14 @@ interface StorageService {
     /** Returns true if the object exists in the bucket (HeadObject). */
     fun verifyObjectExists(key: String): Boolean
 
+    /**
+     * Returns the object's content length in bytes, or null if the key does not exist.
+     * Used to gate downstream `downloadObject` calls against attacker-uploaded objects
+     * that exceed the presigned-URL claimed size — S3 does not enforce content-length
+     * on presigned PUTs, so a 5 MB-sized presign can accept arbitrarily large bodies.
+     */
+    fun getObjectSize(key: String): Long?
+
     // ── Bucket-explicit overloads (W3 audit-fix Sec H1) ────────────────
     // Audit seal должен писать в отдельный private bucket (не media), чтобы forensic anchor
     // не оказался в публичном CDN. Вместо отдельного S3Client для каждого bucket — параметризуем.
@@ -19,6 +27,9 @@ interface StorageService {
 
     /** Download из указанного bucket. */
     fun downloadObjectFromBucket(bucket: String, key: String): ByteArray
+
+    /** True если объект существует в указанном bucket. */
+    fun verifyObjectExistsInBucket(bucket: String, key: String): Boolean
 
     /**
      * List object keys в bucket с заданным prefix. Лимит 1000 (S3 listObjectsV2 page).

@@ -1,0 +1,72 @@
+# ModSecurity + OWASP CRS as a reverse-proxy in front of nginx.
+#
+# Optional defence-in-depth ahead of (or instead of) external WAF.
+# Deploys `owasp/modsecurity-crs:nginx` as the public-facing tier;
+# our existing nginx becomes the upstream.
+#
+# Architecture:
+#   client → modsecurity-crs:80/:443 → nginx-qleex:80/:443 → backend/frontend
+#
+# Trade-off: ~5-15% latency overhead (OWASP CRS evaluates rule sets
+# on every request); blocks ~95% of OWASP Top-10 probe patterns.
+#
+# To enable, copy the relevant `services:` block into the main
+# `docker-compose.prod.yml` and re-deploy. Keep this file for
+# reference rather than activating it by default — many ops teams
+# run with WAF instead.
+
+services:
+  modsecurity:
+    image: owasp/modsecurity-crs:nginx-alpine@sha256:<pin-via-trivy-scan>
+    profiles: ["edge-waf"]
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:80:8080"
+      - "0.0.0.0:443:8443"
+    environment:
+      # Block at score >= 5 (OWASP CRS default for production)
+      PARANOIA: 1
+      ANOMALY_INBOUND: 5
+      ANOMALY_OUTBOUND: 4
+      # Forward to internal nginx
+      BACKEND: "http://nginx-qleex:80"
+      SERVER_NAME: qleex.com
+      # Rule exclusions for our known false-positive triggers
+      MODSEC_RULE_ENGINE: "On"
+      MODSEC_AUDIT_ENGINE: "RelevantOnly"
+      MODSEC_AUDIT_LOG: "/var/log/modsec_audit.log"
+      MODSEC_AUDIT_LOG_FORMAT: "JSON"
+      # TLS termination here so internal nginx can stay HTTP-only
+      SSL_PORT: 8443
+      SSL_CERT: /etc/letsencrypt/live/qleex.com/fullchain.pem
+      SSL_CERT_KEY: /etc/letsencrypt/live/qleex.com/privkey.pem
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./deploy/nginx/modsec/exclusions.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+      - modsec-audit:/var/log
+    networks:
+      - qleex
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  nginx-qleex:
+    # The existing nginx becomes "internal" — bind to port 80 of the
+    # `qleex` docker network only, no public port mapping.
+    # ports: []                # remove "80:80" / "443:443" from main compose
+    # environment / volumes from main compose unchanged.
+    profiles: ["edge-waf"]
+
+volumes:
+  modsec-audit:
+
+# False-positive exclusions example (`./deploy/nginx/modsec/exclusions.conf`):
+#
+#   # Allow our admin endpoints to receive JSON with embedded SQL-like
+#   # tokens (they're parameterised via JPA, not raw queries):
+#   SecRuleUpdateTargetByTag "OWASP_CRS/WEB_ATTACK/SQLI" "!REQUEST_BODY" "id:'@auth-api'" \
+#     "phase:1,id:9001,pass,nolog,ctl:ruleRemoveTargetById=942100;REQUEST_BODY"
+#
+# Tune via /var/log/modsec_audit.log over the first 2 weeks of prod.
+# Iteration: every false-positive blocked → add narrowly-scoped
+# exclusion → don't broaden the rule.

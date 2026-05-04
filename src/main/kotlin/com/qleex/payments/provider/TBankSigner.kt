@@ -41,6 +41,10 @@ class TBankSigner(private val props: TBankProperties) {
      */
     fun verifyNotification(params: Map<String, Any?>): Boolean {
         val receivedToken = params["Token"]?.toString() ?: return false
+        // Pre-check: SHA-256 hex is exactly 64 chars. An odd or non-64 length is malformed
+        // upfront and can be rejected without engaging hexToBytes (which would silently
+        // accept odd-length input via single-char chunking).
+        if (receivedToken.length != 64) return logMismatch()
         val computed = computeToken(params)
         return try {
             // MessageDigest.isEqual handles different-length arrays safely without early exit.

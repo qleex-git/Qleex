@@ -3,6 +3,7 @@ package com.qleex.bot
 import com.qleex.bot.dto.TelegramUpdatesResponse
 import io.github.resilience4j.bulkhead.BulkheadRegistry
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.ratelimiter.RateLimiterRegistry
 import io.github.resilience4j.retry.RetryRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.web.client.RestClient
@@ -28,10 +29,12 @@ class TelegramBotClient(
     cbRegistry: CircuitBreakerRegistry,
     bulkheadRegistry: BulkheadRegistry,
     retryRegistry: RetryRegistry,
+    rateLimiterRegistry: RateLimiterRegistry,
 ) {
     companion object {
         const val MAX_MESSAGE_LENGTH = 4096
         const val INSTANCE_NAME = "telegram"
+        const val RATE_LIMITER_NAME = "telegram-send"
     }
 
     private val log = LoggerFactory.getLogger(TelegramBotClient::class.java)
@@ -39,6 +42,14 @@ class TelegramBotClient(
     private val circuitBreaker = cbRegistry.circuitBreaker(INSTANCE_NAME)
     private val bulkhead = bulkheadRegistry.bulkhead(INSTANCE_NAME)
     private val retry = retryRegistry.retry(INSTANCE_NAME)
+
+    // F45: Telegram Bot API enforces ~30 messages/sec global per token. Configure
+    // ~25/sec headroom in application.yml. Rate limiter is shared across both
+    // bot instances (client + master) so each token has its own limiter; the
+    // chat-level 1 msg/sec budget is left to Telegram's response (HTTP 429 +
+    // retry_after) since per-chat shaping in-process would require chat-keyed
+    // limiters that scale with the user base.
+    private val rateLimiter = rateLimiterRegistry.rateLimiter(RATE_LIMITER_NAME)
 
     val isConfigured: Boolean get() = botToken.isNotBlank()
 
@@ -62,14 +73,23 @@ class TelegramBotClient(
     }
 
     /**
-     * Decorate a blocking supplier with bulkhead → CB → retry. Order matters:
-     * bulkhead outermost so we fast-fail on saturation without consuming a CB
-     * slot; retry innermost so it spins inside one CB slot, not across slots.
+     * Decorate a blocking supplier with bulkhead → CB → rate-limit → retry.
+     * Order matters:
+     *   - bulkhead outermost so we fast-fail on saturation without consuming a CB slot;
+     *   - rate-limit between CB and retry so retries are themselves rate-limited
+     *     (otherwise a transient 5xx burst could spike outbound rate above the cap);
+     *   - retry innermost so it spins inside one CB slot, not across slots.
+     *
+     * `RequestNotPermitted` (rate-limit reject) is caught and bubbles up as the
+     * usual `Exception` swallowed by send-site `try/catch`, recording the failure
+     * via metrics. This is preferable to blocking the caller indefinitely.
      */
     private fun <T> protectedCall(action: () -> T): T =
         bulkhead.executeSupplier {
             circuitBreaker.executeSupplier {
-                retry.executeSupplier(action)
+                rateLimiter.executeSupplier {
+                    retry.executeSupplier(action)
+                }
             }
         }
 

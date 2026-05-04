@@ -7,11 +7,14 @@ import com.qleex.payments.enums.PaymentStatus
 import java.time.Instant
 import java.util.UUID
 
+// F58: `amount` widened from Int (~21k RUB cap) to Long. MasterService.priceKopecks
+// is Long with no application-level cap, so high-value services would have wrapped
+// silently. Money convention is project-wide Long.
 data class PaymentDto(
     val id: UUID,
     val bookingId: UUID,
     val amountKopecks: Long,
-    val amount: Int,
+    val amount: Long,
     val platformFeeKopecks: Long,
     val masterPayoutKopecks: Long,
     val status: PaymentStatus,
@@ -25,7 +28,7 @@ data class PaymentDto(
             id = p.id!!,
             bookingId = p.booking.id!!,
             amountKopecks = p.amountKopecks,
-            amount = (p.amountKopecks / 100).toInt(),
+            amount = p.amountKopecks / 100,
             platformFeeKopecks = p.platformFeeKopecks,
             masterPayoutKopecks = p.masterPayoutKopecks,
             status = p.status,

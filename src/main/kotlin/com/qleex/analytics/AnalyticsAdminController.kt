@@ -264,8 +264,11 @@ class AnalyticsAdminController(
         return ResponseEntity.ok(ApiResponse.success(alertingService.getHistory(p)))
     }
 
+    // F36: state-mutating POST gated by a write-specific permission, not the
+    // read-only PERM_VIEW_ANALYTICS. Both ADMIN and SUPER_ADMIN have
+    // ACKNOWLEDGE_ALERTS; SUPPORT does not.
     @PostMapping("/alerts/{id}/acknowledge")
-    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    @PreAuthorize("hasAuthority('PERM_ACKNOWLEDGE_ALERTS')")
     fun acknowledgeAlert(
         @PathVariable id: UUID,
         @org.springframework.security.core.annotation.AuthenticationPrincipal user: User,

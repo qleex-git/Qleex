@@ -60,6 +60,16 @@ class BookingEmailSmsNotificationHandler(
         // 3-arg variant is used
     }
 
+    /**
+     * F47: rendered content captured for persistence on the delivery row so a
+     * retry can dispatch the same body. Sealed shape lets [deliverChannel]
+     * route SMS vs EMAIL to the right downstream service without re-rendering.
+     */
+    sealed interface RenderedContent {
+        data class Email(val subject: String, val htmlBody: String, val plainBody: String) : RenderedContent
+        data class Sms(val text: String) : RenderedContent
+    }
+
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
         try {
             if (type == DomainEventType.BOOKING_RESCHEDULED) {
@@ -70,16 +80,14 @@ class BookingEmailSmsNotificationHandler(
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
                 val cta = deepLinkBuilder.bookingEmailCta(type, role, aggregateId)
-                processDelivery(aggregateId, userId, role, type.name) { channel, recipient ->
+                processDelivery(aggregateId, userId, role, type.name) { channel ->
                     when (channel) {
-                        NotificationChannel.EMAIL -> {
-                            val content = contentBuilder.buildEmail(type, data, role, cta) ?: return@processDelivery null
-                            emailDeliveryService.send(recipient, content.subject, content.htmlBody, content.plainBody, type.name)
-                        }
-                        NotificationChannel.SMS -> {
-                            val content = contentBuilder.buildSms(type, data, role) ?: return@processDelivery null
-                            smsDeliveryService.send(recipient, content.text, type.name)
-                        }
+                        NotificationChannel.EMAIL ->
+                            contentBuilder.buildEmail(type, data, role, cta)?.let { c ->
+                                RenderedContent.Email(c.subject, c.htmlBody, c.plainBody)
+                            }
+                        NotificationChannel.SMS ->
+                            contentBuilder.buildSms(type, data, role)?.let { c -> RenderedContent.Sms(c.text) }
                         else -> null
                     }
                 }
@@ -97,16 +105,14 @@ class BookingEmailSmsNotificationHandler(
         )
         for ((userId, role) in recipients) {
             val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.BOOKING_RESCHEDULED, role, data.newBookingId)
-            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel, recipient ->
+            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel ->
                 when (channel) {
                     NotificationChannel.EMAIL -> {
-                        val content = contentBuilder.buildRescheduleEmail(data, role, cta)
-                        emailDeliveryService.send(recipient, content.subject, content.htmlBody, content.plainBody, DomainEventType.BOOKING_RESCHEDULED.name)
+                        val c = contentBuilder.buildRescheduleEmail(data, role, cta)
+                        RenderedContent.Email(c.subject, c.htmlBody, c.plainBody)
                     }
-                    NotificationChannel.SMS -> {
-                        val content = contentBuilder.buildRescheduleSms(data, role) ?: return@processDelivery null
-                        smsDeliveryService.send(recipient, content.text, DomainEventType.BOOKING_RESCHEDULED.name)
-                    }
+                    NotificationChannel.SMS ->
+                        contentBuilder.buildRescheduleSms(data, role)?.let { c -> RenderedContent.Sms(c.text) }
                     else -> null
                 }
             }
@@ -118,7 +124,7 @@ class BookingEmailSmsNotificationHandler(
         userId: UUID,
         role: RecipientRole,
         eventType: String,
-        sendFn: (NotificationChannel, String) -> DeliveryResult?,
+        renderFn: (NotificationChannel) -> RenderedContent?,
     ) {
         val contacts = contactResolver.resolveVerifiedContacts(userId)
         val user = userRepository.findById(userId).orElse(null) ?: return
@@ -134,7 +140,7 @@ class BookingEmailSmsNotificationHandler(
                 recipient = contacts.email,
                 enabled = enabled,
                 maxAttempts = 5,
-                sendFn = sendFn,
+                renderFn = renderFn,
             )
         }
 
@@ -149,7 +155,7 @@ class BookingEmailSmsNotificationHandler(
                 recipient = contacts.phone,
                 enabled = enabled,
                 maxAttempts = 3,
-                sendFn = sendFn,
+                renderFn = renderFn,
             )
         }
     }
@@ -162,7 +168,7 @@ class BookingEmailSmsNotificationHandler(
         recipient: String,
         enabled: Boolean,
         maxAttempts: Int,
-        sendFn: (NotificationChannel, String) -> DeliveryResult?,
+        renderFn: (NotificationChannel) -> RenderedContent?,
     ) {
         val userId = user.id!!
 
@@ -189,12 +195,11 @@ class BookingEmailSmsNotificationHandler(
             return
         }
 
-        // Attempt send
-        val result = sendFn(channel, recipient)
-        if (result == null) {
-            // Content builder returned null (event type not applicable for this channel)
-            return
-        }
+        // F47: render content first so we can persist it on the delivery row
+        // alongside the send result. A transient failure here leaves both
+        // status=PENDING and the rendered body on the row, which the retry
+        // processor uses to re-dispatch the same content.
+        val content = renderFn(channel) ?: return // null = event/channel pair not applicable
 
         val delivery = NotificationDelivery(
             outboxEventId = aggregateId,
@@ -204,6 +209,9 @@ class BookingEmailSmsNotificationHandler(
             recipient = recipient,
             maxAttempts = maxAttempts,
         )
+        applyContent(delivery, content)
+
+        val result = sendVia(channel, recipient, content, eventType)
 
         when (result) {
             is DeliveryResult.Sent -> {
@@ -232,6 +240,36 @@ class BookingEmailSmsNotificationHandler(
             channel, eventType, userId, PiiMasker.maskRecipient(recipient), delivery.status,
         )
         meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", delivery.status.name).increment()
+    }
+
+    private fun applyContent(delivery: NotificationDelivery, content: RenderedContent) {
+        when (content) {
+            is RenderedContent.Email -> {
+                delivery.subject = content.subject
+                delivery.htmlBody = content.htmlBody
+                delivery.plainBody = content.plainBody
+            }
+            is RenderedContent.Sms -> {
+                delivery.textBody = content.text
+            }
+        }
+    }
+
+    private fun sendVia(
+        channel: NotificationChannel,
+        recipient: String,
+        content: RenderedContent,
+        eventType: String,
+    ): DeliveryResult = when (channel) {
+        NotificationChannel.EMAIL -> {
+            val email = content as RenderedContent.Email
+            emailDeliveryService.send(recipient, email.subject, email.htmlBody, email.plainBody, eventType)
+        }
+        NotificationChannel.SMS -> {
+            val sms = content as RenderedContent.Sms
+            smsDeliveryService.send(recipient, sms.text, eventType)
+        }
+        else -> DeliveryResult.Failed(FailureClass.PERMANENT, "Unsupported channel: $channel")
     }
 
     private fun resolveRecipients(type: DomainEventType, data: BookingNotificationData): List<Pair<UUID, RecipientRole>> = when (type) {

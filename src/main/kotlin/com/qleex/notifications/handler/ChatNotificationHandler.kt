@@ -83,14 +83,32 @@ class ChatNotificationHandler(
         try {
             val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
             if (isFirst) {
-                val text = "\uD83D\uDCAC ${data.senderName}: ${data.messagePreview}"
-                notificationService.sendRawTelegram(chatId, text)
+                // F48: NotificationService.sendRawTelegram \u2192 TelegramBotClient.sendMessage
+                // sends with parse_mode=HTML. Sender name and message preview are
+                // user-controlled, so any '<' / '&' / '>' / '"' must be HTML-escaped
+                // before interpolation to avoid HTTP 400 from Telegram (broken markup
+                // \u2192 silent notification drop) or HTML-tag injection in the rendered
+                // message.
+                val text = "\uD83D\uDCAC ${escapeHtml(data.senderName)}: ${escapeHtml(data.messagePreview)}"
+                // F51: route through the bot that owns the recipient's chat \u2014
+                // sender is the opposite role, so flip it.
+                val scope = if (data.senderRole.equals("MASTER", ignoreCase = true))
+                    NotificationService.BotScope.CLIENT
+                else
+                    NotificationService.BotScope.MASTER
+                notificationService.sendRawTelegram(chatId, text, scope)
             }
             // After debounce TTL, next message will send summary with unread count
         } catch (e: Exception) {
             log.warn("Telegram chat notification failed: {}", e.message)
         }
     }
+
+    private fun escapeHtml(text: String): String =
+        text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
 
     private fun handlePush(data: ChatMessageEventData, aggregateId: UUID) {
         if (!pushProperties.enabled) return

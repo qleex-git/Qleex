@@ -118,7 +118,7 @@ class PayoutSettingsTest {
 
     @Test
     fun `PayoutEncryptionService passthrough when no key configured`() {
-        val service = PayoutEncryptionService("")
+        val service = PayoutEncryptionService("", payoutsEnabled = false)
         assertEquals("plain_text", service.encrypt("plain_text"))
         assertEquals("plain_text", service.decrypt("plain_text"))
         assertFalse(service.isConfigured)

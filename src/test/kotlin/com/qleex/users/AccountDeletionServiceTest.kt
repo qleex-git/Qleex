@@ -77,6 +77,7 @@ class AccountDeletionServiceTest {
             auditService,
             savedPaymentMethodService,
             deviceTrustService,
+            java.time.Clock.systemUTC(),
         )
     }
 

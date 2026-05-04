@@ -2,9 +2,26 @@ package com.qleex.bot.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 
+/**
+ * Top-level Telegram Bot API envelope for getUpdates.
+ *
+ * F56: When `ok = false`, Telegram returns `error_code` (HTTP-style int)
+ * and `description` (human-readable). Capturing them here lets the poller
+ * distinguish recoverable failures (HTTP 429 + retry_after, 5xx) from
+ * fatal misconfig (401 wrong token, 404 bot revoked) instead of treating
+ * every `ok=false` identically.
+ */
 data class TelegramUpdatesResponse(
     val ok: Boolean,
     val result: List<TelegramUpdate> = emptyList(),
+    @JsonProperty("error_code") val errorCode: Int? = null,
+    val description: String? = null,
+    val parameters: TelegramResponseParameters? = null,
+)
+
+data class TelegramResponseParameters(
+    @JsonProperty("retry_after") val retryAfter: Int? = null,
+    @JsonProperty("migrate_to_chat_id") val migrateToChatId: Long? = null,
 )
 
 data class TelegramUpdate(

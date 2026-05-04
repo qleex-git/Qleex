@@ -11,17 +11,18 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * Staff-only dashboard for spotting master / salon profiles with weak
- * location data. Populates a Yandex/2GIS-ready listing queue + surfaces
- * actionable suggestions so support can chat with the owner.
+ * Admin dashboard for spotting master / salon profiles with weak location
+ * data. Populates a Yandex/2GIS-ready listing queue + surfaces actionable
+ * suggestions so admins can chat with the owner.
  *
- * Security: `STAFF` authority. The path-based rule in SecurityConfig for
- * /api/v1/admin also enforces STAFF, so the annotation here is for
- * documentation and belt-and-suspenders.
+ * F41: gated by `PERM_VIEW_LOCATION_QUALITY` (assigned to ADMIN/SUPER_ADMIN).
+ * SUPPORT used to reach this surface via the coarse STAFF gate; they don't
+ * need bulk low-quality-profile lists for ticket triage. The path-based
+ * rule in SecurityConfig for /api/v1/admin still requires STAFF coarsely.
  */
 @RestController
 @RequestMapping("/api/v1/admin/location-quality")
-@PreAuthorize("hasAuthority('STAFF')")
+@PreAuthorize("hasAuthority('PERM_VIEW_LOCATION_QUALITY')")
 class AdminLocationQualityController(
     private val service: AdminLocationQualityService,
 ) {
@@ -36,7 +37,7 @@ class AdminLocationQualityController(
      * @param offset starting row (for pagination).
      */
     @GetMapping
-    @PreAuthorize("hasAuthority('STAFF')")
+    @PreAuthorize("hasAuthority('PERM_VIEW_LOCATION_QUALITY')")
     fun list(
         @RequestParam(required = false, defaultValue = "60") threshold: Int,
         @RequestParam(required = false) kind: LocationQualityKind?,

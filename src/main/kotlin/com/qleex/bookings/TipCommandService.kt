@@ -76,7 +76,7 @@ class TipCommandService(
             paymentId = result.paymentId,
             confirmationUrl = result.confirmationUrl,
             status = PaymentStatus.PENDING,
-            amountRubles = amount,
+            amountRubles = amount.toLong(),
         )
     }
 }

@@ -22,6 +22,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -37,6 +38,7 @@ class WaitlistNotificationHandler(
     private val objectMapper: ObjectMapper,
     private val pushProperties: WebPushProperties,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -115,14 +117,14 @@ class WaitlistNotificationHandler(
             is DeliveryResult.Sent -> {
                 delivery.status = DeliveryStatus.SENT
                 delivery.providerMessageId = result.providerMessageId
-                delivery.sentAt = Instant.now()
+                delivery.sentAt = Instant.now(clock)
             }
             is DeliveryResult.Failed -> {
                 delivery.failureClass = result.failureClass
                 delivery.errorMessage = result.message
                 if (result.failureClass == FailureClass.PERMANENT || result.failureClass == FailureClass.INVALID_RECIPIENT) {
                     delivery.status = DeliveryStatus.FAILED
-                    delivery.failedAt = Instant.now()
+                    delivery.failedAt = Instant.now(clock)
                 } else {
                     delivery.status = DeliveryStatus.PENDING
                 }

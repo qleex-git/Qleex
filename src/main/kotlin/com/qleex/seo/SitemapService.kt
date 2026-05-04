@@ -2,6 +2,7 @@ package com.qleex.seo
 
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonRepository
+import com.qleex.users.enums.UserStatus
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -14,6 +15,15 @@ class SitemapService(
 ) {
     companion object {
         private const val PAGE_SIZE = 500
+
+        /**
+         * F92: master profiles whose owning user is in one of these statuses
+         * must NOT appear in the public sitemap. `findAllByIsActiveTrue` does
+         * not gate on user status, so a banned master or one in the 30-day
+         * deletion grace window would otherwise leak into search-engine
+         * indexes despite no longer being a customer-facing resource.
+         */
+        private val EXCLUDED_USER_STATUSES = setOf(UserStatus.BANNED, UserStatus.PENDING_DELETION, UserStatus.DELETED, UserStatus.SUSPENDED)
     }
 
     fun masterEntries(): List<SitemapEntry> {
@@ -22,6 +32,7 @@ class SitemapService(
         while (true) {
             val batch = masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(page, PAGE_SIZE))
             batch.forEach { mp ->
+                if (mp.user.status in EXCLUDED_USER_STATUSES) return@forEach
                 val path = mp.slug?.let { "/masters/$it" } ?: "/masters/${mp.id}"
                 result.add(SitemapEntry(path = path, updatedAt = mp.updatedAt.toString()))
             }

@@ -36,7 +36,15 @@ enum class AccountContext {
          * Context is derived exclusively from the trusted Host/Origin headers
          * (set by the reverse proxy / browser, not user-controlled).
          */
-        fun resolve(header: String?, host: String?, origin: String?): AccountContext {
+        fun resolve(
+            @Suppress("UNUSED_PARAMETER") header: String?,
+            host: String?,
+            origin: String?,
+        ): AccountContext {
+            // `header` parameter is intentionally ignored — kept in signature only for
+            // call-site stability. Wiring it back in would re-introduce the
+            // privilege-escalation vector that was patched here. Do NOT remove the
+            // suppression without first removing the parameter and updating callers.
             fromHost(host)?.let { return it }
             val originHost = origin?.let { runCatching { URI(it).host }.getOrNull() }
             fromHost(originHost)?.let { return it }

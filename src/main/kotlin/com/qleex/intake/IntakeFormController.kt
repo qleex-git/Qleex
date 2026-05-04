@@ -51,12 +51,15 @@ class IntakeFormController(private val intakeFormService: IntakeFormService) {
     fun getResponse(@AuthenticationPrincipal user: User, @PathVariable bookingId: UUID): ResponseEntity<ApiResponse<IntakeResponseDto?>> =
         ResponseEntity.ok(ApiResponse.success(intakeFormService.getResponseForMaster(user, bookingId)))
 
-    // Client
+    // Client — F40: explicit role guard. Service-side ownership check on
+    // booking.client.id == user.id remains the primary control.
     @GetMapping("/api/v1/app/bookings/{bookingId}/intake-form")
+    @PreAuthorize("hasRole('CLIENT')")
     fun getForm(@AuthenticationPrincipal user: User, @PathVariable bookingId: UUID): ResponseEntity<ApiResponse<IntakeFormDto?>> =
         ResponseEntity.ok(ApiResponse.success(intakeFormService.getFormForBooking(user, bookingId)))
 
     @PostMapping("/api/v1/app/bookings/{bookingId}/intake-response")
+    @PreAuthorize("hasRole('CLIENT')")
     fun submit(@AuthenticationPrincipal user: User, @PathVariable bookingId: UUID, @Valid @RequestBody dto: SubmitIntakeResponseDto): ResponseEntity<ApiResponse<IntakeResponseDto>> =
         ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(intakeFormService.submitResponse(user, bookingId, dto)))
 }

@@ -142,16 +142,20 @@ class SupportController(
         ResponseEntity.ok(ApiResponse.success(supportTicketService.changeStatus(user, id, dto.status)))
 
     // ── Salon support ───────────────────────────────────────────────────────────
+    //
+    // F38: replaced repurposed PERM_VIEW_BOOKINGS_ADMIN with semantic
+    // PERM_VIEW_SALONS_ADMIN (read-only salon access). SUPPORT carries it
+    // for ticket triage; ADMIN/SUPER_ADMIN have it alongside MANAGE_SALONS.
 
     @GetMapping("/salons/{salonId}")
-    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
+    @PreAuthorize("hasAuthority('PERM_VIEW_SALONS_ADMIN')")
     fun getSalonDetail(
         @PathVariable salonId: UUID,
     ): ResponseEntity<ApiResponse<SupportSalonDetailDto>> =
         ResponseEntity.ok(ApiResponse.success(supportSalonService.getSalonDetail(salonId)))
 
     @GetMapping("/salons/{salonId}/team-chat")
-    @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
+    @PreAuthorize("hasAuthority('PERM_VIEW_SALONS_ADMIN')")
     fun getSalonTeamChat(
         @PathVariable salonId: UUID,
         @RequestParam(defaultValue = "0") page: Int,

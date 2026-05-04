@@ -36,6 +36,7 @@ class ProfileDeletionFinalizerTest {
             masterProfileLifecycleService,
             salonLifecycleService,
             executor,
+            io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
         )
     }
 

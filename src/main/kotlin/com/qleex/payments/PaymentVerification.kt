@@ -23,8 +23,8 @@ object PaymentVerification {
     /**
      * Validates provider payment details against expected local payment state.
      *
-     * Sentinel skip behavior (STUB/test compatibility):
-     * - amountKopecks=0 from provider → amount check skipped
+     * Sentinel skip behavior (STUB-only):
+     * - amountKopecks=0 from provider → amount check skipped (STUB only — F69)
      * - empty metadata (no booking_id key) → booking_id check skipped
      * - null recipientAccountId or null expectedAccountId → recipient check skipped
      *
@@ -35,8 +35,14 @@ object PaymentVerification {
         payment: Payment,
         expectedAccountId: String? = null,
     ): PaymentVerificationResult {
-        // Amount — STUB sentinel: amountKopecks=0 means skip
-        if (details.amountKopecks != 0L && details.amountKopecks != payment.amountKopecks) {
+        // F69: amount-0 skip is gated on `payment.provider == STUB`. The
+        // previous unconditional `details.amountKopecks == 0L` skip would
+        // silently bypass mismatch detection if a real T-Bank payment ever
+        // returned `Amount=0` from `/v2/GetState` (provider misconfiguration
+        // or interim state). For STUB tests the sentinel still applies.
+        val isStub = payment.provider == com.qleex.payments.enums.PaymentProvider.STUB
+        val amountSkippedByStub = isStub && details.amountKopecks == 0L
+        if (!amountSkippedByStub && details.amountKopecks != payment.amountKopecks) {
             return PaymentVerificationResult(false, PaymentMismatchReason.AMOUNT_MISMATCH,
                 "Amount mismatch: expected ${payment.amountKopecks}, got ${details.amountKopecks}")
         }

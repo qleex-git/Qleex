@@ -50,34 +50,47 @@ class NotificationDeliveryRetryProcessor(
         }
     }
 
+    /**
+     * F47 long-term: replay the original message from the persisted body
+     * stored on the delivery row at first-attempt time (V31 migration). PUSH
+     * retries remain delivery-row-marked FAILED — push payloads are still
+     * orchestrated per-endpoint and not stored on the delivery.
+     */
     private fun retryDelivery(delivery: NotificationDelivery) {
-        val result = when (delivery.channel) {
-            NotificationChannel.EMAIL -> emailDeliveryService.send(
-                to = delivery.recipient,
-                subject = "Qleex",  // retry uses minimal subject (content already sent)
-                htmlBody = "",
-                plainBody = "",
-                eventType = delivery.eventType,
-            )
-            NotificationChannel.SMS -> smsDeliveryService.send(
-                to = delivery.recipient,
-                text = "",
-                eventType = delivery.eventType,
-            )
-            NotificationChannel.PUSH -> {
-                // Push retries are handled per-endpoint by PushDeliveryOrchestrator;
-                // mark delivery-level retry as permanently failed (payload not stored)
-                delivery.status = DeliveryStatus.FAILED
-                delivery.failedAt = Instant.now()
-                delivery.nextRetryAt = null
-                deliveryRepository.save(delivery)
-                return
-            }
-            else -> return
+        when (delivery.channel) {
+            NotificationChannel.EMAIL -> retryEmail(delivery)
+            NotificationChannel.SMS -> retrySms(delivery)
+            NotificationChannel.PUSH -> markPushFailed(delivery)
+            else -> markUnsupported(delivery)
         }
+    }
 
+    private fun retryEmail(delivery: NotificationDelivery) {
+        val subject = delivery.subject
+        val htmlBody = delivery.htmlBody
+        val plainBody = delivery.plainBody
+        if (subject == null || htmlBody == null || plainBody == null) {
+            // Pre-V31 row left without persisted content. Same posture as the
+            // PUSH path — never dispatch a blank email; mark permanent.
+            markMissingContent(delivery, "FAILED_NO_CONTENT")
+            return
+        }
+        val result = emailDeliveryService.send(delivery.recipient, subject, htmlBody, plainBody, delivery.eventType)
+        applyResult(delivery, result)
+    }
+
+    private fun retrySms(delivery: NotificationDelivery) {
+        val text = delivery.textBody
+        if (text == null) {
+            markMissingContent(delivery, "FAILED_NO_CONTENT")
+            return
+        }
+        val result = smsDeliveryService.send(delivery.recipient, text, delivery.eventType)
+        applyResult(delivery, result)
+    }
+
+    private fun applyResult(delivery: NotificationDelivery, result: DeliveryResult) {
         delivery.attempts++
-
         when (result) {
             is DeliveryResult.Sent -> {
                 delivery.status = DeliveryStatus.SENT
@@ -86,13 +99,13 @@ class NotificationDeliveryRetryProcessor(
                 delivery.nextRetryAt = null
                 log.info(
                     "notification.retry.success: channel={}, eventType={}, recipient={}, attempts={}",
-                    delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient), delivery.attempts,
+                    delivery.channel, delivery.eventType,
+                    PiiMasker.maskRecipient(delivery.recipient), delivery.attempts,
                 )
             }
             is DeliveryResult.Failed -> {
                 delivery.failureClass = result.failureClass
                 delivery.errorMessage = result.message
-
                 val isPermanent = result.failureClass == FailureClass.PERMANENT ||
                     result.failureClass == FailureClass.INVALID_RECIPIENT
                 val maxReached = delivery.attempts >= delivery.maxAttempts
@@ -106,20 +119,21 @@ class NotificationDeliveryRetryProcessor(
                     delivery.nextRetryAt = null
                     log.warn(
                         "notification.retry.failed_permanently: channel={}, eventType={}, recipient={}, attempts={}, class={}",
-                        delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient),
+                        delivery.channel, delivery.eventType,
+                        PiiMasker.maskRecipient(delivery.recipient),
                         delivery.attempts, result.failureClass,
                     )
                 } else {
                     delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(delivery.attempts)
                     log.info(
                         "notification.retry.will_retry: channel={}, eventType={}, recipient={}, attempts={}, nextRetry={}",
-                        delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient),
+                        delivery.channel, delivery.eventType,
+                        PiiMasker.maskRecipient(delivery.recipient),
                         delivery.attempts, delivery.nextRetryAt,
                     )
                 }
             }
         }
-
         deliveryRepository.save(delivery)
         meterRegistry.counter(
             "notification.retry",
@@ -127,5 +141,46 @@ class NotificationDeliveryRetryProcessor(
             "eventType", delivery.eventType,
             "result", delivery.status.name,
         ).increment()
+    }
+
+    private fun markMissingContent(delivery: NotificationDelivery, metricLabel: String) {
+        delivery.status = DeliveryStatus.FAILED
+        delivery.failureClass = FailureClass.PERMANENT
+        delivery.errorMessage = "retry-content-not-persisted"
+        delivery.failedAt = Instant.now()
+        delivery.nextRetryAt = null
+        deliveryRepository.save(delivery)
+        meterRegistry.counter(
+            "notification.retry",
+            "channel", delivery.channel.name,
+            "eventType", delivery.eventType,
+            "result", metricLabel,
+        ).increment()
+        log.warn(
+            "notification.retry.skipped_no_content: channel={}, eventType={}, recipient={}",
+            delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient),
+        )
+    }
+
+    private fun markPushFailed(delivery: NotificationDelivery) {
+        // Push retries are handled per-endpoint by PushDeliveryOrchestrator;
+        // mark delivery-level retry as permanently failed (payload not stored).
+        delivery.status = DeliveryStatus.FAILED
+        delivery.failedAt = Instant.now()
+        delivery.nextRetryAt = null
+        deliveryRepository.save(delivery)
+        meterRegistry.counter(
+            "notification.retry",
+            "channel", delivery.channel.name,
+            "eventType", delivery.eventType,
+            "result", "FAILED_PUSH_NO_PAYLOAD",
+        ).increment()
+    }
+
+    private fun markUnsupported(delivery: NotificationDelivery) {
+        log.warn(
+            "notification.retry.unsupported_channel: channel={}, eventType={}",
+            delivery.channel, delivery.eventType,
+        )
     }
 }

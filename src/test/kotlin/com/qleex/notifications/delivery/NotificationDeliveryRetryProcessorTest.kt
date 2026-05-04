@@ -12,6 +12,7 @@ import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -21,6 +22,12 @@ import org.mockito.kotlin.*
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * F47: until rendered content is persisted on the delivery row, every queued
+ * EMAIL/SMS retry resolves to FAILED with the `retry-content-not-persisted`
+ * marker — strictly preferable to dispatching blank emails / empty SMS to real
+ * users (the previous behaviour). These tests pin the new contract.
+ */
 @ExtendWith(MockitoExtension::class)
 class NotificationDeliveryRetryProcessorTest {
 
@@ -55,8 +62,8 @@ class NotificationDeliveryRetryProcessorTest {
         )
     }
 
-    private fun emailDelivery(attempts: Int = 1, maxAttempts: Int = 5): NotificationDelivery {
-        return NotificationDelivery(
+    private fun emailDelivery(attempts: Int = 1, maxAttempts: Int = 5): NotificationDelivery =
+        NotificationDelivery(
             outboxEventId = UUID.randomUUID(),
             user = user,
             channel = NotificationChannel.EMAIL,
@@ -67,40 +74,112 @@ class NotificationDeliveryRetryProcessorTest {
             maxAttempts = maxAttempts,
             nextRetryAt = Instant.now().minusSeconds(10),
         )
-    }
+
+    private fun smsDelivery(attempts: Int = 1, maxAttempts: Int = 3): NotificationDelivery =
+        NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = user,
+            channel = NotificationChannel.SMS,
+            eventType = "BOOKING_CONFIRMED",
+            recipient = "+71234567890",
+            status = DeliveryStatus.PENDING,
+            attempts = attempts,
+            maxAttempts = maxAttempts,
+            nextRetryAt = Instant.now().minusSeconds(10),
+        )
 
     @Test
-    fun `processes retryable deliveries and updates status`() {
+    fun `EMAIL retry without persisted content fails permanently and never calls upstream`() {
         val delivery = emailDelivery()
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent())
 
         processor.processRetries()
 
-        assertEquals(DeliveryStatus.SENT, delivery.status)
+        assertEquals(DeliveryStatus.FAILED, delivery.status)
+        assertEquals(FailureClass.PERMANENT, delivery.failureClass)
+        assertEquals("retry-content-not-persisted", delivery.errorMessage)
+        assertNotNull(delivery.failedAt)
+        assertNull(delivery.nextRetryAt)
         verify(deliveryRepository).save(delivery)
+        verify(emailDeliveryService, never()).send(any(), any(), any(), any(), any())
     }
 
     @Test
-    fun `successful retry sets SENT`() {
-        val delivery = emailDelivery(attempts = 2)
+    fun `SMS retry without persisted content fails permanently and never calls upstream`() {
+        val delivery = smsDelivery()
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any())).thenReturn(DeliveryResult.Sent("msg-123"))
 
         processor.processRetries()
 
-        assertEquals(DeliveryStatus.SENT, delivery.status)
-        assertEquals("msg-123", delivery.providerMessageId)
-        assertNotNull(delivery.sentAt)
-        assertEquals(3, delivery.attempts)
+        assertEquals(DeliveryStatus.FAILED, delivery.status)
+        assertEquals(FailureClass.PERMANENT, delivery.failureClass)
+        assertEquals("retry-content-not-persisted", delivery.errorMessage)
+        assertNotNull(delivery.failedAt)
+        verify(smsDeliveryService, never()).send(any(), any(), any())
     }
 
     @Test
-    fun `transient failure increments attempts and recalculates nextRetryAt`() {
-        val delivery = emailDelivery(attempts = 1)
+    fun `metric counts FAILED_NO_CONTENT for EMAIL skip path`() {
+        val delivery = emailDelivery()
+        whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
+
+        processor.processRetries()
+
+        val counter = meterRegistry.find("notification.retry")
+            .tag("channel", "EMAIL")
+            .tag("result", "FAILED_NO_CONTENT")
+            .counter()
+        assertNotNull(counter)
+        assertEquals(1.0, counter!!.count())
+    }
+
+    @Test
+    fun `EMAIL retry with persisted content replays original message and marks SENT on success`() {
+        val delivery = emailDelivery(attempts = 1).apply {
+            subject = "Booking confirmed"
+            htmlBody = "<p>Your booking is confirmed</p>"
+            plainBody = "Your booking is confirmed"
+        }
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
         whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
-            .thenReturn(DeliveryResult.Failed(FailureClass.TRANSIENT, "Timeout"))
+            .thenReturn(DeliveryResult.Sent("provider-msg-1"))
+
+        processor.processRetries()
+
+        assertEquals(DeliveryStatus.SENT, delivery.status)
+        assertEquals("provider-msg-1", delivery.providerMessageId)
+        assertEquals(2, delivery.attempts)
+        verify(emailDeliveryService).send(
+            "user@example.com",
+            "Booking confirmed",
+            "<p>Your booking is confirmed</p>",
+            "Your booking is confirmed",
+            "BOOKING_CONFIRMED",
+        )
+    }
+
+    @Test
+    fun `SMS retry with persisted text replays original message`() {
+        val delivery = smsDelivery(attempts = 1).apply { textBody = "Booking confirmed: 12:00" }
+        whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
+        whenever(smsDeliveryService.send(any(), any(), any())).thenReturn(DeliveryResult.Sent())
+
+        processor.processRetries()
+
+        assertEquals(DeliveryStatus.SENT, delivery.status)
+        verify(smsDeliveryService).send("+71234567890", "Booking confirmed: 12:00", "BOOKING_CONFIRMED")
+    }
+
+    @Test
+    fun `EMAIL retry with persisted content but transient failure schedules next retry`() {
+        val delivery = emailDelivery(attempts = 1, maxAttempts = 5).apply {
+            subject = "Booking"
+            htmlBody = "<p>Hi</p>"
+            plainBody = "Hi"
+        }
+        whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
+        whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
+            .thenReturn(DeliveryResult.Failed(FailureClass.TRANSIENT, "smtp 5xx"))
 
         processor.processRetries()
 
@@ -110,29 +189,23 @@ class NotificationDeliveryRetryProcessorTest {
     }
 
     @Test
-    fun `max attempts reached sets FAILED`() {
-        val delivery = emailDelivery(attempts = 4, maxAttempts = 5)
+    fun `PUSH retry still marks failed and never blocks scheduler`() {
+        val delivery = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = user,
+            channel = NotificationChannel.PUSH,
+            eventType = "BOOKING_CONFIRMED",
+            recipient = "endpoint-id",
+            status = DeliveryStatus.PENDING,
+            attempts = 1,
+            maxAttempts = 5,
+            nextRetryAt = Instant.now().minusSeconds(10),
+        )
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
-            .thenReturn(DeliveryResult.Failed(FailureClass.TRANSIENT, "Timeout"))
 
         processor.processRetries()
 
         assertEquals(DeliveryStatus.FAILED, delivery.status)
         assertNotNull(delivery.failedAt)
-    }
-
-    @Test
-    fun `permanent failure sets FAILED immediately`() {
-        val delivery = emailDelivery(attempts = 1)
-        whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
-            .thenReturn(DeliveryResult.Failed(FailureClass.PERMANENT, "Mailbox does not exist"))
-
-        processor.processRetries()
-
-        assertEquals(DeliveryStatus.FAILED, delivery.status)
-        assertNotNull(delivery.failedAt)
-        assertEquals(2, delivery.attempts)
     }
 }

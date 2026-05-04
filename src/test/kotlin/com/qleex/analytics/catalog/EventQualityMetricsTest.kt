@@ -24,6 +24,10 @@ class EventQualityMetricsTest {
         metrics = EventQualityMetrics(em)
         whenever(em.createNativeQuery(any<String>())).thenReturn(query)
         whenever(query.setParameter(any<Int>(), any())).thenReturn(query)
+        // W12.E #3: per-event JSONB missing-prop queries call singleResult.
+        // Tests don't exercise the missing-prop path; default to 0 so the
+        // count loop is a no-op for assertions about totals/coverage.
+        whenever(query.singleResult).thenReturn(0L)
     }
 
     private fun mockEventCounts(vararg counts: Pair<String, Long>) {

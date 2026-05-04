@@ -12,6 +12,7 @@ import com.qleex.packages.entity.ServicePackage
 import com.qleex.packages.enums.ClientPackageStatus
 import com.qleex.packages.repository.ClientPackageRepository
 import com.qleex.packages.repository.ServicePackageRepository
+import com.qleex.payments.PaymentFlowProperties
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -26,6 +27,7 @@ class PackageService(
     private val clientPackageRepository: ClientPackageRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val masterProfileService: MasterProfileService,
+    private val paymentFlowProperties: PaymentFlowProperties,
     private val clock: Clock,
 ) {
     companion object {
@@ -85,8 +87,35 @@ class PackageService(
         return listForMaster(profile.id!!)
     }
 
+    /**
+     * F70: Purchase a service package.
+     *
+     * **Critical**: this endpoint creates an `ACTIVE` `ClientPackage` with
+     * sessions immediately consumable (`consumeSession` deducts from
+     * `sessionsRemaining` on booking) but currently does **not** initiate
+     * payment. The earlier free-package window allowed any authenticated
+     * client to call `POST /api/v1/app/packages/{id}/purchase` and receive
+     * a paid package's full session balance for free.
+     *
+     * Until the proper flow is wired (initiateDeposit → webhook completion
+     * gate → activate `ClientPackage`), the endpoint fails closed when
+     * `payments.enabled = false`. With payments off the platform has no way
+     * to charge for the package, so accepting the request would amount to
+     * giving the goods away. This is consistent with Offline Settlement
+     * Mode (booking flow itself disables payment-mode features when
+     * `paymentsEnabled = false`).
+     *
+     * Future work — wire through `PaymentCreationService.initiateDeposit`
+     * with a `PENDING_PAYMENT` `ClientPackageStatus`, transition to
+     * `ACTIVE` only on payment-confirmation webhook.
+     */
     @Transactional
     fun purchasePackage(user: User, packageId: UUID): ClientPackageDto {
+        if (!paymentFlowProperties.enabled) {
+            throw BusinessRuleException(
+                "Покупка пакетов временно недоступна — платежи отключены.",
+            )
+        }
         val pkg = servicePackageRepository.findById(packageId)
             .orElseThrow { NotFoundException("Пакет не найден") }
         if (!pkg.isActive) throw BusinessRuleException("Пакет недоступен")
@@ -110,6 +139,13 @@ class PackageService(
         clientPackageRepository.findByClientIdAndStatusOrderByExpiresAtAsc(user.id!!, ClientPackageStatus.ACTIVE)
             .map { ClientPackageDto.from(it) }
 
+    /**
+     * F42: verified IDOR-safe. The endpoint accepts `packageId` from the URL
+     * but the service-side guard (`pkg.client.id != user.id` → NotFound)
+     * scopes the lookup to the calling user. NotFound is the correct
+     * response shape — leaking "exists but not yours" via 403 would be a
+     * mild IDOR enumeration vector.
+     */
     fun getPackage(user: User, packageId: UUID): ClientPackageDto {
         val pkg = clientPackageRepository.findById(packageId)
             .orElseThrow { NotFoundException("Пакет не найден") }

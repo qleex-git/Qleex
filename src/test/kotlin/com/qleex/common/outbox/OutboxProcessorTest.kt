@@ -42,7 +42,7 @@ class OutboxProcessorTest {
                 DomainEventType.REMINDER_1H,
             )
         )
-        processingService = OutboxProcessingService(outboxRepository, listOf(handler), objectMapper, meterRegistry)
+        processingService = OutboxProcessingService(outboxRepository, listOf(handler), objectMapper, meterRegistry, java.time.Clock.systemUTC())
         outboxProcessor = OutboxProcessor(executor, processingService)
     }
 

@@ -13,7 +13,7 @@ class PayoutConfigTest {
     fun `validateEncryption throws when prod + enabled + no encryption key`() {
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
-        val encryptionService = PayoutEncryptionService("")
+        val encryptionService = PayoutEncryptionService("", payoutsEnabled = false)
 
         val config = PayoutConfig(
             properties = PayoutProperties(enabled = true),
@@ -32,7 +32,7 @@ class PayoutConfigTest {
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
         // 32-byte AES key base64-encoded
         val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 1 })
-        val encryptionService = PayoutEncryptionService(key)
+        val encryptionService = PayoutEncryptionService(key, payoutsEnabled = false)
 
         val config = PayoutConfig(
             properties = PayoutProperties(enabled = true),
@@ -49,7 +49,7 @@ class PayoutConfigTest {
     fun `validateEncryption passes when payouts disabled in prod`() {
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
-        val encryptionService = PayoutEncryptionService("")
+        val encryptionService = PayoutEncryptionService("", payoutsEnabled = false)
 
         val config = PayoutConfig(
             properties = PayoutProperties(enabled = false),
@@ -66,7 +66,7 @@ class PayoutConfigTest {
     fun `validateEncryption passes when not prod profile`() {
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("local"))
-        val encryptionService = PayoutEncryptionService("")
+        val encryptionService = PayoutEncryptionService("", payoutsEnabled = false)
 
         val config = PayoutConfig(
             properties = PayoutProperties(enabled = true),

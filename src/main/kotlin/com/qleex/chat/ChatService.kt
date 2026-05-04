@@ -227,7 +227,20 @@ class ChatService(
             existing.updatedAt = now
             cursorRepository.save(existing)
         } else {
-            cursorRepository.save(ChatReadCursor(threadId = thread.id!!, userId = user.id!!, lastReadAt = now, updatedAt = now))
+            // F31: same user on two devices both miss the cursor row, both
+            // reach save, second hits the `chat_read_cursors_pkey` (composite
+            // PK on thread_id + user_id) and fails with 500. Catch + re-read
+            // the winning row and bump its `lastReadAt` if newer.
+            try {
+                cursorRepository.save(ChatReadCursor(threadId = thread.id!!, userId = user.id!!, lastReadAt = now, updatedAt = now))
+            } catch (_: org.springframework.dao.DataIntegrityViolationException) {
+                val winner = cursorRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
+                if (winner != null && winner.lastReadAt.isBefore(now)) {
+                    winner.lastReadAt = now
+                    winner.updatedAt = now
+                    cursorRepository.save(winner)
+                }
+            }
         }
 
         return MarkReadResultDto(count = 0)
@@ -305,9 +318,22 @@ class ChatService(
         )
     }
 
-    private fun getOrCreateThread(booking: com.qleex.bookings.entity.Booking): BookingChatThread =
-        threadRepository.findByBookingId(booking.id!!)
-            ?: threadRepository.save(BookingChatThread(booking = booking, openedAt = Instant.now(clock), createdAt = Instant.now(clock)))
+    private fun getOrCreateThread(booking: com.qleex.bookings.entity.Booking): BookingChatThread {
+        // F26: TOCTOU race. Two concurrent first-messages on the same booking
+        // both see `null` from `findByBookingId` and both `save` — the second
+        // hit `booking_chat_threads_booking_id_key` UNIQUE and bubbles a 500.
+        // Re-read after the constraint fires; the winner's row is now visible.
+        threadRepository.findByBookingId(booking.id!!)?.let { return it }
+        return try {
+            threadRepository.save(
+                BookingChatThread(booking = booking, openedAt = Instant.now(clock), createdAt = Instant.now(clock)),
+            )
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            // Loser of the race — the winner already committed; re-read to return their row.
+            threadRepository.findByBookingId(booking.id!!)
+                ?: throw e // should not happen: the constraint fired but the row is gone
+        }
+    }
 
     private fun getUnreadCountForThread(threadId: UUID, userId: UUID): Int {
         val cursor = cursorRepository.findByThreadIdAndUserId(threadId, userId)

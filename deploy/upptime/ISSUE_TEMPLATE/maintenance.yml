@@ -1,0 +1,52 @@
+# Issue template for scheduled maintenance windows.
+#
+# Copy to qleex-status/.github/ISSUE_TEMPLATE/maintenance.yml.
+
+name: Scheduled maintenance
+description: Pre-announce a planned downtime window
+title: "[MAINTENANCE] "
+labels: ["maintenance", "scheduled"]
+body:
+  - type: input
+    id: start
+    attributes:
+      label: Start (UTC)
+      placeholder: "2026-05-15T03:00Z"
+    validations:
+      required: true
+
+  - type: input
+    id: duration
+    attributes:
+      label: Expected duration
+      placeholder: "≤30 min"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: affected
+    attributes:
+      label: Affected services
+      options:
+        - label: Qleex (client)
+        - label: Qleex API
+        - label: Master cabinet
+        - label: Admin cabinet
+        - label: CDN media
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: Reason
+      description: User-facing explanation; technical detail goes in the runbook.
+      placeholder: "Плановое обновление PostgreSQL до 18.2; ожидаемый простой ≤30 мин."
+    validations:
+      required: true
+
+  - type: textarea
+    id: rollback
+    attributes:
+      label: Rollback plan (internal — fill before starting)
+      description: Required for the maintenance issue to be approved. Reference `docs/runbooks/deploy-rollback.md`.
+    validations:
+      required: true

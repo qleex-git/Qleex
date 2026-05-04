@@ -55,13 +55,17 @@ class DailySummaryScheduler(
         var sent = 0
         var page = 0
         val pageSize = 100
+        // Hoist clock read outside the per-master loop. The whole sweep runs in a few
+        // seconds; using one snapshot keeps timezone evaluation consistent across
+        // masters and avoids 1k+ system clock reads per tick.
+        val now = Instant.now(clock)
 
         while (true) {
             val batch = masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(page, pageSize))
             if (batch.isEmpty) break
 
             for (master in batch) {
-                sent += processMaster(master)
+                sent += processMaster(master, now)
             }
             if (!batch.hasNext()) break
             page++
@@ -70,22 +74,19 @@ class DailySummaryScheduler(
         if (sent > 0) log.info("daily_summary: sent {} summaries", sent)
     }
 
-    private fun processMaster(master: com.qleex.masters.entity.MasterProfile): Int {
+    private fun processMaster(master: com.qleex.masters.entity.MasterProfile, now: Instant): Int {
         val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { return 0 }
-        val localNow = Instant.now(clock).atZone(zone)
+        val localNow = now.atZone(zone)
         val localTime = localNow.toLocalTime()
 
         // Send window: 07:00 — 07:04
         if (localTime.hour != 7 || localTime.minute > 4) return 0
 
         val today = localNow.toLocalDate()
-        val idempotencyKey = "daily-summary:${master.id}:$today"
 
-        // Atomic idempotency: setIfAbsent returns false if already set
-        val isNew = redisTemplate.opsForValue().setIfAbsent(idempotencyKey, "1", Duration.ofHours(24))
-        if (isNew != true) return 0
-
-        // Check suppression
+        // Suppression check FIRST — before consuming the idempotency token. If we
+        // claim the token while opted-out, an opt-out toggle later in the same day
+        // would not deliver a summary because the key is already set.
         if (suppressionRepository.existsByUserIdAndCategory(master.user.id!!, SuppressionCategory.DAILY_SUMMARY)) return 0
 
         // Load today's bookings
@@ -97,6 +98,13 @@ class DailySummaryScheduler(
             .sortedBy { it.startsAt }
 
         if (bookings.isEmpty()) return 0
+
+        val idempotencyKey = "daily-summary:${master.id}:$today"
+        // Atomic idempotency: setIfAbsent returns false if already set. Acquired only
+        // after suppression + bookings checks pass, so a no-op for those reasons does
+        // not burn the daily slot.
+        val isNew = redisTemplate.opsForValue().setIfAbsent(idempotencyKey, "1", Duration.ofHours(24))
+        if (isNew != true) return 0
 
         val items = bookings.map { b ->
             DailySummaryBookingItem(

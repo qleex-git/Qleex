@@ -16,7 +16,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -30,8 +31,10 @@ class BirthdayScheduler(
     private val executor: ScheduledJobExecutor,
     private val suppressionRepository: NotificationCategoryOptOutRepository,
     private val clock: Clock,
+    transactionManager: PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val txTemplate = TransactionTemplate(transactionManager)
 
     @Scheduled(fixedDelayString = "\${app.scheduler.birthday-delay:3600000}")
     fun sendBirthdayGreetings() {
@@ -48,8 +51,12 @@ class BirthdayScheduler(
         }
     }
 
-    @Transactional
     fun processAllMasters() {
+        // F49: no class-level @Transactional. Holding a single tx open across the
+        // multi-page master sweep would pin a DB connection for the full duration
+        // and (when outboxService.publish runs synchronously) drag the Telegram
+        // HTTP fan-out inside the open tx. Per-master tx via [processMaster]
+        // gives independent commit + connection release.
         val now = Instant.now(clock)
         var sent = 0
         var page = 0
@@ -60,7 +67,13 @@ class BirthdayScheduler(
             if (batch.isEmpty) break
 
             for (master in batch) {
-                sent += processMaster(master, now)
+                // Per-master transaction via TransactionTemplate. Self-invocation
+                // of an @Transactional method on the same bean is not intercepted
+                // by Spring's CGLIB proxy, so explicit programmatic transaction
+                // is required. One commit per master also keeps a connection
+                // checkout pinned for at most one master's work.
+                val processed = txTemplate.execute { processMaster(master, now) } ?: 0
+                sent += processed
             }
             if (!batch.hasNext()) break
             page++
@@ -69,7 +82,7 @@ class BirthdayScheduler(
         if (sent > 0) log.info("birthday: sent {} greeting events", sent)
     }
 
-    private fun processMaster(master: com.qleex.masters.entity.MasterProfile, now: Instant): Int {
+    fun processMaster(master: com.qleex.masters.entity.MasterProfile, now: Instant): Int {
         val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { return 0 }
         val localNow = now.atZone(zone)
         val localTime = localNow.toLocalTime()

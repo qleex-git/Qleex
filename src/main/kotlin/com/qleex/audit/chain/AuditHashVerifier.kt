@@ -45,6 +45,7 @@ class AuditHashVerifier(
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
     @Value("\${app.audit.verify-enabled:false}") private val verifyEnabled: Boolean,
+    @Value("\${app.audit.verify-max-rows:10000}") private val verifyMaxRows: Int,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -70,10 +71,24 @@ class AuditHashVerifier(
             ),
         ) {
             val started = Instant.now()
-            val tampered = auditRepository.findTamperedEvents()
+            // F9 (CRIT): bound the result-set size before materializing into the JVM
+            // heap. The previous unbounded query loaded every tampered row plus the
+            // window-function scratch into work_mem, then iterated the full list to
+            // increment counters — at 1M+ tampered rows (e.g. silent change to
+            // canonical_audit_payload) this OOMs the pod before any alert fires.
+            // The cap also bounds Postgres work_mem usage on the cold path.
+            val tampered = auditRepository.findTamperedEvents(verifyMaxRows)
+            val truncated = tampered.size >= verifyMaxRows
             val duration = Duration.between(started, Instant.now())
 
             if (tampered.isNotEmpty()) {
+                if (truncated) {
+                    meterRegistry.counter("audit.chain.tampered.truncated").increment()
+                    log.error(
+                        "AuditHashVerifier: tamper sample truncated at limit={}; full extent unknown — investigate",
+                        verifyMaxRows,
+                    )
+                }
                 val ids = tampered.take(MAX_SAMPLE_IDS).joinToString(",") { (it[0] as? String).orEmpty() }
                 tampered.forEach { row ->
                     // Bind ALL columns в named locals — защита от mislabel при column reorder в SQL.
@@ -104,6 +119,7 @@ class AuditHashVerifier(
                 val metadataJson = objectMapper.writeValueAsString(
                     mapOf(
                         "tampered_count" to tampered.size,
+                        "truncated" to truncated,
                         "sample_ids" to ids,
                         "duration_ms" to duration.toMillis(),
                     ),

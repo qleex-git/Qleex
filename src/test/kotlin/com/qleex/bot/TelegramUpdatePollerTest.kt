@@ -4,6 +4,7 @@ import com.qleex.bot.dto.TelegramUpdate
 import com.qleex.bot.dto.TelegramUpdatesResponse
 import io.github.resilience4j.bulkhead.BulkheadRegistry
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.ratelimiter.RateLimiterRegistry
 import io.github.resilience4j.retry.RetryRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -96,6 +97,7 @@ class TelegramUpdatePollerTest {
             CircuitBreakerRegistry.ofDefaults(),
             BulkheadRegistry.ofDefaults(),
             RetryRegistry.ofDefaults(),
+            RateLimiterRegistry.ofDefaults(),
         )
         val handler: TelegramUpdateHandler = mock()
 

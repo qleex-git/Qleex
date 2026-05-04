@@ -27,11 +27,14 @@ import java.time.format.DateTimeFormatter
 class AdminSalonExportController(
     private val salonService: SalonService,
 ) {
+    // F35: salon CSV export carries addresses/coordinates/landmark. SUPPORT
+    // does not need bulk export — the management permission is the right gate.
+    // ADMIN/SUPER_ADMIN both have PERM_MANAGE_SALONS via RolePermissions.
     @GetMapping(
         "/api/v1/admin/salons/export.csv",
         produces = ["text/csv; charset=UTF-8"],
     )
-    @PreAuthorize("hasAuthority('STAFF')")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
     fun exportCsv(): ResponseEntity<ByteArray> {
         val dateStamp = DateTimeFormatter.ofPattern("yyyy-MM-dd")
             .withZone(ZoneOffset.UTC)

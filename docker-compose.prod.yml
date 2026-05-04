@@ -83,7 +83,7 @@ services:
       - qleex
 
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v2.54.1@sha256:f6639335d34a77d9d9db382b92eeb7fc00934be8eae81dbc03b31cfe90411a94
     profiles: ["monitoring"]
     restart: unless-stopped
     ports:
@@ -103,7 +103,7 @@ services:
       - qleex
 
   alertmanager:
-    image: prom/alertmanager:v0.28.0
+    image: prom/alertmanager:v0.28.0@sha256:d5155cfac40a6d9250ffc97c19db2c5e190c7bc57c6b67125c94903358f8c7d8
     profiles: ["monitoring"]
     restart: unless-stopped
     ports:
@@ -159,7 +159,7 @@ services:
       - qleex
 
   grafana:
-    image: grafana/grafana:11.1.0
+    image: grafana/grafana:11.1.0@sha256:079600c9517b678c10cda6006b4487d3174512fd4c6cface37df7822756ed7a5
     profiles: ["monitoring"]
     restart: unless-stopped
     ports:
@@ -183,7 +183,7 @@ services:
     # storage) is the simplest production-ready deployment for our
     # ≤1k req/s scale; switching to S3-backed storage is a config
     # change in `loki-config.yml` (no service-level changes).
-    image: grafana/loki:3.2.1
+    image: grafana/loki:3.2.1@sha256:09a53b4a4ff81ffcd8f13886df19d33fac7a8d3aaf952e3c7e66cbade5b2fc31
     profiles: ["monitoring"]
     restart: unless-stopped
     user: "10001:10001"
@@ -214,7 +214,7 @@ services:
     # driver's on-disk format) plus container metadata via the Docker
     # socket — labels arrive on every line so Grafana can filter by
     # service.
-    image: grafana/promtail:3.2.1
+    image: grafana/promtail:3.2.1@sha256:bf617e9d67e80247a59f717f9c1ad388d7d32dc0a1d29abd5799516d15e0a9b5
     profiles: ["monitoring"]
     restart: unless-stopped
     command: ["-config.file=/etc/promtail/promtail-config.yml"]
@@ -235,7 +235,7 @@ services:
   pgadmin:
     # Pinned: avoid `latest` for tools image — supply chain hardening.
     # Renovate должен bumpить tag (см. infra-plan W4 Renovate setup).
-    image: dpage/pgadmin4:8.13
+    image: dpage/pgadmin4:8.13@sha256:561c1f8f99f2fe24bc63814db9e30292cf4360331de9182da21e3554ce61bdaa
     profiles: ["tools"]
     restart: unless-stopped
     ports:

@@ -642,7 +642,12 @@ class SalonController(
 
     // ── Salon Booking Creation ──────────────────────────────────────────────────
 
+    // F37: explicit role gate. Only CLIENT books for themselves; MASTER/STAFF
+    // create bookings via separate admin/master flows. Without this guard any
+    // authenticated user could call the endpoint, which previously meant
+    // STAFF and MASTER were silently allowed.
     @PostMapping("/api/v1/app/salons/book")
+    @PreAuthorize("hasRole('CLIENT')")
     fun createSalonBooking(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: com.qleex.salons.dto.CreateSalonBookingDto,

@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.security.Permission.ACKNOWLEDGE_ALERTS
 import com.qleex.security.Permission.CHANGE_PLATFORM_FEE
 import com.qleex.security.Permission.CHANGE_TICKET_STATUS
 import com.qleex.security.Permission.CHANGE_USER_ROLE
@@ -23,11 +24,13 @@ import com.qleex.security.Permission.VIEW_ACTUATOR
 import com.qleex.security.Permission.VIEW_ANALYTICS
 import com.qleex.security.Permission.VIEW_AUDIT_LOG
 import com.qleex.security.Permission.VIEW_BOOKINGS_ADMIN
+import com.qleex.security.Permission.VIEW_LOCATION_QUALITY
 import com.qleex.security.Permission.VIEW_MASTERS_ADMIN
 import com.qleex.security.Permission.VIEW_PAYMENTS
 import com.qleex.security.Permission.VIEW_PAYOUTS
 import com.qleex.security.Permission.VIEW_PAYOUT_STATS
 import com.qleex.security.Permission.VIEW_PLATFORM_STATS
+import com.qleex.security.Permission.VIEW_SALONS_ADMIN
 import com.qleex.security.Permission.VIEW_STUCK_PAYMENTS
 import com.qleex.security.Permission.VIEW_TICKETS
 import com.qleex.security.Permission.VIEW_USERS
@@ -42,6 +45,9 @@ object RolePermissions {
             VIEW_PAYMENTS, VIEW_PAYOUTS,
             VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
             MODERATE_PORTFOLIO, MODERATE_REVIEWS,
+            // F38: SUPPORT needs read-only salon access for ticket triage.
+            // Previously gated via the repurposed PERM_VIEW_BOOKINGS_ADMIN.
+            VIEW_SALONS_ADMIN,
         ),
         Role.FINANCE to setOf(
             VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,
@@ -52,26 +58,26 @@ object RolePermissions {
             VIEW_USERS, CHANGE_USER_STATUS,
             VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
             VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
-            MANAGE_SALONS,
+            MANAGE_SALONS, VIEW_SALONS_ADMIN,
             VIEW_PAYMENTS, VIEW_STUCK_PAYMENTS,
             VIEW_PAYOUTS, VERIFY_PAYOUT_SETTINGS, VIEW_PAYOUT_STATS,
-            VIEW_ANALYTICS,
+            VIEW_ANALYTICS, ACKNOWLEDGE_ALERTS,
             VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
             MODERATE_REVIEWS,
-            VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
+            VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
             MANAGE_PROMO_CODES,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
             VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
             VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
-            MANAGE_SALONS, OVERRIDE_SALON_LIFECYCLE,
+            MANAGE_SALONS, OVERRIDE_SALON_LIFECYCLE, VIEW_SALONS_ADMIN,
             VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,
             VIEW_PAYOUTS, RETRY_PAYOUT, VERIFY_PAYOUT_SETTINGS, REJECT_PAYOUT_SETTINGS, VIEW_PAYOUT_STATS,
-            VIEW_ANALYTICS,
+            VIEW_ANALYTICS, ACKNOWLEDGE_ALERTS,
             VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
             MODERATE_REVIEWS,
-            VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS,
+            VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
             VIEW_ACTUATOR, MANAGE_PROMO_CODES,
         ),
     )

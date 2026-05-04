@@ -36,6 +36,9 @@ class AccountDeletionService(
     private val auditService: AuditService,
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
+    // F85: route every wall-clock read through Clock for testability and
+    // consistency with the rest of the codebase (Batch 11 convention).
+    private val clock: java.time.Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -50,7 +53,7 @@ class AccountDeletionService(
         }
 
         val lastRestored = user.deletionLastRestoredAt
-        if (lastRestored != null && Duration.between(lastRestored, Instant.now()) < Duration.ofHours(24)) {
+        if (lastRestored != null && Duration.between(lastRestored, Instant.now(clock)) < Duration.ofHours(24)) {
             throw BusinessRuleException("Повторный запрос удаления доступен через 24 часа после восстановления")
         }
 
@@ -68,7 +71,7 @@ class AccountDeletionService(
 
         user.deletionPreviousStatus = user.status.name
         user.status = UserStatus.PENDING_DELETION
-        user.deletionRequestedAt = Instant.now()
+        user.deletionRequestedAt = Instant.now(clock)
         userRepository.save(user)
 
         auditService.log(
@@ -101,7 +104,7 @@ class AccountDeletionService(
 
         user.status = previousStatus
         user.deletionRequestedAt = null
-        user.deletionLastRestoredAt = Instant.now()
+        user.deletionLastRestoredAt = Instant.now(clock)
         userRepository.save(user)
 
         auditService.log(
@@ -113,7 +116,7 @@ class AccountDeletionService(
     }
 
     fun finalizeExpiredDeletions() {
-        val cutoff = Instant.now().minus(30, ChronoUnit.DAYS)
+        val cutoff = Instant.now(clock).minus(30, ChronoUnit.DAYS)
         var page = 0
         while (true) {
             val batch = userRepository.findExpiredPendingDeletion(cutoff, PageRequest.of(page, 500))
@@ -135,7 +138,31 @@ class AccountDeletionService(
         savedPaymentMethodService.deactivateAllForAccountDeletion(user.id!!)
         deviceTrustService.revokeAllForAccountDeletion(user.id!!)
 
+        // Capture provider list BEFORE deletion. Under 152-ФЗ the erasure action
+        // itself must be auditable — what was erased, by whom, when. The phone /
+        // email values themselves are NOT recorded; only the provider type set,
+        // which is sufficient for forensic continuity without re-storing PII.
+        val erasedProviders = userAuthIdentityRepository.findAllByUserId(user.id!!)
+            .map { it.provider.name }
+            .toSortedSet()
+            .joinToString(",")
+
         userAuthIdentityRepository.deleteAllByUserId(user.id!!)
+
+        // F77 (152-ФЗ biometric data): clear avatar reference AND remove the
+        // underlying S3 object if it lives under our storage namespace. A face
+        // photo linked from the User row is biometric data and must be purged
+        // along with the row's PII fields.
+        user.avatarUrl?.let { url ->
+            extractStorageKey(url)?.let { key ->
+                try {
+                    storageService.deleteObject(key)
+                } catch (e: Exception) {
+                    log.warn("Failed to delete avatar S3 object {} for user {}: {}", key, user.id, e.message)
+                }
+            }
+            user.avatarUrl = null
+        }
 
         user.name = null
         user.telegramClientChatId = null
@@ -159,7 +186,7 @@ class AccountDeletionService(
         }
 
         user.status = UserStatus.DELETED
-        user.deletionFinalizedAt = Instant.now()
+        user.deletionFinalizedAt = Instant.now(clock)
         userRepository.save(user)
 
         auditService.log(
@@ -167,8 +194,27 @@ class AccountDeletionService(
             actorId = null,
             entityType = "USER",
             entityId = user.id.toString(),
+            metadata = """{"erasedProviders":"$erasedProviders"}""",
         )
 
         log.info("Finalized account deletion for user {}", user.id)
+    }
+
+    /**
+     * Returns the platform S3 key for [url] if [url] points at our own bucket;
+     * null otherwise (CDN-only URLs, social-login avatars, malformed URLs).
+     * Avoids deleting third-party objects the platform never owned.
+     */
+    private fun extractStorageKey(url: String): String? {
+        // Platform avatars are stored under the same bucket as portfolio media.
+        // The full URL form is `https://<host>/<bucket>/<key>` for Yandex Object
+        // Storage, or `<scheme>://<cdn>/<key>` for the CDN; either way the key
+        // begins with a known namespace prefix.
+        val knownPrefixes = listOf("avatars/", "portfolio/")
+        for (prefix in knownPrefixes) {
+            val idx = url.indexOf("/$prefix")
+            if (idx >= 0) return url.substring(idx + 1)
+        }
+        return null
     }
 }

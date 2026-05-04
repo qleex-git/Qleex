@@ -13,6 +13,7 @@ import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.repository.CardBindingIntentRepository
 import com.qleex.payments.repository.PaymentReconfirmationIntentRepository
 import com.qleex.payments.repository.PaymentRepository
+import com.qleex.payments.repository.RefundRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -37,6 +38,7 @@ class WebhookProcessor(
     private val reconfirmationIntentRepository: PaymentReconfirmationIntentRepository,
     private val tBankNormalizer: TBankNotificationNormalizer,
     private val tBankProperties: TBankProperties,
+    private val refundRepository: RefundRepository,
     transactionManager: PlatformTransactionManager,
 ) {
     private val txTemplate = TransactionTemplate(transactionManager)
@@ -123,8 +125,40 @@ class WebhookProcessor(
         }
     }
 
+    /**
+     * F2 fallback: locate a payment by `OrderId` (= idempotencyKey, UUID) when
+     * the webhook arrives before [com.qleex.payments.PaymentCreationService.initiateDeposit]
+     * commits the `externalId`. The persisted T-Bank payload contains `OrderId`
+     * as a top-level field; parsing the same JSON the controller already
+     * normalised keeps this routine self-contained.
+     *
+     * If the order lookup also misses, returns null and the caller logs the
+     * miss — the retry scheduler will pick the event up again on its next tick
+     * once Phase 3 has committed.
+     */
+    private fun tryRecoverByOrderId(event: WebhookEvent): com.qleex.payments.entity.Payment? {
+        val orderId = runCatching {
+            val fields = com.qleex.payments.webhook.parsePayloadFields(event.payload)
+            fields["OrderId"]?.toString()
+        }.getOrNull()
+        if (orderId.isNullOrBlank()) return null
+        val uuid = runCatching { java.util.UUID.fromString(orderId) }.getOrNull() ?: return null
+        val recovered = paymentRepository.findByIdempotencyKey(uuid) ?: return null
+        meterRegistry.counter("payments.webhook.recovered_by_order_id", "provider", "TBANK").increment()
+        log.info("T-Bank webhook: recovered payment {} via OrderId fallback", recovered.id)
+        return recovered
+    }
+
     private fun processTBankEventInTransaction(event: WebhookEvent, externalId: String) {
+        // F2: T-Bank can fire AUTHORIZED/CONFIRMED milliseconds after Init returns,
+        // before Phase 3 of PaymentCreationService.initiateDeposit commits the
+        // externalId. In that window findByExternalIdForUpdate returns null even
+        // though the payment exists keyed by idempotencyKey (= OrderId). Fall
+        // back to OrderId lookup so the webhook is not silently discarded — the
+        // existing retry scheduler eventually catches stragglers, but the
+        // explicit fallback narrows the window where status transitions land.
         val payment = paymentRepository.findByExternalIdForUpdate(externalId)
+            ?: tryRecoverByOrderId(event)
         if (payment == null) {
             log.warn("T-Bank webhook: payment not found for PaymentId {}", externalId)
             return
@@ -236,6 +270,40 @@ class WebhookProcessor(
             }
             "tbank.refunded" -> {
                 if (currentStatus !in listOf(PaymentStatus.REFUNDED)) {
+                    // F60: provider-initiated refund (e.g. T-Bank ops, dispute) can fire
+                    // tbank.refunded without our `PaymentRefundService` having created a
+                    // Refund ledger row. Without a ledger entry, the over-refund guard in
+                    // refundPayment() (sumSucceededAmountKopecksByPaymentId) reports 0 and
+                    // a future refundPayment call will silently double-refund. Backfill a
+                    // reconciliation Refund row before transitioning the payment status.
+                    val existingRefunds = refundRepository.findByPaymentId(payment.id!!)
+                    val hasLedgerEntry = existingRefunds.any {
+                        it.status == com.qleex.payments.enums.RefundStatus.SUCCEEDED ||
+                            it.status == com.qleex.payments.enums.RefundStatus.PENDING
+                    }
+                    if (!hasLedgerEntry) {
+                        meterRegistry.counter("payments.webhook.refund_ledger_backfilled", "provider", "TBANK").increment()
+                        log.warn(
+                            "T-Bank: tbank.refunded webhook for payment {} has no Refund ledger row; " +
+                                "creating reconciliation entry to keep over-refund guard accurate",
+                            externalId,
+                        )
+                        val now = Instant.now()
+                        val reconciliation = com.qleex.payments.entity.Refund(
+                            payment = payment,
+                            amountKopecks = payment.amountKopecks,
+                            providerRefundId = null,
+                            idempotencyKey = java.util.UUID.randomUUID(),
+                            status = com.qleex.payments.enums.RefundStatus.SUCCEEDED,
+                            requestedAmountKopecks = payment.amountKopecks,
+                            providerOperationKey = "webhook_reconciliation_${payment.id}",
+                            providerObservedStatus = "REFUNDED",
+                            resolvedAt = now,
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                        refundRepository.save(reconciliation)
+                    }
                     payment.status = PaymentStatus.REFUNDED
                     payment.updatedAt = Instant.now()
                     paymentRepository.save(payment)

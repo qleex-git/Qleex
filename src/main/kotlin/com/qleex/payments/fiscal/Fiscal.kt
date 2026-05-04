@@ -37,6 +37,16 @@ data class Receipt(
     }
 }
 
+/**
+ * F68: T-Bank's `Receipt.Items[].Amount` must equal `Price × Quantity`
+ * exactly — a mismatch causes the fiscal step to reject the receipt
+ * (and per 54-ФЗ that bricks the corresponding payment in the OFD
+ * pipeline). [amountKopecks] is a computed getter, not a stored field,
+ * so the invariant is enforced structurally — it cannot drift apart
+ * from `priceKopecks * quantity` regardless of caller behaviour. The
+ * `init` guards (positive price, positive quantity) keep the product
+ * positive. No additional `require` on the relation is needed.
+ */
 data class ReceiptItem(
     val name: String,
     val priceKopecks: Long,

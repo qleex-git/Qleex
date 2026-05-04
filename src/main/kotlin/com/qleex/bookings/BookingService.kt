@@ -324,9 +324,18 @@ class BookingService(
         )
     }
 
+    /**
+     * F29: Lock the booking row for the duration of the assignment so a
+     * concurrent lifecycle transition (cancel/complete via `findByIdForUpdate`)
+     * cannot lose this update — and vice versa, two concurrent
+     * `assignSalonMaster` calls from the same admin's tabs can't race past
+     * each other into a stale-read overwrite. The booking lifecycle paths
+     * already serialize on `findByIdForUpdate`; this brings assignment
+     * onto the same locking discipline.
+     */
     @Transactional
     fun assignSalonMaster(user: User, bookingId: UUID, dto: com.qleex.bookings.dto.AssignSalonMasterDto): BookingDto {
-        val booking = bookingRepository.findById(bookingId)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
@@ -374,9 +383,15 @@ class BookingService(
         return booking
     }
 
+    /**
+     * F29: Same locking rationale as `assignSalonMaster` — note edits must
+     * not lose against a concurrent cancel/complete that mutates the same
+     * row, and a master double-tabbing the note field can't overwrite each
+     * other's stale snapshots.
+     */
     @Transactional
     fun updateBookingNote(user: User, bookingId: UUID, dto: com.qleex.clientnotes.dto.UpdateBookingNoteDto): BookingDto {
-        val booking = bookingRepository.findById(bookingId)
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
 

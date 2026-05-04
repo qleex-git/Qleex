@@ -25,7 +25,12 @@ class RecurringBookingController(
     ): ResponseEntity<ApiResponse<List<RecurringBookingDto>>> =
         ResponseEntity.ok(ApiResponse.success(recurringBookingService.getMySeries(user)))
 
+    // F39: defense-in-depth — annotate the intent. Service-side ownership
+    // check (`recurringBookingService.cancelByClient` verifies caller is the
+    // series client) remains the primary control; this just stops MASTER/STAFF
+    // from reaching the client-cancel path by mistake.
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('CLIENT')")
     fun cancelAsClient(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,

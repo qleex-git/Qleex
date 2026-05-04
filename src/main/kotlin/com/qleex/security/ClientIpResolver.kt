@@ -12,10 +12,17 @@ import java.net.InetAddress
  * a direct connection with a public remoteAddr cannot forge X-Forwarded-For.
  *
  * Header priority (highest first):
- *   1. Forwarded (RFC 7239) — for=<ip>
- *   2. X-Forwarded-For — first non-trusted IP from left
+ *   1. Forwarded (RFC 7239) — `for=<ip>` entries, scanned right-to-left
+ *   2. X-Forwarded-For — scanned right-to-left, first non-trusted entry wins
  *   3. X-Real-IP
  *   4. remoteAddr (fallback)
+ *
+ * **Why right-to-left:** nginx (and most reverse proxies) append the connecting
+ * client IP to any incoming XFF. An attacker submitting `X-Forwarded-For: <spoof>`
+ * to the proxy results in the server seeing `<spoof>, <real_client>`. The
+ * rightmost non-trusted entry is the only IP guaranteed to have been written by
+ * a trusted hop (the proxy, observing the client's actual remoteAddr). Walking
+ * from the left would return the spoofed value. See the F1 audit finding.
  */
 @Component
 class ClientIpResolver(private val props: IpSecurityProperties) {
@@ -25,11 +32,13 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
         if (!isTrustedProxy(remoteAddr)) return remoteAddr
 
         request.getHeader("Forwarded")?.let { hdr ->
-            parseForwardedHeader(hdr)?.takeIf { !isTrustedProxy(it) }?.let { return it }
+            rightmostNonTrustedFromForwarded(hdr)?.let { return it }
         }
         request.getHeader("X-Forwarded-For")?.let { hdr ->
-            hdr.split(",").map { stripPort(it.trim()) }
-                .firstOrNull { !isTrustedProxy(it) }?.let { return it }
+            hdr.split(",").asReversed()
+                .map { stripPort(it.trim()) }
+                .firstOrNull { it.isNotBlank() && !isTrustedProxy(it) }
+                ?.let { return it }
         }
         request.getHeader("X-Real-IP")?.let { hdr ->
             stripPort(hdr.trim()).takeIf { !isTrustedProxy(it) }?.let { return it }
@@ -53,10 +62,21 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
         return cidrs.any { cidr -> isInCidr(addr, cidr) }
     }
 
-    /** Parses RFC 7239 "Forwarded: for=203.0.113.1" or "for=\"[2001:db8::1]\"". */
-    private fun parseForwardedHeader(hdr: String): String? {
-        val first = hdr.split(",").first().trim()
-        val forToken = first.split(";")
+    /**
+     * Walks RFC 7239 `Forwarded: for=<ip>; ..., for=<ip>; ...` entries right-to-left
+     * and returns the first non-trusted IP. Same anti-spoofing rationale as XFF.
+     */
+    private fun rightmostNonTrustedFromForwarded(hdr: String): String? {
+        for (entry in hdr.split(",").asReversed()) {
+            val ip = parseForwardedEntry(entry.trim()) ?: continue
+            if (!isTrustedProxy(ip)) return ip
+        }
+        return null
+    }
+
+    /** Parses a single RFC 7239 entry like "for=203.0.113.1;proto=https" or "for=\"[2001:db8::1]\"". */
+    private fun parseForwardedEntry(entry: String): String? {
+        val forToken = entry.split(";")
             .firstOrNull { it.trim().startsWith("for=", ignoreCase = true) } ?: return null
         val value = forToken.substringAfter("=", "").trim().trim('"')
         if (value.startsWith("[")) {

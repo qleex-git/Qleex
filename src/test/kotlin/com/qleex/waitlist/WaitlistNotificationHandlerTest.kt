@@ -20,7 +20,10 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -44,6 +47,7 @@ class WaitlistNotificationHandlerTest {
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val pushProperties = WebPushProperties(enabled = false)
+    private val clock: Clock = Clock.fixed(Instant.parse("2026-05-01T12:00:00Z"), ZoneOffset.UTC)
 
     private lateinit var handler: WaitlistNotificationHandler
 
@@ -70,7 +74,7 @@ class WaitlistNotificationHandlerTest {
         handler = WaitlistNotificationHandler(
             inboxService, notificationService, pushContentBuilder,
             pushOrchestrator, deliveryRepository, preferenceService,
-            userRepository, objectMapper, pushProperties, meterRegistry,
+            userRepository, objectMapper, pushProperties, meterRegistry, clock,
         )
     }
 

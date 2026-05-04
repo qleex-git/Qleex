@@ -58,3 +58,34 @@ for prod if you've absorbed the SLO impact.
 Override to office/VPN egress IPs in your `terraform.tfvars`. The
 default is open only because closing it would break first-boot SSH from
 a fresh laptop with no static IP.
+
+## Firewall ports binding (W12.D #9)
+
+The SG attached to this VM is **default-deny on ingress** (Yandex SGs
+treat ingress as an explicit allowlist). Only three ports are open:
+
+| port | source              | purpose                                |
+|------|---------------------|----------------------------------------|
+| 22   | `admin_ssh_cidrs`   | SSH (override to office IPs in prod)   |
+| 80   | `0.0.0.0/0`         | HTTP → 301 to HTTPS + Let's Encrypt http-01 |
+| 443  | `0.0.0.0/0`         | HTTPS (nginx → backend/frontend)       |
+
+Internal Docker services (backend `:8080`, frontend `:3000`,
+prometheus `:9090`, grafana `:3001`, loki `:3100`, alertmanager
+`:9093`, pgadmin `:5050`) bind to **`127.0.0.1`** in
+`docker-compose.prod.yml` and are reachable only via nginx upstreams
+or a `ssh -L` tunnel — they have no public surface even if a SG rule
+were misconfigured later. Two-line defence-in-depth: SG default-deny
+plus localhost-only port binds.
+
+Verify after `tofu apply`:
+
+```sh
+# SG rules — should show 22, 80, 443 only
+yc vpc security-group get qleex-prod-vm-sg --format json \
+  | jq '.rules[] | select(.direction=="INGRESS")'
+
+# From the public internet — should fail
+curl -m 5 -fsS http://<vm-ip>:8080/actuator/health  # connection refused
+curl -m 5 -fsS http://<vm-ip>:9090                  # connection refused
+```

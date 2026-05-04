@@ -76,9 +76,15 @@ class BirthdaySchedulerTest {
     }
 
     private fun buildScheduler(clock: Clock): BirthdayScheduler {
+        // F49 follow-up: BirthdayScheduler now wraps each per-master pass in
+        // its own programmatic transaction (TransactionTemplate). The mock
+        // PlatformTransactionManager + getTransaction() stub keeps unit
+        // tests outside an integration container.
+        val txManager = mock<org.springframework.transaction.PlatformTransactionManager>()
+        whenever(txManager.getTransaction(any())).thenReturn(mock())
         scheduler = BirthdayScheduler(
             masterProfileRepository, clientNoteRepository, outboxService,
-            executor, suppressionRepository, clock,
+            executor, suppressionRepository, clock, txManager,
         )
         return scheduler
     }
