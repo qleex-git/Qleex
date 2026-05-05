@@ -9295,9 +9295,6 @@
           "precisionLevel": {
             "type": "string"
           },
-          "premium": {
-            "type": "boolean"
-          },
           "profileCompleteness": {
             "format": "int32",
             "type": "integer"
@@ -9367,7 +9364,6 @@
           "onVacation",
           "portfolio",
           "precisionLevel",
-          "premium",
           "profileCompleteness",
           "profileType",
           "reviewCount",
@@ -9453,9 +9449,6 @@
           "precisionLevel": {
             "type": "string"
           },
-          "premium": {
-            "type": "boolean"
-          },
           "profileType": {
             "type": "string"
           },
@@ -9495,7 +9488,6 @@
           "id",
           "onVacation",
           "precisionLevel",
-          "premium",
           "profileType",
           "reviewCount",
           "services"
@@ -10336,7 +10328,7 @@
             "type": "string"
           },
           "grossAmount": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "grossAmountKopecks": {
@@ -10348,7 +10340,7 @@
             "type": "string"
           },
           "netAmount": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "netAmountKopecks": {
@@ -10360,7 +10352,7 @@
             "type": "string"
           },
           "platformFee": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "platformFeeKopecks": {
@@ -13993,7 +13985,7 @@
       "TipResultDto": {
         "properties": {
           "amountRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "confirmationUrl": {
@@ -14398,8 +14390,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "type": "number"
           },
           "description": {
@@ -14421,8 +14413,8 @@
           },
           "latitude": {
             "format": "double",
-            "maximum": 90,
-            "minimum": -90,
+            "maximum": 90.0,
+            "minimum": -90.0,
             "type": "number"
           },
           "logoUrl": {
@@ -14432,8 +14424,8 @@
           },
           "longitude": {
             "format": "double",
-            "maximum": 180,
-            "minimum": -180,
+            "maximum": 180.0,
+            "minimum": -180.0,
             "type": "number"
           },
           "name": {
@@ -14701,8 +14693,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "type": "number"
           },
           "displayName": {
@@ -14800,8 +14792,8 @@
           },
           "confidence": {
             "format": "double",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "type": "number"
           },
           "geoSource": {
@@ -14828,14 +14820,14 @@
           },
           "latitude": {
             "format": "double",
-            "maximum": 90,
-            "minimum": -90,
+            "maximum": 90.0,
+            "minimum": -90.0,
             "type": "number"
           },
           "longitude": {
             "format": "double",
-            "maximum": 180,
-            "minimum": -180,
+            "maximum": 180.0,
+            "minimum": -180.0,
             "type": "number"
           },
           "precisionLevel": {
