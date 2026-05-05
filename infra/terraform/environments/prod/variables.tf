@@ -36,6 +36,12 @@ variable "domain" {
   default     = "qleex.com"
 }
 
+variable "ru_domain" {
+  description = "Legacy / typosquat-protection domain. Yandex Cloud DNS zone created and points at the same VM; Nginx returns 301 → https://qleex.com$request_uri for every request."
+  type        = string
+  default     = "qleex.ru"
+}
+
 variable "ssh_public_key" {
   description = "SSH public key for the 'ubuntu' user on the VM. Single line, including 'ssh-ed25519 ...' prefix. Generate with `ssh-keygen -t ed25519 -C qleex-prod` if you don't have one."
   type        = string
