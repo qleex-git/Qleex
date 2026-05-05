@@ -151,6 +151,13 @@ jobs:
 
       - name: Upload Semgrep SARIF
         if: always() && hashFiles('semgrep.sarif') != ''
+        # `continue-on-error` because uploading to Code Scanning requires
+        # GitHub Advanced Security on private repos. Without GHAS the
+        # upload returns 403 ("Resource not accessible by integration")
+        # and would otherwise red-x the job. The Semgrep findings are
+        # still preserved in run logs and as an artifact; once GHAS is
+        # enabled the upload starts working without further changes.
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: semgrep.sarif

@@ -1,25 +1,31 @@
 name: CodeQL — Backend
 
 # CodeQL static analysis for Kotlin (matrix `java-kotlin`).
-# Runs on PRs to master, pushes to master, and weekly to catch
-# vulnerabilities in dependencies that surfaced after merge.
 #
-# OPS NOTE — Private repo + GitHub Advanced Security:
-# CodeQL's analyze step uploads SARIF to Code Scanning, which on
-# private repos requires a GitHub Advanced Security license. Without
-# GHAS the analyze step fails with HTTP 403. Either:
-#   • enable GHAS for this repo (Org settings → Code security)
-#   • OR delete this workflow and rely on Semgrep + Trivy alone
-#   • OR make the repo public (CodeQL is free for public repos)
+# CURRENTLY MANUAL-TRIGGER ONLY (workflow_dispatch).
+#
+# Auto-triggers (push / PR / weekly cron) were disabled 2026-05-05 because
+# CodeQL's `analyze` step uploads SARIF to Code Scanning, which on private
+# repos requires GitHub Advanced Security (GHAS). The org's enterprise
+# policy currently does NOT have GHAS enabled, so every run failed with
+# either HTTP 403 ("Advanced Security must be enabled") or with the
+# Kotlin tracer's "no source code seen during build" error.
+#
+# To re-enable when GHAS is turned on:
+#   1. Enable GHAS at Settings → Code security → Code scanning → Enable
+#   2. Restore the auto-trigger block:
+#         on:
+#           push:    { branches: [master] }
+#           pull_request: { branches: [master] }
+#           schedule: [ { cron: '17 3 * * 0' } ]   # Sun 03:17 UTC
+#
+# Until then the OSS-equivalent coverage runs in `Backend CI`:
+#   • Semgrep (Kotlin/Java/Spring rule packs)
+#   • Trivy (CVE scan against bundled DB)
+#   • ktlint + Gradle build/test guards
 
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [master]
-  schedule:
-    # Sunday 03:17 UTC — off-peak, randomised minute to avoid GH cron stampede.
-    - cron: '17 3 * * 0'
+  workflow_dispatch:
 
 permissions:
   contents: read
