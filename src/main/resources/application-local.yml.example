@@ -1,3 +1,10 @@
+# Local-dev profile template. Copy to `application-local.yml` (gitignored).
+# Replace every GENERATE_*/YOUR_*_HERE placeholder with a real value.
+#
+# For prod/staging operator workflow (Lockbox, rotation, leak response) see
+# docs/OPS_SECRETS.md — that doc covers ALL environments. This template is
+# only for getting a working dev box up.
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5433/qleex
