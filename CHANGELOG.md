@@ -13,6 +13,60 @@ _No unreleased changes._
 
 ---
 
+## [1.5.0] - 2026-05-05
+
+Pre-launch infrastructure hardening + audit closure + payments-flag centralization.
+
+### Added
+
+- **PaymentsFeatureFlag + @OnPaymentsEnabled** ([5480015]) — central abstraction for `app.payments.enabled` gating. Replaces 13 scattered `if (paymentFlowProperties.enabled) throw ...` and `@Component @ConditionalOnProperty(...)` pairs.
+  - `paymentsFlag.require(reason?)` для controller / service mutator gates
+  - `paymentsFlag.isEnabled` для conditional branching (BookingService, RescheduleCommandService)
+  - `@OnPaymentsEnabled` meta-annotation для bean-уровня (HoldExpiry, CreatePaymentRetry, Reconcile, RefundReconcile schedulers)
+  - **Default flipped** `PaymentFlowProperties.enabled = false` (matches `application.yml: ${PAYMENTS_ENABLED:false}`)
+  - 5 retention schedulers (Binding/DeviceTrust/Reconfirm/Package/GiftCard expiration) **explicitly NOT gated** — run regardless of flag, иначе legacy TTL-rows zombie
+- **Release-please automation** ([941c129] / [02a4cff]) — googleapis/release-please-action@v4 на push to master, CHANGELOG generation, version bump в build.gradle.kts через `// x-release-please-version` marker, annotated git tags + GitHub Releases. Auth через "Qleex Release Bot" GitHub App (enterprise GHAS-locked GITHUB_TOKEN bypassed via App installation token).
+- **W6 IaC** — OpenTofu + Yandex Cloud provider, modules: vpc, vm, pg, redis, s3, lockbox, dns, staging composition. Terraform Plan (PR) + Apply (manual approval) workflows.
+- **W8 Resilience4j** — circuit breaker / retry / timeout на всех external integrations (T-Bank, S3, Telegram, SMS.ru, TG Gateway, Sentry, DaData). Grafana dashboard + Prometheus alerts.
+- **W9.5 Yandex CDN** — purge client + portfolio/lifecycle hooks
+- **I20 Loki/Promtail/Grafana** — log aggregation stack + 4 LogQL alerts ([7c4feda])
+- **I47 quarterly k6 load test** — cron workflow + on-demand drill mode ([60856fb])
+- **I49 ADRs** ([349df00]) — 10 records covering core decisions (Spring 4 / Postgres 18 / JWT-refresh / Yandex / dual bots / payments flag / Long money / audit chain / scheduler executor / flag abstraction)
+- **Pre-launch operator kit** ([5383329] + [9222fda]) — 11 incident response runbooks, 15 ops-checklists, 6 shell scripts, 5 nginx hardened snippets, 5 Upptime templates, 4 legal templates (152-ФЗ ст. 21)
+
+### Changed
+
+- **Premium master tier removed** ([166365e]) — `subscriptions/` package, `SubscriptionService`, `Subscription*` enums/DTO/Repository, `isPremiumMaster()` call sites, `MasterProfileDto.premium`, `SUBSCRIPTION_*` events. **V24 drops `subscriptions` table** + `idx_subscriptions_master_status` (CASCADE). Future paid plans modelled from scratch.
+- **W3.9 architect refactor** — extract subpackages: `audit/chain/` ([4b2a16e]), `payments/fiscal/` ([041006d]), `retention/` ([eab74ee]); SchedulerRegistry + /actuator/schedulers ([5f27eec]); 33/33 schedulers через executor ([a745b8f]); stale feature-flag CI guard ([36e561d])
+- **Money widening** — Int → BIGINT для всех money columns. V19/V20/V21 миграции ([cd2cf90]) + 6 remaining kopecks fields post-T-Bank-audit ([6860849])
+- **OpenAPI regen** — Springdoc int → double formatting drift fix ([80f7ff2])
+
+### Database
+
+- **V25** — audit hash chain (tamper-evident)
+- **V26** — monotonic seq_num + autovacuum tuning ([87fb7ed])
+- **V27** — SQL audit fixes ([868fbbe], 17 findings)
+- **V28** — remaining audit deferrals + RLS ([a7bd16f])
+- **V29** — outbox dead-letter (retry_count, dead_lettered_at, partial index) — F74
+- **V30** — drop dead `idx_audit_events_chain_head` (replaced by V26 seq_num seal)
+- **V31** — notification_deliveries content columns (subject/html_body/plain_body/text_body) — F47 retry now replays persisted body
+- **V32** — audit_events lookup indexes (action+created_at, entity_type+entity_id partial) — F17+F23
+
+### Fixed (audit closures)
+
+- **W11 (2026-05-02)** — full audit closure: 62 findings (1 CRIT / 21 HIGH / 22 MED / 8 LOW). Highlights: F1 XFF rightmost (anti-spoof), F9 (CRIT) AuditHashVerifier OOM cap + truncated metric, F47 NotificationDeliveryRetry now replays persisted body, F60 tbank.refunded backfill ledger Refund row, F77 avatarUrl 152-ФЗ erasure, F79 analytics retention 90d, F80 consent_audit retention 5y, F81 ImageProcessingHandler HEAD-check size, F45 Telegram rate-limiter (25/sec), F46 BotPollerLeaderElection (Redis SET-NX-EX 60s, fail-closed)
+- **W12.A/E/B (2026-05-03)** — code-actionable items: F29 findByIdForUpdate, F43+F66 gift-card check rate limit, F48 Telegram HTML escape, F51 sendRawTelegram BotScope, F54 typed status, F70 PackageService.purchasePackage gated, F94 consent deviceId per-user sentinel
+- **CI workflow hygiene** — Backend CI Semgrep upload `continue-on-error` ([7fe10e3]); CodeQL workflows на `workflow_dispatch:` only до GHAS enabled; OpenAPI Drift Check S3_CORS_ORIGINS env in workflow ([96dcfc9]); release-please tag-format pinned ([00cddca])
+- **axios → 1.16.0** ([1499291]) — 13 GHSA Dependabot alerts (prototype pollution / no_proxy bypass / CRLF injection / DoS) — qleex-web side, mentioned for cross-repo context
+
+---
+
+## [1.4.0] - 2026-05-05
+
+Anchor release. No code changes since 1.3.1 — versioned to mark "pre-offline-settlement" milestone in repo history. See git tag `v1.4.0` ([0ba0971]).
+
+---
+
 ## [1.3.1] - 2026-04-14
 
 ### Added
@@ -331,7 +385,9 @@ Initial working prototype.
 
 ---
 
-[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/qleex-git/Qleex/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/qleex-git/Qleex/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/qleex-git/Qleex/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/qleex-git/Qleex/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/qleex-git/Qleex/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/qleex-git/Qleex/compare/v1.1.0...v1.2.0
