@@ -65,7 +65,7 @@ dependencies {
     implementation("io.sentry:sentry-spring-boot-starter-jakarta:8.13.0")
 
     // S3-compatible storage (MinIO local / Yandex Object Storage prod)
-    implementation(platform("software.amazon.awssdk:bom:2.29.52"))
+    implementation(platform("software.amazon.awssdk:bom:2.42.18"))
     implementation("software.amazon.awssdk:s3")
 
     // Web Push (VAPID + aes128gcm encryption)
