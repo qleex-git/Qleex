@@ -9,6 +9,9 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
 
+// Retention-only: marks expired gift cards in DB (no provider call).
+// Runs regardless of `app.payments.enabled` so cards purchased during a
+// previous flag-ON window still expire on schedule.
 @Component
 class GiftCardExpiryScheduler(
     private val giftCardService: GiftCardService,

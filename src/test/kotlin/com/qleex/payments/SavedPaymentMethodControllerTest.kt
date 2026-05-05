@@ -42,12 +42,10 @@ class SavedPaymentMethodControllerTest {
 
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
-    @MockitoBean lateinit var paymentFlowProperties: PaymentFlowProperties
+    @MockitoBean lateinit var paymentsFlag: com.qleex.payments.PaymentsFeatureFlag
 
-    @org.junit.jupiter.api.BeforeEach
-    fun setUp() {
-        whenever(paymentFlowProperties.enabled).thenReturn(true)
-    }
+    // Mock default: paymentsFlag.require() is a no-op (Unit return), so endpoints
+    // pass the gate. Tests that need the disabled path can stub require() to throw.
 
     private val methodId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val intentId = UUID.fromString("00000000-0000-0000-0000-000000000002")

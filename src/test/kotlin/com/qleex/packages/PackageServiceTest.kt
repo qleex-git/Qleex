@@ -118,7 +118,7 @@ class PackageServiceTest {
         service = PackageService(
             servicePackageRepository, clientPackageRepository,
             masterServiceRepository, masterProfileService,
-            com.qleex.payments.PaymentFlowProperties(enabled = true),
+            com.qleex.payments.PaymentsFeatureFlag(com.qleex.payments.PaymentFlowProperties(enabled = true)),
             clock,
         )
     }

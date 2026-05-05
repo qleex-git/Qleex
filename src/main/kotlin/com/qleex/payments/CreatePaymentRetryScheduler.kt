@@ -9,7 +9,6 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
-import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -22,7 +21,7 @@ import java.time.temporal.ChronoUnit
  * Payments older than [creatingExpiryHours] are expired (marked FAILED) instead of retried,
  * because provider idempotency keys are only guaranteed for 24 hours.
  */
-@Component
+@OnPaymentsEnabled
 class CreatePaymentRetryScheduler(
     private val paymentRepository: PaymentRepository,
     private val paymentCreationService: PaymentCreationService,

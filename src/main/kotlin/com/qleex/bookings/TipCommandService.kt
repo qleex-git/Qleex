@@ -6,7 +6,7 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.payments.PaymentCreationService
-import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentsFeatureFlag
 import com.qleex.payments.TipOptions
 import com.qleex.payments.dto.CreateTipDto
 import com.qleex.payments.dto.TipResultDto
@@ -23,7 +23,7 @@ import java.util.UUID
 class TipCommandService(
     private val bookingRepository: BookingRepository,
     private val paymentCreationService: PaymentCreationService,
-    private val paymentFlowProperties: PaymentFlowProperties,
+    private val paymentsFlag: PaymentsFeatureFlag,
     private val auditService: AuditService,
     private val objectMapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
@@ -36,9 +36,7 @@ class TipCommandService(
 
     @Transactional
     fun tipBooking(user: User, bookingId: UUID, dto: CreateTipDto): TipResultDto {
-        if (!paymentFlowProperties.enabled) {
-            throw BusinessRuleException("Чаевые временно недоступны")
-        }
+        paymentsFlag.require("Чаевые временно недоступны")
         val booking = bookingRepository.findById(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")

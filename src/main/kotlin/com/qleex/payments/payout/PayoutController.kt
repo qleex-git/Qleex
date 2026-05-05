@@ -2,6 +2,7 @@ package com.qleex.payments.payout
 
 import com.qleex.common.response.ApiResponse
 import com.qleex.masters.MasterProfileService
+import com.qleex.payments.PaymentsFeatureFlag
 import com.qleex.payments.payout.dto.PayoutDto
 import com.qleex.payments.payout.dto.PayoutSettingsDto
 import com.qleex.payments.payout.dto.PayoutSummaryDto
@@ -25,7 +26,9 @@ import org.springframework.web.bind.annotation.RestController
 class PayoutController(
     private val payoutService: PayoutService,
     private val masterProfileService: MasterProfileService,
+    private val paymentsFlag: PaymentsFeatureFlag,
 ) {
+
     @GetMapping("/payouts")
     @PreAuthorize("hasRole('MASTER')")
     fun getPayouts(
@@ -61,6 +64,7 @@ class PayoutController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: UpdatePayoutSettingsDto,
     ): ResponseEntity<ApiResponse<PayoutSettingsDto>> {
+        paymentsFlag.require()
         val master = masterProfileService.getMasterProfileByUser(user)
         val result = payoutService.updatePayoutSettings(master.id!!, user.id!!, dto, master)
         return ResponseEntity.ok(ApiResponse.success(result))
@@ -71,6 +75,7 @@ class PayoutController(
     fun validatePayoutSettings(
         @Valid @RequestBody dto: UpdatePayoutSettingsDto,
     ): ResponseEntity<ApiResponse<String>> {
+        paymentsFlag.require()
         payoutService.validateSettingsDto(dto)
         return ResponseEntity.ok(ApiResponse.success("Valid"))
     }

@@ -158,6 +158,8 @@ class ServiceVariantTest {
         bundleResolver = ServiceBundleResolver(masterServiceRepository, serviceVariantRepository)
 
         val chatPolicy = com.qleex.chat.BookingChatPolicy()
+        val pfp = PaymentFlowProperties(enabled = true, fullCardEnabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService,
@@ -165,7 +167,7 @@ class ServiceVariantTest {
             bundleResolver,
             waitlistService, bookingFundingResolver = mock(),
             giftCardService = mock(), giftCardUsageRepository = mock(), packageService = mock(),
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService = mock(),
+            paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService = mock(),
             bookingIntentService = mock(),
             BookingReadEnrichmentService(reviewRepository, mock(), mock(), mock(), mock(), chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
             salonMasterRepository = mock(), SimpleMeterRegistry(), fixedClock,

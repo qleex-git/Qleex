@@ -9,6 +9,8 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
 
+// Retention-only: marks stale reconfirmation intents EXPIRED in DB (no provider call).
+// Runs regardless of `app.payments.enabled`.
 @Component
 class ReconfirmationExpirationScheduler(
     private val paymentService: PaymentService,

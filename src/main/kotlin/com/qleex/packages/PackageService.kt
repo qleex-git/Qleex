@@ -12,7 +12,7 @@ import com.qleex.packages.entity.ServicePackage
 import com.qleex.packages.enums.ClientPackageStatus
 import com.qleex.packages.repository.ClientPackageRepository
 import com.qleex.packages.repository.ServicePackageRepository
-import com.qleex.payments.PaymentFlowProperties
+import com.qleex.payments.PaymentsFeatureFlag
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -27,7 +27,7 @@ class PackageService(
     private val clientPackageRepository: ClientPackageRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val masterProfileService: MasterProfileService,
-    private val paymentFlowProperties: PaymentFlowProperties,
+    private val paymentsFlag: PaymentsFeatureFlag,
     private val clock: Clock,
 ) {
     companion object {
@@ -111,11 +111,7 @@ class PackageService(
      */
     @Transactional
     fun purchasePackage(user: User, packageId: UUID): ClientPackageDto {
-        if (!paymentFlowProperties.enabled) {
-            throw BusinessRuleException(
-                "Покупка пакетов временно недоступна — платежи отключены.",
-            )
-        }
+        paymentsFlag.require("Покупка пакетов временно недоступна — платежи отключены.")
         val pkg = servicePackageRepository.findById(packageId)
             .orElseThrow { NotFoundException("Пакет не найден") }
         if (!pkg.isActive) throw BusinessRuleException("Пакет недоступен")

@@ -4,13 +4,10 @@ import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.scheduling.annotation.Scheduled
-import org.springframework.stereotype.Component
 import java.time.Duration
 
-@Component
-@ConditionalOnProperty("app.payments.enabled", havingValue = "true")
+@OnPaymentsEnabled
 class ReconcileScheduler(
     private val reconciliationService: PaymentReconciliationService,
     private val executor: ScheduledJobExecutor,

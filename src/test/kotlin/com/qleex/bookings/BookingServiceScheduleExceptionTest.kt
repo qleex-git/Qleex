@@ -159,13 +159,15 @@ class BookingServiceScheduleExceptionTest {
             salonMasterExceptionRepository = mock(), salonMasterTimeBlockRepository = mock(),
             fixedClock,
         )
+        val pfp = PaymentFlowProperties(enabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
             salonMasterRepository = mock(), meterRegistry, fixedClock,
         )

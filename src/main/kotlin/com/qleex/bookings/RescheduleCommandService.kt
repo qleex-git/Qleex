@@ -52,6 +52,7 @@ class RescheduleCommandService(
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val fundingReversalService: BookingFundingReversalService,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val paymentsFlag: com.qleex.payments.PaymentsFeatureFlag,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
@@ -235,7 +236,7 @@ class RescheduleCommandService(
     }
 
     private fun initiateFunding(newBooking: Booking) =
-        if (paymentFlowProperties.enabled) {
+        if (paymentsFlag.isEnabled) {
             paymentCreationService.initiateDeposit(newBooking)
         } else {
             com.qleex.payments.InitiateDepositResult(UUID.randomUUID(), null)

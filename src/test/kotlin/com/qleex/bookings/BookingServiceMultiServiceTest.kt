@@ -172,6 +172,8 @@ class BookingServiceMultiServiceTest {
             clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
             intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
         )
+        val pfp = PaymentFlowProperties(enabled = true, fullCardEnabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService,
@@ -179,7 +181,7 @@ class BookingServiceMultiServiceTest {
             serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true), slotAvailabilityService, bookingIntentService,
+            paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
@@ -187,7 +189,7 @@ class BookingServiceMultiServiceTest {
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService,
             bookingFundingReversalService,
-            PaymentFlowProperties(fullCardEnabled = true), meterRegistry,
+            pfp, pff, meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         bookingQueryService = BookingQueryService(
@@ -196,7 +198,7 @@ class BookingServiceMultiServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentCreationService, PaymentFlowProperties(fullCardEnabled = true), auditService,
+            bookingRepository, paymentCreationService, pff, auditService,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))

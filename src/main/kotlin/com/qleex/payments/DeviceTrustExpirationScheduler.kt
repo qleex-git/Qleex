@@ -8,6 +8,8 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
 
+// Retention-only: revokes expired device-trust records (no provider call).
+// Runs regardless of `app.payments.enabled`.
 @Component
 class DeviceTrustExpirationScheduler(
     private val deviceTrustService: DeviceTrustService,

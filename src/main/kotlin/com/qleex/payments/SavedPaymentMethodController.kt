@@ -1,6 +1,5 @@
 package com.qleex.payments
 
-import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.payments.dto.BindCardResponseDto
 import com.qleex.payments.dto.BindingStatusDto
@@ -26,13 +25,9 @@ import java.util.UUID
 class SavedPaymentMethodController(
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
-    private val paymentFlowProperties: PaymentFlowProperties,
+    private val paymentsFlag: PaymentsFeatureFlag,
     private val clientIpResolver: ClientIpResolver,
 ) {
-    private fun requirePaymentsEnabled() {
-        if (!paymentFlowProperties.enabled) throw BusinessRuleException("Платежи временно отключены")
-    }
-
     @GetMapping
     fun listCards(
         @AuthenticationPrincipal user: User,
@@ -45,7 +40,7 @@ class SavedPaymentMethodController(
         @RequestHeader("X-Device-Id", required = false) deviceId: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<BindCardResponseDto>> {
-        requirePaymentsEnabled()
+        paymentsFlag.require()
         val result = savedPaymentMethodService.initiateBinding(
             user = user,
             deviceId = deviceId,
@@ -67,6 +62,7 @@ class SavedPaymentMethodController(
         @AuthenticationPrincipal user: User,
         @PathVariable methodId: UUID,
     ): ResponseEntity<ApiResponse<Nothing?>> {
+        paymentsFlag.require()
         savedPaymentMethodService.setDefault(user.id!!, methodId)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
@@ -76,6 +72,7 @@ class SavedPaymentMethodController(
         @AuthenticationPrincipal user: User,
         @PathVariable methodId: UUID,
     ): ResponseEntity<ApiResponse<Nothing?>> {
+        paymentsFlag.require()
         savedPaymentMethodService.deactivate(user.id!!, methodId)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
@@ -91,6 +88,7 @@ class SavedPaymentMethodController(
         @AuthenticationPrincipal user: User,
         @PathVariable deviceId: UUID,
     ): ResponseEntity<ApiResponse<Nothing?>> {
+        paymentsFlag.require()
         val devices = deviceTrustService.getDevicesForUser(user.id!!)
         val device = devices.find { it.id == deviceId }
             ?: return ResponseEntity.ok(ApiResponse.success(null))

@@ -131,13 +131,15 @@ class BookingServiceExtendedTest {
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
         val enrichment = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
+        val pfp = PaymentFlowProperties(enabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            pfp, pff, slotAvailabilityService, bookingIntentService,
             enrichment, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
@@ -145,7 +147,7 @@ class BookingServiceExtendedTest {
             outboxService, auditService, slotAvailabilityService,
             enrichment,
             bookingFundingReversalService,
-            PaymentFlowProperties(), meterRegistry,
+            pfp, pff, meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))

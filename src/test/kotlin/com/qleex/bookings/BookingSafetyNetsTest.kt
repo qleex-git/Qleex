@@ -200,13 +200,15 @@ class BookingSafetyNetsTest {
         val bookingReadEnrichmentService = BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock)
 
         // ── BookingService setup ─────────────────────────────────────────────
+        val pfp = PaymentFlowProperties(enabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService,
+            paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService,
             bookingIntentService,
             bookingReadEnrichmentService,
             salonMasterRepository = mock(),
@@ -218,7 +220,7 @@ class BookingSafetyNetsTest {
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService,
             bookingFundingReversalService,
-            PaymentFlowProperties(), meterRegistry,
+            pfp, pff, meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
 

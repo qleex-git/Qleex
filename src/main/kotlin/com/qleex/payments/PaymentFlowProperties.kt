@@ -8,7 +8,9 @@ import org.springframework.validation.annotation.Validated
 @Validated
 @ConfigurationProperties(prefix = "app.payments")
 data class PaymentFlowProperties(
-    val enabled: Boolean = true,
+    // Payments rail OFF by default — keeps offline-settlement-mode safe even if
+    // application.yml override is missing. Flip via APP_PAYMENTS_ENABLED=true.
+    val enabled: Boolean = false,
     val fullCardEnabled: Boolean = false,
     @field:Min(1) @field:Max(100)
     val depositPercent: Int = 20,

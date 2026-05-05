@@ -8,6 +8,7 @@ import com.qleex.giftcards.dto.GiftCardCheckResultDto
 import com.qleex.giftcards.dto.GiftCardDto
 import com.qleex.giftcards.dto.GiftCardRedeemDto
 import com.qleex.giftcards.dto.PurchaseGiftCardDto
+import com.qleex.payments.PaymentsFeatureFlag
 import com.qleex.users.entity.User
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit
 class GiftCardController(
     private val giftCardService: GiftCardService,
     private val meterRegistry: MeterRegistry,
+    private val paymentsFlag: PaymentsFeatureFlag,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -54,8 +56,10 @@ class GiftCardController(
     fun purchase(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: PurchaseGiftCardDto,
-    ): ResponseEntity<ApiResponse<GiftCardDto>> =
-        ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(giftCardService.purchase(user, dto)))
+    ): ResponseEntity<ApiResponse<GiftCardDto>> {
+        paymentsFlag.require()
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(giftCardService.purchase(user, dto)))
+    }
 
     @GetMapping
     fun myPurchased(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<GiftCardDto>>> =
@@ -69,8 +73,10 @@ class GiftCardController(
     fun redeem(
         @AuthenticationPrincipal user: User,
         @RequestBody dto: GiftCardRedeemDto,
-    ): ResponseEntity<ApiResponse<GiftCardDto>> =
-        ResponseEntity.ok(ApiResponse.success(giftCardService.redeem(user, dto.code)))
+    ): ResponseEntity<ApiResponse<GiftCardDto>> {
+        paymentsFlag.require()
+        return ResponseEntity.ok(ApiResponse.success(giftCardService.redeem(user, dto.code)))
+    }
 
     @PostMapping("/check")
     fun check(

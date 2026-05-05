@@ -55,6 +55,7 @@ class BookingService(
     private val giftCardUsageRepository: com.qleex.giftcards.repository.GiftCardUsageRepository,
     private val packageService: com.qleex.packages.PackageService,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val paymentsFlag: com.qleex.payments.PaymentsFeatureFlag,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingIntentService: BookingIntentService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
@@ -131,7 +132,7 @@ class BookingService(
         val autoConfirm = shouldAutoConfirm(service)
 
         // Resolve payment mode
-        val paymentsEnabled = paymentFlowProperties.enabled
+        val paymentsEnabled = paymentsFlag.isEnabled
         val paymentMode = if (paymentsEnabled) {
             (dto.paymentMode ?: com.qleex.payments.enums.PaymentMode.DEPOSIT_PLUS_CASH).also { mode ->
                 if (mode == com.qleex.payments.enums.PaymentMode.FULL_CARD && !paymentFlowProperties.fullCardEnabled) {

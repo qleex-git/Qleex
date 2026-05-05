@@ -9,6 +9,9 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
 
+// Retention-only: marks expired ClientPackages in DB (no provider call).
+// Runs regardless of `app.payments.enabled` so packages purchased during a
+// previous flag-ON window still expire on their `expiresAt` date.
 @Component
 class PackageExpiryScheduler(
     private val packageService: PackageService,

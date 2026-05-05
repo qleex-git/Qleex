@@ -48,6 +48,8 @@ class PayoutControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var paymentsFlag: com.qleex.payments.PaymentsFeatureFlag
+
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
 
     private fun stubMasterProfile() {

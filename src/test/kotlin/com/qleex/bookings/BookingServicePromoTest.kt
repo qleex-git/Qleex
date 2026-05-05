@@ -169,6 +169,8 @@ class BookingServicePromoTest {
             clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
             intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
         )
+        val pfp = PaymentFlowProperties(enabled = true, fullCardEnabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService,
@@ -176,7 +178,7 @@ class BookingServicePromoTest {
             serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(fullCardEnabled = true),
+            paymentFlowProperties = pfp, paymentsFlag = pff,
             slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService,
             salonMasterRepository = mock(), meterRegistry, fixedClock,
         )

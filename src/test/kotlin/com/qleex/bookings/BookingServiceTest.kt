@@ -173,13 +173,15 @@ class BookingServiceTest {
             clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository,
             intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock,
         )
+        val pfp = PaymentFlowProperties(enabled = true)
+        val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService, promoCodeService,
             recurringBookingService, serviceBundleResolver,
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
-            paymentFlowProperties = PaymentFlowProperties(), slotAvailabilityService, bookingIntentService,
+            paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
@@ -187,7 +189,7 @@ class BookingServiceTest {
             outboxService, auditService, slotAvailabilityService,
             bookingReadEnrichmentService,
             bookingFundingReversalService,
-            PaymentFlowProperties(), meterRegistry,
+            pfp, pff, meterRegistry,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
@@ -202,7 +204,7 @@ class BookingServiceTest {
             reviewRepository, userAuthIdentityRepository, fixedClock,
         )
         tipCommandService = TipCommandService(
-            bookingRepository, paymentCreationService, PaymentFlowProperties(), auditService,
+            bookingRepository, paymentCreationService, pff, auditService,
             tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
         )
         // Default stubs — lenient because not every test reaches these calls

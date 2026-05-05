@@ -8,6 +8,9 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
 
+// Retention-only: marks stale binding intents EXPIRED in DB (no provider call).
+// Runs regardless of `app.payments.enabled` so legacy rows keep getting cleaned
+// during flag-OFF windows.
 @Component
 class BindingExpirationScheduler(
     private val savedPaymentMethodService: SavedPaymentMethodService,

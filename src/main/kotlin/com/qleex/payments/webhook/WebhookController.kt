@@ -1,5 +1,6 @@
 package com.qleex.payments.webhook
 
+import com.qleex.payments.PaymentsFeatureFlag
 import com.qleex.payments.provider.TBankProperties
 import com.qleex.payments.provider.TBankSigner
 import com.qleex.payments.repository.CardBindingIntentRepository
@@ -30,6 +31,7 @@ class WebhookController(
     private val objectMapper: ObjectMapper,
     private val clientIpResolver: ClientIpResolver,
     private val meterRegistry: MeterRegistry,
+    private val paymentsFlag: PaymentsFeatureFlag,
     @Value("\${app.payments.provider:STUB}") private val providerName: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -64,6 +66,18 @@ class WebhookController(
         if (body.length > MAX_BODY_BYTES) {
             log.warn("T-Bank webhook payload too large from {}: {} chars", clientIp, body.length)
             return ResponseEntity.status(413).body("Payload too large")
+        }
+
+        // Payments-disabled fast-path. Placed AFTER cheap shape checks so abusive
+        // payloads still get rejected with the correct status code (415/413),
+        // but BEFORE signature verification — when the rail is off we don't
+        // process anything and don't want to keep T-Bank's signing secret
+        // hot-path alive. T-Bank requires HTTP 200 + body "OK" or it will retry
+        // for hours; counter lets ops alert on unexpected traffic.
+        if (!paymentsFlag.isEnabled) {
+            log.warn("T-Bank webhook ignored: payments disabled (provider={}), from {}", providerName, clientIp)
+            meterRegistry.counter("payments.webhook.ignored_disabled", "provider", "TBANK").increment()
+            return ResponseEntity.ok("OK")
         }
 
         // Parse JSON
