@@ -14,16 +14,25 @@ locals {
 
 # State bucket — versioning ON so a botched `tofu state push` can be
 # rewound. public_read OFF; only the deployer SA touches this.
+#
+# enforce_signed_writes=false: the default policy denies PutObject when
+# aws:userid != bucket SA's ID, which prevents tofu's state-lock writes
+# from succeeding (Yandex Object Storage's aws:userid resolution for
+# static-key auth doesn't seem to populate the way AWS does — the
+# DENY matches even for the bucket SA's own keys, so writes get 403).
+# anonymous_access_flags={read=false,list=false} already makes this
+# bucket private; the policy is redundant defence-in-depth here.
 module "tfstate_bucket" {
   source = "../modules/s3"
 
-  environment   = "prod" # bucket lives under prod folder; one bucket serves both envs
-  folder_id     = var.folder_id
-  purpose       = "tfstate"
-  public_read   = false
-  versioning    = true
-  cors_origins  = []
+  environment           = "prod" # bucket lives under prod folder; one bucket serves both envs
+  folder_id             = var.folder_id
+  purpose               = "tfstate"
+  public_read           = false
+  versioning            = true
+  cors_origins          = []
   lifecycle_expiration_days = 0
+  enforce_signed_writes = false
 }
 
 # Deployer service account — what CI uses to plan/apply. Owns both state

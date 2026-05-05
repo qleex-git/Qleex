@@ -8,7 +8,11 @@ resource "yandex_iam_service_account" "bucket" {
 
 resource "yandex_resourcemanager_folder_iam_member" "storage_editor" {
   folder_id = var.folder_id
-  role      = "storage.editor"
+  # storage.admin (not editor) because PutBucketVersioning, PutBucketPolicy
+  # and a few other S3-API ops require bucket-admin scope; storage.editor
+  # works for object-level CRUD but fails 403 on bucket-level config.
+  # Verified empirically against Yandex Object Storage 2026-05.
+  role      = "storage.admin"
   member    = "serviceAccount:${yandex_iam_service_account.bucket.id}"
 }
 

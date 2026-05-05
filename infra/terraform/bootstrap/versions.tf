@@ -3,21 +3,24 @@ terraform {
 
   required_providers {
     yandex = {
-      source  = "yandex-cloud/yandex"
+      # Pinned to terraform.io (vs opentofu.org default) because Yandex
+      # only publishes there; the opentofu registry's auto-proxy is
+      # GeoIP-blocked from RU/BY anyway, so tofu users in those regions
+      # need the explicit source. terraform users are unaffected.
+      source  = "registry.terraform.io/yandex-cloud/yandex"
       version = "~> 0.135"
     }
   }
 
-  # First apply runs with LOCAL state (the bucket doesn't exist yet —
-  # chicken-and-egg). After the bucket is created, uncomment this block
-  # and run `tofu init -migrate-state` to push the bootstrap state into
-  # the bucket it just created. From then on bootstrap state lives next
-  # to environment state under bootstrap/terraform.tfstate.
+  # Backend temporarily local while we remove the bucket policy that was
+  # blocking state writes (see bootstrap/main.tf comment on
+  # enforce_signed_writes). Re-enable backend "s3" after bucket policy
+  # removal + tofu init -migrate-state.
   #
   # backend "s3" {
-  #   bucket   = "qleex-prod-tfstate"  # bucket name produced by the s3 module: qleex-${env}-${purpose}
-  #   key      = "bootstrap/terraform.tfstate"
-  #   region   = "ru-central1"
+  #   bucket = "qleex-prod-tfstate"
+  #   key    = "bootstrap/terraform.tfstate"
+  #   region = "ru-central1"
   #
   #   endpoints = {
   #     s3 = "https://storage.yandexcloud.net"
