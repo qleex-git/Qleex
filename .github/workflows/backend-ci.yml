@@ -308,6 +308,13 @@ jobs:
           JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n # gitleaks:allow — CI-only base64 of "ci-test-secret-key-minimum-32-characters-long"
           SPRINGDOC_API_DOCS_ENABLED: "true"
           SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+          # F91 footgun: StorageProperties.corsOrigins is @NotBlank with default
+          # "" — application-local.yml normally sets this to "*", but that file
+          # is gitignored, so in CI we have to set it explicitly or bootRun
+          # aborts at context init with a UnsatisfiedDependencyException for
+          # storageConfig. Wildcard is safe in CI because no real S3 backend is
+          # bound and the bucket is never reached.
+          S3_CORS_ORIGINS: "*"
 
       - name: Dump OpenAPI spec
         # MAX_WAIT_SECONDS=240: this job has its own Gradle daemon (separate
