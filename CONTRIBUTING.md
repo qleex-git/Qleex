@@ -1,5 +1,23 @@
 # Contributing to Qleex
 
+## First-clone setup
+
+After cloning, wire the local git hooks once:
+
+```bash
+bash scripts/setup-git-hooks.sh
+```
+
+This sets `core.hooksPath = .githooks/` for this clone, which enables:
+
+- **`commit-msg`** — rejects commit headers that don't match Conventional
+  Commits (`<type>[(<scope>)][!]: <subject>`, ≤100 chars).
+- **`pre-commit`** — runs `./gradlew ktlintCheck` if any `.kt` files are
+  staged. No-op for docs/yml/sql-only commits.
+
+Both hooks have a `git commit --no-verify` escape hatch; CI re-runs both
+checks at PR time so bypassing locally is safe but visible.
+
 ## Git workflow
 
 - Feature branches from `master`

@@ -1,0 +1,49 @@
+#!/usr/bin/env sh
+#
+# pre-commit hook — runs ktlint on staged Kotlin files.
+#
+# Strategy:
+#   1. Get the list of staged .kt files (excluding deletions).
+#   2. If none — exit 0 immediately. Most commits in this repo are docs
+#      / yml / sql; running gradle on every commit would be a 5-10s tax.
+#   3. Otherwise run `./gradlew ktlintCheck --quiet`. ktlint config in
+#      build.gradle.kts already filters out test sources and build
+#      scripts, so this is the same check CI runs.
+#
+# Bypass for genuine emergency: `git commit --no-verify`. CI still gates.
+
+set -e
+
+# Use --diff-filter=ACMR (Added / Copied / Modified / Renamed) to skip
+# pure deletions — they have no content to lint.
+STAGED_KT=$(git diff --cached --name-only --diff-filter=ACMR -- '*.kt')
+
+if [ -z "$STAGED_KT" ]; then
+    # Nothing Kotlin-shaped to check. Skip the gradle warm-up entirely.
+    exit 0
+fi
+
+echo "[pre-commit] Running ktlint on staged Kotlin files…"
+echo "$STAGED_KT" | sed 's/^/  /'
+
+# Resolve the gradle wrapper relative to repo root, not CWD — git hooks
+# run from $GIT_DIR (.git/) by default, so a bare `./gradlew` would miss.
+REPO_ROOT=$(git rev-parse --show-toplevel)
+
+# `ktlintCheck` is whole-project but cheap (~3-8s incremental). We do
+# not feed it a file list because the gradle plugin's task model is
+# whole-source-set and overriding via `--filter` requires Kotlin DSL
+# wiring we've intentionally kept simple. The per-staged-file printout
+# above is the operator-facing scope; the gradle task is the real check.
+if ! "$REPO_ROOT/gradlew" --quiet ktlintCheck; then
+    echo ""
+    echo "✗ ktlint failed. Run:"
+    echo "    ./gradlew ktlintFormat   # auto-fix what it can"
+    echo "    ./gradlew ktlintCheck    # see remaining violations"
+    echo ""
+    echo "  Bypass (emergency only): git commit --no-verify"
+    echo ""
+    exit 1
+fi
+
+exit 0

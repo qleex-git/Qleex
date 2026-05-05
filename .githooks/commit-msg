@@ -1,0 +1,91 @@
+#!/usr/bin/env sh
+#
+# commit-msg hook — enforce Conventional Commits format on every local
+# commit. CI does the same check at PR-time; this hook just shortens the
+# feedback loop so a bad message doesn't reach the remote.
+#
+# Conventional Commits grammar enforced here:
+#   <type>[(<scope>)][!]: <subject>
+#
+# Allowed types match qleex-web/.commitlintrc.json + the type-enum used
+# by release-please for changelog generation. Adding a new type here
+# without updating those two will silently break the changelog.
+#
+#   feat       — new user-visible feature
+#   fix        — bug fix
+#   refactor   — code change that neither adds a feature nor fixes a bug
+#   docs       — documentation only
+#   test       — adding/updating tests
+#   chore      — tooling, deps, maintenance not covered by the others
+#   perf       — performance improvement
+#   ci         — CI/build system changes
+#   build      — build scripts (gradle, dockerfile)
+#   style      — formatting, whitespace, comments (no code change)
+#   revert     — revert of a prior commit
+#
+# `!` after the type/scope marks a breaking change (e.g., `feat!:` or
+# `feat(api)!:`). Subject after the colon is freeform but must be ≤100
+# chars on the header line (release-please rejects longer headers).
+#
+# Bypass for genuine emergency: `git commit --no-verify`. CI still gates.
+
+set -e
+
+COMMIT_MSG_FILE="$1"
+HEADER=$(head -1 "$COMMIT_MSG_FILE")
+
+# Skip merge commits and revert auto-headers — git generates them and
+# they're allowed to deviate.
+case "$HEADER" in
+    "Merge "*|"Revert "*) exit 0 ;;
+esac
+
+# Allow fixup!/squash! commits during rebase workflows.
+case "$HEADER" in
+    "fixup!"*|"squash!"*) exit 0 ;;
+esac
+
+# Strip leading `[skip ci]` / `[ci skip]` if present so the conventional
+# match still works.
+NORMALIZED=$(printf '%s' "$HEADER" | sed -E 's/^\[(skip ci|ci skip)\][[:space:]]*//')
+
+# Anchored regex. Header length is checked separately so we can give a
+# better error message than "regex did not match".
+PATTERN='^(feat|fix|refactor|docs|test|chore|perf|ci|build|style|revert)(\([^)]+\))?!?: .+'
+
+if ! printf '%s' "$NORMALIZED" | grep -Eq "$PATTERN"; then
+    echo ""
+    echo "✗ Commit message does not follow Conventional Commits."
+    echo ""
+    echo "  Got:    $HEADER"
+    echo ""
+    echo "  Expect: <type>[(<scope>)][!]: <subject>"
+    echo "  Types:  feat, fix, refactor, docs, test, chore,"
+    echo "          perf, ci, build, style, revert"
+    echo ""
+    echo "  Examples:"
+    echo "    feat(payments): add T-Bank refund webhook handler"
+    echo "    fix(auth): reject duplicate provider_user_id on login"
+    echo "    docs(runbooks): clarify DR step ordering"
+    echo "    feat(api)!: drop deprecated v1 master endpoints"
+    echo ""
+    echo "  Bypass (emergency only): git commit --no-verify"
+    echo ""
+    exit 1
+fi
+
+# Header length cap — release-please rejects longer headers because they
+# overflow the CHANGELOG.md table column. 100 matches qleex-web's
+# .commitlintrc.json `header-max-length` rule.
+HEADER_LEN=$(printf '%s' "$HEADER" | wc -c)
+if [ "$HEADER_LEN" -gt 100 ]; then
+    echo ""
+    echo "✗ Commit header is $HEADER_LEN chars (max 100)."
+    echo "  Move the rest into the body — separated by a blank line."
+    echo ""
+    echo "  Header: $HEADER"
+    echo ""
+    exit 1
+fi
+
+exit 0
