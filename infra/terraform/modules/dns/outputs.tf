@@ -4,6 +4,6 @@ output "zone_id" {
 }
 
 output "name_servers" {
-  description = "Yandex authoritative name servers — set these at the registrar after first apply."
-  value       = var.create_zone ? yandex_dns_zone.this[0].name_server : null
+  description = "Yandex Cloud DNS authoritative name servers — set these as NS records at the domain registrar to delegate. These are static, identical for every YC DNS zone."
+  value       = ["ns1.yandexcloud.net.", "ns2.yandexcloud.net."]
 }

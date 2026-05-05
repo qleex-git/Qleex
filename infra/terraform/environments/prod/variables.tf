@@ -29,3 +29,32 @@ variable "environment" {
     error_message = "environment must be prod or staging."
   }
 }
+
+variable "domain" {
+  description = "Apex domain managed by this stack (no trailing dot). Yandex Cloud DNS zone is created for it; registrar must point NS records to module.dns_zone.name_servers after first apply."
+  type        = string
+  default     = "qleex.com"
+}
+
+variable "ssh_public_key" {
+  description = "SSH public key for the 'ubuntu' user on the VM. Single line, including 'ssh-ed25519 ...' prefix. Generate with `ssh-keygen -t ed25519 -C qleex-prod` if you don't have one."
+  type        = string
+}
+
+variable "admin_ssh_cidrs" {
+  description = "CIDRs allowed to reach VM port 22. Lock down to home/office/VPN IPs in prod; 0.0.0.0/0 default is a temporary launch concession that should be tightened within the first week."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "media_cors_origins" {
+  description = "CORS allowed origins for the media bucket. Must include every host from which the frontend serves master photos."
+  type        = list(string)
+  default = [
+    "https://qleex.com",
+    "https://www.qleex.com",
+    "https://master.qleex.com",
+    "https://admin.qleex.com",
+    "https://support.qleex.com",
+  ]
+}

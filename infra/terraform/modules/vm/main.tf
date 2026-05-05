@@ -13,7 +13,7 @@ resource "yandex_iam_service_account" "vm" {
 # bundle). Folder-level binding is intentionally avoided — see security
 # review F3.
 resource "yandex_lockbox_secret_iam_member" "vm_lockbox" {
-  for_each = toset(var.lockbox_secret_ids)
+  for_each = var.lockbox_secret_ids
 
   secret_id = each.value
   role      = "lockbox.payloadViewer"

@@ -29,9 +29,9 @@ variable "network_id" {
 }
 
 variable "lockbox_secret_ids" {
-  description = "Lockbox secret IDs the VM SA is allowed to read. Per-secret binding, not folder-level — a compromised VM must not see secrets it doesn't need."
-  type        = list(string)
-  default     = []
+  description = "Lockbox secrets the VM SA is allowed to read, keyed by stable label (e.g. \"app-env\"). Per-secret binding, not folder-level — a compromised VM must not see secrets it doesn't need. Map (rather than list) so for_each keys are known at plan time even when values come from cross-module outputs."
+  type        = map(string)
+  default     = {}
 }
 
 variable "ssh_public_key" {

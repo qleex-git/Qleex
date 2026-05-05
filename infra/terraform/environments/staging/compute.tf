@@ -12,7 +12,9 @@ module "vm" {
 
   # Per-secret lockbox.payloadViewer binding — see modules/vm/main.tf
   # and security review F3. VM may only read the env's own app-env bundle.
-  lockbox_secret_ids = [module.app_env.secret_id]
+  lockbox_secret_ids = {
+    "app-env" = module.app_env.secret_id
+  }
 
   # Staging sizing — half of prod's Single-VM MVP preset, burstable, preemptible.
   cpu_cores     = 2
