@@ -51,18 +51,39 @@
 
 ## Verification
 
+There is no dedicated "test-init" admin endpoint — verify end-to-end with a
+real test booking and inspect the resulting rows directly.
+
 ```bash
-# 1. T-Bank token-signed Init request — backend `TBankPaymentClient`
-curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -X POST https://api.qleex.com/api/v1/admin/payments/test-init
+# 1. Live test booking from a master account, paid with test card
+#    4300000000000777. Watch the payments table directly:
+psql "$DATABASE_URL" -c "
+  SELECT id, external_id, status, amount_kopecks, provider_raw_status,
+         created_at, updated_at
+  FROM payments
+  ORDER BY created_at DESC LIMIT 3;"
+# Expected: status transitions CREATING → PENDING → AUTHORIZED → CONFIRMED.
 
-# 2. Live test booking with test card 4300000000000777
-#    Watch the audit_events table for OAUTH_LOGIN → BOOKING_CREATED →
-#    PAYMENT_CAPTURED (or AUTHORIZED if two-stage).
-
-# 3. Webhook arrival check
+# 2. Webhook arrival check — backend must log the inbound notification.
 docker compose logs -f backend | grep "webhooks/tbank"
 # Expected: "Received TBANK webhook for OrderId=<...>" within 10s of payment.
+
+# 3. Cross-check webhook_events for retries / errors.
+psql "$DATABASE_URL" -c "
+  SELECT id, source, event_type, attempts, error, received_at, processed_at
+  FROM webhook_events
+  WHERE received_at > now() - interval '15 minutes'
+  ORDER BY received_at DESC;"
+
+# 4. Optional: audit_events confirms the auth flow (real action constants
+#    are OTP_VERIFIED / OAUTH_LOGIN / STAFF_LOGIN — booking creation is
+#    NOT in audit_events; it lands in outbox_events as a BOOKING_CREATED
+#    DomainEventType for downstream notifications).
+psql "$DATABASE_URL" -c "
+  SELECT action, entity_type, created_at
+  FROM audit_events
+  WHERE created_at > now() - interval '15 minutes'
+  ORDER BY created_at DESC;"
 ```
 
 ## Common pitfalls

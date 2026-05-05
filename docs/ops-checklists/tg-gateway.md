@@ -63,7 +63,8 @@ curl -fsS -H "Authorization: Bearer $TG_GATEWAY_TOKEN" \
   highest-sensitivity. Lockbox-only.
 - **Balance drops to 0**: silent failures (HTTP 402). Auto-fund or
   alert on `otp_delivery_fallback_total` rate spike (Alertmanager
-  rule already wired in `system.yml`).
+  rule lives in `deploy/monitoring/prometheus/rules/business.yml`,
+  not `system.yml`).
 - **Confusion with Bot API**: Telegram Gateway is NOT the same as
   `api.telegram.org/bot<token>`. Different host
   (`gatewayapi.telegram.org`), different token, different docs. The

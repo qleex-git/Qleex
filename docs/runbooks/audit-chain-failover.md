@@ -6,11 +6,16 @@
 
 ## When this fires
 
-The `audit_chain_tampered` Prometheus alert (W5.6) fires immediately
-when `AuditHashVerifier` (the weekly Sun 04:00 UTC scheduled job)
+The `audit_chain_tampered_total` counter is incremented by
+`AuditHashVerifier` (the weekly Sun 04:00 UTC scheduled job) when it
 detects a row whose recomputed `current_hash` doesn't match the
 stored value, OR whose `prev_hash` doesn't match the previous row's
-`current_hash`.
+`current_hash`. Prometheus rule
+`increase(audit_chain_tampered_total[1h]) > 0` (in
+`deploy/monitoring/prometheus/rules/system.yml`) fires within one
+eval cycle (~30–60s) of the counter incrementing — so paging is
+near-immediate after the verifier reports a mismatch, but the
+verifier itself only runs weekly.
 
 After a Yandex Managed PostgreSQL failover, the most likely cause is
 NOT actual tampering — it's the chain-fork window described in

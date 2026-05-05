@@ -53,11 +53,16 @@ curl -fsS -X POST https://challenges.cloudflare.com/turnstile/v0/siteverify \
 # Open https://qleex.com/auth in browser — Turnstile widget renders
 # (invisible by default; visible briefly on slow networks).
 
-# 3. Backend rejects bad token
-curl -X POST https://api.qleex.com/api/v1/auth/phone/request \
+# 3. Backend rejects bad token. The captcha header is `X-Turnstile-Token`
+#    (read by AuthController). Failed verification → BusinessRuleException
+#    → HTTP 409 with body `{"success":false,"error":"BUSINESS_RULE",
+#    "message":"Проверка CAPTCHA не пройдена"}`. There is no specific
+#    `TURNSTILE_*` error code — verify by status + message.
+curl -i -X POST https://api.qleex.com/api/v1/auth/phone/request \
   -H "Content-Type: application/json" \
-  -d '{"phone":"+79991234567","turnstileToken":"invalid"}'
-# Expected: 403 with TURNSTILE_VERIFICATION_FAILED error code.
+  -H "X-Turnstile-Token: invalid" \
+  -d '{"phone":"+79991234567"}'
+# Expected: HTTP/1.1 409, message "Проверка CAPTCHA не пройдена".
 ```
 
 ## Common pitfalls

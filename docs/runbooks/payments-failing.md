@@ -45,12 +45,15 @@ Webhook-specific:
 # Live tail webhook receipts
 docker compose logs -f backend | grep "webhooks/tbank"
 
-# Inspect webhook event log directly (raw payloads + retry history)
+# Inspect webhook event log directly (raw payloads + retry history).
+# Schema: id, source, external_id, event_type, payload, received_at,
+# processed_at, error, attempts, next_retry_at. There is NO `status`
+# column — readiness is `processed_at IS NULL` AND `next_retry_at <= now()`.
 psql "$DATABASE_URL" -c "
-  SELECT id, source, status, attempts, last_error, created_at
+  SELECT id, source, event_type, attempts, error, received_at, processed_at
   FROM webhook_events
-  WHERE created_at > now() - interval '1 hour'
-  ORDER BY created_at DESC LIMIT 20;"
+  WHERE received_at > now() - interval '1 hour'
+  ORDER BY received_at DESC LIMIT 20;"
 ```
 
 Database probe for stuck payments:
@@ -93,7 +96,7 @@ LIMIT 50;
   curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
     "https://api.qleex.com/api/v1/admin/payments/stuck?hours=6"
   ```
-  Background reconciliation runs hourly via `ReconcileScheduler` (`app.payments.reconcile-interval`); the scheduler itself can be paused via Spring `/actuator/scheduledtasks` if it's the bug.
+  Background reconciliation runs hourly via `ReconcileScheduler` (`app.payments.reconcile-interval`). `/actuator/scheduledtasks` lists registered jobs but is read-only — to pause a scheduler in an emergency either flip its feature flag, restart with `--app.payments.enabled=false`, or scale the backend to 0 replicas (single-VM: `docker compose stop backend`).
 - **Refund stuck**: check `refunds_pending_stale` Prom alert. Refunds get retried automatically by `RefundReconcileScheduler` every 5 min; if it's stuck, restart backend or use a force-cancel on the underlying payment as escape hatch.
 
 ## Verify

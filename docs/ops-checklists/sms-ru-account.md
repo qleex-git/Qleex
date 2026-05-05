@@ -63,8 +63,12 @@ curl "https://sms.ru/sms/send?api_id=$SMS_RU_API_ID&to=+79991234567&msg=Qleex+te
   be temporarily unreachable. Backend's Resilience4j retry handles
   this; one missed OTP reattempts.
 - **Quota exhaustion**: pre-paid balance drops to 0 → silent failures.
-  Set up auto-recharge in cabinet OR Prometheus alert on
-  `sms_failed_total{reason="provider_balance"}` rate.
+  Set up auto-recharge in cabinet — there is no `sms_failed_total`
+  metric in the codebase yet, so a Prometheus alert on it would never
+  fire. Alternatives until a dedicated counter is added: alert on
+  `otp_delivery_fallback_total` (set when SMS fails and we fall back
+  to another channel — see `business.yml`) or watch the `SmsRuSender`
+  log line for "balance" via Loki.
 
 ## Rotation
 

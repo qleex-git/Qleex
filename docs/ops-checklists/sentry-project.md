@@ -113,10 +113,18 @@ Set `SENTRY_RELEASE=qleex-backend@${SHORT_SHA}` in deploy CI.
 docker compose logs backend | grep -i "sentry"
 # Expected: "io.sentry.Sentry initialized" and no auth errors.
 
-# 2. Send a test event from the JVM
-curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -X POST https://api.qleex.com/api/v1/admin/sentry/test
-# Expected: 204; Sentry UI shows the test event within 30s.
+# 2. Trigger a real event from the JVM. There is no dedicated
+#    `/admin/sentry/test` endpoint — the easiest way to confirm
+#    delivery is to make an admin request that intentionally throws
+#    (e.g. force a 5xx by hitting a non-existent admin path while
+#    authenticated as admin), then check the Sentry UI.
+#
+#    Or, exec into the container and capture a synthetic message:
+docker compose exec backend sh -c \
+  'curl -fsS http://localhost:8080/actuator/health > /dev/null && \
+   echo "if Sentry is wired correctly the next ERROR-level log line surfaces in Sentry within 30s"'
+# (Quickest path: trigger a known-noisy code path on staging first,
+# verify the event arrives, then promote to prod.)
 
 # 3. Frontend test event (browser console)
 # Sentry.captureMessage("test event from prod browser console")

@@ -139,9 +139,11 @@ SQL
 #    rollback window:
 bash deploy/scripts/verify-audit-chain.sh
 
-# 6. AuditChainHealthGauge will pick up the re-enabled state at the
-#    next scheduled poll (04:30 UTC daily). Confirm:
-#      audit_chain.protection.state{type=*} == 1 in Prometheus.
+# 6. AuditChainHealthGauge picks up the re-enabled state at the next
+#    scheduled poll (04:30 UTC daily, see AuditChainHealthGauge.kt cron).
+#    Confirm in Prometheus (Micrometer translates `.` → `_`):
+#      audit_chain_protection_state{type=~"rls|force_rls|trigger"} == 1
+#    matches the rule in deploy/monitoring/prometheus/rules/system.yml.
 ```
 
 ## Post-incident
