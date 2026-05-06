@@ -19,6 +19,9 @@ import org.springframework.cache.annotation.Caching
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 @Service
@@ -27,13 +30,13 @@ class AdminUserCommandService(
     private val identityRepository: UserAuthIdentityRepository,
     private val masterRepository: MasterProfileRepository,
     private val adminAuditService: AdminAuditService,
+    private val clock: Clock,
 ) {
 
     @Transactional
     fun changeRole(id: UUID, dto: ChangeRoleDto, actor: User, request: HttpServletRequest): AdminUserDto {
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
-        val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+        val reason = validateReason(dto.reason)
 
         // Invariant 1: Cannot change own role
         if (target.id == actor.id) throw BusinessRuleException("Невозможно изменить собственную роль")
@@ -78,8 +81,7 @@ class AdminUserCommandService(
     )
     fun changeStatus(id: UUID, dto: ChangeStatusDto, actor: User, request: HttpServletRequest): AdminUserDto {
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
-        val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+        val reason = validateReason(dto.reason)
 
         val oldStatus = target.status.name
         userRepository.updateStatus(id, dto.status)
@@ -103,8 +105,7 @@ class AdminUserCommandService(
         if (dto.platformFeePercent < BigDecimal.ZERO || dto.platformFeePercent > BigDecimal(100)) {
             throw BusinessRuleException("Комиссия должна быть от 0 до 100")
         }
-        val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+        val reason = validateReason(dto.reason)
 
         val oldFee = master.platformFeePercent.toPlainString()
         master.platformFeePercent = dto.platformFeePercent
@@ -129,24 +130,59 @@ class AdminUserCommandService(
         val user = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val master = masterRepository.findByUserId(id)
             ?: throw BusinessRuleException("Пользователь не является мастером")
-        val reason = dto.reason.trim()
-        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+        val reason = validateReason(dto.reason)
 
-        val oldValue = master.feePromotionEndsAt?.toString() ?: "null"
-        master.feePromotionEndsAt = dto.feePromotionEndsAt
-        // Setting a new deadline re-arms the T-7 reminder so the master is warned
-        // again before the new window expires. Clearing the deadline (null) also
-        // resets the flag — there's nothing to remind about, and an admin who
-        // clears+resets later expects the reminder to fire for the new window.
+        val now = Instant.now(clock)
+        // Server-side cap: 5 years. Past dates collapse to null (= clear) so we don't
+        // persist stale historical timestamps that would only confuse the partial
+        // index scan and the cron's window logic.
+        val requested = dto.feePromotionEndsAt
+        if (requested != null && requested.isAfter(now.plus(MAX_PROMO_DURATION))) {
+            throw BusinessRuleException("Промо-период не может быть длиннее 5 лет")
+        }
+        val normalized: Instant? = requested?.takeIf { it.isAfter(now) }
+
+        val oldEndsAt = master.feePromotionEndsAt
+        val oldT7Sent = master.feePromotionT7SentAt != null
+        master.feePromotionEndsAt = normalized
+        // Setting a new deadline re-arms the T-7 reminder. Clearing also resets it
+        // so an admin who clears+resets later gets a reminder for the new window.
         master.feePromotionT7SentAt = null
         masterRepository.save(master)
+
         adminAuditService.logDangerousAction(
             action = "CHANGE_FEE_PROMOTION", actor = actor, request = request,
             entityType = "MASTER_PROFILE", entityId = master.id.toString(), reason = reason,
-            oldValue = oldValue, newValue = dto.feePromotionEndsAt?.toString() ?: "null",
+            // Compact JSON so a future audit reader can correlate the deadline change
+            // with whether the T-7 reminder flag was reset (relevant for forensic
+            // "did this master receive an unexpected reminder?" questions).
+            oldValue = """{"endsAt":${jsonNullable(oldEndsAt?.toString())},"t7Sent":$oldT7Sent}""",
+            newValue = """{"endsAt":${jsonNullable(normalized?.toString())},"t7Sent":false,"requested":${jsonNullable(requested?.toString())}}""",
         )
 
         val identities = identityRepository.findAllByUserId(id)
         return AdminUserDto.from(user, identities, master)
+    }
+
+    /**
+     * Trim the reason and reject if shorter than [REASON_MIN_LENGTH]. Returns the
+     * trimmed value so callers don't recompute it. Bean Validation already enforces
+     * `@NotBlank` and `@Size(max=500)` on raw input; this helper unifies the
+     * "post-trim length floor" check that 4+ admin commands previously inlined.
+     */
+    private fun validateReason(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length < REASON_MIN_LENGTH) {
+            throw BusinessRuleException("Причина должна быть не менее $REASON_MIN_LENGTH символов")
+        }
+        return trimmed
+    }
+
+    private fun jsonNullable(value: String?): String =
+        if (value == null) "null" else """"${value.replace("\"", "\\\"")}""""
+
+    companion object {
+        private const val REASON_MIN_LENGTH = 5
+        private val MAX_PROMO_DURATION: Duration = Duration.ofDays(5L * 365L)
     }
 }

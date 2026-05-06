@@ -19,10 +19,18 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
      * provided [from..to] interval and who haven't yet been reminded
      * (`fee_promotion_t7_sent_at IS NULL`). Backed by
      * `idx_master_profiles_active_promotion`.
+     *
+     * `JOIN FETCH m.user` eagerly loads the User association so the scheduler
+     * can read `user.id` and `user.telegramMasterChatId` without re-opening a
+     * Hibernate session — the per-master delivery loop runs in its own short
+     * `TransactionTemplate.execute { ... }` blocks, NOT under one umbrella
+     * transaction, so a lazy proxy on a detached entity would otherwise throw
+     * LazyInitializationException at the first dispatch.
      */
     @Query(
         """
         SELECT m FROM MasterProfile m
+        JOIN FETCH m.user
         WHERE m.feePromotionEndsAt IS NOT NULL
           AND m.feePromotionEndsAt BETWEEN :from AND :to
           AND m.feePromotionT7SentAt IS NULL

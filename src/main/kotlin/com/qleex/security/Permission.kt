@@ -4,8 +4,11 @@ enum class Permission {
     // Users
     VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
 
-    // Masters
-    VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
+    // Masters. CHANGE_FEE_PROMOTION is intentionally split from CHANGE_PLATFORM_FEE so that
+    // FINANCE retains the ability to fix flat rates (its core scope) while only ADMIN /
+    // SUPER_ADMIN can grant or revoke the 0%-fee promotional window — that has revenue
+    // implications and falls outside FINANCE's day-to-day responsibilities.
+    VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, CHANGE_FEE_PROMOTION, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
 
     // Bookings
     VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
@@ -45,6 +48,7 @@ enum class Permission {
     companion object {
         val DANGEROUS_PERMISSIONS = setOf(
             CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD, CHANGE_PLATFORM_FEE,
+            CHANGE_FEE_PROMOTION,
             FORCE_CAPTURE, FORCE_CANCEL, RETRY_PAYOUT, REJECT_PAYOUT_SETTINGS, MANAGE_BOOKINGS,
             OVERRIDE_SALON_LIFECYCLE,
         )

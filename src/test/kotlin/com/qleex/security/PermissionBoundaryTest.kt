@@ -29,6 +29,26 @@ class PermissionBoundaryTest {
     }
 
     @Test
+    fun `FINANCE has CHANGE_PLATFORM_FEE but NOT CHANGE_FEE_PROMOTION`() {
+        // FINANCE retains CHANGE_PLATFORM_FEE (its existing scope: setting flat
+        // commission rates) but is intentionally excluded from CHANGE_FEE_PROMOTION
+        // so it cannot grant or extend the 0%-fee promotional window. That is a
+        // revenue-impacting decision reserved for ADMIN / SUPER_ADMIN.
+        val perms = RolePermissions.forRole(Role.FINANCE)
+        assertTrue(Permission.CHANGE_PLATFORM_FEE in perms, "FINANCE keeps the flat-rate permission")
+        assertFalse(
+            Permission.CHANGE_FEE_PROMOTION in perms,
+            "FINANCE must NOT be able to extend / clear fee promotions",
+        )
+    }
+
+    @Test
+    fun `ADMIN and SUPER_ADMIN have CHANGE_FEE_PROMOTION`() {
+        assertTrue(Permission.CHANGE_FEE_PROMOTION in RolePermissions.forRole(Role.ADMIN))
+        assertTrue(Permission.CHANGE_FEE_PROMOTION in RolePermissions.forRole(Role.SUPER_ADMIN))
+    }
+
+    @Test
     fun `ADMIN cannot access FORCE_CAPTURE, FORCE_CANCEL, CHANGE_USER_ROLE, RETRY_PAYOUT, VIEW_ACTUATOR`() {
         val perms = RolePermissions.forRole(Role.ADMIN)
         val denied = setOf(

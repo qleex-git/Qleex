@@ -14,8 +14,10 @@ import java.time.Instant
  *                               is also 0, or the promo has been cleared / never granted).
  * @property effectivePercent    what the master is actually charged today. 0 while promo
  *                               active, otherwise [platformFeePercent].
- * @property daysRemaining       full days left in the active promotion. NULL if no active
- *                               promotion. 0 on the last day before expiry.
+ * @property daysRemaining       full days left in the active promotion, ceil-rounded so
+ *                               the last active day still reads as ≥ 1 (a master with
+ *                               12 hours left sees "1 день" rather than "0"). NULL when
+ *                               there is no active promotion.
  */
 data class FeeStatusDto(
     val platformFeePercent: BigDecimal,

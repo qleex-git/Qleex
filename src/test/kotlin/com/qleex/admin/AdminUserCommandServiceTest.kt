@@ -1,0 +1,213 @@
+package com.qleex.admin
+
+import com.qleex.admin.dto.ChangeFeePromotionDto
+import com.qleex.admin.dto.ChangePlatformFeeDto
+import com.qleex.audit.AdminAuditService
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.testUser
+import com.qleex.users.entity.User
+import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
+import jakarta.servlet.http.HttpServletRequest
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Optional
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class AdminUserCommandServiceTest {
+
+    private val userRepository: UserRepository = mock()
+    private val identityRepository: UserAuthIdentityRepository = mock()
+    private val masterRepository: MasterProfileRepository = mock()
+    private val adminAuditService: AdminAuditService = mock()
+    private val request: HttpServletRequest = mock()
+
+    private val now = Instant.parse("2026-05-07T12:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+
+    private val service = AdminUserCommandService(
+        userRepository, identityRepository, masterRepository, adminAuditService, clock,
+    )
+
+    private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+    private val actor = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099"), role = Role.ADMIN)
+
+    private fun mockMaster(
+        platformFeePercent: BigDecimal = BigDecimal("5.00"),
+        feePromotionEndsAt: Instant? = null,
+        feePromotionT7SentAt: Instant? = null,
+    ): com.qleex.masters.entity.MasterProfile {
+        val master = MasterTestFixtures.masterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            id = masterId,
+        ).apply {
+            this.platformFeePercent = platformFeePercent
+            this.feePromotionEndsAt = feePromotionEndsAt
+            this.feePromotionT7SentAt = feePromotionT7SentAt
+        }
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(master.user))
+        whenever(masterRepository.findByUserId(eq(userId))).thenReturn(master)
+        whenever(masterRepository.save(any<com.qleex.masters.entity.MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+        return master
+    }
+
+    // ── changeFeePromotion ─────────────────────────────────────────────
+
+    @Test
+    fun `changeFeePromotion stores future deadline and clears t7 flag`() {
+        val master = mockMaster(feePromotionT7SentAt = now.minus(Duration.ofDays(1)))
+        val newDeadline = now.plus(Duration.ofDays(30))
+
+        service.changeFeePromotion(
+            userId,
+            ChangeFeePromotionDto(feePromotionEndsAt = newDeadline, reason = "Extending for VIP"),
+            actor, request,
+        )
+
+        assertEquals(newDeadline, master.feePromotionEndsAt)
+        assertNull(master.feePromotionT7SentAt, "t7 flag must reset so next reminder fires for new window")
+    }
+
+    @Test
+    fun `changeFeePromotion rejects deadline beyond 5 years`() {
+        mockMaster()
+        val tooFar = now.plus(Duration.ofDays(5L * 365L + 1L))
+
+        val ex = assertThrows<BusinessRuleException> {
+            service.changeFeePromotion(
+                userId,
+                ChangeFeePromotionDto(feePromotionEndsAt = tooFar, reason = "trying to grant 100 years"),
+                actor, request,
+            )
+        }
+        assertEquals("Промо-период не может быть длиннее 5 лет", ex.message)
+    }
+
+    @Test
+    fun `changeFeePromotion at exactly 5 years is allowed`() {
+        val master = mockMaster()
+        val edge = now.plus(Duration.ofDays(5L * 365L))
+
+        assertDoesNotThrow {
+            service.changeFeePromotion(
+                userId,
+                ChangeFeePromotionDto(feePromotionEndsAt = edge, reason = "Founding tier — 5 years"),
+                actor, request,
+            )
+        }
+        assertEquals(edge, master.feePromotionEndsAt)
+    }
+
+    @Test
+    fun `changeFeePromotion normalizes past timestamps to null`() {
+        // Past dates collapse to null (= clear the promo). This keeps the partial
+        // index small and the cron's window logic clean.
+        val master = mockMaster(feePromotionEndsAt = now.plus(Duration.ofDays(10)))
+        val pastDate = now.minus(Duration.ofDays(1))
+
+        service.changeFeePromotion(
+            userId,
+            ChangeFeePromotionDto(feePromotionEndsAt = pastDate, reason = "Cancelling immediately"),
+            actor, request,
+        )
+
+        assertNull(master.feePromotionEndsAt, "past timestamp must normalize to null")
+    }
+
+    @Test
+    fun `changeFeePromotion accepts null deadline (Founding lifetime path)`() {
+        val master = mockMaster(feePromotionEndsAt = now.plus(Duration.ofDays(10)))
+
+        service.changeFeePromotion(
+            userId,
+            ChangeFeePromotionDto(feePromotionEndsAt = null, reason = "Granting Founding lifetime"),
+            actor, request,
+        )
+
+        assertNull(master.feePromotionEndsAt)
+    }
+
+    @Test
+    fun `changeFeePromotion rejects too-short reason after trimming`() {
+        mockMaster()
+
+        val ex = assertThrows<BusinessRuleException> {
+            service.changeFeePromotion(
+                userId,
+                ChangeFeePromotionDto(feePromotionEndsAt = null, reason = "  hi   "),
+                actor, request,
+            )
+        }
+        assertEquals("Причина должна быть не менее 5 символов", ex.message)
+    }
+
+    @Test
+    fun `changeFeePromotion audit metadata includes t7 cleared flag`() {
+        mockMaster(feePromotionT7SentAt = now.minus(Duration.ofDays(1)))
+
+        service.changeFeePromotion(
+            userId,
+            ChangeFeePromotionDto(feePromotionEndsAt = now.plus(Duration.ofDays(60)), reason = "extend promo"),
+            actor, request,
+        )
+
+        val oldCaptor = argumentCaptor<String>()
+        val newCaptor = argumentCaptor<String>()
+        verify(adminAuditService).logDangerousAction(
+            action = eq("CHANGE_FEE_PROMOTION"),
+            actor = any<User>(),
+            request = any(),
+            entityType = eq("MASTER_PROFILE"),
+            entityId = any(),
+            reason = any(),
+            oldValue = oldCaptor.capture(),
+            newValue = newCaptor.capture(),
+        )
+        // Old value carries the prior endsAt (null) and that t7 was set; new value
+        // captures the resulting state and the requested deadline so a forensic
+        // reader can reconstruct intent vs effect.
+        assert(oldCaptor.firstValue.contains("\"t7Sent\":true")) { "old: ${oldCaptor.firstValue}" }
+        assert(newCaptor.firstValue.contains("\"t7Sent\":false")) { "new: ${newCaptor.firstValue}" }
+        assert(newCaptor.firstValue.contains("\"requested\":")) { "new: ${newCaptor.firstValue}" }
+    }
+
+    // ── changePlatformFee + helper sanity ────────────────────────────────
+
+    @Test
+    fun `changePlatformFee still rejects too-short reason via shared helper`() {
+        mockMaster()
+
+        assertThrows<BusinessRuleException> {
+            service.changePlatformFee(
+                userId,
+                ChangePlatformFeeDto(platformFeePercent = BigDecimal("3.00"), reason = " ok "),
+                actor, request,
+            )
+        }
+    }
+}

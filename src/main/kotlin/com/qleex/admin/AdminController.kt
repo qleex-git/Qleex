@@ -145,7 +145,7 @@ class AdminController(
     }
 
     @PatchMapping("/users/{id}/fee-promotion")
-    @PreAuthorize("hasAuthority('PERM_CHANGE_PLATFORM_FEE')")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_FEE_PROMOTION')")
     fun changeFeePromotion(
         @PathVariable id: UUID,
         @Valid @RequestBody dto: ChangeFeePromotionDto,

@@ -4,6 +4,7 @@ import com.qleex.auth.oauth.OAuthProviderDisabledException
 import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
 import org.slf4j.LoggerFactory
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.AccessDeniedException
@@ -65,6 +66,23 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ApiResponse.error(ex.message ?: "Business rule violation", ex.errorCode, ex.details))
+
+    // Two writers raced on the same entity (typically two admin tabs editing the
+    // same master). Surface as 409 so the client can refetch + retry on top of
+    // the latest server state instead of silently overwriting the other admin's
+    // change.
+    @ExceptionHandler(OptimisticLockingFailureException::class)
+    fun handleOptimisticLock(ex: OptimisticLockingFailureException): ResponseEntity<ApiResponse<Nothing>> {
+        log.info("Optimistic lock conflict: {}", ex.message)
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(
+                ApiResponse.error(
+                    "Запись была изменена другим администратором — обновите страницу и повторите",
+                    ErrorCode.CONCURRENT_MODIFICATION,
+                ),
+            )
+    }
 
     @ExceptionHandler(OAuthProviderDisabledException::class)
     fun handleOAuthDisabled(ex: OAuthProviderDisabledException): ResponseEntity<ApiResponse<Nothing>> =
