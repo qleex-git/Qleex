@@ -117,7 +117,7 @@ class PaymentCreationService(
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
-                        platformFeePercentSnapshot = booking.master.platformFeePercent,
+                        platformFeePercentSnapshot = booking.master.effectivePlatformFeePercent(clock.instant()),
                         captureMode = captureMode,
                         depositAmountKopecks = depositAmountKopecks,
                         savedPaymentMethod = savedMethod,
@@ -380,7 +380,7 @@ class PaymentCreationService(
                         status = PaymentStatus.CREATING,
                         provider = provider,
                         idempotencyKey = idempotencyKey,
-                        platformFeePercentSnapshot = booking.master.platformFeePercent,
+                        platformFeePercentSnapshot = booking.master.effectivePlatformFeePercent(clock.instant()),
                         savedPaymentMethod = savedMethod,
                         deviceId = tipOptions.deviceId,
                     )

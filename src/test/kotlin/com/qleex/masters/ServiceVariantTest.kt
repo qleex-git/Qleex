@@ -145,7 +145,9 @@ class ServiceVariantTest {
             slugService, slugHistoryRepository, bookingRepository,
             userAuthIdentityRepository, intakeFormRepository,
             bookingOutcomeAggregator,
-            mock<com.qleex.salons.repository.SalonRepository>(), fixedClock,
+            mock<com.qleex.salons.repository.SalonRepository>(),
+            com.qleex.common.config.CommissionProperties(),
+            fixedClock,
         )
 
         serviceCrudService = MasterServiceCrudService(

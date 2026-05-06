@@ -7,11 +7,33 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
 interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findByUserId(userId: UUID): MasterProfile?
+
+    /**
+     * T-7 promo expiry reminder window: masters whose 0%-fee promo ends in the
+     * provided [from..to] interval and who haven't yet been reminded
+     * (`fee_promotion_t7_sent_at IS NULL`). Backed by
+     * `idx_master_profiles_active_promotion`.
+     */
+    @Query(
+        """
+        SELECT m FROM MasterProfile m
+        WHERE m.feePromotionEndsAt IS NOT NULL
+          AND m.feePromotionEndsAt BETWEEN :from AND :to
+          AND m.feePromotionT7SentAt IS NULL
+          AND m.isActive = true
+        """,
+    )
+    fun findPromoEndingInWindow(
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<MasterProfile>
+
     fun findAllByIsActiveTrue(): List<MasterProfile>
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
@@ -167,7 +189,6 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
-            CASE WHEN sub.id IS NOT NULL THEN 0 ELSE 1 END,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,
             COALESCE(r.avg_rating, 0) DESC
         LIMIT :limit OFFSET :offset

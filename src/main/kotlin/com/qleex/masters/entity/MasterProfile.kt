@@ -50,7 +50,13 @@ class MasterProfile(
     var timezone: String = "Europe/Moscow",
 
     @Column(name = "platform_fee_percent", nullable = false)
-    var platformFeePercent: BigDecimal = BigDecimal.ZERO,
+    var platformFeePercent: BigDecimal = DEFAULT_PLATFORM_FEE_PERCENT,
+
+    @Column(name = "fee_promotion_ends_at")
+    var feePromotionEndsAt: Instant? = null,
+
+    @Column(name = "fee_promotion_t7_sent_at")
+    var feePromotionT7SentAt: Instant? = null,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "salon_id")
@@ -165,4 +171,26 @@ class MasterProfile(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
-)
+) {
+    /**
+     * Effective platform fee at [now]: 0% while a promo is active, otherwise the
+     * configured [platformFeePercent]. Used by PaymentCreationService at booking
+     * time to snapshot the rate into the immutable Payment record. Past payments
+     * keep the rate they were created at — only future bookings flip when the
+     * promo expires.
+     */
+    fun effectivePlatformFeePercent(now: Instant): BigDecimal =
+        feePromotionEndsAt
+            ?.takeIf { it.isAfter(now) }
+            ?.let { BigDecimal.ZERO }
+            ?: platformFeePercent
+
+    companion object {
+        /**
+         * Canonical post-promo fee. Mirrors the V33 migration default and the
+         * landing-page promise of 5%. Founding-tier masters override this to
+         * BigDecimal.ZERO via the admin UI.
+         */
+        val DEFAULT_PLATFORM_FEE_PERCENT: BigDecimal = BigDecimal("5.00")
+    }
+}

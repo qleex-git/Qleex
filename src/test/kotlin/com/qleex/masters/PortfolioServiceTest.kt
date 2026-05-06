@@ -131,6 +131,7 @@ class PortfolioServiceTest {
             intakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
+            com.qleex.common.config.CommissionProperties(),
             fixedClock,
         )
         service = MasterPortfolioService(

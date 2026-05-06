@@ -9,6 +9,7 @@ import com.qleex.admin.dto.AdminUserDto
 import com.qleex.admin.dto.AuditPageDto
 import com.qleex.admin.dto.BulkCategoryResultDto
 import com.qleex.admin.dto.BulkSetCategoryDto
+import com.qleex.admin.dto.ChangeFeePromotionDto
 import com.qleex.admin.dto.ChangePlatformFeeDto
 import com.qleex.admin.dto.ChangeRoleDto
 import com.qleex.admin.dto.ChangeStatusDto
@@ -140,6 +141,18 @@ class AdminController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
         val result = adminUserCommandService.changePlatformFee(id, dto, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    @PatchMapping("/users/{id}/fee-promotion")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_PLATFORM_FEE')")
+    fun changeFeePromotion(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: ChangeFeePromotionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        val result = adminUserCommandService.changeFeePromotion(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 

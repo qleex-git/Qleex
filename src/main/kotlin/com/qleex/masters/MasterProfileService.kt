@@ -6,9 +6,11 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.config.CityRecord
 import com.qleex.common.config.CityRegistry
 import com.qleex.common.config.CityResolution
+import com.qleex.common.config.CommissionProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
+import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterScheduleDto
 import com.qleex.masters.dto.MasterServiceDto
@@ -66,6 +68,7 @@ class MasterProfileService(
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val salonRepository: com.qleex.salons.repository.SalonRepository,
+    private val commissionProperties: CommissionProperties,
     private val clock: Clock,
 ) {
     companion object {
@@ -92,6 +95,27 @@ class MasterProfileService(
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден. Сначала создайте его.")
         return buildProfileDto(profile)
+    }
+
+    fun getFeeStatus(user: User): FeeStatusDto {
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден. Сначала создайте его.")
+        val now = Instant.now(clock)
+        val endsAt = profile.feePromotionEndsAt
+        val active = endsAt != null && endsAt.isAfter(now)
+        val daysRemaining = if (active && endsAt != null) {
+            // Calendar-day count, rounded up so "23h59m left" still reads as ≥1.
+            val seconds = Duration.between(now, endsAt).seconds
+            ((seconds + 86399L) / 86400L).coerceAtLeast(0L)
+        } else {
+            null
+        }
+        return FeeStatusDto(
+            platformFeePercent = profile.platformFeePercent,
+            feePromotionEndsAt = endsAt,
+            effectivePercent = if (active) java.math.BigDecimal.ZERO else profile.platformFeePercent,
+            daysRemaining = daysRemaining,
+        )
     }
 
     @Transactional
@@ -140,6 +164,8 @@ class MasterProfileService(
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
                 profileType = effectiveProfileType,
+                feePromotionEndsAt = Instant.now(clock)
+                    .plus(Duration.ofDays(commissionProperties.promoDays)),
             )
         )
 

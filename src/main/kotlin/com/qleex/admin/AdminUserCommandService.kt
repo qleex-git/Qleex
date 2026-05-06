@@ -1,6 +1,7 @@
 package com.qleex.admin
 
 import com.qleex.admin.dto.AdminUserDto
+import com.qleex.admin.dto.ChangeFeePromotionDto
 import com.qleex.admin.dto.ChangePlatformFeeDto
 import com.qleex.admin.dto.ChangeRoleDto
 import com.qleex.admin.dto.ChangeStatusDto
@@ -112,6 +113,37 @@ class AdminUserCommandService(
             action = "CHANGE_PLATFORM_FEE", actor = actor, request = request,
             entityType = "MASTER_PROFILE", entityId = master.id.toString(), reason = reason,
             oldValue = oldFee, newValue = dto.platformFeePercent.toPlainString(),
+        )
+
+        val identities = identityRepository.findAllByUserId(id)
+        return AdminUserDto.from(user, identities, master)
+    }
+
+    @Transactional
+    fun changeFeePromotion(
+        id: UUID,
+        dto: ChangeFeePromotionDto,
+        actor: User,
+        request: HttpServletRequest,
+    ): AdminUserDto {
+        val user = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
+        val master = masterRepository.findByUserId(id)
+            ?: throw BusinessRuleException("Пользователь не является мастером")
+        val reason = dto.reason.trim()
+        if (reason.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+
+        val oldValue = master.feePromotionEndsAt?.toString() ?: "null"
+        master.feePromotionEndsAt = dto.feePromotionEndsAt
+        // Setting a new deadline re-arms the T-7 reminder so the master is warned
+        // again before the new window expires. Clearing the deadline (null) also
+        // resets the flag — there's nothing to remind about, and an admin who
+        // clears+resets later expects the reminder to fire for the new window.
+        master.feePromotionT7SentAt = null
+        masterRepository.save(master)
+        adminAuditService.logDangerousAction(
+            action = "CHANGE_FEE_PROMOTION", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = master.id.toString(), reason = reason,
+            oldValue = oldValue, newValue = dto.feePromotionEndsAt?.toString() ?: "null",
         )
 
         val identities = identityRepository.findAllByUserId(id)

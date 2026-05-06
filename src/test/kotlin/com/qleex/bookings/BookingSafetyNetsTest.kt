@@ -241,6 +241,7 @@ class BookingSafetyNetsTest {
             masterIntakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
+            com.qleex.common.config.CommissionProperties(),
             fixedClock,
         )
         masterServiceCrudService = MasterServiceCrudService(

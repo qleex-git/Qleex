@@ -177,6 +177,7 @@ class MasterProfileServiceTest {
             intakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
+            com.qleex.common.config.CommissionProperties(promoDays = 90),
             fixedClock,
         )
         catalogService = MasterCatalogService(
@@ -386,6 +387,85 @@ class MasterProfileServiceTest {
         assertEquals("Санкт-Петербург", result.city)
         // save called for initial create + updateCompleteness
         verify(masterProfileRepository, atLeast(1)).save(any<MasterProfile>())
+    }
+
+    @Test
+    fun `createProfile sets fee promo deadline at clock now plus configured days`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val dto = UpsertMasterProfileDto(displayName = "Promo Master", city = "Москва")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        val captor = argumentCaptor<MasterProfile>()
+        whenever(masterProfileRepository.save(captor.capture())).thenAnswer {
+            val p = it.arguments[0] as MasterProfile
+            TestIdHelper.setId(p, masterId)
+            p
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        service.createProfile(user, dto)
+
+        // First save() is the initial INSERT — that's where the promo deadline is set.
+        val firstSaved = captor.firstValue
+        val expected = fixedClock.instant().plus(java.time.Duration.ofDays(90))
+        assertEquals(expected, firstSaved.feePromotionEndsAt)
+        assertEquals(java.math.BigDecimal("5.00"), firstSaved.platformFeePercent)
+    }
+
+    @Test
+    fun `getFeeStatus returns zero effective and remaining days while promo active`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val master = testMasterProfile(user).apply {
+            platformFeePercent = java.math.BigDecimal("5.00")
+            // 30 days into a 90-day promo, 60 days remain
+            feePromotionEndsAt = fixedClock.instant().plus(java.time.Duration.ofDays(60))
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(master)
+
+        val status = service.getFeeStatus(user)
+
+        assertEquals(java.math.BigDecimal.ZERO, status.effectivePercent)
+        assertEquals(java.math.BigDecimal("5.00"), status.platformFeePercent)
+        assertEquals(60L, status.daysRemaining)
+        assertEquals(master.feePromotionEndsAt, status.feePromotionEndsAt)
+    }
+
+    @Test
+    fun `getFeeStatus returns post-promo rate after expiry`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val master = testMasterProfile(user).apply {
+            platformFeePercent = java.math.BigDecimal("5.00")
+            feePromotionEndsAt = fixedClock.instant().minus(java.time.Duration.ofDays(1))
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(master)
+
+        val status = service.getFeeStatus(user)
+
+        assertEquals(java.math.BigDecimal("5.00"), status.effectivePercent)
+        assertEquals(null, status.daysRemaining)
+    }
+
+    @Test
+    fun `getFeeStatus handles Founding lifetime (zero rate, no promo)`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val master = testMasterProfile(user).apply {
+            platformFeePercent = java.math.BigDecimal.ZERO
+            feePromotionEndsAt = null
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(master)
+
+        val status = service.getFeeStatus(user)
+
+        assertEquals(java.math.BigDecimal.ZERO, status.effectivePercent)
+        assertEquals(java.math.BigDecimal.ZERO, status.platformFeePercent)
+        assertEquals(null, status.daysRemaining)
+        assertEquals(null, status.feePromotionEndsAt)
     }
 
     @Test

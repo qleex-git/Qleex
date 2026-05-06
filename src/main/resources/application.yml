@@ -54,6 +54,19 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+  info:
+    env:
+      enabled: true   # surface info.* properties below at /actuator/info
+
+# Frontend reads this via GET /actuator/info to detect runtime env
+# and gate UI affordances (banner on staging, debug controls on local,
+# strict CSP on prod). Single source of truth — `name` mirrors the
+# active Spring profile so we don't drift between the two.
+info:
+  app:
+    name: qleex
+    environment: ${SPRING_PROFILES_ACTIVE:local}
+    payments-enabled: ${app.payments.enabled:false}
 
 springdoc:
   api-docs:
@@ -73,6 +86,10 @@ sentry:
   environment: ${SPRING_PROFILES_ACTIVE:local}
 
 app:
+  commission:
+    # Length of the per-master 0%-fee promo window granted at signup.
+    # Tuneable without DB migration — existing masters keep their own deadline.
+    promo-days: ${COMMISSION_PROMO_DAYS:90}
   analytics:
     query:
       max-range-days: 90

@@ -21,6 +21,7 @@ data class AdminUserDto(
     val createdAt: Instant,
     val identifiers: List<IdentifierDto>,
     val platformFeePercent: BigDecimal?,
+    val feePromotionEndsAt: Instant? = null,
     val masterProfileId: UUID? = null,
     val featured: Boolean? = null,
 ) {
@@ -43,6 +44,7 @@ data class AdminUserDto(
                 IdentifierDto(it.provider.name, it.providerUserId, it.verified)
             },
             platformFeePercent = masterProfile?.platformFeePercent,
+            feePromotionEndsAt = masterProfile?.feePromotionEndsAt,
             masterProfileId = masterProfile?.id,
             featured = masterProfile?.isFeatured,
         )
@@ -74,6 +76,19 @@ data class ChangePlatformFeeDto(
     val platformFeePercent: BigDecimal,
     @field:NotBlank(message = "Reason is required")
     @field:Size(max = 500)
+    val reason: String,
+)
+
+/**
+ * Sets, extends, or clears the master's 0%-commission promo window.
+ *  - non-null timestamp → promo runs until that instant (effective fee = 0%)
+ *  - null               → no active promo (Founding lifetime when paired
+ *                          with platform_fee_percent = 0, or simple expiry)
+ */
+data class ChangeFeePromotionDto(
+    val feePromotionEndsAt: Instant?,
+    @field:NotBlank(message = "Reason is required")
+    @field:Size(min = 5, max = 500, message = "Reason must be 5..500 chars")
     val reason: String,
 )
 

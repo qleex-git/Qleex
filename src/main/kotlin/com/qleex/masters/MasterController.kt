@@ -18,6 +18,7 @@ import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
 import com.qleex.masters.dto.DayAvailabilityDto
+import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterProfileSummaryDto
@@ -249,6 +250,13 @@ class MasterController(
         @AuthenticationPrincipal user: User,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.getMyProfile(user)))
+
+    @GetMapping("/api/v1/app/masters/me/fee-status")
+    @PreAuthorize("hasRole('MASTER')")
+    fun getMyFeeStatus(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<FeeStatusDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.getFeeStatus(user)))
 
     @PostMapping("/api/v1/app/masters/me")
     @PreAuthorize("hasRole('MASTER')")

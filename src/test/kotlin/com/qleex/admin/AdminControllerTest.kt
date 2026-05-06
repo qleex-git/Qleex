@@ -296,6 +296,51 @@ class AdminControllerTest {
             .andExpect(status().isBadRequest)
     }
 
+    @Test
+    fun `PATCH fee promotion delegates to command service`() {
+        val user = sampleUser()
+        whenever(adminUserCommandService.changeFeePromotion(eq(userId), any(), any(), any()))
+            .thenReturn(AdminUserDto.from(user, listOf(sampleIdentity(user))))
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/fee-promotion")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"feePromotionEndsAt":"2026-08-04T00:00:00Z","reason":"Extending promo for early adopter"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId)),
+        )
+            .andExpect(status().isOk)
+
+        verify(adminUserCommandService).changeFeePromotion(eq(userId), any(), any(), any())
+    }
+
+    @Test
+    fun `PATCH fee promotion accepts null deadline (clear promo for Founding tier)`() {
+        val user = sampleUser()
+        whenever(adminUserCommandService.changeFeePromotion(eq(userId), any(), any(), any()))
+            .thenReturn(AdminUserDto.from(user, listOf(sampleIdentity(user))))
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/fee-promotion")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"feePromotionEndsAt":null,"reason":"Granting Founding lifetime"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId)),
+        )
+            .andExpect(status().isOk)
+
+        verify(adminUserCommandService).changeFeePromotion(eq(userId), any(), any(), any())
+    }
+
+    @Test
+    fun `PATCH fee promotion rejects too-short reason`() {
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/fee-promotion")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"feePromotionEndsAt":null,"reason":"hi"}""")
+                .with(mockUser(role = Role.ADMIN, userId = actorId)),
+        )
+            .andExpect(status().isBadRequest)
+    }
+
     // --- Bookings ---
 
     @Test
