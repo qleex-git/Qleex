@@ -2,8 +2,8 @@ package com.qleex.auth
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import java.lang.reflect.Method
 import sun.misc.Unsafe
+import java.lang.reflect.Method
 
 /**
  * F18 — locks down `AuthService.maskIdentifier` output for known inputs.
