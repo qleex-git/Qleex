@@ -13,12 +13,13 @@ data class CityRecord(
     /**
      * MaxMind / geonames.org numeric ID for the city. Used by Nginx
      * `ngx_http_geoip2_module` lookups (header `X-Geo-City-GeonameId`)
-     * to resolve incoming requests to this record. Nullable because:
-     *   - ambient/alias records (Камчатка, Махачкала-msk) don't have a unique
-     *     geonames row;
-     *   - a few smaller cities haven't been mapped yet — they still serve
-     *     manually-picked traffic via [findById]/[resolve], they just don't
-     *     get auto-detected by GeoIP and fall through to fallback Moscow.
+     * to resolve incoming requests to this record. Nullable because future
+     * additions (ambient/alias records, settlements without a unique geonames
+     * row) may legitimately not have one — they still serve manually-picked
+     * traffic via [findById]/[resolve], they just fall through to fallback
+     * Moscow on GeoIP-hit. As of 2026-05-08 every record in the registry has
+     * a mapping (see `CityRegistryGeonameTest.every city ... has a geonameId
+     * mapping`); the test gates new additions.
      * See [CityRegistry.GEONAME_ID_MAP] for the overlay source-of-truth.
      */
     val geonameId: Long? = null,
@@ -122,6 +123,21 @@ object CityRegistry {
         "chita"            to 1508716L,
         "petropavlovsk"    to 2122104L,
         "omsk"             to 1496153L,
+        // ── Tail-14 (covers ~99% RU population — admin-capital cities below top-55) ──
+        "tambov"           to 484646L,
+        "kostroma"         to 543878L,
+        "petrozavodsk"     to 509820L,
+        "veliky-novgorod"  to 519336L,
+        "pskov"            to 504341L,
+        "vologda"          to 472459L,
+        "saransk"          to 498698L,
+        "yoshkar-ola"      to 466806L,
+        "simferopol"       to 693805L,
+        "sevastopol"       to 694423L,
+        "orel"             to 515012L,
+        "novorossiysk"     to 518255L,
+        "kurgan"           to 1501321L,
+        "nizhnevartovsk"   to 1497543L,
     )
 
     val cities: List<CityRecord> = buildList {

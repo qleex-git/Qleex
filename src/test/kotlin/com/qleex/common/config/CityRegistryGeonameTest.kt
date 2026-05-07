@@ -47,6 +47,51 @@ class CityRegistryGeonameTest {
     }
 
     @Test
+    fun `tail-14 admin-capital cities resolve via findByGeonameId`() {
+        // Cities below top-55 mapped 2026-05-08 (I51-8). Pre-fix these fell through
+        // to fallback Moscow on GeoIP-hit, leaving regional traffic mis-attributed.
+        // IDs sourced from geonames.org/RU PPLA (admin-capital) entries; final
+        // alignment with MaxMind's GeoLite2-City.mmdb verified at first canary
+        // rollout via mmdblookup (any mismatch surfaces as fallback_count spike).
+        val expected = mapOf(
+            484646L to "tambov",
+            543878L to "kostroma",
+            509820L to "petrozavodsk",
+            519336L to "veliky-novgorod",
+            504341L to "pskov",
+            472459L to "vologda",
+            498698L to "saransk",
+            466806L to "yoshkar-ola",
+            693805L to "simferopol",
+            694423L to "sevastopol",
+            515012L to "orel",
+            518255L to "novorossiysk",
+            1501321L to "kurgan",
+            1497543L to "nizhnevartovsk",
+        )
+        val mismatches = expected.entries
+            .map { (id, expectedCityId) -> Triple(id, expectedCityId, CityRegistry.findByGeonameId(id)?.id) }
+            .filter { (_, expectedCityId, actualCityId) -> actualCityId != expectedCityId }
+        assertTrue(
+            mismatches.isEmpty(),
+            "Tail-14 geoname → city.id mismatches: $mismatches",
+        )
+    }
+
+    @Test
+    fun `every city in the registry has a geonameId mapping`() {
+        // 2026-05-08: with I51-8 we reached 71/71 coverage. New cities added to
+        // CityRegistry without a corresponding GEONAME_ID_MAP entry will fail this
+        // test — the fix is to add the geonames.org PPLA entry (or document why
+        // the city legitimately can't be GeoIP-detected, e.g. ambient/alias).
+        val unmapped = CityRegistry.cities.filter { it.geonameId == null }
+        assertTrue(
+            unmapped.isEmpty(),
+            "Cities missing geonameId mapping: ${unmapped.map { it.id }}",
+        )
+    }
+
+    @Test
     fun `geoname IDs are unique across the registry`() {
         // If two cities mapped to the same geoname id, findByGeonameId would
         // return whichever was indexed last and the "loser" would silently never
