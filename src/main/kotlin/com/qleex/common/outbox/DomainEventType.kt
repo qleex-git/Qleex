@@ -8,6 +8,9 @@ enum class DomainEventType(val aggregateType: String) {
     BOOKING_COMPLETED("BOOKING"),
     BOOKING_NO_SHOW("BOOKING"),
     BOOKING_RESCHEDULED("BOOKING"),
+    // BOOKING_CLIENT_ARRIVED — emitted by BookingLifecycleCommandService.
+    // No handler today; the outbox row is intentional (lifecycle audit +
+    // future subscribers). See the rationale comment at the publish call site.
     BOOKING_CLIENT_ARRIVED("BOOKING"),
     BOOKING_REASSIGNED("BOOKING"),
     AUTO_NO_SHOW("BOOKING"),
@@ -30,7 +33,10 @@ enum class DomainEventType(val aggregateType: String) {
     TIP_RECEIVED("PAYMENT"),
 
     // Master
-    MASTER_PROFILE_UPDATED("MASTER"),
+    // F84: MASTER_PROFILE_UPDATED removed — declared but had no DomainEvent
+    // subclass and no handler. Dead enum entry. Profile updates currently
+    // bypass the outbox; if event-driven routing becomes needed (e.g. for
+    // search reindex), add the type back together with publisher + handler.
     IMAGE_PROCESSING_REQUESTED("MASTER"),
 
     // Favorite

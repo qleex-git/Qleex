@@ -82,7 +82,12 @@ springdoc:
 
 sentry:
   dsn: ${SENTRY_DSN:}
-  traces-sample-rate: 1.0
+  # F8: env-tunable (was hardcoded 1.0 → cost + PII risk in prod). 1.0 stays
+  # the default for local/dev/staging where volume is low and full traces aid
+  # debugging; prod overrides via `SENTRY_TRACES_SAMPLE_RATE=0.05` (or
+  # similar) — application-prod.yml could also pin a lower default if/when
+  # added.
+  traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:1.0}
   environment: ${SPRING_PROFILES_ACTIVE:local}
 
 app:

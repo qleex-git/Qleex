@@ -18,6 +18,7 @@ import org.springframework.cache.annotation.Cacheable
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -28,6 +29,11 @@ class ConsentService(
     private val consentProperties: ConsentProperties,
     private val meterRegistry: MeterRegistry,
     private val cacheManager: CacheManager,
+    // F89: route every wall-clock read through injected Clock so 152-ФЗ
+    // consent records carry test-deterministic timestamps and there's a
+    // single seam for time-travel scenarios (consent-version migration
+    // re-prompts, audit window queries).
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -51,7 +57,7 @@ class ConsentService(
         applyPartialUpdate(entity, dto, action, ip, ua)
 
         entity.consentVersion = consentProperties.policyVersion
-        entity.updatedAt = Instant.now()
+        entity.updatedAt = Instant.now(clock)
         consentRepo.save(entity)
         evictConsentCache(userId, deviceId)
 

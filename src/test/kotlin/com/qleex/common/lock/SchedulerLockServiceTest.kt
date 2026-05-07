@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
+import org.springframework.data.redis.core.script.RedisScript
 import java.time.Duration
 
 @ExtendWith(MockitoExtension::class)
@@ -27,18 +28,21 @@ class SchedulerLockServiceTest {
     }
 
     @Test
-    fun `lock acquired - runs block and returns result`() {
+    fun `lock acquired - runs block and returns result via CAD release`() {
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(redisTemplate.execute(any<RedisScript<Long>>(), any<List<String>>(), any())).thenReturn(1L)
 
         val result = lockService.withLock("test-lock", Duration.ofSeconds(10)) { "done" }
 
         assertEquals("done", result)
-        verify(redisTemplate).delete("scheduler:lock:test-lock")
+        // F6: release goes through Lua compare-and-delete script, not raw delete().
+        verify(redisTemplate).execute(any<RedisScript<Long>>(), eq(listOf("scheduler:lock:test-lock")), any())
     }
 
     @Test
     fun `lock acquired - releases key even when block throws`() {
         whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(redisTemplate.execute(any<RedisScript<Long>>(), any<List<String>>(), any())).thenReturn(1L)
 
         assertThrows(RuntimeException::class.java) {
             lockService.withLock("test-lock", Duration.ofSeconds(10)) {
@@ -46,7 +50,7 @@ class SchedulerLockServiceTest {
             }
         }
 
-        verify(redisTemplate).delete("scheduler:lock:test-lock")
+        verify(redisTemplate).execute(any<RedisScript<Long>>(), eq(listOf("scheduler:lock:test-lock")), any())
     }
 
     @Test
@@ -58,7 +62,21 @@ class SchedulerLockServiceTest {
 
         assertNull(result)
         assertFalse(executed)
-        verify(redisTemplate, never()).delete(any<String>())
+        verify(redisTemplate, never()).execute(any<RedisScript<Long>>(), any<List<String>>(), any())
+    }
+
+    @Test
+    fun `lock release with mismatched token does not affect other instance lock`() {
+        // F6: simulate the overrun case — TTL expired, another instance acquired
+        // with its own token. Our finally-release Lua returns 0 (no DEL). We
+        // log a warning but never delete the wrong instance's lock.
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(redisTemplate.execute(any<RedisScript<Long>>(), any<List<String>>(), any())).thenReturn(0L)
+
+        val result = lockService.withLock("test-lock", Duration.ofSeconds(10)) { "done" }
+
+        assertEquals("done", result)
+        verify(redisTemplate).execute(any<RedisScript<Long>>(), eq(listOf("scheduler:lock:test-lock")), any())
     }
 
     @Test
