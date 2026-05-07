@@ -326,4 +326,69 @@ class RateLimitFilterTest {
 
         verify(redisTemplate).expire(eq("rate_limit:otp:10.0.0.90"), eq(Duration.ofMinutes(1)))
     }
+
+    // --- geo_detect: trusted internal X-Qleex-Geo-IP keys per real client IP ---
+
+    @Test
+    fun `geo_detect keys on X-Qleex-Geo-IP from a trusted-proxy connection`() {
+        // Middleware-relayed call: remoteAddr is loopback, X-Qleex-Geo-IP carries
+        // the real client IP. Without the dedicated resolution path the bucket
+        // would key on `127.0.0.1` and self-throttle the entire site.
+        val req = MockHttpServletRequest("GET", "/api/v1/public/cities/detect")
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Qleex-Geo-IP", "203.0.113.123")
+        filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+
+        verify(redisTemplate).expire(
+            eq("rate_limit:geo_detect:203.0.113.123"),
+            eq(Duration.ofMinutes(1)),
+        )
+    }
+
+    @Test
+    fun `geo_detect ignores X-Qleex-Geo-IP from a public-IP connection`() {
+        // External attacker hits /detect directly (Nginx-strip misconfigured)
+        // and forges X-Qleex-Geo-IP. Header MUST NOT be honored.
+        val req = MockHttpServletRequest("GET", "/api/v1/public/cities/detect")
+        req.remoteAddr = "198.51.100.5"
+        req.addHeader("X-Qleex-Geo-IP", "8.8.8.8")
+        filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
+
+        verify(redisTemplate).expire(
+            eq("rate_limit:geo_detect:198.51.100.5"),
+            eq(Duration.ofMinutes(1)),
+        )
+    }
+
+    @Test
+    fun `geo_detect different real client IPs over loopback have separate buckets`() {
+        // The bug we are guarding against: previously every middleware-relayed
+        // call hashed to `rate_limit:geo_detect:127.0.0.1`, which meant 30/min
+        // for the whole site. Now two distinct real-client IPs get distinct
+        // buckets, so 31 visitors from different IPs don't trigger 429.
+        repeat(30) {
+            val req = MockHttpServletRequest("GET", "/api/v1/public/cities/detect")
+            req.remoteAddr = "127.0.0.1"
+            req.addHeader("X-Qleex-Geo-IP", "203.0.113.40")
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status)
+        }
+
+        // 30 from .40 — exhausted. Same loopback peer, different real client = OK.
+        val other = MockHttpServletRequest("GET", "/api/v1/public/cities/detect")
+        other.remoteAddr = "127.0.0.1"
+        other.addHeader("X-Qleex-Geo-IP", "203.0.113.41")
+        val otherRes = MockHttpServletResponse()
+        filter.doFilter(other, otherRes, MockFilterChain())
+        assertEquals(200, otherRes.status)
+
+        // 31st call from .40 — blocked.
+        val again = MockHttpServletRequest("GET", "/api/v1/public/cities/detect")
+        again.remoteAddr = "127.0.0.1"
+        again.addHeader("X-Qleex-Geo-IP", "203.0.113.40")
+        val againRes = MockHttpServletResponse()
+        filter.doFilter(again, againRes, MockFilterChain())
+        assertEquals(429, againRes.status)
+    }
 }

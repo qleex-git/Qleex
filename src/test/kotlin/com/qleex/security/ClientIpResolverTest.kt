@@ -153,4 +153,41 @@ class ClientIpResolverTest {
     fun `stripPort leaves bare IPv6 unchanged`() {
         assertEquals("2001:db8::1", resolver.stripPort("2001:db8::1"))
     }
+
+    // ── resolveAllowingHeader ────────────────────────────────────────────────
+
+    @Test
+    fun `resolveAllowingHeader trusts custom header from a trusted-proxy connection`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1" // loopback — trusted
+        req.addHeader("X-Qleex-Geo-IP", "203.0.113.50")
+        assertEquals("203.0.113.50", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
+    }
+
+    @Test
+    fun `resolveAllowingHeader ignores custom header from a public-IP connection`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "198.51.100.5" // public — not trusted
+        req.addHeader("X-Qleex-Geo-IP", "8.8.8.8")
+        // Falls through to standard resolve(), which returns remoteAddr because
+        // the connection is not from a trusted proxy.
+        assertEquals("198.51.100.5", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
+    }
+
+    @Test
+    fun `resolveAllowingHeader falls through when header is blank`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Qleex-Geo-IP", "   ") // whitespace
+        req.addHeader("X-Real-IP", "203.0.113.99")
+        assertEquals("203.0.113.99", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
+    }
+
+    @Test
+    fun `resolveAllowingHeader falls through when header is missing`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Real-IP", "203.0.113.7")
+        assertEquals("203.0.113.7", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
+    }
 }

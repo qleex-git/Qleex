@@ -31,16 +31,37 @@ gh pr merge --merge
 
 ## Step 2 — disable Nginx geoip2 module (backend edge)
 
-Если bug в .mmdb или Nginx:
+Если bug в .mmdb или Nginx. На Ubuntu `apt install libnginx-mod-http-geoip2`
+сам прописывает `load_module` в `/etc/nginx/modules-enabled/50-mod-http-geoip2.conf`,
+а НЕ в `qleex.conf`. Поэтому отключение модуля делается на уровне modules-enabled
+(или мы комментим сам блок `geoip2 { ... }` в `qleex.conf`, тогда он не используется,
+но модуль остаётся загруженным — это безопасно).
+
+Способ 1 — отключить модуль целиком (radical):
 
 ```bash
 ssh deploy@qleex
-# Закомментировать `geoip2 { … }` блок и все proxy_set_header X-Geo-* в qleex.conf
+sudo mv /etc/nginx/modules-enabled/50-mod-http-geoip2.conf \
+        /etc/nginx/modules-enabled/50-mod-http-geoip2.conf.disabled
+# Также нужно закомментировать блок `geoip2 { ... }` и все proxy_set_header X-Geo-*
+# в qleex.conf — иначе nginx -t упадёт на неизвестную директиву geoip2.
 sudo nano /etc/nginx/qleex.conf
-# Или быстрее — load_module комментим, header'ы перестают ставиться:
-sudo sed -i 's|^load_module modules/ngx_http_geoip2_module.so;|# &|' /etc/nginx/qleex.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+Способ 2 — оставить модуль загруженным, отключить только наш блок (graceful):
+
+```bash
+ssh deploy@qleex
+# Закомментировать блок `geoip2 { ... }` (lines 22-27 в qleex.conf) и все
+# proxy_set_header X-Geo-* строки. Backend перестанет видеть headers и
+# свалится на FALLBACK Moscow — то же самое, что app.geo.auto-detect-enabled=false
+# на стороне Spring.
+sudo nano /etc/nginx/qleex.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Восстановление: `git checkout deploy/nginx/qleex.conf` + `mv ...disabled` обратно.
 
 ## Step 3 — drain cookies (если bug в cookie format)
 
@@ -87,9 +108,12 @@ curl -s https://qleex.com -H "X-Real-IP: 213.180.193.50" | grep -o 'data-city-id
 После исправления:
 1. Раскомментить middleware blocks + Nginx geoip2
 2. Перезалить .mmdb через `geoipupdate` если был corrupted
-3. 10% canary через Yandex Cloud ALB weighted target group
-4. Мониторить `geo.detection.fallback_count` 24 часа
-5. Если canary OK — 50% → 100%
+3. Включить kill-switch на сервере: `GEO_AUTO_DETECT_ENABLED=true` (либо
+   `app.geo.auto-detect-enabled: true` в Lockbox) + restart Spring Boot
+4. На фронте: `NEXT_PUBLIC_GEO_AUTO_DETECT_ENABLED=true` + redeploy
+5. 10% canary через Yandex Cloud ALB weighted target group
+6. Мониторить `geo.detection.fallback_count` 24 часа
+7. Если canary OK — 50% → 100%
 
 ## Связанные документы
 

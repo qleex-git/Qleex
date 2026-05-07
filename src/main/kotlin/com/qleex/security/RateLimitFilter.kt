@@ -39,9 +39,20 @@ class RateLimitFilter(
             return
         }
 
-        val ip = clientIpResolver.resolve(request)
         val path = request.requestURI
         val category = resolveCategory(path, request.method)
+        // For /cities/detect: the request is normally relayed by Next.js
+        // middleware on loopback with `X-Qleex-Geo-IP` carrying the real
+        // client IP. Without this special-case, every middleware-relayed call
+        // shares a single bucket keyed on `127.0.0.1` — production would self-
+        // throttle after ~30 visitors/min. Nginx strips X-Qleex-* from public
+        // ingress so the header is only trustworthy from a trusted proxy
+        // (which `resolveAllowingHeader` enforces).
+        val ip = if (category == "geo_detect") {
+            clientIpResolver.resolveAllowingHeader(request, GEO_DETECT_TRUSTED_HEADER)
+        } else {
+            clientIpResolver.resolve(request)
+        }
         val limit = categoryLimit(category)
         val key = "rate_limit:$category:$ip"
 
@@ -79,6 +90,14 @@ class RateLimitFilter(
 
     companion object {
         private val SECURITY_CRITICAL_CATEGORIES = setOf("otp", "verify", "staff_login", "card_bind")
+
+        /**
+         * Internal-only header carrying the real client IP for /cities/detect
+         * when relayed by Next.js middleware. Mirrors
+         * [com.qleex.cities.CityDetectionService.QLEEX_GEO_IP_HEADER]; kept as
+         * a string literal here to avoid a security→cities package dependency.
+         */
+        private const val GEO_DETECT_TRUSTED_HEADER = "X-Qleex-Geo-IP"
     }
 
     // Rate-limit category taxonomy. Each category maps to a max-request/window pair.

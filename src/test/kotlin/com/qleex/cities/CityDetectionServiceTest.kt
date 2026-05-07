@@ -42,6 +42,9 @@ class CityDetectionServiceTest {
         whenever(ipResolver.isTrustedProxy(any())).thenReturn(false)
         whenever(r.getHeader(CityDetectionService.QLEEX_GEO_IP_HEADER)).thenReturn(null)
         whenever(ipResolver.resolve(r)).thenReturn(ip)
+        // CityDetectionService delegates to resolveAllowingHeader; for no-trust
+        // path it should fall through to ipResolver.resolve (mocked above).
+        whenever(ipResolver.resolveAllowingHeader(eq(r), any())).thenReturn(ip)
         whenever(r.getHeader(CityDetectionService.GEONAME_HEADER)).thenReturn(geonameId?.toString())
         return r
     }
@@ -103,16 +106,23 @@ class CityDetectionServiceTest {
     }
 
     @Test
-    fun `geoname id 0 (Nginx default for miss) is treated as fallback`() {
+    fun `geoname id 0 (Nginx default for miss) is treated as fallback with geoip_miss reason`() {
         // Nginx geoip2 module sets `0` when the .mmdb lookup misses — we
         // must NOT pass that to CityRegistry.findByGeonameId or we risk a
         // false-positive match on whichever record happens to map to 0.
+        // Distinct metric reason from "no header at all" so ops can tell
+        // "module not loaded" from "IP not in database".
         val request = req(geonameId = 0L)
         whenever(valueOps.get(any<String>())).thenReturn(null)
 
         val result = service.detect(request)
 
         assertEquals(Source.FALLBACK, result.source)
+        val miss = meterRegistry.find("geo_detection_total")
+            .tag("outcome", "fallback")
+            .tag("reason", "geoip_miss")
+            .counter()
+        assertEquals(1.0, miss?.count())
     }
 
     @Test
@@ -145,7 +155,8 @@ class CityDetectionServiceTest {
         val r: HttpServletRequest = mock()
         whenever(r.remoteAddr).thenReturn("203.0.113.10")
         whenever(ipResolver.isTrustedProxy(any())).thenReturn(false)
-        whenever(ipResolver.resolve(r)).thenThrow(RuntimeException("malformed XFF"))
+        whenever(ipResolver.resolveAllowingHeader(eq(r), any()))
+            .thenThrow(RuntimeException("malformed XFF"))
         whenever(r.getHeader(CityDetectionService.GEONAME_HEADER)).thenReturn("524901")
 
         val result = service.detect(r)
@@ -158,20 +169,20 @@ class CityDetectionServiceTest {
     @Test
     fun `X-Qleex-Geo-IP header is trusted only from a trusted proxy connection`() {
         // Internal Next.js middleware connection (loopback, trusted proxy):
-        // we trust the X-Qleex-Geo-IP header for cache keying / lookups.
+        // resolveAllowingHeader returns the header value as the keying IP.
         val r: HttpServletRequest = mock()
         whenever(r.remoteAddr).thenReturn("127.0.0.1")
         whenever(ipResolver.isTrustedProxy("127.0.0.1")).thenReturn(true)
-        whenever(r.getHeader(CityDetectionService.QLEEX_GEO_IP_HEADER)).thenReturn("8.8.8.8")
+        whenever(ipResolver.resolveAllowingHeader(eq(r), eq(CityDetectionService.QLEEX_GEO_IP_HEADER)))
+            .thenReturn("8.8.8.8")
         whenever(r.getHeader(CityDetectionService.GEONAME_HEADER)).thenReturn("524901")
         whenever(valueOps.get(any<String>())).thenReturn(null)
 
         val result = service.detect(r)
 
         assertEquals("moscow", result.cityId)
-        // Verify the cache key is keyed on the trusted internal IP, not on
-        // the loopback peer (otherwise every internal call would share one
-        // cache entry and serve everyone the first detected city).
+        // Cache key is keyed on the trusted internal IP, not on the loopback
+        // peer (otherwise every internal call would share one cache entry).
         verify(valueOps).set(
             org.mockito.kotlin.argThat<String> { startsWith("geo:") && length == 64 + 4 },
             eq("moscow"),
@@ -181,27 +192,20 @@ class CityDetectionServiceTest {
 
     @Test
     fun `X-Qleex-Geo-IP from external (non-trusted) connection is ignored`() {
-        // External attacker sends X-Qleex-Geo-IP directly (e.g. Nginx-strip
-        // misconfigured): we must NOT trust the header. Falls back to
-        // ipResolver.resolve which would itself enforce trusted-proxy CIDR.
+        // External attacker sends X-Qleex-Geo-IP directly: resolveAllowingHeader
+        // ignores the header and returns the connection IP instead.
         val r: HttpServletRequest = mock()
         whenever(r.remoteAddr).thenReturn("198.51.100.5") // public IP
         whenever(ipResolver.isTrustedProxy("198.51.100.5")).thenReturn(false)
-        whenever(r.getHeader(CityDetectionService.QLEEX_GEO_IP_HEADER)).thenReturn("8.8.8.8")
+        whenever(ipResolver.resolveAllowingHeader(eq(r), any()))
+            .thenReturn("198.51.100.5")
         whenever(r.getHeader(CityDetectionService.GEONAME_HEADER)).thenReturn("524901")
-        whenever(ipResolver.resolve(r)).thenReturn("198.51.100.5")
         whenever(valueOps.get(any<String>())).thenReturn(null)
 
         val result = service.detect(r)
 
-        // Detection still works — but it uses the connection IP, not the
-        // forged header. The fact that the spoofed `8.8.8.8` is not the
-        // cache-key seed is the security property we care about; here we
-        // can only assert on the outcome (Moscow returned via GEOIP path).
         assertEquals("moscow", result.cityId)
         assertEquals(Source.GEOIP, result.source)
-        // ipResolver.resolve was consulted (header path skipped because
-        // remoteAddr is not trusted).
-        verify(ipResolver).resolve(r)
+        verify(ipResolver).resolveAllowingHeader(eq(r), eq(CityDetectionService.QLEEX_GEO_IP_HEADER))
     }
 }

@@ -68,9 +68,8 @@ class CityDetectionService(
         }
 
         // 2. Nginx GeoIP header.
-        val geonameId = request.getHeader(GEONAME_HEADER)
-            ?.toLongOrNull()
-            ?.takeIf { it > 0 } // nginx sets `0` when lookup misses
+        val rawGeonameId = request.getHeader(GEONAME_HEADER)?.toLongOrNull()
+        val geonameId = rawGeonameId?.takeIf { it > 0 } // nginx sets `0` when lookup misses
         val resolved = geonameId?.let(CityRegistry::findByGeonameId)
         if (resolved != null) {
             meterRegistry.counter("geo_detection_total", "outcome", "geoip_hit").increment()
@@ -79,10 +78,17 @@ class CityDetectionService(
             return resolved.asResult(Source.GEOIP, Confidence.HIGH)
         }
 
-        // 3. Fallback.
+        // 3. Fallback. Distinguish three operationally-different reasons:
+        //   - `no_geoip_header`: Nginx geoip2 module disabled or stripped header
+        //   - `geoip_miss`: Nginx returned the `0` sentinel (mmdb didn't match
+        //                   the IP — usually IPv6 / private / RU regions
+        //                   missing from the GeoLite2 free tier)
+        //   - `unknown_geoname_<id>`: Nginx matched a geoname id we don't have
+        //                             in [CityRegistry.GEONAME_ID_MAP]
         val reason = when {
-            geonameId == null -> "no_geoip_header"
-            else -> "unknown_geoname_$geonameId"
+            rawGeonameId == null -> "no_geoip_header"
+            rawGeonameId == 0L -> "geoip_miss"
+            else -> "unknown_geoname_$rawGeonameId"
         }
         meterRegistry.counter("geo_detection_total", "outcome", "fallback", "reason", reason).increment()
         log.debug("geo_detection_fallback: ip={}, reason={}", ip?.let { hashIp(it).take(8) } ?: "unknown", reason)
@@ -100,31 +106,15 @@ class CityDetectionService(
         )
 
     /**
-     * Client IP for geo-detection. Two-tier resolution:
-     *
-     * 1. **Internal trusted callers** (Next.js middleware on loopback / docker
-     *    network) forward the real client IP via `X-Qleex-Geo-IP`. We trust
-     *    that header ONLY when the connection's [HttpServletRequest.getRemoteAddr]
-     *    is a trusted proxy CIDR. Direct external traffic with a forged
-     *    `X-Qleex-Geo-IP` is ignored.
-     * 2. **Direct (Nginx-routed) callers** fall through to the standard
-     *    [ClientIpResolver.resolve] which honours X-Real-IP / XFF / Forwarded
-     *    with the same trusted-proxy guard.
-     *
-     * Defense-in-depth: Nginx is configured to strip `X-Qleex-*` from
-     * client-incoming requests so the only path for this header to reach the
-     * backend is through the Next.js middleware on loopback.
+     * Client IP for geo-detection. Delegates to
+     * [ClientIpResolver.resolveAllowingHeader] which trusts `X-Qleex-Geo-IP`
+     * only from a trusted-proxy connection (Next.js middleware on loopback /
+     * docker network). Defense-in-depth: Nginx strips `X-Qleex-*` from
+     * client-incoming requests so the only path for the header to reach the
+     * backend is through internal-proxy traffic.
      */
-    private fun resolveClientIp(request: HttpServletRequest): String? {
-        val remoteAddr = request.remoteAddr
-        if (remoteAddr != null && ipResolver.isTrustedProxy(remoteAddr)) {
-            request.getHeader(QLEEX_GEO_IP_HEADER)
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { return it }
-        }
-        return ipResolver.resolve(request)
-    }
+    private fun resolveClientIp(request: HttpServletRequest): String =
+        ipResolver.resolveAllowingHeader(request, QLEEX_GEO_IP_HEADER)
 
     /** SHA-256 of the IP — short, stable, non-reversible cache key. */
     private fun hashIp(ip: String): String {

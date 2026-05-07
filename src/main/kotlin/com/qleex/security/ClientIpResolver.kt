@@ -46,6 +46,27 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
         return remoteAddr
     }
 
+    /**
+     * Like [resolve], but additionally honors a custom internal header (e.g.
+     * `X-Qleex-Geo-IP`) when [HttpServletRequest.getRemoteAddr] is in the
+     * trusted-proxy CIDR. Used by endpoints that are normally relayed by
+     * Next.js middleware on loopback — without this, every middleware-relayed
+     * request collapses to a single rate-limit / cache bucket keyed on
+     * `127.0.0.1`. Nginx is configured to strip `X-Qleex-*` from public
+     * traffic (see deploy/nginx/qleex.conf), so the only path for this header
+     * to reach the backend is via internal-proxy connections.
+     */
+    fun resolveAllowingHeader(request: HttpServletRequest, customHeader: String): String {
+        val remoteAddr = request.remoteAddr ?: "unknown"
+        if (isTrustedProxy(remoteAddr)) {
+            request.getHeader(customHeader)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        return resolve(request)
+    }
+
     fun isTrustedProxy(ip: String): Boolean {
         if (ip == "unknown") return false
         val cleanIp = stripPort(ip)

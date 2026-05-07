@@ -83,8 +83,14 @@ sudo nginx -t && sudo systemctl reload nginx
 # 3. Backend упадёт на fallback Moscow для всех новых пользователей (cookie-обладатели не пострадают).
 ```
 
-После rollback feature flag `app.geo.auto-detect.enabled = false` через
-Yandex Lockbox + restart Spring Boot — это уберёт `/detect` endpoint вообще.
+После rollback feature flag `app.geo.auto-detect-enabled = false` (либо
+env-var `GEO_AUTO_DETECT_ENABLED=false`) через Yandex Lockbox + restart
+Spring Boot — это уберёт `/detect` endpoint вообще (`@ConditionalOnProperty`
+снимает контроллер с регистрации).
+
+Property name — kebab-case **`auto-detect-enabled`** (один ключ под `app.geo`).
+НЕ `app.geo.auto-detect.enabled` (это другой путь — Spring relaxed binding
+не маппит между ними).
 
 ## Privacy notes
 
