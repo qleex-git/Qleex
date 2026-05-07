@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -117,7 +118,20 @@ class OtpCodeService(
         return OtpIssue(otpId = saved.id!!, code = code, expiresAt = expiresAt)
     }
 
-    @Transactional
+    /**
+     * REQUIRES_NEW so the attempts++ increment on a wrong code commits
+     * independently of the caller's transaction. With the default REQUIRED
+     * propagation, a wrong-code call would do attempts++ → save → return
+     * false → caller throws BadCredentialsException → entire parent
+     * transaction (verifyPhoneOtp) rolls back → the increment is undone.
+     * That made max_attempts (5) effectively unreachable: an attacker
+     * could brute-force OTPs within the 5-min TTL without ever locking
+     * the OTP. The rate limiter at 10 verify/min/IP saved us in practice,
+     * but the in-band defense was inert. With REQUIRES_NEW the inner
+     * transaction commits regardless of caller outcome, so wrong-code
+     * accounting is durable and max_attempts actually fires.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun verify(identifier: String, type: OtpType, rawCode: String): Boolean {
         val now = Instant.now(clock)
         val otpCode = otpCodeRepository.findLatestUnverifiedForUpdate(

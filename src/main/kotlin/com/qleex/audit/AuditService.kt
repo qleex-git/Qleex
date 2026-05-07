@@ -13,16 +13,26 @@ import java.util.UUID
  *
  * Publishes [AuditEventRecord] application events; the actual DB write happens
  * asynchronously in [AuditEventWriter] via `@TransactionalEventListener` with
- * phase `AFTER_COMMIT`. Two reasons:
+ * phase `AFTER_COMPLETION` (fires on both commit AND rollback). Three reasons:
  *
- * 1. **FK consistency** — when audit is logged inside a `@Transactional` that
- *    just created the actor row (e.g. OTP_VERIFIED on first-time login), a
- *    naïve `@Async` write races with the parent commit. The async thread
- *    starts its own transaction that doesn't see the uncommitted user → FK
- *    `audit_events_actor_id_fkey` violation → audit lost. AFTER_COMMIT
- *    deferral guarantees the parent has committed before we write.
+ * 1. **FK consistency on success path** — when audit is logged inside a
+ *    `@Transactional` that just created the actor row (e.g. OTP_VERIFIED on
+ *    first-time login), a naïve `@Async` write races with the parent commit.
+ *    The async thread starts its own transaction that doesn't see the
+ *    uncommitted user → FK `audit_events_actor_id_fkey` violation → audit
+ *    lost. The phase deferral guarantees the parent has settled first.
  *
- * 2. **Caller back-pressure** — the listener carries `@Async("auditExecutor")`
+ * 2. **Failure audits must survive rollback** — actions like OTP_VERIFY_FAILED
+ *    are logged inside `@Transactional verifyPhoneOtp` immediately before
+ *    `throw BadCredentialsException`, which rolls back the parent. With
+ *    `AFTER_COMMIT` the listener silently drops the audit on rollback —
+ *    that's a security regression: failed-login attempts vanish from the
+ *    log. `AFTER_COMPLETION` fires regardless of commit/rollback. Failure
+ *    audits in our codebase don't reference newly-created-then-rolled-back
+ *    rows (actor_id is null or refers to a pre-existing user), so FK is
+ *    safe on the rollback branch as well.
+ *
+ * 3. **Caller back-pressure** — the listener carries `@Async("auditExecutor")`
  *    so the bounded executor (4/8/1000, CALLER_RUNS) still applies; we only
  *    move the dispatch point to a safe moment.
  *
@@ -89,7 +99,7 @@ class AuditEventWriter(
      * JVM-side queue blow-up + HikariCP saturation.
      */
     @Async("auditExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMPLETION, fallbackExecution = true)
     fun handle(record: AuditEventRecord) {
         auditRepository.save(
             AuditEvent(
