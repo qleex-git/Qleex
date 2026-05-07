@@ -90,6 +90,14 @@ app:
     # Length of the per-master 0%-fee promo window granted at signup.
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
+  geo:
+    # Auto-detect city by IP via MaxMind GeoLite2 + Nginx ngx_http_geoip2_module.
+    # When false: the /api/v1/public/cities/detect endpoint returns 404 and the
+    # frontend middleware short-circuits its bootstrap (no cookie set, default
+    # city = Moscow for first-visit users).
+    # Use case for OFF: emergency disable per docs/runbooks/geo-rollback.md when
+    # MaxMind data is corrupted or accuracy regresses.
+    auto-detect-enabled: ${GEO_AUTO_DETECT_ENABLED:true}
   analytics:
     query:
       max-range-days: 90

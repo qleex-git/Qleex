@@ -90,7 +90,7 @@ object CityRegistry {
         "yaroslavl"        to 468902L,
         "vladivostok"      to 2013348L,
         // ── Next-20 (covers ~95% of RU population) ───────────────────────
-        "makhachkala"      to 569696L,  // mapped via city.id="kurgan-msk" alias-record
+        "makhachkala"      to 569696L,  // Махачкала
         "tomsk"            to 1489425L,
         "orenburg"         to 515003L,
         "kemerovo"         to 1503901L,
@@ -167,7 +167,7 @@ object CityRegistry {
         add(CityRecord("simferopol", "Симферополь", "simferopol", "Europe/Moscow", aliases = listOf("Simferopol"), priority = 59))
         add(CityRecord("sevastopol", "Севастополь", "sevastopol", "Europe/Moscow", aliases = listOf("Sevastopol"), priority = 60))
         add(CityRecord("orel", "Орёл", "orel", "Europe/Moscow", aliases = listOf("Орел", "Orel"), priority = 61))
-        add(CityRecord("kurgan-msk", "Махачкала", "makhachkala", "Europe/Moscow", aliases = listOf("Makhachkala"), priority = 33))
+        add(CityRecord("makhachkala", "Махачкала", "makhachkala", "Europe/Moscow", aliases = listOf("Makhachkala"), priority = 33))
         add(CityRecord("stavropol", "Ставрополь", "stavropol", "Europe/Moscow", aliases = listOf("Stavropol"), priority = 62))
         add(CityRecord("novorossiysk", "Новороссийск", "novorossiysk", "Europe/Moscow", aliases = listOf("Novorossiysk"), priority = 63))
 
@@ -224,9 +224,12 @@ object CityRegistry {
     private val byId: Map<String, CityRecord> = cities.associateBy { it.id }
 
     /**
-     * Index used by GeoIP-based detection. Multiple aliases-style cities can
-     * theoretically share a geonames ID (none currently do); the `last-write
-     * wins` semantics of [associateBy] keeps the first listed.
+     * Index used by GeoIP-based detection. Multiple alias-style cities can
+     * theoretically share a geonames ID (none currently do — verified by
+     * [CityRegistryGeonameTest.geoname IDs are unique across the registry]);
+     * `List<Pair>.toMap()` is last-wins, so a future duplicate would keep
+     * whichever record appears later in the cities list. Adding a duplicate
+     * triggers the test failure first.
      */
     private val byGeonameId: Map<Long, CityRecord> =
         cities.mapNotNull { c -> c.geonameId?.let { it to c } }.toMap()

@@ -48,7 +48,7 @@ class CityDetectionService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun detect(request: HttpServletRequest): CityDetectionResultDto {
-        val ip = runCatching { ipResolver.resolve(request) }.getOrNull()
+        val ip = runCatching { resolveClientIp(request) }.getOrNull()
         val cacheKey = ip?.let { "geo:${hashIp(it)}" }
 
         // 1. Cache lookup.
@@ -99,6 +99,33 @@ class CityDetectionService(
             confidence = confidence,
         )
 
+    /**
+     * Client IP for geo-detection. Two-tier resolution:
+     *
+     * 1. **Internal trusted callers** (Next.js middleware on loopback / docker
+     *    network) forward the real client IP via `X-Qleex-Geo-IP`. We trust
+     *    that header ONLY when the connection's [HttpServletRequest.getRemoteAddr]
+     *    is a trusted proxy CIDR. Direct external traffic with a forged
+     *    `X-Qleex-Geo-IP` is ignored.
+     * 2. **Direct (Nginx-routed) callers** fall through to the standard
+     *    [ClientIpResolver.resolve] which honours X-Real-IP / XFF / Forwarded
+     *    with the same trusted-proxy guard.
+     *
+     * Defense-in-depth: Nginx is configured to strip `X-Qleex-*` from
+     * client-incoming requests so the only path for this header to reach the
+     * backend is through the Next.js middleware on loopback.
+     */
+    private fun resolveClientIp(request: HttpServletRequest): String? {
+        val remoteAddr = request.remoteAddr
+        if (remoteAddr != null && ipResolver.isTrustedProxy(remoteAddr)) {
+            request.getHeader(QLEEX_GEO_IP_HEADER)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        return ipResolver.resolve(request)
+    }
+
     /** SHA-256 of the IP — short, stable, non-reversible cache key. */
     private fun hashIp(ip: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -107,7 +134,17 @@ class CityDetectionService(
     }
 
     companion object {
+        /** Header set by Nginx ngx_http_geoip2_module via $geoip2_city_geoname_id. */
         const val GEONAME_HEADER = "X-Geo-City-GeonameId"
+
+        /**
+         * Internal-only header used by Next.js middleware to forward the real
+         * client IP to the backend for IP→city lookup. Nginx strips this
+         * header from incoming public traffic — see deploy/nginx/qleex.conf
+         * `proxy_set_header X-Qleex-Geo-IP "";`.
+         */
+        const val QLEEX_GEO_IP_HEADER = "X-Qleex-Geo-IP"
+
         private val CACHE_TTL: Duration = Duration.ofHours(24)
         private val FALLBACK_CITY: CityRecord =
             CityRegistry.findById("moscow")

@@ -131,7 +131,12 @@ class RateLimitFilter(
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
         "data_export" -> CategoryLimit(3, Duration.ofMinutes(1))
-        "geo_detect" -> CategoryLimit(10, Duration.ofMinutes(1))
+        // 30/min: covers legitimate parallel-tab opens (5 tabs × 1 detect each
+        // before any cookie lands = 5 calls in <1s) plus link-prefetches in
+        // Chrome that can fire 2-3 invisible requests per hover. The endpoint
+        // itself is cheap (Redis lookup OR Nginx-header parse, no DB), so the
+        // ceiling is set by abuse-tolerance not by load.
+        "geo_detect" -> CategoryLimit(30, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

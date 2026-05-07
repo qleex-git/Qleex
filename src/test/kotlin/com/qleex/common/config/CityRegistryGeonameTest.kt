@@ -54,4 +54,16 @@ class CityRegistryGeonameTest {
         val mapped = CityRegistry.cities.mapNotNull { it.geonameId }
         assertEquals(mapped.size, mapped.toSet().size, "Duplicate geoname IDs across cities")
     }
+
+    @Test
+    fun `Makhachkala (geoname 569696) resolves to a real city — regression for HIGH-1`() {
+        // Pre-fix: GEONAME_ID_MAP had key="makhachkala" but the actual city.id
+        // was the bizarre "kurgan-msk" (copy-paste accident). The overlay
+        // lookup by record.id always missed → Makhachkala visitors silently
+        // fell through to fallback Moscow. This test pins the fix.
+        val result = CityRegistry.findByGeonameId(569696L)
+        assertNotNull(result, "geoname 569696 must resolve")
+        assertEquals("Махачкала", result!!.name)
+        assertEquals("makhachkala", result.id)
+    }
 }
