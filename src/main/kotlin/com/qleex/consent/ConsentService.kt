@@ -129,7 +129,19 @@ class ConsentService(
             }
             return existing
         }
-        return consentRepo.save(ConsentPreferences(deviceId = deviceId, userId = userId))
+        // F89: pass clock-derived timestamps explicitly. The entity has
+        // wall-clock defaults as a Hibernate fallback, but production paths
+        // must use injected Clock so 152-ФЗ records carry deterministic
+        // timestamps (test reproducibility + time-travel scenarios).
+        val now = Instant.now(clock)
+        return consentRepo.save(
+            ConsentPreferences(
+                deviceId = deviceId,
+                userId = userId,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
     }
 
     private fun applyPartialUpdate(
@@ -214,6 +226,7 @@ class ConsentService(
                 consentVersion = consentProperties.policyVersion,
                 ipAddress = ip,
                 userAgent = ua,
+                createdAt = Instant.now(clock), // F89: clock-injected, not wall-clock default.
             ),
         )
     }
@@ -234,6 +247,7 @@ class ConsentService(
             // Case B: No user consent, device exists — copy to user
             deviceConsent != null -> {
                 meterRegistry.counter("consent.merge.from_device").increment()
+                val now = Instant.now(clock) // F89: clock-injected.
                 val userRow = ConsentPreferences(
                     deviceId = deviceId,
                     userId = userId,
@@ -242,6 +256,8 @@ class ConsentService(
                     analyticsMode = deviceConsent.analyticsMode,
                     marketing = deviceConsent.marketing,
                     consentVersion = deviceConsent.consentVersion,
+                    createdAt = now,
+                    updatedAt = now,
                 )
                 consentRepo.save(userRow)
                 writeMergeAudit(deviceId, userId, ConsentAuditAction.MERGED_FROM_DEVICE, deviceConsent)
@@ -263,6 +279,7 @@ class ConsentService(
         action: ConsentAuditAction,
         source: ConsentPreferences,
     ) {
+        val now = Instant.now(clock) // F89: same instant for the whole batch.
         for (category in ConsentCategory.entries) {
             val decision = when (category) {
                 ConsentCategory.FUNCTIONAL -> source.functional
@@ -278,6 +295,7 @@ class ConsentService(
                         category = category,
                         newDecision = decision,
                         consentVersion = source.consentVersion,
+                        createdAt = now,
                     ),
                 )
             }

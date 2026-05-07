@@ -8,6 +8,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.dto.CreateReviewDto
 import com.qleex.reviews.dto.CreateReviewReplyDto
@@ -116,6 +117,11 @@ class ReviewService(
         } else {
             emptyList()
         }
+
+        // B-BE-H2: refresh the denormalized rating cache on master_profiles.
+        // New review starts as PENDING — avg won't change until moderation,
+        // but review_count includes pending so we must bump it now.
+        refreshMasterRatingCache(booking.master)
 
         outboxService.publish(DomainEvent.ReviewCreated(booking.id!!, booking.toNotificationData()))
 
@@ -286,10 +292,27 @@ class ReviewService(
         review.moderatedAt = Instant.now(clock)
         reviewRepository.save(review)
 
+        // B-BE-H2: status flip changes APPROVED-only avg; recompute and cache.
+        refreshMasterRatingCache(review.master)
+
         auditService.log(
             "REVIEW_MODERATED", actor.id, "REVIEW", review.id.toString(),
             objectMapper.writeValueAsString(mapOf("status" to dto.status, "masterId" to review.master.id)),
         )
+    }
+
+    /**
+     * B-BE-H2 / F30 — refresh denormalized rating cache on master_profiles.
+     * Called inside the same @Transactional as the review change so the cache
+     * is consistent at every commit boundary.
+     */
+    private fun refreshMasterRatingCache(master: MasterProfile) {
+        val masterId = master.id ?: return
+        master.avgRating = reviewRepository.averageRatingByMasterId(masterId)?.let {
+            java.math.BigDecimal(it).setScale(2, java.math.RoundingMode.HALF_UP)
+        }
+        master.reviewCount = reviewRepository.countByMasterId(masterId).toInt()
+        masterProfileRepository.save(master)
     }
 
     fun getReviewsForAdmin(

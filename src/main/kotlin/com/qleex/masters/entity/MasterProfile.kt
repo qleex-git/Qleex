@@ -145,6 +145,23 @@ class MasterProfile(
     @Column(name = "favorites_count", nullable = false)
     var favoritesCount: Int = 0,
 
+    /**
+     * B-BE-H2 / F30 — denormalized rating cache. AVG of APPROVED reviews;
+     * NULL when no approved reviews exist. Updated by [com.qleex.reviews.ReviewService]
+     * in the same transaction as the underlying review change. Read by
+     * [com.qleex.bookings.BookingReadEnrichmentService] to avoid a per-booking
+     * extra query for the master rating badge.
+     */
+    @Column(name = "avg_rating")
+    var avgRating: java.math.BigDecimal? = null,
+
+    /**
+     * B-BE-H2 / F30 — denormalized review count. Counts reviews of ANY
+     * moderation status (matches [com.qleex.reviews.repository.ReviewRepository.countByMasterId]).
+     */
+    @Column(name = "review_count", nullable = false)
+    var reviewCount: Int = 0,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

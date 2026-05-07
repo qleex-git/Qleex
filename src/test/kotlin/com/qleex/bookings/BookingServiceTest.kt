@@ -938,11 +938,15 @@ class BookingServiceTest {
 
     @Test
     fun `buildDto includes experienced badge when 10+ reviews`() {
-        val booking = testBooking(BookingStatus.COMPLETED)
+        // B-BE-H2: rating now read from denormalized cache on master entity,
+        // not from per-booking repository call. Set the cache directly.
+        val master = testMasterProfile().apply {
+            avgRating = java.math.BigDecimal("4.00")
+            reviewCount = 15
+        }
+        val booking = testBooking(BookingStatus.COMPLETED, master = master)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
-        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.0)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(15L)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 
@@ -952,11 +956,13 @@ class BookingServiceTest {
 
     @Test
     fun `buildDto includes top_rated badge when avg rating 4_5 or more`() {
-        val booking = testBooking(BookingStatus.COMPLETED)
+        val master = testMasterProfile().apply {
+            avgRating = java.math.BigDecimal("4.80")
+            reviewCount = 5
+        }
+        val booking = testBooking(BookingStatus.COMPLETED, master = master)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(reviewRepository.findByBookingId(bookingId)).thenReturn(null)
-        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.8)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(5L)
 
         val result = bookingQueryService.getBooking(clientUser, bookingId)
 

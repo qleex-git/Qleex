@@ -91,8 +91,13 @@ class BookingReadEnrichmentService(
             else -> "Поздняя отмена: депозит удерживается"
         }
 
-        val avgRating = ratingStats?.avgRating ?: reviewRepository.averageRatingByMasterId(booking.master.id!!)
-        val reviewCount = ratingStats?.reviewCount ?: reviewRepository.countByMasterId(booking.master.id!!)
+        // B-BE-H2: read from denormalized cache on the master entity (always
+        // loaded with the booking) — eliminates the prior 2 extra queries per
+        // single-booking enrichment. `ratingStats` is still honored as an
+        // override for legacy callers and tests, but the fallback is now the
+        // entity field, not a fresh DB query.
+        val avgRating = ratingStats?.avgRating ?: booking.master.avgRating?.toDouble()
+        val reviewCount = ratingStats?.reviewCount ?: booking.master.reviewCount.toLong()
         val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
 
         val minRescheduleAt = now.plus(booking.master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
