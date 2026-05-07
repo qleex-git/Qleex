@@ -112,6 +112,10 @@ class RateLimitFilter(
         // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
         // FOR UPDATE acquisitions/min. Категория ограничивает на edge.
         path.startsWith("/api/v1/app/me/data-export") -> "data_export"
+        // GeoIP city-resolve. Per-user IP can hit it once on first visit + once
+        // when cookie expires (1 year later). Bot scanning the endpoint to
+        // probe IP→city DB shouldn't get more than 10/min.
+        path == "/api/v1/public/cities/detect" -> "geo_detect"
         else -> "default"
     }
 
@@ -127,6 +131,7 @@ class RateLimitFilter(
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
         "data_export" -> CategoryLimit(3, Duration.ofMinutes(1))
+        "geo_detect" -> CategoryLimit(10, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

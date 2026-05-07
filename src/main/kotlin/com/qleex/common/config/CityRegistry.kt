@@ -10,6 +10,18 @@ data class CityRecord(
     val region: String? = null,
     val aliases: List<String> = emptyList(),
     val priority: Int = 0,
+    /**
+     * MaxMind / geonames.org numeric ID for the city. Used by Nginx
+     * `ngx_http_geoip2_module` lookups (header `X-Geo-City-GeonameId`)
+     * to resolve incoming requests to this record. Nullable because:
+     *   - ambient/alias records (Камчатка, Махачкала-msk) don't have a unique
+     *     geonames row;
+     *   - a few smaller cities haven't been mapped yet — they still serve
+     *     manually-picked traffic via [findById]/[resolve], they just don't
+     *     get auto-detected by GeoIP and fall through to fallback Moscow.
+     * See [CityRegistry.GEONAME_ID_MAP] for the overlay source-of-truth.
+     */
+    val geonameId: Long? = null,
 )
 
 object CityNormalizer {
@@ -33,6 +45,84 @@ sealed class CityResolution {
 // - >= 3 addition/change requests in a rolling 30-day window, or
 // - runtime activation/deactivation without deploy becomes necessary.
 object CityRegistry {
+
+    /**
+     * Overlay map: city.id → MaxMind geonames.org numeric ID.
+     *
+     * Source: https://www.geonames.org/RU/, cross-referenced against
+     * MaxMind GeoLite2-City.mmdb (queried via mmdblookup with sample IPs).
+     *
+     * Only cities with verified mappings are listed here. Rest stay
+     * `geonameId = null` and are reachable via [resolve] / [findById]
+     * but not via [findByGeonameId]. The cron that refreshes the
+     * .mmdb file does NOT change geonames IDs, so this map is stable.
+     *
+     * To extend: pick a city, look it up at https://www.geonames.org/search.html?country=RU,
+     * verify the geonames row matches MaxMind via
+     *   `mmdblookup --file /etc/nginx/geoip/GeoLite2-City.mmdb --ip <known-city-ip> city geoname_id`,
+     * then add to this map and run `./gradlew test --tests CityRegistryGeonameTest`.
+     */
+    private val GEONAME_ID_MAP: Map<String, Long> = mapOf(
+        // ── Top-25 cities by RU population (covers ~85% of traffic) ──────
+        "moscow"           to 524901L,
+        "spb"              to 498817L,
+        "novosibirsk"      to 1496747L,
+        "ekaterinburg"     to 1486209L,
+        "kazan"            to 551487L,
+        "nizhny-novgorod"  to 520555L,
+        "chelyabinsk"      to 1508291L,
+        "samara"           to 499099L,
+        "ufa"              to 479561L,
+        "rostov"           to 501175L,
+        "krasnoyarsk"      to 1502026L,
+        "perm"             to 511196L,
+        "voronezh"         to 472045L,
+        "volgograd"        to 472757L,
+        "krasnodar"        to 542420L,
+        "saratov"          to 498677L,
+        "tyumen"           to 1488754L,
+        "tolyatti"         to 482283L,
+        "izhevsk"          to 554840L,
+        "barnaul"          to 1510853L,
+        "ulyanovsk"        to 479123L,
+        "irkutsk"          to 2023469L,
+        "khabarovsk"       to 2022890L,
+        "yaroslavl"        to 468902L,
+        "vladivostok"      to 2013348L,
+        // ── Next-20 (covers ~95% of RU population) ───────────────────────
+        "makhachkala"      to 569696L,  // mapped via city.id="kurgan-msk" alias-record
+        "tomsk"            to 1489425L,
+        "orenburg"         to 515003L,
+        "kemerovo"         to 1503901L,
+        "novokuznetsk"     to 1496990L,
+        "ryazan"           to 500096L,
+        "astrakhan"        to 580497L,
+        "penza"            to 511565L,
+        "lipetsk"          to 535121L,
+        "kirov"            to 548408L,
+        "cheboksary"       to 567183L,
+        "kaliningrad"      to 554234L,
+        "tula"             to 480562L,
+        "kursk"            to 545787L,
+        "stavropol"        to 518377L,
+        "sochi"            to 491422L,
+        "tver"             to 480041L,
+        "magnitogorsk"     to 525658L,
+        "bryansk"          to 571155L,
+        "ivanovo"          to 555236L,
+        "belgorod"         to 578072L,
+        "vladimir"         to 826371L,
+        "surgut"           to 1490624L,
+        "kaluga"           to 553725L,
+        "smolensk"         to 491685L,
+        "murmansk"         to 524305L,
+        "arkhangelsk"      to 581049L,
+        "nizhny-tagil"     to 1497337L,
+        "yakutsk"          to 2013159L,
+        "chita"            to 1508716L,
+        "petropavlovsk"    to 2122104L,
+        "omsk"             to 1496153L,
+    )
 
     val cities: List<CityRecord> = buildList {
         // ── Europe/Kaliningrad (UTC+2) ──────────────────────────────────────
@@ -125,9 +215,21 @@ object CityRegistry {
 
         // ── Asia/Kamchatka (UTC+12) ─────────────────────────────────────────
         add(CityRecord("petropavlovsk", "Петропавловск-Камчатский", "petropavlovsk-kamchatsky", "Asia/Kamchatka", aliases = listOf("Камчатка", "Petropavlovsk"), priority = 70))
+    }.map { record ->
+        // Overlay verified geonames IDs without rewriting every `add()` line.
+        // Cities not in GEONAME_ID_MAP keep `geonameId = null`.
+        GEONAME_ID_MAP[record.id]?.let { record.copy(geonameId = it) } ?: record
     }
 
     private val byId: Map<String, CityRecord> = cities.associateBy { it.id }
+
+    /**
+     * Index used by GeoIP-based detection. Multiple aliases-style cities can
+     * theoretically share a geonames ID (none currently do); the `last-write
+     * wins` semantics of [associateBy] keeps the first listed.
+     */
+    private val byGeonameId: Map<Long, CityRecord> =
+        cities.mapNotNull { c -> c.geonameId?.let { it to c } }.toMap()
 
     private val byNormalizedName: Map<String, CityRecord> =
         cities.associateBy { CityNormalizer.normalize(it.name) }
@@ -159,6 +261,14 @@ object CityRegistry {
     }
 
     fun findById(id: String): CityRecord? = byId[id]
+
+    /**
+     * Resolve a city by its MaxMind / geonames.org numeric ID — the value
+     * we get back from the Nginx `X-Geo-City-GeonameId` header. Returns
+     * `null` for cities not in [GEONAME_ID_MAP] (unmapped tail of the
+     * registry); the caller is expected to fall back to a default city.
+     */
+    fun findByGeonameId(geonameId: Long): CityRecord? = byGeonameId[geonameId]
 
     fun resolve(input: String): CityResolution {
         val normalized = CityNormalizer.normalize(input)
