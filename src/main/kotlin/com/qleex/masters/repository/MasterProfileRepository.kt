@@ -76,6 +76,44 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     )
     fun reconcileFavoritesCount(): Int
 
+    /**
+     * B-BE-H2 / B1 — atomic refresh of the denormalized rating cache.
+     *
+     * Bypasses Hibernate's @Version optimistic-lock check by going through a
+     * native UPDATE: two concurrent reviewers on the same master would otherwise
+     * load `master.version`, both call `save()`, and the loser hit
+     * `OptimisticLockException` → 500 + rolled-back review insert. The SQL
+     * UPDATE is atomic at the row level — last writer wins on the value AND
+     * the @Version row is left untouched, so neither reviewer's review-save
+     * fails its own version check.
+     *
+     * The persistence-context cache is intentionally NOT cleared
+     * (`clearAutomatically = false`) — within the same @Transactional we don't
+     * read `master.avgRating` after the refresh, so the stale-in-memory value
+     * is irrelevant. The next session that loads MasterProfile sees the fresh
+     * row from the DB.
+     */
+    @Modifying
+    @Query(
+        value = """
+        UPDATE master_profiles
+           SET avg_rating = (
+                 SELECT AVG(r.rating)::NUMERIC(3, 2)
+                   FROM reviews r
+                  WHERE r.master_id = :masterId
+                    AND r.moderation_status = 'APPROVED'
+               ),
+               review_count = (
+                 SELECT COUNT(*)::INTEGER
+                   FROM reviews r
+                  WHERE r.master_id = :masterId
+               )
+         WHERE id = :masterId
+        """,
+        nativeQuery = true,
+    )
+    fun refreshRatingCache(@Param("masterId") masterId: UUID): Int
+
     @Query(
         value = """
         SELECT

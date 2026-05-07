@@ -735,4 +735,81 @@ class ReviewServiceTest {
             any(), isNull(), isNull(), isNull(), isNull(),
         )
     }
+
+    // --- refreshMasterRatingCache (B-BE-H2) ---
+
+    @Test
+    fun `createReview refreshes master rating cache via SQL UPDATE`() {
+        // B-BE-H2: every successful createReview must trigger
+        // masterProfileRepository.refreshRatingCache so the denormalized
+        // avg_rating + review_count on master_profiles stay in sync.
+        val master = testMasterProfile()
+        val booking = testBooking(BookingStatus.COMPLETED, master)
+        val dto = CreateReviewDto(rating = 5, text = "Great!")
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer {
+            val r = it.arguments[0] as Review
+            setId(r, reviewId)
+            r
+        }
+
+        reviewService.createReview(clientUser, bookingId, dto)
+
+        verify(masterProfileRepository).refreshRatingCache(masterId)
+    }
+
+    @Test
+    fun `moderateReview refreshes master rating cache on APPROVED transition`() {
+        // B-BE-H2: APPROVED status flip changes the cached avg (which only
+        // averages APPROVED reviews); cache must be recomputed.
+        val review = testReview()
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.moderateReview(
+            reviewId,
+            ModerateReviewDto(status = ReviewModerationStatus.APPROVED),
+            adminUser,
+        )
+
+        verify(masterProfileRepository).refreshRatingCache(masterId)
+    }
+
+    @Test
+    fun `moderateReview refreshes master rating cache on REJECTED transition`() {
+        // A previously-approved review being rejected must remove its
+        // contribution from avg_rating — same refresh path.
+        val review = testReview()
+        review.moderationStatus = ReviewModerationStatus.APPROVED
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.moderateReview(
+            reviewId,
+            ModerateReviewDto(
+                status = ReviewModerationStatus.REJECTED,
+                reason = "Inappropriate language",
+            ),
+            adminUser,
+        )
+
+        verify(masterProfileRepository).refreshRatingCache(masterId)
+    }
+
+    @Test
+    fun `replyToReview does not touch rating cache`() {
+        // Reply changes don't affect rating or count — refresh would be wasted work.
+        val review = testReview()
+        review.moderationStatus = ReviewModerationStatus.APPROVED
+        val masterProfile = testMasterProfile()
+        whenever(reviewRepository.findById(reviewId)).thenReturn(Optional.of(review))
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(masterProfile)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { it.arguments[0] }
+
+        reviewService.replyToReview(masterUser, reviewId, CreateReviewReplyDto(text = "Спасибо!"))
+
+        verify(masterProfileRepository, never()).refreshRatingCache(any())
+    }
 }

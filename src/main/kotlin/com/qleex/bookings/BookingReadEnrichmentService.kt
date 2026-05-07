@@ -55,8 +55,6 @@ class BookingReadEnrichmentService(
 ) {
     private val cancelDateFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 
-    data class MasterRatingStats(val avgRating: Double?, val reviewCount: Long)
-
     fun assembleDto(
         booking: Booking,
         paymentStatus: PaymentStatus? = null,
@@ -73,10 +71,6 @@ class BookingReadEnrichmentService(
         intakeResponseSubmitted: Boolean = false,
         review: BookingReviewDto? = null,
         receipt: BookingReceiptDto? = null,
-        // Pre-fetched rating stats for batch paths — if null we fall back to per-master
-        // queries (kept for single-booking callers). Batch callers avoid N+1 by passing
-        // pre-computed values via ReviewRepository.averageRatingsByMasterIdIn / countsByMasterIdIn.
-        ratingStats: MasterRatingStats? = null,
     ): BookingDto {
         val now = Instant.now(clock)
         val cancelDeadline = booking.startsAt.minus(booking.master.cancellationWindowHours.toLong(), ChronoUnit.HOURS)
@@ -91,13 +85,13 @@ class BookingReadEnrichmentService(
             else -> "Поздняя отмена: депозит удерживается"
         }
 
-        // B-BE-H2: read from denormalized cache on the master entity (always
-        // loaded with the booking) — eliminates the prior 2 extra queries per
-        // single-booking enrichment. `ratingStats` is still honored as an
-        // override for legacy callers and tests, but the fallback is now the
-        // entity field, not a fresh DB query.
-        val avgRating = ratingStats?.avgRating ?: booking.master.avgRating?.toDouble()
-        val reviewCount = ratingStats?.reviewCount ?: booking.master.reviewCount.toLong()
+        // B-BE-H2: read from the denormalized cache on the master entity (V35
+        // migration + ReviewService.refreshMasterRatingCache keep this
+        // consistent at every commit boundary). The master is already loaded
+        // with the booking, so this is zero extra queries — single AND batch
+        // paths share the same code now.
+        val avgRating = booking.master.avgRating?.toDouble()
+        val reviewCount = booking.master.reviewCount.toLong()
         val badges = MasterBadgeService.buildBadges(avgRating, reviewCount)
 
         val minRescheduleAt = now.plus(booking.master.minAdvanceMinutes.toLong(), ChronoUnit.MINUTES)
@@ -335,19 +329,6 @@ class BookingReadEnrichmentService(
     }
 
     // --- Thin delegation helpers used by BookingQueryService ---
-
-    /**
-     * Batch-fetch master rating stats (avg + count) in two queries total, irrespective of
-     * booking count or distinct-master count. Callers of [assembleDto] pass the per-master
-     * lookup to avoid the per-booking N+1 that hurts scheduler batches the most.
-     */
-    fun fetchRatingStatsByMasterIds(masterIds: Collection<UUID>): Map<UUID, MasterRatingStats> {
-        if (masterIds.isEmpty()) return emptyMap()
-        val unique = masterIds.toSet()
-        val avgs = reviewRepository.averageRatingsByMasterIdIn(unique).associate { it.getMasterId() to it.getAvgRating() }
-        val counts = reviewRepository.countsByMasterIdIn(unique).associate { it.getMasterId() to it.getCount() }
-        return unique.associateWith { MasterRatingStats(avgs[it], counts[it] ?: 0L) }
-    }
 
     fun getUnreadChatCounts(userId: UUID, bookingIds: List<UUID>): Map<UUID, Int> =
         chatService.getUnreadCountForBookings(userId, bookingIds)

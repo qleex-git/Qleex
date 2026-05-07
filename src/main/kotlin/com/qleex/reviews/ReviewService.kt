@@ -302,17 +302,23 @@ class ReviewService(
     }
 
     /**
-     * B-BE-H2 / F30 — refresh denormalized rating cache on master_profiles.
+     * B-BE-H2 / F30 / B1 — refresh denormalized rating cache on master_profiles
+     * via a native SQL UPDATE that bypasses @Version optimistic-lock contention.
+     *
+     * Why not entity manipulation: two concurrent reviewers on the same master
+     * both load `booking.master` at the same `version`, both compute new
+     * avg/count, both call `save()`. The loser hits OptimisticLockException →
+     * 500 + the review save rolls back. The SQL UPDATE is atomic and leaves
+     * the @Version row untouched, so reviews never collide on this path.
+     *
      * Called inside the same @Transactional as the review change so the cache
-     * is consistent at every commit boundary.
+     * is consistent with query results at every commit boundary.
      */
     private fun refreshMasterRatingCache(master: MasterProfile) {
-        val masterId = master.id ?: return
-        master.avgRating = reviewRepository.averageRatingByMasterId(masterId)?.let {
-            java.math.BigDecimal(it).setScale(2, java.math.RoundingMode.HALF_UP)
+        val masterId = requireNotNull(master.id) {
+            "MasterProfile must be persisted before rating-cache refresh"
         }
-        master.reviewCount = reviewRepository.countByMasterId(masterId).toInt()
-        masterProfileRepository.save(master)
+        masterProfileRepository.refreshRatingCache(masterId)
     }
 
     fun getReviewsForAdmin(

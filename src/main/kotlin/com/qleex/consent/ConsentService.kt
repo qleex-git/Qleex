@@ -125,6 +125,11 @@ class ConsentService(
         consentRepo.findAnonymousByDeviceId(deviceId)?.let { existing ->
             if (userId != null) {
                 existing.userId = userId
+                // Q4: bump updatedAt — attaching a userId to an anonymous
+                // record is a state transition worth dating in the audit log.
+                // Without this, `updatedAt` keeps the original anonymous-
+                // creation timestamp and you can't tell when the user signed up.
+                existing.updatedAt = Instant.now(clock)
                 return consentRepo.save(existing)
             }
             return existing

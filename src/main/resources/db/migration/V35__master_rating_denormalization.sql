@@ -13,9 +13,10 @@
 --                  Matches `countByMasterId` Spring Data derived method,
 --                  which is used by MasterBadgeService for the badge.
 --
--- Refresh path — ReviewService updates these fields in the same
--- transaction as the review save, so the cache is consistent with
--- query results at every commit boundary.
+-- Refresh path — ReviewService.refreshMasterRatingCache calls
+-- masterProfileRepository.refreshRatingCache (native UPDATE that bypasses
+-- @Version) inside the same @Transactional as the review save, so the
+-- cache is consistent with query results at every commit boundary.
 --
 -- NUMERIC(3,2) — values are 1.00..5.00, fits easily. Avoids float
 -- precision drift when the cache is compared against a future recompute.
@@ -24,27 +25,21 @@ ALTER TABLE master_profiles
   ADD COLUMN avg_rating NUMERIC(3, 2),
   ADD COLUMN review_count INTEGER NOT NULL DEFAULT 0;
 
--- Backfill from current reviews. Single UPDATE … FROM with two
--- subqueries — Postgres plans both as index scans on
--- (reviews.master_id, moderation_status) when the partial index from
--- a future migration lands; for now a sequential scan over reviews is
--- fine on the current data volume.
+-- Backfill in a single GROUP BY pass over reviews. The original draft used
+-- correlated subqueries (O(masters × reviews)); the CTE form below is
+-- O(reviews) regardless of master count and avoids the per-row
+-- recomputation Postgres would otherwise have to plan around. Masters
+-- with no reviews don't appear in `stats` and keep their column defaults
+-- (avg_rating = NULL, review_count = 0).
+WITH stats AS (
+    SELECT master_id,
+           AVG(rating) FILTER (WHERE moderation_status = 'APPROVED')::NUMERIC(3, 2) AS avg_rating,
+           COUNT(*)::INTEGER AS review_count
+      FROM reviews
+     GROUP BY master_id
+)
 UPDATE master_profiles mp
    SET avg_rating   = stats.avg_rating,
        review_count = stats.review_count
-  FROM (
-    SELECT m.id AS master_id,
-           (
-             SELECT AVG(r.rating)::NUMERIC(3, 2)
-               FROM reviews r
-              WHERE r.master_id = m.id
-                AND r.moderation_status = 'APPROVED'
-           ) AS avg_rating,
-           (
-             SELECT COUNT(*)::INTEGER
-               FROM reviews r
-              WHERE r.master_id = m.id
-           ) AS review_count
-      FROM master_profiles m
-  ) AS stats
+  FROM stats
  WHERE mp.id = stats.master_id;

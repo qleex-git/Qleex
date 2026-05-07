@@ -135,7 +135,8 @@ class SalonCalendarQueryService(
         val serviceIds = bookings.map { it.service.id!! }.toSet()
         val serviceIdsWithForm = bookingReadEnrichmentService.findServiceIdsWithActiveForm(serviceIds)
         val bookingIdsWithResponse = bookingReadEnrichmentService.findBookingIdsWithIntakeResponse(bookingIds)
-        val ratingStatsByMasterId = bookingReadEnrichmentService.fetchRatingStatsByMasterIds(bookings.map { it.master.id!! })
+        // B-BE-H2 / B2: rating stats now live on the master entity (denormalized
+        // in V35). assembleDto reads them directly — no batch fetch needed.
 
         return bookings.map { booking ->
             val payment = paymentsByBookingId[booking.id!!]
@@ -165,7 +166,6 @@ class SalonCalendarQueryService(
                 intakeResponseSubmitted = booking.id in bookingIdsWithResponse,
                 review = review,
                 receipt = receipt,
-                ratingStats = ratingStatsByMasterId[booking.master.id!!],
             )
         }
     }
