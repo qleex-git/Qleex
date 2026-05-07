@@ -1,20 +1,39 @@
 package com.qleex.audit
 
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.scheduling.annotation.Async
+import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 import java.util.UUID
 
+/**
+ * Append-only audit log writer.
+ *
+ * Publishes [AuditEventRecord] application events; the actual DB write happens
+ * asynchronously in [AuditEventWriter] via `@TransactionalEventListener` with
+ * phase `AFTER_COMMIT`. Two reasons:
+ *
+ * 1. **FK consistency** — when audit is logged inside a `@Transactional` that
+ *    just created the actor row (e.g. OTP_VERIFIED on first-time login), a
+ *    naïve `@Async` write races with the parent commit. The async thread
+ *    starts its own transaction that doesn't see the uncommitted user → FK
+ *    `audit_events_actor_id_fkey` violation → audit lost. AFTER_COMMIT
+ *    deferral guarantees the parent has committed before we write.
+ *
+ * 2. **Caller back-pressure** — the listener carries `@Async("auditExecutor")`
+ *    so the bounded executor (4/8/1000, CALLER_RUNS) still applies; we only
+ *    move the dispatch point to a safe moment.
+ *
+ * `fallbackExecution = true` on the listener means audits emitted from code
+ * that runs OUTSIDE a transaction (admin REPL, scheduler ticks) still fire —
+ * same effective behavior as the previous direct-`@Async` call.
+ */
 @Service
 class AuditService(
-    private val auditRepository: AuditRepository,
+    private val publisher: ApplicationEventPublisher,
 ) {
-    /**
-     * F16: routed through the bounded `auditExecutor` (see AsyncConfig).
-     * The hash-chain advisory lock serialises INSERTs at the DB level; the
-     * bounded executor + CALLER_RUNS rejection prevents JVM-side queue
-     * blow-up + HikariCP saturation by giving the caller back-pressure.
-     */
-    @Async("auditExecutor")
     fun log(
         action: String,
         actorId: UUID? = null,
@@ -26,10 +45,10 @@ class AuditService(
         reason: String? = null,
         requestId: String? = null,
     ) {
-        auditRepository.save(
-            AuditEvent(
-                actorId = actorId,
+        publisher.publishEvent(
+            AuditEventRecord(
                 action = action,
+                actorId = actorId,
                 entityType = entityType,
                 entityId = entityId,
                 metadata = metadata,
@@ -37,6 +56,52 @@ class AuditService(
                 userAgent = userAgent,
                 reason = reason,
                 requestId = requestId,
+            ),
+        )
+    }
+}
+
+/**
+ * Internal record carrying audit-log fields between [AuditService.log]
+ * (publisher) and [AuditEventWriter.handle] (subscriber). Not intended
+ * for external use — keep payload changes confined to this package.
+ */
+data class AuditEventRecord(
+    val action: String,
+    val actorId: UUID?,
+    val entityType: String?,
+    val entityId: String?,
+    val metadata: String?,
+    val ipAddress: String?,
+    val userAgent: String?,
+    val reason: String?,
+    val requestId: String?,
+)
+
+@Component
+class AuditEventWriter(
+    private val auditRepository: AuditRepository,
+) {
+    /**
+     * Async + after-commit. F16: routed through the bounded `auditExecutor`
+     * (see AsyncConfig). The hash-chain advisory lock serialises INSERTs at
+     * the DB level; the bounded executor + CALLER_RUNS rejection prevents
+     * JVM-side queue blow-up + HikariCP saturation.
+     */
+    @Async("auditExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    fun handle(record: AuditEventRecord) {
+        auditRepository.save(
+            AuditEvent(
+                actorId = record.actorId,
+                action = record.action,
+                entityType = record.entityType,
+                entityId = record.entityId,
+                metadata = record.metadata,
+                ipAddress = record.ipAddress,
+                userAgent = record.userAgent,
+                reason = record.reason,
+                requestId = record.requestId,
             ),
         )
     }
