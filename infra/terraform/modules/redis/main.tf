@@ -46,10 +46,10 @@ resource "yandex_mdb_redis_cluster" "this" {
   security_group_ids = [yandex_vpc_security_group.this.id]
 
   config {
-    password         = random_password.auth.result
-    version          = var.redis_version
-    maxmemory_policy = var.maxmemory_policy
-    timeout          = 0 # 0 = disable client idle timeout
+    password               = random_password.auth.result
+    version                = var.redis_version
+    maxmemory_policy       = var.maxmemory_policy
+    timeout                = 0 # 0 = disable client idle timeout
     notify_keyspace_events = ""
   }
 

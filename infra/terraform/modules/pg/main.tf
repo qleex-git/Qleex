@@ -116,6 +116,6 @@ resource "yandex_mdb_postgresql_user" "app" {
   }
 
   # We never let the app user drop databases or alter roles.
-  login = true
+  login  = true
   grants = []
 }

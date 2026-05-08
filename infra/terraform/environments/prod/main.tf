@@ -65,14 +65,14 @@ module "app_env" {
 module "media_bucket" {
   source = "../../modules/s3"
 
-  environment           = "prod"
-  folder_id             = var.folder_id
-  purpose               = "media"
-  public_read           = true
-  versioning            = false
-  cors_origins          = var.media_cors_origins
+  environment               = "prod"
+  folder_id                 = var.folder_id
+  purpose                   = "media"
+  public_read               = true
+  versioning                = false
+  cors_origins              = var.media_cors_origins
   lifecycle_expiration_days = 0
-  enforce_signed_writes = true # blocks anonymous PUT/DELETE despite public_read=true
+  enforce_signed_writes     = true # blocks anonymous PUT/DELETE despite public_read=true
 
   # Per-prefix orphan cleanup (W12.D #11). Match the prefixes
   # backend/frontend actually upload to.
@@ -94,14 +94,14 @@ module "media_bucket" {
 module "cold_backup_bucket" {
   source = "../../modules/s3"
 
-  environment           = "prod"
-  folder_id             = var.folder_id
-  purpose               = "cold-backups"
-  public_read           = false
-  versioning            = true
-  cors_origins          = []
+  environment               = "prod"
+  folder_id                 = var.folder_id
+  purpose                   = "cold-backups"
+  public_read               = false
+  versioning                = true
+  cors_origins              = []
   lifecycle_expiration_days = 90
-  enforce_signed_writes = false
+  enforce_signed_writes     = false
 }
 
 # ── DNS zone (qleex.com — primary) ───────────────────────────────────

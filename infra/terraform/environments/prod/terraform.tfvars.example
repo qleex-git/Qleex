@@ -5,3 +5,35 @@ cloud_id    = "b1g..."
 folder_id   = "b1g..."
 zone        = "ru-central1-a"
 environment = "prod"
+
+# Required (no default) — `tofu apply` errors out without this.
+# Single line, including the algorithm prefix.
+# Generate with `ssh-keygen -t ed25519 -C qleex-prod` if needed.
+ssh_public_key = "ssh-ed25519 AAAA... operator@laptop"
+
+# Optional overrides — uncomment to tighten or change defaults.
+#
+# CIDRs allowed to reach VM port 22. Default is 0.0.0.0/0 (temporary launch
+# concession). Lock down to home / office / VPN IPs within the first week.
+# admin_ssh_cidrs = [
+#   "203.0.113.0/24",
+#   "198.51.100.42/32",
+# ]
+#
+# Apex domain — defaults to qleex.com. Yandex Cloud DNS zone is created at
+# first apply; registrar must point NS records at the zone's nameservers
+# (output `dns_zone_nameservers`) afterwards.
+# domain = "qleex.com"
+#
+# Legacy domain — same flow; Nginx returns 301 → https://qleex.com$request_uri.
+# ru_domain = "qleex.ru"
+#
+# CORS origins for the media S3 bucket. Default already includes the 5 prod
+# subdomains; override only if you serve media from non-default hosts.
+# media_cors_origins = [
+#   "https://qleex.com",
+#   "https://www.qleex.com",
+#   "https://master.qleex.com",
+#   "https://admin.qleex.com",
+#   "https://support.qleex.com",
+# ]

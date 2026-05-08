@@ -12,8 +12,8 @@ resource "yandex_resourcemanager_folder_iam_member" "storage_editor" {
   # and a few other S3-API ops require bucket-admin scope; storage.editor
   # works for object-level CRUD but fails 403 on bucket-level config.
   # Verified empirically against Yandex Object Storage 2026-05.
-  role      = "storage.admin"
-  member    = "serviceAccount:${yandex_iam_service_account.bucket.id}"
+  role   = "storage.admin"
+  member = "serviceAccount:${yandex_iam_service_account.bucket.id}"
 }
 
 resource "yandex_iam_service_account_static_access_key" "bucket" {
@@ -31,8 +31,8 @@ resource "yandex_storage_bucket" "this" {
   access_key = yandex_iam_service_account_static_access_key.bucket.access_key
   secret_key = yandex_iam_service_account_static_access_key.bucket.secret_key
 
-  acl       = var.public_read ? "public-read" : "private"
-  max_size  = var.max_size_bytes
+  acl      = var.public_read ? "public-read" : "private"
+  max_size = var.max_size_bytes
 
   dynamic "cors_rule" {
     for_each = length(var.cors_origins) > 0 ? [1] : []

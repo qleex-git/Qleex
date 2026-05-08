@@ -25,14 +25,14 @@ locals {
 module "tfstate_bucket" {
   source = "../modules/s3"
 
-  environment           = "prod" # bucket lives under prod folder; one bucket serves both envs
-  folder_id             = var.folder_id
-  purpose               = "tfstate"
-  public_read           = false
-  versioning            = true
-  cors_origins          = []
+  environment               = "prod" # bucket lives under prod folder; one bucket serves both envs
+  folder_id                 = var.folder_id
+  purpose                   = "tfstate"
+  public_read               = false
+  versioning                = true
+  cors_origins              = []
   lifecycle_expiration_days = 0
-  enforce_signed_writes = false
+  enforce_signed_writes     = false
 }
 
 # Deployer service account — what CI uses to plan/apply. Owns both state

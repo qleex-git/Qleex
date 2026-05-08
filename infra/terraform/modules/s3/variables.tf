@@ -69,6 +69,6 @@ s3:PutObject / DeleteObject / AbortMultipartUpload — anonymous access
 is read-only even when public_read = true. Owner SA retains full
 access via the IAM binding above.
 EOT
-  type    = bool
-  default = true
+  type        = bool
+  default     = true
 }

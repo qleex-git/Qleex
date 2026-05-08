@@ -19,7 +19,7 @@ module "vm" {
   # Staging sizing — half of prod's Single-VM MVP preset, burstable, preemptible.
   cpu_cores     = 2
   memory_gb     = 4
-  core_fraction = 50  # cheaper, throttles under sustained load (acceptable for staging)
+  core_fraction = 50 # cheaper, throttles under sustained load (acceptable for staging)
   disk_size_gb  = 40
   preemptible   = true
 
