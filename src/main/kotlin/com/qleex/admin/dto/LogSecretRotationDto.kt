@@ -16,9 +16,11 @@ import jakarta.validation.constraints.Size
  *   `^[A-Z][A-Z0-9_]{1,63}$` — matches our env-var convention without
  *   restricting to a hardcoded enum (which would force a code change for
  *   each new third-party secret).
- * @property note Free-text rationale (≤500 chars) — typically the rotation
+ * @property reason Free-text rationale (≤500 chars) — typically the rotation
  *   trigger ("monthly cadence", "post-launch", "compromise — see
- *   incident-2026-…"). Optional but strongly recommended.
+ *   incident-2026-…"). Required for DANGEROUS_PERMISSIONS write endpoints
+ *   (StaffEndpointSecurityTest enforces this convention across the admin
+ *   surface).
  */
 data class LogSecretRotationDto(
     @field:Pattern(
@@ -27,6 +29,6 @@ data class LogSecretRotationDto(
     )
     val kind: String,
 
-    @field:Size(max = 500, message = "note must be 500 chars or fewer")
-    val note: String? = null,
+    @field:Size(max = 500, message = "reason must be 500 chars or fewer")
+    val reason: String? = null,
 )

@@ -127,19 +127,19 @@ class AdminAuditService(
         actor: User,
         request: HttpServletRequest,
         kind: String,
-        note: String? = null,
+        reason: String? = null,
     ) {
         val metadata = buildMap<String, Any?> {
             put("actorRole", actor.role.name)
             put("method", request.method)
             put("path", request.requestURI)
-            if (!note.isNullOrBlank()) put("note", note)
         }
         auditService.log(
             action = "SECRET_ROTATED",
             actorId = actor.id,
             entityType = "Secret",
             entityId = kind,
+            reason = reason,
             requestId = MDC.get("requestId"),
             metadata = objectMapper.writeValueAsString(metadata),
             ipAddress = clientIpResolver.resolve(request),

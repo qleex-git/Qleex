@@ -31,7 +31,7 @@
 #   $1  KIND   — UPPER_SNAKE_CASE secret identifier matching backend
 #                regex `^[A-Z][A-Z0-9_]{1,63}$` (e.g. JWT_SECRET,
 #                OTP_PEPPER, SMSC_RU_APIKEY, SENTRY_AUTH_TOKEN).
-#   $2  NOTE   — optional free-text rationale (≤500 chars). Strongly
+#   $2  REASON — optional free-text rationale (≤500 chars). Strongly
 #                recommended — typical values: "monthly cadence",
 #                "post-launch", "compromise — see incident-2026-…".
 #
@@ -53,7 +53,7 @@ usage() {
 }
 
 KIND="${1:-}"
-NOTE="${2:-}"
+REASON="${2:-}"
 
 if [ -z "$KIND" ]; then
   echo "ERROR: missing KIND argument" >&2
@@ -66,8 +66,8 @@ if ! [[ "$KIND" =~ ^[A-Z][A-Z0-9_]{1,63}$ ]]; then
   exit 2
 fi
 
-if [ ${#NOTE} -gt 500 ]; then
-  echo "ERROR: NOTE longer than 500 chars (got ${#NOTE})" >&2
+if [ ${#REASON} -gt 500 ]; then
+  echo "ERROR: REASON longer than 500 chars (got ${#REASON})" >&2
   exit 2
 fi
 
@@ -85,19 +85,19 @@ URL="${BASE%/}/api/v1/admin/audit/secret-rotated"
 # VM is provisioned with jq, but ops laptops vary).
 build_body() {
   if command -v jq >/dev/null 2>&1; then
-    jq -n --arg kind "$KIND" --arg note "$NOTE" '
-      if $note == "" then {kind:$kind} else {kind:$kind, note:$note} end
+    jq -n --arg kind "$KIND" --arg reason "$REASON" '
+      if $reason == "" then {kind:$kind} else {kind:$kind, reason:$reason} end
     '
   else
     # Hand-rolled fallback. KIND already matches a strict regex so it
-    # contains only [A-Z0-9_] — no escaping needed. NOTE may contain
+    # contains only [A-Z0-9_] — no escaping needed. REASON may contain
     # arbitrary printable chars; escape backslashes and double quotes.
-    local note_escaped
-    note_escaped=$(printf '%s' "$NOTE" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
-    if [ -z "$NOTE" ]; then
+    local reason_escaped
+    reason_escaped=$(printf '%s' "$REASON" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    if [ -z "$REASON" ]; then
       printf '{"kind":"%s"}' "$KIND"
     else
-      printf '{"kind":"%s","note":"%s"}' "$KIND" "$note_escaped"
+      printf '{"kind":"%s","reason":"%s"}' "$KIND" "$reason_escaped"
     fi
   fi
 }
@@ -119,8 +119,8 @@ BODY_OUT=$(printf '%s' "$RESPONSE" | sed '$d')
 case "$HTTP_CODE" in
   200|201)
     echo "OK: SECRET_ROTATED audit event recorded (kind=$KIND)"
-    if [ -n "$NOTE" ]; then
-      echo "    note=$NOTE"
+    if [ -n "$REASON" ]; then
+      echo "    reason=$REASON"
     fi
     exit 0
     ;;

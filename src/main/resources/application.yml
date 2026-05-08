@@ -208,7 +208,13 @@ app:
         issuer: https://appleid.apple.com
   security:
     turnstile:
-      enabled: ${TURNSTILE_ENABLED:true}
+      # Default `false` is intentional: a deploy that boots without the
+      # env var (or with a blank Lockbox value) would otherwise reject
+      # every OTP request silently. Operator must explicitly opt in via
+      # TURNSTILE_ENABLED=true + TURNSTILE_SECRET_KEY in Lockbox; the
+      # TurnstileStartupValidator catches the partial-config case
+      # (enabled=true, secret blank/placeholder) at boot.
+      enabled: ${TURNSTILE_ENABLED:false}
       secret-key: ${TURNSTILE_SECRET_KEY:}
       verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
     trusted-proxies:

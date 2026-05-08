@@ -93,7 +93,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        adminAuditService.logSecretRotation(actor, request, dto.kind, dto.note)
+        adminAuditService.logSecretRotation(actor, request, dto.kind, dto.reason)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
