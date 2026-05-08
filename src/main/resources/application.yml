@@ -288,7 +288,12 @@ app:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   consent:
     enabled: true
-    policy-version: 1
+    # Bumped 1→2 (2026-05-08) on SypexGeo migration: privacy paragraph
+    # for IP→city detection now accurately describes the BSD-licensed
+    # local .dat (no third-party API) and the HMAC-SHA-256 cache key
+    # (was plain SHA-256 in the prior version). Pre-launch — no users
+    # to re-prompt; sets the floor for post-launch consent records.
+    policy-version: 2
     enforce-on-analytics: false
   media:
     # Allowlist for avatarUrl. Only HTTPS URLs from these domains (or subdomains) are accepted.
