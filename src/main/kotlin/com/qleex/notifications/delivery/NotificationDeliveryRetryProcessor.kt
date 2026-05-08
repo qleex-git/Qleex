@@ -75,7 +75,18 @@ class NotificationDeliveryRetryProcessor(
             markMissingContent(delivery, "FAILED_NO_CONTENT")
             return
         }
-        val result = emailDeliveryService.send(delivery.recipient, subject, htmlBody, plainBody, delivery.eventType)
+        // Use the 5-arg overload — it generates a fresh random Message-ID per retry, which
+        // is fine: recipient mail servers don't correlate retries by Message-ID (they
+        // already see different timestamps + slightly-altered envelope from Resilience4j
+        // backoff). Webhook events from Postbox correlate to NotificationDelivery via
+        // `providerMessageId`, NOT the Message-ID header.
+        val result = emailDeliveryService.send(
+            to = delivery.recipient,
+            subject = subject,
+            htmlBody = htmlBody,
+            plainBody = plainBody,
+            eventType = delivery.eventType,
+        )
         applyResult(delivery, result)
     }
 

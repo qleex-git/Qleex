@@ -5,9 +5,12 @@ import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.consent.ConsentService
+import com.qleex.consent.enums.AnalyticsConsentMode
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.content.DeepLinkBuilder
+import com.qleex.notifications.content.EmailContent
 import com.qleex.notifications.content.NotificationContentBuilder
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.notifications.delivery.DeliveryResult
@@ -19,6 +22,12 @@ import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.preferences.NotificationPreferenceService
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.transport.ConfigurationSet
+import com.qleex.notifications.transport.EmailFeatureFlag
+import com.qleex.notifications.transport.OutgoingEmail
+import com.qleex.notifications.transport.postbox.PostboxProperties
+import com.qleex.notifications.unsubscribe.UnsubscribeTokenService
+import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
@@ -26,6 +35,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 
 @Component
@@ -40,6 +50,10 @@ class BookingEmailSmsNotificationHandler(
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
     private val deepLinkBuilder: DeepLinkBuilder,
+    private val unsubscribeTokenService: UnsubscribeTokenService,
+    private val emailFeatureFlag: EmailFeatureFlag,
+    private val consentService: ConsentService,
+    private val postboxProperties: PostboxProperties,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -64,9 +78,14 @@ class BookingEmailSmsNotificationHandler(
      * F47: rendered content captured for persistence on the delivery row so a
      * retry can dispatch the same body. Sealed shape lets [deliverChannel]
      * route SMS vs EMAIL to the right downstream service without re-rendering.
+     *
+     * The Email variant wraps the full [EmailContent] (subject + htmlBody + plainBody +
+     * previewText + headers). Persistence reads only subject/htmlBody/plainBody onto the
+     * delivery row; the eight compliance headers + previewText are regenerated on retry
+     * with sane defaults via `EmailDeliveryService.retrySend`.
      */
     sealed interface RenderedContent {
-        data class Email(val subject: String, val htmlBody: String, val plainBody: String) : RenderedContent
+        data class Email(val content: EmailContent) : RenderedContent
         data class Sms(val text: String) : RenderedContent
     }
 
@@ -80,12 +99,11 @@ class BookingEmailSmsNotificationHandler(
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
                 val cta = deepLinkBuilder.bookingEmailCta(type, role, aggregateId)
-                processDelivery(aggregateId, userId, role, type.name) { channel ->
+                processDelivery(aggregateId, userId, role, type.name) { channel, deliveryId, locale, unsubscribeUrl ->
                     when (channel) {
                         NotificationChannel.EMAIL ->
-                            contentBuilder.buildEmail(type, data, role, cta)?.let { c ->
-                                RenderedContent.Email(c.subject, c.htmlBody, c.plainBody)
-                            }
+                            contentBuilder.buildEmail(type, data, role, locale, deliveryId, unsubscribeUrl, cta)
+                                ?.let { RenderedContent.Email(it) }
                         NotificationChannel.SMS ->
                             contentBuilder.buildSms(type, data, role)?.let { c -> RenderedContent.Sms(c.text) }
                         else -> null
@@ -105,12 +123,10 @@ class BookingEmailSmsNotificationHandler(
         )
         for ((userId, role) in recipients) {
             val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.BOOKING_RESCHEDULED, role, data.newBookingId)
-            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel ->
+            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel, deliveryId, locale, unsubscribeUrl ->
                 when (channel) {
-                    NotificationChannel.EMAIL -> {
-                        val c = contentBuilder.buildRescheduleEmail(data, role, cta)
-                        RenderedContent.Email(c.subject, c.htmlBody, c.plainBody)
-                    }
+                    NotificationChannel.EMAIL ->
+                        RenderedContent.Email(contentBuilder.buildRescheduleEmail(data, role, locale, deliveryId, unsubscribeUrl, cta))
                     NotificationChannel.SMS ->
                         contentBuilder.buildRescheduleSms(data, role)?.let { c -> RenderedContent.Sms(c.text) }
                     else -> null
@@ -119,12 +135,17 @@ class BookingEmailSmsNotificationHandler(
         }
     }
 
+    /**
+     * Per-recipient orchestration: resolves contacts + preference + per-channel routing.
+     * The [renderFn] signature carries the channel + per-send context (deliveryId, locale,
+     * unsubscribeUrl) so the email path can build the renderer's full input bundle.
+     */
     private fun processDelivery(
         aggregateId: UUID,
         userId: UUID,
         role: RecipientRole,
         eventType: String,
-        renderFn: (NotificationChannel) -> RenderedContent?,
+        renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
     ) {
         val contacts = contactResolver.resolveVerifiedContacts(userId)
         val user = userRepository.findById(userId).orElse(null) ?: return
@@ -168,7 +189,7 @@ class BookingEmailSmsNotificationHandler(
         recipient: String,
         enabled: Boolean,
         maxAttempts: Int,
-        renderFn: (NotificationChannel) -> RenderedContent?,
+        renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
     ) {
         val userId = user.id!!
 
@@ -178,7 +199,28 @@ class BookingEmailSmsNotificationHandler(
             return
         }
 
-        // Skip if disabled
+        // Feature-flag gate (email only — SMS keeps existing path). Disabled categories
+        // silently route to MockEmailProvider in non-prod via app.email.feature.enabled-categories.
+        // In prod with the flag empty / missing, all email categories are blocked here so
+        // SmtpEmailSender / Postbox is never reached during the staged rollout.
+        if (channel == NotificationChannel.EMAIL && !emailFeatureFlag.isEnabled(eventType)) {
+            log.debug("Email feature flag disabled for category={}, eventId={}", eventType, aggregateId)
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = channel,
+                    eventType = eventType,
+                    recipient = recipient,
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = maxAttempts,
+                ),
+            )
+            meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", "SKIPPED_FLAG").increment()
+            return
+        }
+
+        // Skip if user-preference disabled
         if (!enabled) {
             deliveryRepository.save(
                 NotificationDelivery(
@@ -195,11 +237,29 @@ class BookingEmailSmsNotificationHandler(
             return
         }
 
+        // Pre-generate the delivery row's UUID so the renderer can use it for the
+        // deterministic Message-ID + Postbox metadata tag. Persisted on save below.
+        val deliveryId = UUID.randomUUID()
+        val locale = user.preferredLanguage.toLocale()
+        // Unsubscribe URL — REBOOK_REMINDERS is a placeholder category for booking-family
+        // transactional emails (see SuppressionCategory enum — none of its current values
+        // map cleanly to "transactional booking", but we still want the List-Unsubscribe
+        // header for Gmail / Yandex Mail's inbox button + RFC 8058 compliance). A future
+        // migration adds a TRANSACTIONAL_BOOKING category and the suppression action there
+        // becomes a real opt-out from these emails.
+        val unsubscribeUrl = if (channel == NotificationChannel.EMAIL) {
+            "${postboxProperties.replyToAddress.substringAfter('@').let { "https://qleex.com" }}" +
+                "/api/v1/public/notifications/unsubscribe?token=" +
+                unsubscribeTokenService.issue(userId, SuppressionCategory.REBOOK_REMINDERS)
+        } else {
+            ""
+        }
+
         // F47: render content first so we can persist it on the delivery row
         // alongside the send result. A transient failure here leaves both
         // status=PENDING and the rendered body on the row, which the retry
         // processor uses to re-dispatch the same content.
-        val content = renderFn(channel) ?: return // null = event/channel pair not applicable
+        val content = renderFn(channel, deliveryId, locale, unsubscribeUrl) ?: return
 
         val delivery = NotificationDelivery(
             outboxEventId = aggregateId,
@@ -208,10 +268,11 @@ class BookingEmailSmsNotificationHandler(
             eventType = eventType,
             recipient = recipient,
             maxAttempts = maxAttempts,
+            id = deliveryId,
         )
         applyContent(delivery, content)
 
-        val result = sendVia(channel, recipient, content, eventType)
+        val result = sendVia(channel, recipient, content, eventType, deliveryId, userId)
 
         when (result) {
             is DeliveryResult.Sent -> {
@@ -245,9 +306,9 @@ class BookingEmailSmsNotificationHandler(
     private fun applyContent(delivery: NotificationDelivery, content: RenderedContent) {
         when (content) {
             is RenderedContent.Email -> {
-                delivery.subject = content.subject
-                delivery.htmlBody = content.htmlBody
-                delivery.plainBody = content.plainBody
+                delivery.subject = content.content.subject
+                delivery.htmlBody = content.content.htmlBody
+                delivery.plainBody = content.content.plainBody
             }
             is RenderedContent.Sms -> {
                 delivery.textBody = content.text
@@ -260,10 +321,40 @@ class BookingEmailSmsNotificationHandler(
         recipient: String,
         content: RenderedContent,
         eventType: String,
+        deliveryId: UUID,
+        userId: UUID,
     ): DeliveryResult = when (channel) {
         NotificationChannel.EMAIL -> {
-            val email = content as RenderedContent.Email
-            emailDeliveryService.send(recipient, email.subject, email.htmlBody, email.plainBody, eventType)
+            val email = (content as RenderedContent.Email).content
+            // Privacy gate: pick `transactional-tracked` config-set only when ANALYTICS
+            // consent is FULL. Postbox emits Open / Click events to Logging only for the
+            // tracked set, so a refactor that misses this conditional cannot accidentally
+            // enable tracking — the consent gate is enforced at infrastructure level
+            // (invariant 1 of the email plan).
+            val configurationSet = if (consentService.getEffectiveAnalyticsMode(userId, deviceId = null) == AnalyticsConsentMode.FULL) {
+                ConfigurationSet.TRANSACTIONAL_TRACKED
+            } else {
+                ConfigurationSet.TRANSACTIONAL_UNTRACKED
+            }
+            emailDeliveryService.send(
+                OutgoingEmail(
+                    deliveryId = deliveryId,
+                    to = recipient,
+                    from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
+                    replyTo = postboxProperties.replyToAddress,
+                    subject = email.subject,
+                    htmlBody = email.htmlBody,
+                    plainBody = email.plainBody,
+                    headers = email.headers,
+                    tags = mapOf(
+                        "template" to (email.headers["X-Qleex-Template"] ?: "unknown"),
+                        "locale" to (email.headers["X-Qleex-Locale"] ?: "ru"),
+                        "deliveryId" to deliveryId.toString(),
+                    ),
+                    configurationSet = configurationSet,
+                ),
+                eventType,
+            )
         }
         NotificationChannel.SMS -> {
             val sms = content as RenderedContent.Sms
