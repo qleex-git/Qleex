@@ -1,0 +1,240 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "title": "Qleex — GeoIP Detection (SypexGeo)",
+  "uid": "qleex-geo",
+  "tags": ["qleex", "geo", "sypexgeo", "infra"],
+  "schemaVersion": 39,
+  "links": [],
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "title": "DB Loaded",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "description": "1 = SypexGeo .dat parsed and ready. 0 = bean disabled (app.geo.sypexgeo.enabled=false) or @PostConstruct load failed. Gauge updates only at startup — restart required after refresh-sypexgeo.sh.",
+      "targets": [
+        {
+          "expr": "sypexgeo_db_loaded{job=\"qleex-backend\"}",
+          "legendFormat": "loaded"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN" }, "1": { "text": "UP" } } }
+          ]
+        }
+      }
+    },
+    {
+      "title": "DB Age",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "description": "Seconds since the SypexGeo .dat build timestamp. -1 = builtAt was unparseable (suspicious epoch in header). Refresh cron runs monthly; alert fires at >60d.",
+      "targets": [
+        {
+          "expr": "sypexgeo_db_age_seconds{job=\"qleex-backend\"}",
+          "legendFormat": "age"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 2592000 },
+              { "color": "red", "value": 5184000 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "DB Records",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "description": "Number of IP-range records in the loaded .dat. Production SypexGeo City pack ships ~1.5M rows; very low values may indicate a fixture file accidentally bind-mounted.",
+      "targets": [
+        {
+          "expr": "sypexgeo_db_records{job=\"qleex-backend\"}",
+          "legendFormat": "records"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 100000 },
+              { "color": "green", "value": 1000000 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Lookup p95 / p99 (s)",
+      "type": "timeseries",
+      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 0 },
+      "description": "Server-side computed percentiles via histogram_quantile() on sypexgeo_lookup_duration_seconds_bucket. Lookup is in-process binary search over a heap ByteBuffer; p99 should be sub-millisecond.",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(sypexgeo_lookup_duration_seconds_bucket{job=\"qleex-backend\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(sypexgeo_lookup_duration_seconds_bucket{job=\"qleex-backend\"}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Detection Outcomes (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "description": "Per-second rate of CityDetectionService results split by outcome. 'cache_hit' should dominate after warmup (target ≥80%); 'fallback' (Moscow default) should stay below ~30% (higher = VPN/proxy/bad-ASN traffic).",
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(geo_detection_total{job=\"qleex-backend\"}[5m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "GeoIP Hit Source (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "description": "Source label is set when outcome=geoip_hit. Phase 1 (default): all traffic routes through 'header' (nginx geoip2). Phase 2 (provider=auto): mix of 'sypexgeo' (preferred) + 'header' (fallback). Phase 3: 'sypexgeo' only.",
+      "targets": [
+        {
+          "expr": "sum by (source) (rate(geo_detection_total{job=\"qleex-backend\", outcome=\"geoip_hit\"}[5m]))",
+          "legendFormat": "{{source}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Phase 1 Parity: header vs SypexGeo (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "description": "Shadow comparison while provider=header. 'match' = both produced same geoname_id. 'mismatch_geoname' is the Phase-2 gate signal: target <5% to flip provider=auto. 'header_only' / 'sxgeo_only' indicate one path missed; 'both_missed' is non-RU/private/VPN.",
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(geo_detection_parity_total{job=\"qleex-backend\"}[5m]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Mismatch ratio (gate signal)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "description": "geo_detection_parity_total{result=mismatch_geoname} / total. Phase-2 trigger: sustained <5% over ≥7 days. Above 5% means SypexGeo's view of the IP space disagrees with the live nginx geoip2 result — investigate before flipping providers.",
+      "targets": [
+        {
+          "expr": "sum(rate(geo_detection_parity_total{job=\"qleex-backend\", result=\"mismatch_geoname\"}[1h])) / clamp_min(sum(rate(geo_detection_parity_total{job=\"qleex-backend\"}[1h])), 0.0001)",
+          "legendFormat": "mismatch ratio"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.05 },
+              { "color": "red", "value": 0.10 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "SypexGeo Lookup Outcomes (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "description": "Internal SypexGeoDatabase.lookup() result split. 'hit' is the success path. 'reserved_ip' / 'invalid_ip' / 'unsupported_ipv6' are expected (private nets, IPv6 traffic). 'error' should stay at zero — sustained >0 means parser corruption.",
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(sypexgeo_lookup_total{job=\"qleex-backend\"}[5m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Fallback Reasons (rate / 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "description": "Why CityDetectionService returned the default Moscow record. 'no_geoip_header' / 'sypexgeo_unavailable' = upstream not configured. 'sypexgeo_miss' / 'geoip_miss' = IP not in DB. 'unknown_geoname_<id>' = DB returned an ID we don't have in CityRegistry — inspect and add via I51-8 mapping.",
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(geo_detection_total{job=\"qleex-backend\", outcome=\"fallback\"}[5m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    }
+  ],
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "version": 1
+}

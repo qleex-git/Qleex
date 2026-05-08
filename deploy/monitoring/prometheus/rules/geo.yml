@@ -1,0 +1,88 @@
+# GeoIP detection alerts (I51-6).
+#
+# Cover the SypexGeo dark-launch (Phase 1) and prepare for the Phase 2/3
+# provider flips. Three signals:
+#   1. DB age — refresh cron is monthly; >60d means refresh-sypexgeo.sh
+#      hasn't run successfully and we're drifting from current geoname
+#      assignments.
+#   2. DB loaded — gauge stays 1 from @PostConstruct onward. 0 means the
+#      bean was disabled (app.geo.sypexgeo.enabled=false) or load failed
+#      and the app started without geo. With provider=header that's
+#      acceptable; with provider in {auto, sypexgeo} it's an outage.
+#   3. Parity mismatch — Phase-1 shadow comparison between nginx geoip2
+#      header and SypexGeo backend lookup. Sustained mismatch >5% blocks
+#      the Phase-2 (`provider=auto`) flip.
+#
+# Metric source: SypexGeoDatabase + GeoIpResolver (com.qleex.cities.sypexgeo).
+
+groups:
+  - name: geo-database
+    interval: 1m
+    rules:
+      - alert: SypexGeoDatabaseStale
+        # Anything below the 60-day SLO. The refresh script keeps a
+        # latest-pointer.txt and runs monthly via cron, so 60d covers two
+        # missed cycles plus buffer. Built-at < 0 = bean disabled, ignore.
+        expr: sypexgeo_db_age_seconds{job="qleex-backend"} > 5184000
+        for: 1h
+        labels:
+          severity: warning
+          subsystem: geo
+        annotations:
+          summary: 'SypexGeo .dat is older than 60 days'
+          description: |
+            `sypexgeo_db_age_seconds` is {{ $value | humanizeDuration }}.
+            The monthly refresh cron likely failed silently. Run
+            `bash deploy/scripts/refresh-sypexgeo.sh` on the prod VM and
+            check `journalctl -u sypexgeo-refresh.timer`. Runbook:
+            docs/runbooks/sypexgeo-update.md.
+
+      - alert: SypexGeoDatabaseUnloaded
+        # Loaded gauge is set in @PostConstruct only when the strict
+        # header allowlist passed. 0 means either the bean is disabled
+        # via app.geo.sypexgeo.enabled=false, or load() threw and Spring
+        # is running without the bean. The 25-min window covers a slow
+        # cold start without flapping; sustained 0 in prod is an outage.
+        expr: sypexgeo_db_loaded{job="qleex-backend"} == 0
+        for: 25m
+        labels:
+          severity: critical
+          subsystem: geo
+        annotations:
+          summary: 'SypexGeo database is not loaded'
+          description: |
+            `sypexgeo_db_loaded == 0` for 25min. With app.geo.provider in
+            {auto, sypexgeo} every IP→city resolution fall-throughs to
+            the Moscow default. Check backend startup logs for
+            `[sypexgeo]` lines — most likely a malformed .dat. Recovery:
+            docs/runbooks/geo-rollback.md → "Bean failed to load".
+
+  - name: geo-parity
+    interval: 1m
+    rules:
+      - alert: GeoParityMismatchHigh
+        # Phase-1 gate signal. While provider=header we shadow-run
+        # SypexGeo on every request and increment a counter labelled
+        # match / mismatch_geoname / header_only / sxgeo_only / both_missed.
+        # Mismatch ratio >5% sustained means SypexGeo and nginx geoip2
+        # disagree on the geoname_id — flipping provider=auto would
+        # silently change which city users land on. Block the flip.
+        expr: |
+          sum(rate(geo_detection_parity_total{job="qleex-backend", result="mismatch_geoname"}[1h]))
+          /
+          clamp_min(sum(rate(geo_detection_parity_total{job="qleex-backend"}[1h])), 0.0001)
+          > 0.05
+        for: 30m
+        labels:
+          severity: warning
+          subsystem: geo
+        annotations:
+          summary: 'Header vs SypexGeo mismatch >5% for 30min'
+          description: |
+            `geo_detection_parity_total{result="mismatch_geoname"}` is
+            {{ $value | humanizePercentage }} of total parity samples
+            over the last hour. Investigate before any Phase-2 flip:
+            either nginx-side MaxMind data is stale (still running on
+            VM despite SypexGeo migration) or SypexGeo .dat needs a
+            newer build. Pull a few mismatching IPs from logs and
+            reconcile manually against geonames.org.
