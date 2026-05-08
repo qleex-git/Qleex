@@ -24,11 +24,15 @@ import org.springframework.stereotype.Component
  *    `notification.email.template{status=PERMANENT_PROVIDER}` Micrometer alert handle this
  *    in flight.
  *
- * Active profiles: `prod`, `staging` — same set as `SmsSenderStartupValidator`. Local / test /
- * e2e use `MockEmailProvider` so the secrets are not needed.
+ * Profile expression `!local & !test & !e2e` — same shape as `YandexPostboxEmailProvider`
+ * so the validator activates exactly when the Postbox provider does. Qleex does NOT use an
+ * explicit `prod` profile name; production deploys run with no `spring.profiles.active` flag,
+ * staging runs with `staging`. The earlier `@Profile("prod","staging")` would have left the
+ * validator silently inactive in production — a partially-configured Postbox would have
+ * appeared to boot fine and 5xx'd at first real send.
  */
 @Component
-@Profile("prod", "staging")
+@Profile("!local & !test & !e2e")
 class PostboxStartupValidator @Autowired constructor(
     private val properties: PostboxProperties,
     private val environment: Environment,

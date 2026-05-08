@@ -36,7 +36,13 @@ class EmailTemplateConfig {
     @Bean
     fun emailHtmlTemplateResolver(): ITemplateResolver {
         val resolver = SpringResourceTemplateResolver()
-        resolver.prefix = "classpath:/templates/email/"
+        // Prefix is `classpath:/templates/` — the template name passed by the renderer carries
+        // the `email/` segment (`email/booking-confirmed`). Suffix `.html` is appended at
+        // resolution time. Final resolved path: `classpath:/templates/email/<name>.html`.
+        // Earlier we doubled the `email/` segment (prefix `classpath:/templates/email/` +
+        // template name `email/<name>` = `classpath:/templates/email/email/<name>.html`,
+        // ResourceNotFoundException at runtime). Fixed.
+        resolver.prefix = "classpath:/templates/"
         resolver.suffix = ".html"
         resolver.templateMode = TemplateMode.HTML
         resolver.characterEncoding = "UTF-8"
@@ -54,8 +60,10 @@ class EmailTemplateConfig {
     @Bean
     fun emailTextTemplateResolver(): ITemplateResolver {
         val resolver = SpringResourceTemplateResolver()
-        resolver.prefix = "classpath:/templates/email/"
-        // Suffix already in the `email/<name>.txt` pattern below; setting suffix would double up.
+        // Same prefix as the HTML resolver. The template name passed by the renderer for the
+        // text companion already ends in `.txt` (`email/booking-confirmed.txt`); empty suffix
+        // means we resolve to `classpath:/templates/email/<name>.txt` directly.
+        resolver.prefix = "classpath:/templates/"
         resolver.suffix = ""
         resolver.templateMode = TemplateMode.TEXT
         resolver.characterEncoding = "UTF-8"

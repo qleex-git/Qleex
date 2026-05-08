@@ -2,14 +2,13 @@ package com.qleex.notifications.transport
 
 import com.qleex.common.outbox.DomainEventType
 import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.stereotype.Component
 
 /**
  * Staged-rollout gate for the Postbox transport. Mirrors the existing
  * `PaymentsFeatureFlag.require()` pattern.
  *
  * `app.email.feature.enabled-categories` is a comma-separated list of `DomainEventType`
- * names plus the synthetic `OTP` and `SECURITY` umbrellas. Categories present in the list
+ * names plus the synthetic `OTP` / `SECURITY` umbrellas. Categories present in the list
  * route through the **real** `EmailProvider` (Postbox in prod). Categories absent from the
  * list silently fall through to `MockEmailProvider` — no real send, just a log line.
  *
@@ -20,8 +19,13 @@ import org.springframework.stereotype.Component
  *  4. Marketing categories — separate config-set + DNS work, future PR.
  *
  * Default is empty in non-prod profiles → MockEmailProvider for everything in dev / test / e2e.
+ *
+ * Bean discovery: registered via `@ConfigurationPropertiesScan` on `Application.kt`.
+ * Adding `@Component` to a `@ConfigurationProperties` class makes Spring Boot 3.x pick the
+ * component-bean route and skip the configuration-properties binding entirely, leaving
+ * `enabledCategories` empty regardless of env. The `@Component` annotation is intentionally
+ * absent here — verified locally with a smoke test against `EMAIL_FEATURE_ENABLED_CATEGORIES`.
  */
-@Component
 @ConfigurationProperties(prefix = "app.email.feature")
 class EmailFeatureFlag {
     /**

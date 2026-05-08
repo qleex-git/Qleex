@@ -18,33 +18,33 @@ import java.util.UUID
  * roles using deterministic [EmailPreviewFixtures] seed data — same seeds the snapshot tests
  * use, so what you see in the browser matches what tests assert.
  *
- *   GET /internal/email-preview/{template}?locale=ru&role=client
+ *   GET /api/v1/admin/email-preview/{template}?locale=ru&role=client
  *
  *  - `template`  — one of `EmailPreviewFixtures.ALL_TEMPLATES` (`booking-confirmed`, …).
  *  - `locale`    — `ru` (default) or `en`.
  *  - `role`      — `client` (default) or `master`. Only some templates branch on role.
  *
- *   GET /internal/email-preview                  — index page listing every template × locale combo.
- *   GET /internal/email-preview/{template}/text  — same render but the plain-text companion.
+ *   GET /api/v1/admin/email-preview                  — index page listing every template × locale combo.
+ *   GET /api/v1/admin/email-preview/{template}/text  — same render but the plain-text companion.
  *
- * Security: `@PreAuthorize("hasRole('ADMIN')")` — Spring Security gates by ROLE, matching the
+ * Security: `@PreAuthorize("hasAuthority('STAFF')")` — Spring Security gates by ROLE, matching the
  * existing internal-controller pattern.
  */
 @RestController
-@RequestMapping("/internal/email-preview")
+@RequestMapping("/api/v1/admin/email-preview")
 class EmailPreviewController(
     private val renderer: EmailTemplateRenderer,
 ) {
     @GetMapping(produces = [MediaType.TEXT_HTML_VALUE])
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('STAFF')")
     fun index(): ResponseEntity<String> {
         val rows = EmailPreviewFixtures.ALL_TEMPLATES.joinToString("") { tpl ->
             """
             <li><strong>$tpl</strong>
-              <a href="/internal/email-preview/$tpl?locale=ru&role=client">ru/client</a> ·
-              <a href="/internal/email-preview/$tpl?locale=ru&role=master">ru/master</a> ·
-              <a href="/internal/email-preview/$tpl?locale=en&role=client">en/client</a> ·
-              <a href="/internal/email-preview/$tpl/text?locale=ru&role=client">text</a>
+              <a href="/api/v1/admin/email-preview/$tpl?locale=ru&role=client">ru/client</a> ·
+              <a href="/api/v1/admin/email-preview/$tpl?locale=ru&role=master">ru/master</a> ·
+              <a href="/api/v1/admin/email-preview/$tpl?locale=en&role=client">en/client</a> ·
+              <a href="/api/v1/admin/email-preview/$tpl/text?locale=ru&role=client">text</a>
             </li>
             """.trimIndent()
         }
@@ -62,7 +62,7 @@ class EmailPreviewController(
     }
 
     @GetMapping("/{template}", produces = [MediaType.TEXT_HTML_VALUE])
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('STAFF')")
     fun renderHtml(
         @PathVariable template: String,
         @RequestParam(defaultValue = "ru") locale: String,
@@ -73,7 +73,7 @@ class EmailPreviewController(
     }
 
     @GetMapping("/{template}/text", produces = [MediaType.TEXT_PLAIN_VALUE])
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('STAFF')")
     fun renderText(
         @PathVariable template: String,
         @RequestParam(defaultValue = "ru") locale: String,

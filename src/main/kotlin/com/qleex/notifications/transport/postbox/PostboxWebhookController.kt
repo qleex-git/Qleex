@@ -20,10 +20,15 @@ import java.time.temporal.ChronoUnit
  *
  * Wire format (HMAC + Bearer-style signing identical to Stripe / Postmark conventions):
  *
- *   POST /api/v1/internal/webhooks/postbox
+ *   POST /api/v1/webhooks/postbox
  *   X-Postbox-Signature: t=1715284200,v1=<hex hmac>
  *   Content-Type: application/json
  *   { "providerMessageId": "...", "eventType": "Bounce", "occurredAt": "...", ...event-specific... }
+ *
+ * Path lives under the `/api/v1/webhooks/` prefix which `SecurityConfig.kt:118` marks `permitAll`.
+ * The Cloud Function bridge cannot present a JWT — the HMAC signature + 5-min replay window
+ * IS the authentication. `RateLimitFilter` applies the existing `webhook` budget (300 / min,
+ * `RateLimitFilter.kt:110`) which is plenty for Postbox event volume at Qleex scale.
  *
  * Order of operations is the [non-negotiable invariant 2 of the plan][1]:
  *  1. Verify the signature (`PostboxWebhookSignatureVerifier`). Fail with 401 + no body on
@@ -36,14 +41,9 @@ import java.time.temporal.ChronoUnit
  *  5. Return 204 No Content on success — Cloud Function takes that as "delivered".
  *
  * [1]: ~/.claude/plans/wobbly-popping-parasol.md (search "Non-negotiable invariants")
- *
- * Public endpoint: NO Spring Security auth. Authentication is the HMAC-signed request body —
- * Cloud Function cannot reach this without the shared secret. The endpoint is also fronted by
- * the IP allowlist (Cloud Function egress range) at the `nginx.conf.hardened` layer; that's
- * defence in depth, not the primary control.
  */
 @RestController
-@RequestMapping("/api/v1/internal/webhooks")
+@RequestMapping("/api/v1/webhooks")
 class PostboxWebhookController(
     private val verifier: PostboxWebhookSignatureVerifier,
     private val dedupRepo: NotificationEmailWebhookDedupRepository,
