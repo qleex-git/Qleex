@@ -10,9 +10,11 @@ plain text, 8 compliance headers, tags, configuration set) and hands it to
 `YandexPostboxEmailProvider`. The provider serialises a MIME `RawMessage`
 and POSTs to the Postbox endpoint via the AWS SES v2 SDK. Postbox accepts
 or rejects synchronously. Asynchronously, Postbox emits Bounce / Complaint /
-Delivery / Open / Click / Subscription events into a Yandex Cloud Logging
-group. A Cloud Function bridge reads the events, HMAC-signs each, and POSTs
-them to `/api/v1/webhooks/postbox`. The receiver verifies signature + replay
+Delivery / Open / Click / Subscription events into a Yandex Data Streams (YDS)
+stream backed by a serverless YDB database. A Cloud Function bridge with a
+`data_streams` trigger receives each batch (already JSON-decoded), HMAC-signs
+each event, and POSTs to `/api/v1/webhooks/postbox`. The receiver verifies
+signature + replay
 window, deduplicates, and dispatches to the per-event handler.
 
 ## Provider configuration
@@ -170,6 +172,10 @@ nothing flips at all.
 
 1. Bridge logs (Cloud Function logs in YC console). Search for `postbox-bridge:
    deliver failed`. The error shape comes from `deploy/postbox-webhook-bridge/index.js`.
+   If the function is invoked but no records arrive, inspect the YDS stream's
+   "Data introspection" tab in the console — Postbox should be writing batches
+   per minute under load. No records = configuration-set event-destination not
+   wired (re-run `provision-postbox.sh`) or Postbox identity not VERIFIED.
 2. Backend logs: search for `Postbox webhook` — the controller logs every
    reject path with a metric tag (`missing_header`, `malformed_header`,
    `replay_window`, `signature_mismatch`, `misconfigured_secret`).

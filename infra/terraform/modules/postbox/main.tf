@@ -1,76 +1,60 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Postbox identity + configuration sets + IAM + Cloud Logging + Cloud Function
-# bridge that signs Postbox events with HMAC-SHA256 and forwards them to the
-# backend. See ~/.claude/plans/wobbly-popping-parasol.md sections D + E + N.
+# Postbox transport — IAM + YDB serverless event store + YDS stream + Cloud
+# Function bridge that signs Postbox events with HMAC-SHA256 and forwards them
+# to the backend.
+#
+# WARNING — Postbox identity + configuration set + event-destination
+# subscription are NOT provisioned by Terraform. The yandex-cloud/yandex
+# provider (~> 0.135) does not expose `yandex_postbox_*` resources.
+#
+# Per the official onboarding flow (yandex.cloud/en/docs/postbox/operations/
+# create-configuration), Postbox is SES v2 compatible and is provisioned via
+# `aws sesv2` CLI calls against the Postbox endpoint. After this module
+# applies, run:
+#
+#     ./deploy/scripts/provision-postbox.sh <env> <sender-domain>
+#
+# That script:
+#   1. `aws sesv2 create-email-identity` — registers the sender domain.
+#   2. `aws sesv2 create-configuration-set` — creates the config sets
+#      `qleex-<env>-transactional-tracked` (engagement on) and
+#      `qleex-<env>-transactional-untracked` (engagement off).
+#   3. `aws sesv2 create-configuration-set-event-destination` — wires both
+#      sets to the YDS stream this module provisions, via the Kinesis
+#      Firehose destination shape Postbox accepts.
+#
+# The module's TF-managed outputs (`yds_database_path`, `yds_stream_name`,
+# `bridge_service_account_id`) feed back into the script.
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Sender-domain identity. Postbox issues three DKIM CNAMEs against this domain;
-# they're surfaced via outputs so the consumer environment publishes them in
-# DNS. Verification waits on the CNAMEs being live — the apply will succeed
-# but Postbox refuses to send until verification completes.
-resource "yandex_postbox_email_identity" "this" {
-  folder_id = var.folder_id
-  name      = var.sender_domain
+# ── YDB serverless database — event store backing the YDS stream ─────────────
+resource "yandex_ydb_database_serverless" "postbox_events" {
+  name        = "qleex-${var.environment}-postbox-events"
+  folder_id   = var.folder_id
+  description = "Backs the Postbox event YDS stream. Postbox writes Bounce/Complaint/Delivery/Open/Click/Subscription events here; the bridge function reads them via the data_streams trigger."
+  labels      = var.labels
 }
 
-# ── Configuration sets ───────────────────────────────────────────────────────
-# Two sets — TRACKED + UNTRACKED — gate Open/Click event emission at the
-# infrastructure level. Per invariant 1 of the plan, the backend selects which
-# set per-message based on the recipient's ANALYTICS consent at send time.
-# This is more robust than per-message TrackOpens flags because a future
-# refactor can't accidentally ignore the conditional and quietly start tracking.
+# ── YDS stream (YDB topic) — the actual event channel Postbox writes to ─────
+resource "yandex_ydb_topic" "postbox_events_stream" {
+  database_endpoint = yandex_ydb_database_serverless.postbox_events.ydb_full_endpoint
+  name              = "qleex-${var.environment}-postbox-events"
 
-resource "yandex_postbox_configuration_set" "tracked" {
-  name      = "qleex-${var.environment}-transactional-tracked"
-  folder_id = var.folder_id
+  supported_codecs    = ["raw"]
+  partitions_count    = 2
+  retention_period_ms = var.logging_retention_days * 24 * 3600 * 1000
 
-  # When ANALYTICS=FULL — emit everything including Open + Click.
-  tracking_options {
-    enabled = true
-  }
-
-  reputation_options {
-    reputation_metrics_enabled = true
-  }
-
-  sending_options {
-    sending_enabled = true
+  consumer {
+    name             = "qleex-${var.environment}-bridge"
+    supported_codecs = ["raw"]
   }
 }
 
-resource "yandex_postbox_configuration_set" "untracked" {
-  name      = "qleex-${var.environment}-transactional-untracked"
-  folder_id = var.folder_id
-
-  # When ANALYTICS != FULL — Bounce + Complaint + Delivery only, NO Open/Click.
-  tracking_options {
-    enabled = false
-  }
-
-  reputation_options {
-    reputation_metrics_enabled = true
-  }
-
-  sending_options {
-    sending_enabled = true
-  }
-}
-
-# ── Cloud Logging group for Postbox events ──────────────────────────────────
-# Postbox doesn't emit to HTTPS directly; it routes events into a Logging group
-# that the Cloud Function reads. retention_period covers replay debugging.
-resource "yandex_logging_group" "postbox_events" {
-  name             = "qleex-${var.environment}-postbox-events"
-  folder_id        = var.folder_id
-  retention_period = "${var.logging_retention_days * 24}h"
-  labels           = var.labels
-}
-
-# ── IAM service account for the backend to call Postbox SES v2 API ──────────
+# ── IAM service account: backend → Postbox SES v2 API sends ──────────────────
 resource "yandex_iam_service_account" "backend_postbox" {
   name        = "qleex-${var.environment}-postbox-sender"
   folder_id   = var.folder_id
-  description = "Backend impersonates this SA for Postbox SES v2 sends. Static access keys mounted via Lockbox."
+  description = "Backend impersonates this SA for Postbox SES v2 sends. Static access keys (HMAC-SHA256, AWS-compatible) mounted via Lockbox."
 }
 
 resource "yandex_resourcemanager_folder_iam_member" "backend_postbox_sender" {
@@ -79,37 +63,33 @@ resource "yandex_resourcemanager_folder_iam_member" "backend_postbox_sender" {
   member    = "serviceAccount:${yandex_iam_service_account.backend_postbox.id}"
 }
 
-# IAM keys are static-access-key style (HMAC compatible with AWS SES v2 SDK).
 resource "yandex_iam_service_account_static_access_key" "backend_postbox" {
   service_account_id = yandex_iam_service_account.backend_postbox.id
-  description        = "Postbox sender access key — rotate ≤ annually via gen-secrets.sh."
+  description        = "Postbox sender access key — rotate ≤ annually via tofu apply -replace=..."
 }
 
-# ── IAM service account for the Cloud Function bridge ────────────────────────
+# ── IAM service account: Cloud Function bridge ───────────────────────────────
 resource "yandex_iam_service_account" "bridge" {
   name        = "qleex-${var.environment}-postbox-bridge"
   folder_id   = var.folder_id
-  description = "Cloud Function reads Postbox events from Logging and POSTs them to the backend."
+  description = "Cloud Function reads Postbox events from the YDS stream and POSTs them HMAC-signed to the backend webhook."
 }
 
-resource "yandex_resourcemanager_folder_iam_member" "bridge_logging_reader" {
+# yds.admin on the stream's owning folder — covers data_streams trigger reads.
+resource "yandex_resourcemanager_folder_iam_member" "bridge_yds_admin" {
   folder_id = var.folder_id
-  role      = "logging.reader"
+  role      = "yds.admin"
   member    = "serviceAccount:${yandex_iam_service_account.bridge.id}"
 }
 
-# logging.writer is needed for the bridge to write its own structured logs back to
-# Logging (correlation with the upstream event for incident replays).
-resource "yandex_resourcemanager_folder_iam_member" "bridge_logging_writer" {
+# functions.functionInvoker so the trigger can invoke the function.
+resource "yandex_resourcemanager_folder_iam_member" "bridge_function_invoker" {
   folder_id = var.folder_id
-  role      = "logging.writer"
+  role      = "functions.functionInvoker"
   member    = "serviceAccount:${yandex_iam_service_account.bridge.id}"
 }
 
 # ── Cloud Function — the bridge ──────────────────────────────────────────────
-# Source bundled at apply time from deploy/postbox-webhook-bridge/. Function
-# trigger is the Logging group above; Postbox writes events there, the trigger
-# wakes the function with each batch.
 data "archive_file" "bridge_source" {
   type        = "zip"
   source_dir  = "${path.module}/../../../../deploy/postbox-webhook-bridge"
@@ -118,7 +98,7 @@ data "archive_file" "bridge_source" {
 
 resource "yandex_function" "bridge" {
   name               = "qleex-${var.environment}-postbox-bridge"
-  description        = "HMAC-signs Postbox events from Cloud Logging and POSTs them to the backend."
+  description        = "HMAC-signs Postbox events from the YDS stream and POSTs them to the backend."
   folder_id          = var.folder_id
   user_hash          = data.archive_file.bridge_source.output_sha256
   runtime            = "nodejs20"
@@ -140,17 +120,18 @@ resource "yandex_function" "bridge" {
   labels = var.labels
 }
 
+# ── Trigger: YDS data_streams subscription wakes the bridge per batch ──────
 resource "yandex_function_trigger" "postbox_events" {
   name        = "qleex-${var.environment}-postbox-bridge-trigger"
-  description = "Wakes the bridge whenever Postbox writes events to the Logging group."
+  description = "Wakes the bridge whenever Postbox writes events to the YDS stream."
   folder_id   = var.folder_id
 
-  logging {
-    group_id       = yandex_logging_group.postbox_events.id
-    resource_types = ["postbox.identity"]
-    levels         = ["INFO"]
-    batch_cutoff   = "5"
-    batch_size     = "10"
+  data_streams {
+    database           = yandex_ydb_database_serverless.postbox_events.database_path
+    stream_name        = yandex_ydb_topic.postbox_events_stream.name
+    service_account_id = yandex_iam_service_account.bridge.id
+    batch_cutoff       = "5"
+    batch_size         = "10"
   }
 
   function {

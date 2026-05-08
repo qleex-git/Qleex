@@ -72,38 +72,38 @@ module "postbox_secrets" {
 }
 
 # ── DNS records — Postbox-issued DKIM CNAMEs ─────────────────────────────────
-# The module surfaces three CNAMEs under selector{1,2,3}._domainkey.<domain>.
-# We publish them via the existing dns module's cname_records map. These ride
-# alongside the SPF / DMARC / MTA-STS / TLS-RPT / BIMI records the operator
-# manages elsewhere in dns.tf — see docs/dns-records-template.txt.
-locals {
-  postbox_dkim_cnames = {
-    for record in module.postbox.dkim_records :
-    record.name => {
-      ttl    = 300
-      values = [record.value]
-    }
+# DKIM CNAMEs are NOT surfaced through Terraform. The yandex-cloud/yandex
+# provider does not expose Postbox identity resources; the operator runs
+# `deploy/scripts/provision-postbox.sh prod qleex.com` AFTER `tofu apply`,
+# which calls `aws sesv2 create-email-identity` against the Postbox endpoint
+# and captures the three issued DKIM CNAME targets to
+# `.secrets/prod/postbox-dkim.json` for the operator to publish in DNS.
+#
+# See `docs/ops-checklists/postbox.md` for the full step-by-step including
+# the DNS pre-flight gate (`./deploy/scripts/check-email-dns.sh qleex.com`).
+
+output "postbox_yds_stream" {
+  description = "YDS stream coordinates Postbox writes events to. Pass these to provision-postbox.sh when wiring the configuration-set event destination."
+  value = {
+    database_path = module.postbox.yds_database_path
+    stream_name   = module.postbox.yds_stream_name
   }
 }
 
-# This expects a `module.dns` already present in main.tf with a
-# `cname_records` input. If your prod env wires DNS differently, replace this
-# with direct yandex_dns_recordset resources — the data is the same.
-output "postbox_dkim_cnames_to_publish" {
-  description = "DKIM CNAMEs Postbox issued. Publish these in the qleex.com DNS zone (TTL ≤ 300 so Postbox's annual Easy DKIM rotation is visible quickly)."
-  value       = module.postbox.dkim_records
-  sensitive   = false
-}
-
 output "postbox_configuration_sets" {
-  description = "Configuration set names for app.email.postbox.configuration-sets.{tracked,untracked} in application.yml."
+  description = "Configuration set names that provision-postbox.sh will create via aws-cli, and that application.yml binds via app.email.postbox.configuration-sets.{tracked,untracked}."
   value = {
-    tracked   = module.postbox.configuration_set_tracked
-    untracked = module.postbox.configuration_set_untracked
+    tracked   = module.postbox.configuration_set_tracked_name
+    untracked = module.postbox.configuration_set_untracked_name
   }
 }
 
 output "postbox_lockbox_secret_id" {
   description = "Lockbox secret ID for the Postbox bundle. Reference from the backend VM bootstrap to mount POSTBOX_* env vars."
   value       = module.postbox_secrets.secret_id
+}
+
+output "postbox_bridge_service_account_id" {
+  description = "Bridge SA ID — pass to provision-postbox.sh; Postbox stamps this into the configuration set's event-destination IamRoleArn slot."
+  value       = module.postbox.bridge_service_account_id
 }

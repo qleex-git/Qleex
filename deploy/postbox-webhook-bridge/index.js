@@ -1,16 +1,25 @@
 'use strict';
 
-// Yandex Cloud Function: read a batch of Postbox events from a Logging trigger,
-// HMAC-sign each event with the shared webhook secret, and POST them to the
-// backend's `/api/v1/webhooks/postbox` endpoint. The signing scheme is the
-// same wire format the Stripe and Postmark webhook ecosystems use:
+// Yandex Cloud Function: triggered by the YDS data_streams stream Postbox
+// writes events to. For every event in the batch, HMAC-sign with the shared
+// webhook secret and POST to the backend's `/api/v1/webhooks/postbox` endpoint.
+// The signing scheme matches Stripe / Postmark webhook conventions:
 //
 //   X-Postbox-Signature: t=<unix-seconds>,v1=<hex hmac sha256 of "{t}.{body}">
 //
-// PostboxWebhookSignatureVerifier on the backend validates the timestamp against
-// a 5-minute replay window before any state mutation. Any non-2xx response from
-// the backend bubbles up so the Cloud Function runtime requeues the trigger
-// invocation — Postbox's own ≤7-day Logging retention covers the redelivery.
+// PostboxWebhookSignatureVerifier on the backend validates the timestamp
+// against a ±5-minute replay window before any state mutation. Any non-2xx
+// response from the backend bubbles up so the Cloud Function runtime requeues
+// the trigger invocation; the YDS stream's retention covers the redelivery.
+//
+// Trigger payload format (per yandex.cloud/en/docs/functions/concepts/trigger/
+// data-streams-trigger):
+//
+//   { "messages": [ <postbox-event-json>, ... ] }
+//
+// Each message is the parsed JSON object Postbox wrote to the stream. No
+// base64 envelope, no Kinesis Records wrapper — Yandex's data_streams trigger
+// normalises that for the function handler.
 
 const crypto = require('crypto');
 
@@ -25,13 +34,6 @@ if (!TARGET_URL || !SECRET) {
     );
 }
 
-/**
- * Trigger payload shape (per Cloud Logging trigger docs):
- *   { messages: [{ details: { message: { ... }, resource: {...}, ... } }, ...] }
- *
- * Each `details.message` is the actual Postbox event — fields vary by type but
- * always include providerMessageId, eventType, occurredAt.
- */
 exports.handler = async (event, context) => {
     const messages = (event && Array.isArray(event.messages)) ? event.messages : [];
     if (messages.length === 0) {
@@ -62,19 +64,20 @@ exports.handler = async (event, context) => {
     return { statusCode: 200, processed: results.length, results };
 };
 
-function extractEvent(triggerMessage) {
-    // Cloud Logging trigger nests the payload under details.message; legacy
-    // shape exposed it under jsonPayload. Try both for forward-compat.
-    const details = triggerMessage && triggerMessage.details;
-    if (!details) return null;
-    const raw = details.message || details.jsonPayload || details;
-    if (!raw || typeof raw !== 'object') return null;
+function extractEvent(message) {
+    if (!message || typeof message !== 'object') return null;
 
-    // Postbox emits camelCase fields. Normalise the common variants we've seen.
+    // YDS trigger delivers each message as a parsed JSON object directly.
+    // Postbox writes events with these field names; defensively support the
+    // snake_case variants we've seen in upstream-format drift.
     const providerMessageId =
-        raw.providerMessageId || raw.provider_message_id || raw.messageId || raw.message_id || '';
-    const eventType = raw.eventType || raw.event_type || '';
-    const occurredAt = raw.occurredAt || raw.occurred_at || raw.timestamp || details.timestamp;
+        message.providerMessageId ||
+        message.provider_message_id ||
+        message.messageId ||
+        message.message_id ||
+        '';
+    const eventType = message.eventType || message.event_type || '';
+    const occurredAt = message.occurredAt || message.occurred_at || message.timestamp || '';
 
     if (!providerMessageId || !eventType || !occurredAt) return null;
 
@@ -83,7 +86,7 @@ function extractEvent(triggerMessage) {
         eventType,
         occurredAt,
         // Pass through any extra fields (reason, recipient, …) the backend handlers may want.
-        ...raw,
+        ...message,
     };
 }
 

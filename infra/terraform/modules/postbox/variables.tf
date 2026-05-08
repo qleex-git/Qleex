@@ -4,17 +4,17 @@ variable "environment" {
 }
 
 variable "folder_id" {
-  description = "Yandex folder where Postbox identity, IAM, Logging, and the Cloud Function live."
+  description = "Yandex folder where IAM, YDB serverless, YDS, and the Cloud Function live."
   type        = string
 }
 
 variable "sender_domain" {
-  description = "Verified sender domain — e.g. qleex.com. Postbox issues DKIM CNAMEs against this domain that the calling environment must publish in DNS."
+  description = "Verified sender domain — e.g. qleex.com. Echoed into outputs for consumption by provision-postbox.sh + DNS module."
   type        = string
 }
 
 variable "default_from_address" {
-  description = "Default From: header (used as the friendly identity tag in Postbox dashboards)."
+  description = "Default From: header (used as the friendly identity tag in Postbox dashboards). Echoed into the application.yml-bound Lockbox bundle."
   type        = string
 }
 
@@ -36,13 +36,7 @@ variable "labels" {
 }
 
 variable "logging_retention_days" {
-  description = "Cloud Logging retention for Postbox event log group. Postbox's own retention is 7 days, the bridge processes within seconds — we keep 14d for incident replays."
+  description = "YDS stream retention in days. Postbox emits events that the bridge processes within seconds, but a longer retention covers incident replays."
   type        = number
   default     = 14
-}
-
-variable "tracked_event_types" {
-  description = "Event types emitted to Cloud Logging by the TRACKED config set (for users with ANALYTICS consent). The UNTRACKED set always emits Bounce + Complaint + Delivery only."
-  type        = list(string)
-  default     = ["Bounce", "Complaint", "Delivery", "Open", "Click", "Subscription"]
 }
