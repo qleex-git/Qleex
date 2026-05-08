@@ -11,8 +11,12 @@
 # What this gives you:
 #   commit-msg  — Conventional Commits format check
 #   pre-commit  — ktlint on staged .kt files (skipped if no .kt staged)
+#   pre-push    — refuse force-push / non-fast-forward to master
+#                 (compensating control for I49-6 — branch protection
+#                 requires GitHub Pro on private repos)
 #
-# Bypass for genuine emergency: `git commit --no-verify`. CI still gates.
+# Bypass for genuine emergency: `git commit --no-verify` /
+# `git push --no-verify`. CI still gates.
 #
 # Usage:
 #   bash scripts/setup-git-hooks.sh
@@ -44,8 +48,9 @@ git config core.hooksPath "$TARGET"
 
 echo "✓ Wired $TARGET → core.hooksPath"
 echo ""
-echo "  Next commit will run:"
+echo "  Hooks active:"
 echo "    .githooks/commit-msg  — Conventional Commits check"
 echo "    .githooks/pre-commit  — ktlint on staged Kotlin files"
+echo "    .githooks/pre-push    — refuse force-push to master"
 echo ""
-echo "  Bypass for emergency: git commit --no-verify"
+echo "  Bypass for emergency: git commit --no-verify / git push --no-verify"

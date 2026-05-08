@@ -14,9 +14,16 @@ This sets `core.hooksPath = .githooks/` for this clone, which enables:
   Commits (`<type>[(<scope>)][!]: <subject>`, ≤100 chars).
 - **`pre-commit`** — runs `./gradlew ktlintCheck` if any `.kt` files are
   staged. No-op for docs/yml/sql-only commits.
+- **`pre-push`** — refuses force-push or non-fast-forward push to
+  `master` / `main`. Stand-in for branch protection (the GitHub
+  free-tier private-repo equivalent isn't available; see
+  `branch-cleanup-pending-2026-05-09.md` in memory). For a deliberate
+  rewrite (e.g. accidental secret rotation): export
+  `QLEEX_FORCE_PUSH_MASTER=1` for that one push.
 
-Both hooks have a `git commit --no-verify` escape hatch; CI re-runs both
-checks at PR time so bypassing locally is safe but visible.
+All three hooks have a `--no-verify` escape hatch (`git commit --no-verify`
+/ `git push --no-verify`); CI re-runs the checks at PR time so bypassing
+locally is safe but visible.
 
 ## Git workflow
 
