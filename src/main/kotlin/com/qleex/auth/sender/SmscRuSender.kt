@@ -20,15 +20,28 @@ import java.time.Duration
  * **API**: REST + JSON via `POST /rest/send/`. Authentication uses
  * `apikey` (independently revocable in cabinet → Settings → API,
  * unlike login+psw which couples API access with cabinet sign-in).
+ * Per smsc.ru/api/http/, the API always returns HTTP 200 — failures
+ * are signalled via `error_code` in the JSON body, not via HTTP
+ * status. Treat any non-200 from the transport as a network error.
  *
  * **Response shape**:
- *   - Success: `{"id": <int>, "cnt": 1, "cost": "...", "balance": "..."}`
+ *   - Success: `{"id": <long>, "cnt": <int>, "cost": "...", "balance": "..."}`
  *   - Error:   `{"error": "...", "error_code": <1..9>}`
  *
- * Error codes (per smsc.ru/api/): 1 auth, 2 phone format, 3 params,
- * 4 IP block, 5 balance exhausted, 6 message constraints, 7 recipient
- * blocked, 8 internal error, 9 duplicate request. Mapped into
- * [SenderException.errorCode] for downstream classification.
+ * **Error codes** (verified against https://smsc.ru/api/http/, 2026-05-09):
+ *   1 — authentication error
+ *   2 — invalid login/password OR IP not authorized
+ *   3 — invalid request format
+ *   4 — IP blocked by smsc.ru
+ *   5 — invalid request data
+ *   6 — message sent but recipient delivery failed (still billed)
+ *   7 — invalid phone/email
+ *   8 — invalid sender/signature
+ *   9 — too many concurrent requests (throttling)
+ *
+ * Mapped into [SenderException.errorCode] (string) so downstream
+ * `SmsDeliveryService.classifyError` can route them to the right
+ * `FailureClass` (PERMANENT / TRANSIENT / INVALID_RECIPIENT / RATE_LIMITED).
  *
  * Resilience4j instance name `sms` (provider-agnostic). Switching
  * providers does not require changing CB / bulkhead / retry config.
@@ -60,11 +73,18 @@ class SmscRuSender(
                 com.qleex.analytics.telemetry.ExternalApiMetrics.Providers.SMS,
                 com.qleex.analytics.telemetry.ExternalApiMetrics.Operations.SEND_SMS,
             ) {
+                // Trim apikey + sender to absorb a paste-with-newline ops
+                // footgun (Lockbox values pasted from a terminal sometimes
+                // carry a trailing \n and produce error_code 1 forever
+                // until someone notices). `mes` is operator-controlled
+                // (Qleex: код NNNNNN) so we don't trim — preserves spacing
+                // exactly as composed by PhoneCodeDeliveryService.
                 val body = buildMap<String, Any?> {
-                    put("apikey", props.smscRu.apikey)
+                    put("apikey", props.smscRu.apikey.trim())
                     put("phones", phone)
                     put("mes", message)
-                    if (props.smscRu.sender.isNotBlank()) put("sender", props.smscRu.sender)
+                    val sender = props.smscRu.sender.trim()
+                    if (sender.isNotEmpty()) put("sender", sender)
                     put("fmt", FORMAT_JSON)
                 }
                 val response = restClient.post()

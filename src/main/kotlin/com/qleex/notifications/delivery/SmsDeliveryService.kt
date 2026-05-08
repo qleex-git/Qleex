@@ -53,7 +53,47 @@ class SmsDeliveryService(
         }
     }
 
-    private fun classifyError(e: SenderException): FailureClass = when {
+    private fun classifyError(e: SenderException): FailureClass = when (e.provider) {
+        "smsc_ru" -> classifySmscRu(e.errorCode)
+        else -> classifyByMessage(e)
+    }
+
+    /**
+     * smsc.ru error codes are documented as 1..9 single-digit values
+     * (verified 2026-05-09 against https://smsc.ru/api/http/). Map each
+     * to the appropriate [FailureClass]:
+     *   - 1 / 2 / 4: auth / IP-allowlist issues — operator action required,
+     *     retry won't help → PERMANENT (loud alert).
+     *   - 3 / 5 / 8: bad request format / data / sender — code-side bug,
+     *     retry won't help → PERMANENT.
+     *   - 6: smsc.ru sent the SMS but carrier delivery failed (we were
+     *     still billed). A different recipient or a retry against a
+     *     different operator window can succeed → TRANSIENT.
+     *   - 7: invalid phone or email — the recipient itself is the problem
+     *     → INVALID_RECIPIENT (don't retry; mark the user/contact bad).
+     *   - 9: throttled — backoff and retry → RATE_LIMITED.
+     *
+     * Note: a digit-prefix heuristic (which we used originally for sms.ru's
+     * 100..500 codes) is wrong here because smsc.ru codes are 1..9 — `4`
+     * is "IP blocked" (PERMANENT), not "4xx transient".
+     */
+    private fun classifySmscRu(code: String?): FailureClass = when (code) {
+        "1", "2", "3", "4", "5", "8" -> FailureClass.PERMANENT
+        "6" -> FailureClass.TRANSIENT
+        "7" -> FailureClass.INVALID_RECIPIENT
+        "9" -> FailureClass.RATE_LIMITED
+        else -> FailureClass.TRANSIENT
+    }
+
+    /**
+     * Fallback classifier for non-smsc.ru providers (e.g. a future SMS
+     * vendor swap, or SenderException raised with no provider tag). Uses
+     * a digit-prefix heuristic (5xx PERMANENT, 4xx TRANSIENT) carried
+     * over from the previous sms.ru integration, plus simple message
+     * keyword matching. Kept in case another provider is wired in
+     * without an explicit classifier branch.
+     */
+    private fun classifyByMessage(e: SenderException): FailureClass = when {
         e.errorCode?.startsWith("5") == true -> FailureClass.PERMANENT
         e.errorCode?.startsWith("4") == true -> FailureClass.TRANSIENT
         e.message?.contains("invalid", ignoreCase = true) == true -> FailureClass.INVALID_RECIPIENT

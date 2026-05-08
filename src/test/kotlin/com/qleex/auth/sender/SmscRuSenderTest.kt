@@ -79,11 +79,15 @@ class SmscRuSenderTest {
     }
 
     @Test
-    fun `send fail with error_code 5 balance exhausted`() {
+    fun `send fail with error_code 5 invalid request data`() {
+        // smsc.ru error_code 5 = "invalid request data" per the API docs;
+        // earlier draft of this test mis-labelled it as "insufficient
+        // balance" (sms.ru semantics, not applicable to smsc.ru's 1..9
+        // single-digit code space).
         server.expect(requestTo(containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
-                    """{"error":"insufficient balance","error_code":5}""",
+                    """{"error":"invalid request data","error_code":5}""",
                     MediaType.APPLICATION_JSON,
                 ),
             )
@@ -92,6 +96,44 @@ class SmscRuSenderTest {
             sender.sendSms("+79991234567", "Qleex: код 123456")
         }
         assertEquals("5", ex.errorCode)
+    }
+
+    @Test
+    fun `send fail with error_code 7 invalid phone`() {
+        // Special-cased downstream by SmsDeliveryService.classifySmscRu
+        // → FailureClass.INVALID_RECIPIENT. This test pins the wire shape
+        // that the classifier depends on.
+        server.expect(requestTo(containsString("/rest/send/")))
+            .andRespond(
+                withSuccess(
+                    """{"error":"invalid phone","error_code":7}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val ex = assertThrows(SenderException::class.java) {
+            sender.sendSms("+79991234567", "Qleex: код 123456")
+        }
+        assertEquals("7", ex.errorCode)
+    }
+
+    @Test
+    fun `send fail with error_code 9 throttling`() {
+        // smsc.ru returns this when our concurrent-request rate exceeds
+        // their per-account threshold. Classifier maps to RATE_LIMITED so
+        // retry+backoff (Resilience4j @Retry) handles it.
+        server.expect(requestTo(containsString("/rest/send/")))
+            .andRespond(
+                withSuccess(
+                    """{"error":"too many concurrent requests","error_code":9}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val ex = assertThrows(SenderException::class.java) {
+            sender.sendSms("+79991234567", "Qleex: код 123456")
+        }
+        assertEquals("9", ex.errorCode)
     }
 
     @Test
@@ -117,6 +159,42 @@ class SmscRuSenderTest {
         }
         assertEquals("smsc_ru", ex.provider)
         assertEquals(1.0, meterRegistry.counter("otp.delivery", "provider", "smsc_ru", "status", "failed").count())
+    }
+
+    @Test
+    fun `apikey is trimmed before sending — guards Lockbox paste-with-newline`() {
+        // Regression: a Lockbox secret pasted from a terminal sometimes
+        // carries a trailing \n. Without trim, smsc.ru returns error_code
+        // 1 forever and ops can't tell it's the newline.
+        val noisyProps = SenderProperties(
+            smscRu = SenderProperties.SmscRuProps(
+                enabled = true,
+                apikey = "  noisy-key\n",
+                sender = " Qleex \n",
+                baseUrl = "https://smsc.ru",
+            ),
+        )
+        val builder = RestClient.builder().baseUrl("https://smsc.ru")
+        val noisyServer = MockRestServiceServer.bindTo(builder).build()
+        val noisyApiMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(SimpleMeterRegistry())
+        val noisySender = SmscRuSender(noisyProps, SimpleMeterRegistry(), noisyApiMetrics)
+        val field = SmscRuSender::class.java.getDeclaredField("restClient")
+        field.isAccessible = true
+        field.set(noisySender, builder.build())
+
+        noisyServer.expect(requestTo(containsString("/rest/send/")))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(jsonPath("$.apikey").value("noisy-key"))
+            .andExpect(jsonPath("$.sender").value("Qleex"))
+            .andRespond(
+                withSuccess(
+                    """{"id":1,"cnt":1,"cost":"5.70","balance":"100"}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        noisySender.sendSms("+79991234567", "Qleex: код 123456")
+        noisyServer.verify()
     }
 
     @Test
