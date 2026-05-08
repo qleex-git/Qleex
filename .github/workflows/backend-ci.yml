@@ -97,6 +97,25 @@ jobs:
       - name: Lint (ktlint)
         run: chmod +x gradlew && ./gradlew ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
 
+      - name: Email templates compiled-vs-source drift guard
+        # MJML sources at src/main/resources/email-src/ compile to email-safe HTML at
+        # src/main/resources/templates/email/. The compiled HTML IS committed (so reviewers
+        # see what ships and runtime tests don't depend on the Node toolchain), so a PR that
+        # edits an MJML source MUST also commit the recompiled HTML. This step recompiles +
+        # diff-checks; non-empty diff → CI fail with a paste-able command to fix locally.
+        run: |
+          ./gradlew compileEmailTemplates -Dorg.gradle.java.home=$JAVA_HOME
+          if ! git diff --exit-code --quiet src/main/resources/templates/email/; then
+            echo "❌ Compiled email HTML is out of sync with MJML sources."
+            echo ""
+            echo "Run locally and commit the result:"
+            echo "    ./gradlew compileEmailTemplates && git add src/main/resources/templates/email/"
+            echo ""
+            echo "Diff:"
+            git --no-pager diff src/main/resources/templates/email/ | head -120
+            exit 1
+          fi
+
       - name: Stale feature flags guard
         # Reconciles `flags.isEnabled("X")` / `flags.variant("X")` calls
         # against the inventory in docs/feature-flags.md. Catches:
