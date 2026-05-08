@@ -1,0 +1,34 @@
+<!--
+  MAGIC_LINK_LOGIN — passwordless sign-in. Stand-alone signed link with TTL ~10 min.
+  Model: heading, intro, ctaLabel + loginUrl, ttlText, requesterContext (optional, e.g.
+         "Запрошено с устройства Safari · Москва"), ctaUrl.
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="24px" line-height="32px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 24px 0">[[${intro}]]</mj-text>
+        <mj-button th:href="${loginUrl}" align="left">[[${ctaLabel}]]</mj-button>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">
+      <mj-column>
+        <mj-divider border-width="1px" border-color="#F0ECF5" padding="0 0 12px 0" css-class="qleex-divider" />
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0" th:if="${requesterContext}">[[${requesterContext}]]</mj-text>
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[${ttlText}]]</mj-text>
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0">[[#{verify.didNotRequest}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

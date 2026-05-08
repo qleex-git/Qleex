@@ -33,3 +33,9 @@ Desktop.ini
 ### Logs ###
 *.log
 !load-tests/**/*.log
+
+### Email templating (MJML toolchain) ###
+# Node toolchain is project-local via gradle-node-plugin; node_modules is build-time only.
+# Compiled HTML lands under src/main/resources/templates/email and IS committed so
+# reviewers see what ships and runtime tests do not depend on Node.
+node_modules/

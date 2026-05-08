@@ -1,0 +1,16 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{security.device}]]: [[${deviceLabel}]]
+[[#{security.location}]]: [[${locationLabel}]]
+[[#{security.when}]]: [[${signInAt}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

@@ -1,0 +1,29 @@
+<!--
+  ACCOUNT_WELCOME — sent on user signup. Single-step welcome (a multi-step drip lives in a
+  follow-up PR). Highlights the next action: discover masters / complete profile.
+  Model: subject, previewText, heading, intro, ctaLabel + userDisplayName, ctaUrl.
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="26px" line-height="34px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="24px" padding="0 0 24px 0">[[${intro}]]</mj-text>
+        <mj-button th:href="${ctaUrl}" align="left">[[${ctaLabel}]]</mj-button>
+      </mj-column>
+    </mj-section>
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">
+      <mj-column>
+        <mj-divider border-width="1px" border-color="#F0ECF5" padding="0 0 16px 0" css-class="qleex-divider" />
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0">[[#{accountWelcome.smallPrint}]]</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

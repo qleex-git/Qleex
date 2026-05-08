@@ -1,0 +1,288 @@
+package com.qleex.notifications.content
+
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Deterministic seed data for every email template, shared between [EmailPreviewController]
+ * and the snapshot test suite.
+ *
+ *  - Same fixtures power both: a snapshot diff in CI matches what an operator sees in a browser
+ *    via `/internal/email-preview/{template}`.
+ *  - All values are HTML-safe and policy-compliant by construction:
+ *      • Phone numbers come pre-masked (`+7 (***) 123-45-67`) per `legal-full-plan.md`.
+ *      • Names are visibly fake (`Анна Тестова`, `Тестовый Мастер`) — no real PII risk if a
+ *        screenshot ends up in a runbook.
+ *      • Addresses + emails point to `qleex.com` controlled hosts.
+ *  - `Clock.fixed` is used by the snapshot test to keep `formatDateTime` output stable; the
+ *    preview controller simply uses the system clock — operators care more about the layout
+ *    than absolute timestamps.
+ */
+object EmailPreviewFixtures {
+    val FIXED_INSTANT: Instant = Instant.parse("2026-05-15T14:30:00Z")
+    val FIXED_CLOCK: Clock = Clock.fixed(FIXED_INSTANT, ZoneId.of("Europe/Moscow"))
+    val FIXED_DELIVERY_ID: UUID = UUID.fromString("11111111-2222-3333-4444-555555555555")
+
+    private val MOSCOW = ZoneId.of("Europe/Moscow")
+    private val DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withLocale(Locale.forLanguageTag("ru"))
+    private val OLD_INSTANT: Instant = FIXED_INSTANT.plusSeconds(86_400) // +24h
+    private val NEW_INSTANT: Instant = FIXED_INSTANT.plusSeconds(86_400 + 3 * 3600) // +27h
+
+    private fun fmt(instant: Instant): String =
+        ZonedDateTime.ofInstant(instant, MOSCOW).format(DATE_FMT)
+
+    private val FOOTER_COMMON: Map<String, Any?> = mapOf(
+        "manageUrl" to "https://qleex.com/notifications/preferences",
+        "manageLabel" to "Настроить уведомления",
+        "reasonForReceipt" to "Это служебное письмо. Вы получили его, потому что зарегистрированы на Qleex.",
+        "legalEntityName" to "ООО «Кликс»",
+        "legalEntityInn" to "7723456789",
+        "legalEntityOgrn" to "1167746543210",
+        "legalEntityAddress" to "Россия, 125009, Москва, ул. Тверская, д. 1, оф. 12",
+        "supportEmail" to "support@qleex.com",
+        "privacyUrl" to "https://qleex.com/legal/privacy",
+        "termsUrl" to "https://qleex.com/legal/terms",
+    )
+
+    private val FOOTER_COMMON_EN: Map<String, Any?> = FOOTER_COMMON + mapOf(
+        "manageLabel" to "Manage notifications",
+        "reasonForReceipt" to "Service email. You received it because you have a Qleex account.",
+        "legalEntityAddress" to "Russia, 125009, Moscow, 1 Tverskaya St., suite 12",
+    )
+
+    /**
+     * Returns a fully-populated render model for [template]. Throws on unknown template names
+     * — keeps the preview controller and the snapshot suite honest about the template list.
+     */
+    fun seedModel(template: String, locale: Locale, role: String): Map<String, Any?> {
+        val footer = if (locale.language == "en") FOOTER_COMMON_EN else FOOTER_COMMON
+        val base = footer.toMutableMap()
+        when (template) {
+            "otp-login" -> {
+                base["heading"] = "" // unused — template uses #{otpLogin.heading}
+                base["code"] = "634892"
+                base["ttlText"] = if (locale.language == "en")
+                    "The code is valid for 5 minutes."
+                else "Код действует 5 минут."
+            }
+            "booking-confirmed" -> {
+                base["heading"] = if (locale.language == "en") "Your booking is confirmed"
+                    else "Запись подтверждена"
+                base["intro"] = if (locale.language == "en")
+                    "Your master is looking forward to seeing you."
+                    else "Мастер ждёт вас."
+                base["serviceName"] = "Стрижка + укладка"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["startsAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = if (locale.language == "en") "View booking" else "Посмотреть запись"
+            }
+            "booking-created" -> {
+                base["heading"] = "Новая запись"
+                base["intro"] = "У вас новая запись от клиента."
+                base["serviceName"] = "Маникюр классический"
+                base["clientDisplayName"] = "Иван Тестов"
+                base["startsAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://qleex.com/master/bookings/preview"
+                base["ctaLabel"] = "Подтвердить"
+            }
+            "booking-cancelled" -> {
+                base["heading"] = "Запись отменена"
+                base["intro"] = "К сожалению, запись была отменена."
+                base["serviceName"] = "Окрашивание волос"
+                base["startsAt"] = fmt(FIXED_INSTANT)
+                base["cancelledByText"] = "Отменено клиентом"
+                base["ctaUrl"] = "https://qleex.com/bookings"
+                base["ctaLabel"] = "Найти другое время"
+            }
+            "booking-completed" -> {
+                base["heading"] = "Спасибо за визит!"
+                base["intro"] = "Поделитесь впечатлениями — мастеру важна обратная связь."
+                base["serviceName"] = "Массаж лица"
+                base["masterDisplayName"] = "Ольга Тестова"
+                base["ctaUrl"] = "https://qleex.com/bookings/preview/review"
+                base["ctaLabel"] = "Оставить отзыв"
+            }
+            "booking-rescheduled" -> {
+                base["heading"] = "Запись перенесена"
+                base["intro"] = "Время вашей записи изменилось."
+                base["serviceName"] = "Депиляция"
+                base["oldStartsAt"] = fmt(OLD_INSTANT)
+                base["newStartsAt"] = fmt(NEW_INSTANT)
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            "reminder-24h" -> {
+                base["heading"] = "Напоминание: запись завтра"
+                base["intro"] = "Не забудьте про запись."
+                base["serviceName"] = "Бровист — окрашивание + коррекция"
+                base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
+                base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
+                base["startsAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            "reminder-1h" -> {
+                base["heading"] = "Через час"
+                base["intro"] = "Записан(а) на ближайший час."
+                base["serviceName"] = "Стрижка"
+                base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
+                base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Тестовый Мастер"
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            "review-created" -> {
+                base["heading"] = "Новый отзыв"
+                base["intro"] = "Клиент оставил отзыв о вашей работе."
+                base["clientDisplayName"] = "Иван Тестов"
+                base["ratingStars"] = "★★★★★"
+                base["reviewSnippet"] = "Очень довольна, всё прошло прекрасно. Рекомендую!"
+                base["ctaUrl"] = "https://qleex.com/master/reviews/preview"
+                base["ctaLabel"] = "Посмотреть отзыв"
+            }
+            "account-welcome" -> {
+                base["heading"] = "Добро пожаловать в Qleex"
+                base["intro"] = "Найдите своего мастера и запишитесь в один тап. Платформа объединяет проверенных специалистов индустрии красоты в одном приложении."
+                base["userDisplayName"] = "Иван"
+                base["ctaUrl"] = "https://qleex.com/masters"
+                base["ctaLabel"] = "Найти мастера"
+            }
+            "payment-receipt" -> {
+                base["heading"] = "Спасибо за оплату"
+                base["intro"] = "Чек о платеже сформирован. Фискальные данные доступны по ссылке ниже."
+                base["amount"] = "3 500,00"
+                base["currencyLabel"] = "₽"
+                base["paidAt"] = fmt(FIXED_INSTANT)
+                base["maskedPayment"] = "Visa **** 1234"
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["fiscalReceiptUrl"] = "https://ofd.qleex.com/receipt/preview"
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            "refund-receipt" -> {
+                base["heading"] = "Возврат обработан"
+                base["intro"] = "Средства вернутся на карту в течение 1-3 рабочих дней."
+                base["amount"] = "3 500,00"
+                base["currencyLabel"] = "₽"
+                base["refundedAt"] = fmt(FIXED_INSTANT)
+                base["maskedPayment"] = "Visa **** 1234"
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["fiscalReceiptUrl"] = "https://ofd.qleex.com/refund/preview"
+            }
+            "tip-receipt" -> {
+                base["heading"] = "Спасибо за чаевые"
+                base["intro"] = "Чек о чаевых отправлен мастеру."
+                base["amount"] = "500,00"
+                base["currencyLabel"] = "₽"
+                base["paidAt"] = fmt(FIXED_INSTANT)
+                base["maskedPayment"] = "Apple Pay"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["fiscalReceiptUrl"] = "https://ofd.qleex.com/tip/preview"
+            }
+            "email-change-verify" -> {
+                base["heading"] = "Подтвердите новый адрес"
+                base["intro"] = "Чтобы сменить email на аккаунте Qleex, перейдите по кнопке ниже."
+                base["currentEmail"] = "old@example.com"
+                base["newEmail"] = "new@example.com"
+                base["verifyUrl"] = "https://qleex.com/auth/email-change/verify?token=preview"
+                base["ttlText"] = "Ссылка действует 24 часа."
+                base["ctaLabel"] = "Подтвердить адрес"
+            }
+            "magic-link-login" -> {
+                base["heading"] = "Войти в Qleex"
+                base["intro"] = "Нажмите кнопку, чтобы войти. Никому не показывайте ссылку."
+                base["loginUrl"] = "https://qleex.com/auth/magic?token=preview"
+                base["ttlText"] = "Ссылка действует 10 минут."
+                base["requesterContext"] = "Запрошено с устройства Safari · Москва"
+                base["ctaLabel"] = "Войти"
+            }
+            "password-changed" -> {
+                base["heading"] = "Пароль изменён"
+                base["intro"] = "Если это были вы — ничего делать не нужно."
+                base["changedAt"] = fmt(FIXED_INSTANT)
+                base["requesterContext"] = "Safari, Москва"
+                base["ctaUrl"] = "https://qleex.com/auth/recover"
+                base["ctaLabel"] = "Это был не я"
+            }
+            "new-device-login" -> {
+                base["heading"] = "Новый вход в аккаунт"
+                base["intro"] = "В ваш Qleex только что вошли с нового устройства."
+                base["deviceLabel"] = "iPhone · Safari"
+                base["locationLabel"] = "Москва, Россия"
+                base["signInAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://qleex.com/auth/recover"
+                base["ctaLabel"] = "Это был не я"
+            }
+            "data-export-ready" -> {
+                base["heading"] = "Архив готов к скачиванию"
+                base["intro"] = "Ваш экспорт персональных данных собран и готов к загрузке."
+                base["downloadUrl"] = "https://qleex.com/legal/data-export/preview"
+                base["expiresAt"] = fmt(FIXED_INSTANT.plusSeconds(7 * 86_400))
+                base["fileSize"] = "12,4 МБ"
+                base["ctaLabel"] = "Скачать архив"
+            }
+            "account-deletion-confirmed" -> {
+                base["heading"] = "Аккаунт удалён"
+                base["intro"] = "Ваш аккаунт Qleex полностью удалён, персональные данные очищены."
+                base["requestedAt"] = fmt(FIXED_INSTANT.minusSeconds(30 * 86_400))
+                base["deletedAt"] = fmt(FIXED_INSTANT)
+                base["recoveryWindowText"] = "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
+            }
+            "aftercare-instructions" -> {
+                base["heading"] = "Уход после процедуры"
+                base["intro"] = "Анна Тестова прислала рекомендации по уходу — сохраните их."
+                base["serviceName"] = "Окрашивание волос"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["instructionsHtml"] = "<p>Первые 48 часов:</p><ul><li>Не мыть голову</li><li>Избегать высоких температур (сауна, фен на максимуме)</li></ul><p>Дальше — мягкий шампунь без сульфатов, маска раз в неделю.</p>"
+                base["instructionsPlain"] = "Первые 48 часов: не мыть голову, избегать высоких температур.\nДальше — мягкий шампунь без сульфатов, маска раз в неделю."
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            "booking-no-show" -> {
+                base["heading"] = "Запись отмечена как неявка"
+                base["intro"] = "Запись зафиксирована как неявка."
+                base["serviceName"] = "Стрижка"
+                base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
+                base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
+                base["startsAt"] = fmt(FIXED_INSTANT)
+                base["feeText"] = "Удержано: 30% от стоимости услуги"
+                base["ctaUrl"] = "https://qleex.com/bookings/preview"
+                base["ctaLabel"] = "Открыть запись"
+            }
+            else -> error("Unknown template '$template' — add a fixture in EmailPreviewFixtures or update the template list.")
+        }
+        return base.toMap()
+    }
+
+    val ALL_TEMPLATES: List<String> = listOf(
+        "otp-login",
+        "booking-created",
+        "booking-confirmed",
+        "booking-cancelled",
+        "booking-completed",
+        "booking-rescheduled",
+        "reminder-24h",
+        "reminder-1h",
+        "review-created",
+        "account-welcome",
+        // Compliance batch (2026-05-09):
+        "payment-receipt",
+        "refund-receipt",
+        "tip-receipt",
+        "email-change-verify",
+        "magic-link-login",
+        "password-changed",
+        "new-device-login",
+        "data-export-ready",
+        "account-deletion-confirmed",
+        "aftercare-instructions",
+        "booking-no-show",
+    )
+}

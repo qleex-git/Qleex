@@ -1,0 +1,14 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{accountDeletion.requestedAt}]]: [[${requestedAt}]]
+[[#{accountDeletion.deletedAt}]]: [[${deletedAt}]]
+
+[[${recoveryWindowText}]]
+
+— — —
+[[${reasonForReceipt}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

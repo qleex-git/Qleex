@@ -1,0 +1,17 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[${counterpartyLabel}]]: [[${counterpartyDisplayName}]]
+[[#{booking.when}]]: [[${startsAt}]]
+[[${feeText}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]
