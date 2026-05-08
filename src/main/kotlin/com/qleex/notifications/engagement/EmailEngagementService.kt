@@ -47,9 +47,23 @@ class EmailEngagementService(
         // CONSENT GATE — invariant 1 of the email plan. Re-check at webhook time even though
         // the configuration set already gated emission, because the user might have revoked
         // ANALYTICS between send and webhook arrival.
-        val analyticsMode = consentService.getEffectiveAnalyticsMode(userId = (delivery.user.id ?: error("delivery row references unsaved user")), deviceId = null)
-        if (analyticsMode == AnalyticsConsentMode.OFF) {
-            log.debug("Engagement webhook: user {} has revoked ANALYTICS consent — dropping {} for messageId={}", (delivery.user.id ?: error("delivery row references unsaved user")), action, providerMessageId)
+        //
+        // Mode mapping (matches frontend ConsentProvider semantics):
+        //  - FULL    → record every Open / Click / Delivery event with userAgent + country.
+        //  - REDUCED → drop per-event rows. The whole point of REDUCED is "aggregate-only,
+        //              no per-user trail". Persisting an engagement row keyed on userId
+        //              would violate that contract even if we anonymise the UA — the row
+        //              itself ties an action to a person, which is what REDUCED forbids.
+        //              Aggregate engagement (per-template open-rate %) is computed off the
+        //              Postbox dashboard, not from this table.
+        //  - OFF     → drop everything; same as REDUCED for this code path.
+        val userId = delivery.user.id ?: error("delivery row references unsaved user")
+        val analyticsMode = consentService.getEffectiveAnalyticsMode(userId = userId, deviceId = null)
+        if (analyticsMode != AnalyticsConsentMode.FULL) {
+            log.debug(
+                "Engagement webhook: user {} consent mode is {} — dropping {} for messageId={} (only FULL persists per-event rows)",
+                userId, analyticsMode, action, providerMessageId,
+            )
             return
         }
 
@@ -63,7 +77,7 @@ class EmailEngagementService(
             EmailEngagement(
                 deliveryId = delivery.id ?: error("Persisted delivery row should always have an id"),
                 providerMessageId = providerMessageId,
-                userId = (delivery.user.id ?: error("delivery row references unsaved user")),
+                userId = userId,
                 template = template,
                 locale = locale,
                 action = action,

@@ -60,6 +60,7 @@ class EmailFeatureFlag {
         SECURITY,           // password-changed, new-device-login
         DATA_EXPORT,        // 152-ФЗ data export ready
         ACCOUNT_DELETION,   // 152-ФЗ deletion confirmed
+        ACCOUNT_WELCOME,    // first-email after signup (template account-welcome)
         PAYMENT_RECEIPT,    // 54-ФЗ
         REFUND_RECEIPT,     // 54-ФЗ
         TIP_RECEIPT,        // 54-ФЗ
