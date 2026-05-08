@@ -8,6 +8,7 @@ import com.qleex.admin.dto.AdminReviewDto
 import com.qleex.admin.dto.AdminUserDto
 import com.qleex.admin.dto.AuditPageDto
 import com.qleex.admin.dto.BulkCategoryResultDto
+import com.qleex.admin.dto.LogSecretRotationDto
 import com.qleex.admin.dto.BulkSetCategoryDto
 import com.qleex.admin.dto.ChangeFeePromotionDto
 import com.qleex.admin.dto.ChangePlatformFeeDto
@@ -72,6 +73,28 @@ class AdminController(
     fun stats(): ResponseEntity<ApiResponse<StatsDto>> {
         val stats = adminUserQueryService.getStats()
         return ResponseEntity.ok(ApiResponse.success(stats))
+    }
+
+    /**
+     * Records an out-of-band secret rotation on the audit hash chain.
+     *
+     * Companion to `docs/secrets-rotation.md` § Принципы:
+     *   "Каждая ротация логируется в `audit_events` с действием
+     *    `SECRET_ROTATED` и meta `{kind, rotated_by, ts}`."
+     *
+     * Operator runs the actual rotation (e.g. `yc lockbox version add`),
+     * then calls this endpoint with the kind. Response is the same
+     * empty-success envelope as other write endpoints.
+     */
+    @PostMapping("/audit/secret-rotated")
+    @PreAuthorize("hasAuthority('PERM_LOG_SECRET_ROTATION')")
+    fun logSecretRotated(
+        @Valid @RequestBody dto: LogSecretRotationDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminAuditService.logSecretRotation(actor, request, dto.kind, dto.note)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     @GetMapping("/users")

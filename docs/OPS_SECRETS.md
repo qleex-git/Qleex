@@ -172,11 +172,19 @@ What is **not** wired yet (treat as known gaps, not as missing
 steps):
 
 - A canonical `SECRET_ROTATED` audit action — referenced in
-  `secrets-rotation.md` § Принципы but not yet emitted from any
-  rotation procedure. Until it ships, ops MUST log rotations in the
-  postmortem doc per `runbooks/postmortem-template.md`.
-- `sms_failed_total` — no producer exists; alert on
-  `otp_delivery_fallback_total` from `business.yml` until then.
+  `secrets-rotation.md` § Принципы. **Producer added 2026-05-09**:
+  `POST /api/v1/admin/audit/secret-rotated` (ADMIN-only) takes
+  `{kind, note?}` and logs an audit event with the rotated_by admin
+  user. Use this immediately after `yc lockbox version add` so the
+  rotation is on the hash chain. CLI helper:
+  `deploy/scripts/log-secret-rotation.sh JWT_SECRET "monthly cadence"`.
+
+`sms_failed_total` — does not exist as a top-level metric; the same
+information is already in `otp_delivery_total{provider="sms_ru",status="failed"}`.
+Alert/dashboard authors should use that label-filtered metric instead
+of expecting a flat counter. Existing fallback alert
+`otp_delivery_fallback_total` (`business.yml`) covers the
+SMS-degraded → secondary-channel path.
 
 ## See also
 

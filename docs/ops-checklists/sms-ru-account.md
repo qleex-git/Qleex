@@ -63,12 +63,15 @@ curl "https://sms.ru/sms/send?api_id=$SMS_RU_API_ID&to=+79991234567&msg=Qleex+te
   be temporarily unreachable. Backend's Resilience4j retry handles
   this; one missed OTP reattempts.
 - **Quota exhaustion**: pre-paid balance drops to 0 → silent failures.
-  Set up auto-recharge in cabinet — there is no `sms_failed_total`
-  metric in the codebase yet, so a Prometheus alert on it would never
-  fire. Alternatives until a dedicated counter is added: alert on
-  `otp_delivery_fallback_total` (set when SMS fails and we fall back
-  to another channel — see `business.yml`) or watch the `SmsRuSender`
-  log line for "balance" via Loki.
+  Set up auto-recharge in cabinet. The canonical metric for SMS-side
+  failures is `otp_delivery_total{provider="sms_ru",status="failed"}`
+  (emitted by `SmsRuSender` on every catch path). Combine with
+  `otp_delivery_fallback_total{from="sms_ru"}` from `business.yml`
+  for the cascade view (degraded → secondary channel). The SMS.ru API
+  returns the remaining `balance` on every response; capturing that
+  into a `sms_ru_balance` Micrometer gauge is a future improvement —
+  until then, monitor balance directly from the SMS.ru cabinet
+  dashboard.
 
 ## Rotation
 

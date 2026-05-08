@@ -35,7 +35,7 @@ enum class Permission {
     MANAGE_PROMO_CODES,
 
     // Audit & Platform
-    VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
+    VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 
     // System
     VIEW_ACTUATOR,
@@ -51,6 +51,10 @@ enum class Permission {
             CHANGE_FEE_PROMOTION,
             FORCE_CAPTURE, FORCE_CANCEL, RETRY_PAYOUT, REJECT_PAYOUT_SETTINGS, MANAGE_BOOKINGS,
             OVERRIDE_SALON_LIFECYCLE,
+            // LOG_SECRET_ROTATION writes to the immutable hash chain claiming
+            // an out-of-band rotation occurred. False entries pollute the
+            // forensic trail; gate behind SUPER_ADMIN + dangerous-write logger.
+            LOG_SECRET_ROTATION,
         )
     }
 }

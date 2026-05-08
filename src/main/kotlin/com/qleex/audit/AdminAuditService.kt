@@ -110,4 +110,40 @@ class AdminAuditService(
             userAgent = request.getHeader("User-Agent"),
         )
     }
+
+    /**
+     * Emits the canonical `SECRET_ROTATED` audit event after an out-of-band
+     * rotation (e.g. `yc lockbox version add`). The event lands on the same
+     * hash chain as in-app actions, so the forensic trail captures both
+     * sides of the rotation procedure described in
+     * `docs/secrets-rotation.md`.
+     *
+     * Metadata always includes `actorRole`/`method`/`path` (matches
+     * [logWriteActionWithDetails]); operator-supplied `note` is stored
+     * verbatim for context. Entity is `Secret/<KIND>` so the audit query
+     * UI can group all rotations of a given secret over time.
+     */
+    fun logSecretRotation(
+        actor: User,
+        request: HttpServletRequest,
+        kind: String,
+        note: String? = null,
+    ) {
+        val metadata = buildMap<String, Any?> {
+            put("actorRole", actor.role.name)
+            put("method", request.method)
+            put("path", request.requestURI)
+            if (!note.isNullOrBlank()) put("note", note)
+        }
+        auditService.log(
+            action = "SECRET_ROTATED",
+            actorId = actor.id,
+            entityType = "Secret",
+            entityId = kind,
+            requestId = MDC.get("requestId"),
+            metadata = objectMapper.writeValueAsString(metadata),
+            ipAddress = clientIpResolver.resolve(request),
+            userAgent = request.getHeader("User-Agent"),
+        )
+    }
 }

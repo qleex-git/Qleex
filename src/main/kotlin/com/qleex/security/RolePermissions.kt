@@ -35,6 +35,7 @@ import com.qleex.security.Permission.VIEW_SALONS_ADMIN
 import com.qleex.security.Permission.VIEW_STUCK_PAYMENTS
 import com.qleex.security.Permission.VIEW_TICKETS
 import com.qleex.security.Permission.VIEW_USERS
+import com.qleex.security.Permission.LOG_SECRET_ROTATION
 import com.qleex.users.enums.Role
 
 object RolePermissions {
@@ -80,6 +81,7 @@ object RolePermissions {
             MODERATE_REVIEWS,
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
             VIEW_ACTUATOR, MANAGE_PROMO_CODES,
+            LOG_SECRET_ROTATION,
         ),
     )
 
