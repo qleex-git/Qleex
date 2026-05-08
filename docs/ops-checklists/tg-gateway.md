@@ -56,7 +56,7 @@ curl -fsS -H "Authorization: Bearer $TG_GATEWAY_TOKEN" \
 ## Common pitfalls
 
 - **User isn't on Telegram**: Gateway returns `USER_NOT_FOUND` —
-  backend's `PhoneCodeDelivery` falls back to SMS.ru. Ensure SMS
+  backend's `PhoneCodeDelivery` falls back to smsc.ru. Ensure SMS
   is configured BEFORE relying on Gateway as primary.
 - **Token leak**: Gateway tokens have wider scope than bot tokens
   (can send to any phone number paying-account-funded). Treat as
@@ -78,5 +78,5 @@ old token → "Generate new" → Lockbox swap → backend restart.
 ## See also
 
 - [`botfather-bots.md`](botfather-bots.md) (different API)
-- [`sms-ru-account.md`](sms-ru-account.md) (fallback path)
+- [`smsc-ru-account.md`](smsc-ru-account.md) (fallback path)
 - Gateway docs: https://core.telegram.org/gateway/api

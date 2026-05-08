@@ -7,7 +7,7 @@ import org.springframework.validation.annotation.Validated
 @ConfigurationProperties(prefix = "app.auth.senders")
 data class SenderProperties(
     val telegramGateway: TelegramGatewayProps = TelegramGatewayProps(),
-    val smsRu: SmsRuProps = SmsRuProps(),
+    val smscRu: SmscRuProps = SmscRuProps(),
     val smtp: SmtpProps = SmtpProps(),
 ) {
     data class TelegramGatewayProps(
@@ -26,10 +26,11 @@ data class SenderProperties(
         }
     }
 
-    data class SmsRuProps(
+    data class SmscRuProps(
         val enabled: Boolean = false,
-        val apiId: String = "",
-        val baseUrl: String = "https://sms.ru",
+        val apikey: String = "",
+        val sender: String = "Qleex",
+        val baseUrl: String = "https://smsc.ru",
     )
 
     data class SmtpProps(

@@ -77,7 +77,7 @@ The Processor uses the following subprocessors:
 | T-Bank Acquiring | Payment processing | RU | yes (acquiring agreement) |
 | Yandex 360 (SMTP) | Email delivery | RU | yes (Yandex master DPA) |
 | Telegram Bot API | Messaging | International | no DPA — Salon must accept that user-initiated Telegram messages are subject to Telegram's own privacy policy |
-| SMS.ru / Telegram Gateway | OTP delivery | RU | yes (per-vendor DPA) |
+| SMSC.ru / Telegram Gateway | OTP delivery | RU | yes (per-vendor DPA) |
 | Sentry (error tracking) | Operational | DE/US | yes — PII-scrubbed before send (see `docs/runbooks/data-breach.md` Sentry section) |
 
 Adding a new subprocessor requires 30-day prior notice to the Salon.

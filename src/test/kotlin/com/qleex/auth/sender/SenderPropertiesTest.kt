@@ -10,7 +10,9 @@ class SenderPropertiesTest {
         val props = SenderProperties()
 
         assertFalse(props.telegramGateway.enabled)
-        assertFalse(props.smsRu.enabled)
+        assertFalse(props.smscRu.enabled)
+        assertEquals("Qleex", props.smscRu.sender)
+        assertEquals("https://smsc.ru", props.smscRu.baseUrl)
         assertEquals("noreply@qleex.com", props.smtp.fromAddress)
         assertEquals("Qleex", props.smtp.fromName)
     }

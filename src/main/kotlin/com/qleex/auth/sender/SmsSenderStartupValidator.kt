@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
  *
  * In `local` / `test` / `e2e` we expect the [MockSmsSender] bean. In
  * `prod` / `staging` we expect either a real [SmsSender] (typically
- * [SmsRuSender], gated by `app.auth.senders.sms-ru.enabled=true`).
+ * [SmscRuSender], gated by `app.auth.senders.smsc-ru.enabled=true`).
  * If we boot a non-dev profile without an SmsSender, OTP login simply
  * stops working — silently for any user not on Telegram Gateway. That
  * outage is far worse than a refusal to start, so this validator throws
@@ -33,8 +33,8 @@ class SmsSenderStartupValidator(
             throw IllegalStateException(
                 "No SmsSender bean is registered for an active prod/staging profile. " +
                     "OTP login would silently fail. Configure a real provider — set " +
-                    "`app.auth.senders.sms-ru.enabled=true` (env: SMS_RU_ENABLED=true) and " +
-                    "supply SMS_RU_API_ID. To intentionally run without SMS in a non-prod " +
+                    "`app.auth.senders.smsc-ru.enabled=true` (env: SMSC_RU_ENABLED=true) and " +
+                    "supply SMSC_RU_APIKEY. To intentionally run without SMS in a non-prod " +
                     "environment, deactivate the `prod`/`staging` profile.",
             )
         }

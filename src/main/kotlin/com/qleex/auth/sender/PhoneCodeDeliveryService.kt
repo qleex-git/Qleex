@@ -92,7 +92,7 @@ class PhoneCodeDeliveryService(
             otp.fallbackSent = true
             otpCodeRepository.save(otp)
 
-            meterRegistry.counter("otp.delivery.fallback", "from", "tg_gateway", "to", "sms_ru").increment()
+            meterRegistry.counter("otp.delivery.fallback", "from", "tg_gateway", "to", "smsc_ru").increment()
         }
     }
 

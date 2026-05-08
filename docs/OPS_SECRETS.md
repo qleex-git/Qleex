@@ -180,7 +180,7 @@ steps):
   `deploy/scripts/log-secret-rotation.sh JWT_SECRET "monthly cadence"`.
 
 `sms_failed_total` — does not exist as a top-level metric; the same
-information is already in `otp_delivery_total{provider="sms_ru",status="failed"}`.
+information is already in `otp_delivery_total{provider="smsc_ru",status="failed"}`.
 Alert/dashboard authors should use that label-filtered metric instead
 of expecting a flat counter. Existing fallback alert
 `otp_delivery_fallback_total` (`business.yml`) covers the
@@ -198,4 +198,4 @@ SMS-degraded → secondary-channel path.
   — full-environment rebuild including secret repopulation.
 - [`docs/ops-checklists/`](ops-checklists/) — per-third-party
   setup (T-Bank, BotFather, YC bootstrap, Yandex Mail, Turnstile,
-  Sentry, SMS.ru, TG Gateway, DaData, GA4, OAuth, Qrator, pentest).
+  Sentry, SMSC.ru, TG Gateway, DaData, GA4, OAuth, Qrator, pentest).

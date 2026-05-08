@@ -183,9 +183,10 @@ app:
         callback-url: ${TG_GATEWAY_CALLBACK_URL:}
         fallback-mode: AFTER_DELAY
         fallback-delay-seconds: 30
-      sms-ru:
-        enabled: ${SMS_RU_ENABLED:false}
-        api-id: ${SMS_RU_API_ID:}
+      smsc-ru:
+        enabled: ${SMSC_RU_ENABLED:false}
+        apikey: ${SMSC_RU_APIKEY:}
+        sender: ${SMSC_RU_SENDER:Qleex}
       smtp:
         from-address: ${SMTP_FROM_ADDRESS:noreply@qleex.com}
         from-name: ${SMTP_FROM_NAME:Qleex}

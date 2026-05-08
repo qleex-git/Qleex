@@ -28,7 +28,7 @@ companion to `docs/runbooks/disaster-recovery.md`.
 |---|---|---|
 | [`cloudflare-turnstile.md`](cloudflare-turnstile.md) | I27-7 | Site key + Secret key |
 | [`sentry-project.md`](sentry-project.md) | I27-8 | DSN + auth token |
-| [`sms-ru-account.md`](sms-ru-account.md) | I27-9 | API ID + signature approved |
+| [`smsc-ru-account.md`](smsc-ru-account.md) | I27-9 | API key + sender approved |
 | [`tg-gateway.md`](tg-gateway.md) | I27-10 | API token (separate from bot tokens) |
 | [`dadata-token.md`](dadata-token.md) | I27-13 | API token for address autocomplete |
 | [`ga4-setup.md`](ga4-setup.md) | I27-14 | Measurement ID + frontend env wired |

@@ -270,7 +270,7 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 │   ├── dto/         — DTO для всех auth-флоу
 │   ├── oauth/       — Google/Apple OAuth (JWKS-верификация, OFF по умолчанию)
 │   ├── otp/         — OTP-сервис (SHA-256 + pepper, rate limit, TTL)
-│   ├── sender/      — SmsSender/EmailSender + Mock + SmtpSender + SmsRu/TgGateway
+│   ├── sender/      — SmsSender/EmailSender + Mock + SmtpSender + SmscRu/TgGateway
 │   └── telegram/    — Telegram Deep-Link auth
 ├── bookings/        — Бронирования, статусы, слоты, reschedule, recurring
 ├── bot/             — Telegram Bot: dual polling, уведомления, напоминания, leader election

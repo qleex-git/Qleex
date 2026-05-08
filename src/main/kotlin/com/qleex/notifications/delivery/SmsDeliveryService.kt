@@ -10,9 +10,9 @@ import org.springframework.stereotype.Service
 /**
  * W12.E #1: `smsSender` is nullable so the application can boot in profiles
  * (or environments) where no SMS provider is configured — `MockSmsSender` is
- * `@Profile("local","test","e2e")` and `SmsRuSender` is gated by
- * `@ConditionalOnProperty("app.auth.senders.sms-ru.enabled", havingValue = "true")`.
- * If neither bean is registered (e.g. prod started with `SMS_RU_ENABLED=false`)
+ * `@Profile("local","test","e2e")` and `SmscRuSender` is gated by
+ * `@ConditionalOnProperty("app.auth.senders.smsc-ru.enabled", havingValue = "true")`.
+ * If neither bean is registered (e.g. prod started with `SMSC_RU_ENABLED=false`)
  * this service still wires up; calls return `Failed(PERMANENT)` with a clear
  * tag so retries don't pile up. `SmsSenderStartupValidator` separately
  * fails the prod boot fast if no real provider is wired, so we never
@@ -29,7 +29,7 @@ class SmsDeliveryService(
         val sender = smsSender ?: run {
             log.error(
                 "SMS delivery dropped — no SmsSender bean configured (eventType={}). " +
-                    "Set SMS_RU_ENABLED=true and supply credentials in prod.",
+                    "Set SMSC_RU_ENABLED=true and supply credentials in prod.",
                 eventType,
             )
             meterRegistry.counter(
