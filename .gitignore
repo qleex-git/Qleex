@@ -39,3 +39,8 @@ Desktop.ini
 # Compiled HTML lands under src/main/resources/templates/email and IS committed so
 # reviewers see what ships and runtime tests do not depend on Node.
 node_modules/
+
+### Secrets ###
+# Per-environment secret bundles produced by gen-secrets.sh and provision-postbox.sh
+# (DKIM CNAME tokens, webhook HMAC secret tfvars, etc.). NEVER committed.
+.secrets/

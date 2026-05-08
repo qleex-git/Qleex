@@ -1,6 +1,7 @@
 package com.qleex.notifications.transport.postbox
 
 import org.springframework.stereotype.Component
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import javax.crypto.Mac
@@ -57,7 +58,10 @@ class PostboxWebhookSignatureVerifier(
         val expected = hmacSha256(properties.webhookSecret.toByteArray(Charsets.UTF_8), payload)
         val provided = decodeHex(v1) ?: return VerifyResult.MalformedHeader
 
-        return if (constantTimeEquals(expected, provided)) {
+        // MessageDigest.isEqual is the canonical JDK-provided constant-time byte comparison.
+        // Doing the same hand-rolled has bitten cryptographic codebases before (length-leaks,
+        // JIT-time short-circuiting). Stay on the JDK helper.
+        return if (MessageDigest.isEqual(expected, provided)) {
             VerifyResult.Valid(Instant.ofEpochSecond(t))
         } else {
             VerifyResult.SignatureMismatch
@@ -68,13 +72,6 @@ class PostboxWebhookSignatureVerifier(
         val mac = Mac.getInstance(HMAC_ALG)
         mac.init(SecretKeySpec(key, HMAC_ALG))
         return mac.doFinal(payload)
-    }
-
-    private fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean {
-        if (a.size != b.size) return false
-        var result = 0
-        for (i in a.indices) result = result or (a[i].toInt() xor b[i].toInt())
-        return result == 0
     }
 
     private fun decodeHex(hex: String): ByteArray? {

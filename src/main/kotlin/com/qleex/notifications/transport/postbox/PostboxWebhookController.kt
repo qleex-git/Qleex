@@ -113,6 +113,15 @@ class PostboxWebhookController(
             log.debug("Postbox webhook: duplicate event {} ignored", eventKey)
             meterRegistry.counter("notification.email.webhook", "result", "duplicate", "type", eventType).increment()
             ResponseEntity.noContent().build()
+        } catch (e: IllegalArgumentException) {
+            // Body shape we couldn't reason about — poison event from upstream-format drift or
+            // a programming bug in extractFailureReason / recordEngagement. Returning 5xx would
+            // make the Cloud Function bridge requeue the same poison event for ≤7 days and
+            // generate alert noise. Return 204 (looks like success on the wire) and tag the
+            // metric distinctly so ops can chase the bug.
+            log.error("Postbox webhook: poison event {} (illegal argument), 204'd to stop requeue", eventKey, e)
+            meterRegistry.counter("notification.email.webhook", "result", "poison", "type", eventType).increment()
+            ResponseEntity.noContent().build()
         } catch (e: Exception) {
             log.error("Postbox webhook: dispatch failed for event {}", eventKey, e)
             meterRegistry.counter("notification.email.webhook", "result", "error", "type", eventType).increment()

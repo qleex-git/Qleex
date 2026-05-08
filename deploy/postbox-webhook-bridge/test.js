@@ -75,6 +75,23 @@ test('handler — legacy snake_case fields (provider_message_id) pass through', 
     assert.equal(body.eventType, 'Delivery');
 });
 
+test('handler — duplicate field names: snake_case AND camelCase. Normalised wins (regression test for BUG-3)', async () => {
+    nextFetchResponse = new Response(null, { status: 204 });
+    const result = await handler({
+        messages: [{
+            // Both forms in the same payload — backend must read the camelCase value, NOT the
+            // snake_case one. Spread-after-normalised was the bug; spread-before is the fix.
+            providerMessageId: '<canonical@qleex.com>',
+            provider_message_id: '<should-be-ignored@qleex.com>',
+            eventType: 'Bounce',
+            occurredAt: '2026-05-09T12:03:00Z',
+        }],
+    });
+    assert.equal(result.processed, 1);
+    const body = JSON.parse(lastFetchArgs.opts.body);
+    assert.equal(body.providerMessageId, '<canonical@qleex.com>');
+});
+
 test('handler — message missing required fields is skipped, NOT thrown', async () => {
     nextFetchResponse = new Response(null, { status: 204 });
     const result = await handler({

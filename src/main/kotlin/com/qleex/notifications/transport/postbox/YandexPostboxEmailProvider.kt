@@ -125,9 +125,13 @@ class YandexPostboxEmailProvider(
             recordMetric(email, SendStatus.PERMANENT_PROVIDER)
             EmailSendResult(SendStatus.PERMANENT_PROVIDER, null, "NotFound", e.message)
         } catch (e: SendingPausedException) {
+            // Account-level send pause is a TEMPORARY state Postbox enters on reputation drop;
+            // it lifts within minutes-to-hours once the trigger conditions clear (or ops
+            // intervenes). Map to TRANSIENT so Resilience4j retries + the outbox processor
+            // replays once the pause is over. ALERT log so ops still gets paged.
             log.error("Postbox SendingPaused (deliveryId={}): account-level send pause, ALERT", email.deliveryId, e)
-            recordMetric(email, SendStatus.PERMANENT_PROVIDER)
-            EmailSendResult(SendStatus.PERMANENT_PROVIDER, null, "SendingPaused", e.message)
+            recordMetric(email, SendStatus.TRANSIENT)
+            EmailSendResult(SendStatus.TRANSIENT, null, "SendingPaused", e.message)
         } catch (e: TooManyRequestsException) {
             log.warn("Postbox TooManyRequests (deliveryId={}): throttled, will retry", email.deliveryId)
             recordMetric(email, SendStatus.RATE_LIMITED)

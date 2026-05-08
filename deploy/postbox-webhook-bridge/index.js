@@ -81,12 +81,15 @@ function extractEvent(message) {
 
     if (!providerMessageId || !eventType || !occurredAt) return null;
 
+    // Spread comes FIRST so a message that already carries `providerMessageId` /
+    // `eventType` / `occurredAt` keys with different values (upstream-format drift) does NOT
+    // clobber the normalised values. The normalised three are the ones the backend reads to
+    // build the dedup eventKey + correlate to NotificationDelivery.providerMessageId.
     return {
+        ...message,
         providerMessageId,
         eventType,
         occurredAt,
-        // Pass through any extra fields (reason, recipient, …) the backend handlers may want.
-        ...message,
     };
 }
 

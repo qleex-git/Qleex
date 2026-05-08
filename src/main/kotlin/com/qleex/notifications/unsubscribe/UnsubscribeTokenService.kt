@@ -2,6 +2,7 @@ package com.qleex.notifications.unsubscribe
 
 import com.qleex.retention.enums.SuppressionCategory
 import org.springframework.stereotype.Service
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -46,7 +47,7 @@ class UnsubscribeTokenService(
         val sig = decodeBase64Url(parts[1]) ?: return VerifyResult.Malformed
 
         val expectedSig = hmac(payload)
-        if (!constantTimeEquals(expectedSig, sig)) return VerifyResult.Tampered
+        if (!MessageDigest.isEqual(expectedSig, sig)) return VerifyResult.Tampered
 
         val payloadStr = String(payload, Charsets.UTF_8)
         val fields = payloadStr.split("|")
@@ -81,13 +82,6 @@ class UnsubscribeTokenService(
         Base64.getUrlDecoder().decode(s)
     } catch (_: Exception) {
         null
-    }
-
-    private fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean {
-        if (a.size != b.size) return false
-        var r = 0
-        for (i in a.indices) r = r or (a[i].toInt() xor b[i].toInt())
-        return r == 0
     }
 
     sealed class VerifyResult {

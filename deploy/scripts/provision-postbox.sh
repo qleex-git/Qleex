@@ -40,6 +40,11 @@ if [[ ! -d "$TFDIR" ]]; then
     exit 2
 fi
 
+# Capture repo root BEFORE we pushd anywhere — otherwise the .secrets/ writes
+# below land under the Terraform env dir, not the repo root where the operator
+# expects them.
+REPO_ROOT=$(pwd -P)
+
 # Pull Terraform outputs (not the Lockbox-resident sensitive ones — the
 # coordinates the operator already approved as visible).
 pushd "$TFDIR" >/dev/null
@@ -103,10 +108,20 @@ aws_safe_create "create-email-identity ${DOMAIN}" "AlreadyExists|already exists"
     aws sesv2 create-email-identity --email-identity "$DOMAIN"
 
 # Capture the DKIM CNAMEs so the operator can publish them in DNS.
-mkdir -p ".secrets/${ENV}"
+mkdir -p "${REPO_ROOT}/.secrets/${ENV}"
+IDENTITY_FILE="${REPO_ROOT}/.secrets/${ENV}/postbox-identity.json"
+# `get-email-identity` returns DKIM tokens (public CNAME selector labels — Postbox manages the
+# private keys via Easy DKIM, so no private key material lands here). We still strip the
+# response down to the relevant fields so a casual `cat` of the file doesn't dump verification
+# metadata an attacker could pivot on.
 aws sesv2 get-email-identity --email-identity "$DOMAIN" \
-    > ".secrets/${ENV}/postbox-identity.json" || true
-echo "  DKIM CNAMEs written to .secrets/${ENV}/postbox-identity.json — publish them in DNS, then run check-email-dns.sh"
+    | jq '{
+        IdentityType,
+        VerifiedForSendingStatus,
+        DkimAttributes: { Status: .DkimAttributes.Status, Tokens: .DkimAttributes.Tokens },
+    }' > "${IDENTITY_FILE}" || true
+chmod 600 "${IDENTITY_FILE}" || true
+echo "  DKIM CNAMEs written to ${IDENTITY_FILE} (mode 0600) — publish them in DNS, then run check-email-dns.sh"
 
 # 2. Two configuration sets
 for setname in "$CONFIG_TRACKED" "$CONFIG_UNTRACKED"; do
