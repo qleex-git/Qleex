@@ -1,4 +1,10 @@
-# GeoIP — обновление и устранение неполадок
+# GeoIP (MaxMind) — обновление и устранение неполадок
+
+> **DEPRECATED** на 2026-05-08. MaxMind заблокировал RU-регистрации
+> (sanctions response с 2022) — мы не можем получить `MAXMIND_LICENSE_KEY`.
+> Активный путь — **SypexGeo**, см. [`sypexgeo-update.md`](./sypexgeo-update.md).
+> Этот документ остаётся как reference на nginx geoip2-module-based path,
+> который удалится в Phase 3 cleanup PR после валидации SypexGeo за ≥7 дней.
 
 ## Что и зачем
 

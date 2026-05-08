@@ -24,22 +24,29 @@ data class CityDetectionResultDto(
     val confidence: Confidence,
 ) {
     enum class Source {
-        /** Resolved from Nginx `X-Geo-City-GeonameId` header via MaxMind. */
+        /**
+         * Resolved from GeoIP — either the legacy nginx `X-Geo-City-GeonameId`
+         * header (provider=header) or the SypexGeo backend lookup
+         * (provider=sypexgeo|auto), per `app.geo.provider`. The exact source is
+         * exposed in the metric `geo_detection_total{source="header|sypexgeo"}`;
+         * the API DTO doesn't disclose it because clients shouldn't branch on
+         * provider — that's an operational concern.
+         */
         GEOIP,
 
         /** Cached lookup served from Redis (TTL 24h). */
         CACHE,
 
         /**
-         * No GeoIP header (Nginx geoip2 module disabled / mmdb missing) or the
-         * geoname id wasn't in [com.qleex.common.config.CityRegistry]. Caller
-         * gets the default city — UX should not pretend we detected anything.
+         * No GeoIP source produced a hit (header missing / nginx returned the
+         * `0` sentinel / SypexGeo miss / unknown geoname id). Caller gets the
+         * default city — UX should not pretend we detected anything.
          */
         FALLBACK,
     }
 
     enum class Confidence {
-        /** Public IP, MaxMind hit, mapped geoname id. */
+        /** Public IP, GeoIP hit, mapped geoname id. */
         HIGH,
 
         /** Private IP, mobile carrier NAT (best-effort), or geoname-id maps to a parent region rather than the city itself. */

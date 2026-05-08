@@ -1,15 +1,42 @@
 # Geo detection — emergency rollback
 
-Откат geo-detection при инциденте: misdetection в large scale, GeoLite2.mmdb
-corrupted, MaxMind License Key revoked, либо subtle middleware bug.
+Откат geo-detection при инциденте: misdetection в large scale, .dat
+corrupted, parser-bug, либо subtle middleware bug.
 
 ## Когда применять
 
-- Метрика `geo.detection.fallback_count > 50%` дольше 30 минут
+- Метрика `geo_detection_total{outcome="fallback"} / total > 50%` дольше 30 минут
 - Conversion drop > 10% после rollout этой фичи
 - 5xx spike на `/api/v1/public/cities/detect`
 - Поток пользовательских жалоб «не мой город»
+- `geo_detection_parity_total{result="mismatch_geoname"}` rate spike (Phase 1/2)
 - Audit-event `GEO_RATE_LIMIT_EXCEEDED` всплеск (DDoS на endpoint)
+
+## Step 0 — provider-flip rollback (быстрейший, 30 секунд)
+
+**Если проблема в SypexGeo (Phase 2 или 3)** — переключение `app.geo.provider`
+обратно на `header` снимает SypexGeo с пути ответов мгновенно. nginx geoip2
+block остаётся как safety net до Phase 3 cleanup, поэтому переключение чисто
+конфигурационное:
+
+```bash
+# 1. Откат на legacy header path
+yc lockbox version add e6q89e6ctrlgjcfu3e6r \
+    --payload '[{"key":"GEO_PROVIDER","text_value":"header"}]'
+# 2. Restart backend (Spring подхватит env var при старте)
+ssh deploy@qleex.com 'sudo systemctl restart qleex-backend'
+# 3. Verify
+curl -s https://qleex.com/api/v1/public/cities/detect | jq .source
+# Expected: "GEOIP" (теперь через nginx header path)
+```
+
+**Если проблема в parsing/loading SypexGeo .dat** (Health.down() на
+`/actuator/health/sypexGeo`) — отключи SypexGeo bean целиком:
+```bash
+yc lockbox version add e6q89e6ctrlgjcfu3e6r \
+    --payload '[{"key":"SYPEXGEO_ENABLED","text_value":"false"}]'
+ssh deploy@qleex.com 'sudo systemctl restart qleex-backend'
+```
 
 ## Step 1 — disable middleware geo-bootstrap (frontend)
 

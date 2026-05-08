@@ -96,13 +96,32 @@ app:
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
   geo:
-    # Auto-detect city by IP via MaxMind GeoLite2 + Nginx ngx_http_geoip2_module.
-    # When false: the /api/v1/public/cities/detect endpoint returns 404 and the
-    # frontend middleware short-circuits its bootstrap (no cookie set, default
-    # city = Moscow for first-visit users).
-    # Use case for OFF: emergency disable per docs/runbooks/geo-rollback.md when
-    # MaxMind data is corrupted or accuracy regresses.
+    # Master switch for /api/v1/public/cities/detect. When false the controller
+    # is excluded via @ConditionalOnProperty and the frontend middleware short-
+    # circuits its bootstrap (no cookie set, default city = Moscow on first visit).
+    # Emergency rollback path — see docs/runbooks/geo-rollback.md.
     auto-detect-enabled: ${GEO_AUTO_DETECT_ENABLED:true}
+    # GeoIP source dispatch (3-phase rollout). header = legacy nginx
+    # X-Geo-City-GeonameId path (current production); auto = SypexGeo first,
+    # header fallback; sypexgeo = SypexGeo only. Flip from header → auto only
+    # after parity metrics validate; auto → sypexgeo only after ≥7d at <5%
+    # mismatch. See plan: ~/.claude/plans/wise-yawning-sundae.md
+    provider: ${GEO_PROVIDER:header}
+    # HMAC pepper for Redis cache keys. Falls back to app.auth.otp.pepper if
+    # blank (single secret to rotate). Set explicitly only if you want geo and
+    # OTP peppers rotated independently.
+    cache-pepper: ${GEO_CACHE_PEPPER:}
+    sypexgeo:
+      # Path to SxGeoCity.dat installed by deploy/scripts/install-sypexgeo.sh.
+      # File is downloaded anonymously from sypexgeo.net (no signup, no key).
+      db-path: ${SYPEXGEO_DB_PATH:/etc/sypexgeo/SxGeoCity.dat}
+      # When false the SypexGeoDatabase bean is excluded; GeoIpResolver
+      # operates header-only. Used for tests and for emergencies where the
+      # parser is a suspect.
+      enabled: ${SYPEXGEO_ENABLED:true}
+      # Health DOWN when DB age > maxAgeDays. Cron refreshes monthly so 90
+      # days = 3-month grace window across two missed cron cycles.
+      max-age-days: ${SYPEXGEO_MAX_AGE_DAYS:90}
   analytics:
     query:
       max-range-days: 90
