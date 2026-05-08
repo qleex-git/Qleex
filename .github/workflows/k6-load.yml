@@ -45,7 +45,11 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  # `contents: write` + `pull-requests: write` needed for the auto-PR
+  # step that commits the new baseline file. The PR itself is the
+  # human-review gate — no direct push to master.
+  contents: write
+  pull-requests: write
 
 jobs:
   load:
@@ -123,3 +127,75 @@ jobs:
           name: k6-results-${{ github.run_id }}
           path: k6-results/
           retention-days: 90
+
+      # I47-2 — auto-baseline storage. Aggregate the per-scenario
+      # summaries into a single normalized baseline, compare against
+      # the most recent committed baseline, and (on the scheduled
+      # quarterly run only — not workflow_dispatch ad-hoc) open a PR
+      # to commit the new baseline. Regression on p95 fails the
+      # workflow before the PR step runs.
+      - name: Aggregate baseline
+        id: baseline
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          ISO_WEEK="$(date -u +%G-%V)"
+          OUTPUT="load-tests/baselines/${ISO_WEEK}.json"
+          K6_VER="$(k6 version | head -n1 | awk '{print $2}')"
+          bash load-tests/extract-baseline.sh \
+            --input-dir   k6-results \
+            --output      "$OUTPUT" \
+            --commit-sha  "${GITHUB_SHA::7}" \
+            --k6-version  "$K6_VER"
+          {
+            echo "iso_week=$ISO_WEEK"
+            echo "baseline_path=$OUTPUT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compare against last baseline
+        if: env.SKIP != 'true'
+        run: |
+          # Exit 1 (regression) fails the workflow — no PR opened.
+          # Exit 0 covers both clean-vs-previous AND first-run-no-previous.
+          # Exit 2 (script bug) also fails the workflow loud.
+          bash load-tests/compare-baseline.sh \
+            --current        "${{ steps.baseline.outputs.baseline_path }}" \
+            --baselines-dir  load-tests/baselines/
+
+      # PR creation is gated on `github.event_name == 'schedule'` —
+      # ad-hoc workflow_dispatch runs (chaos drill window, capacity
+      # test) shouldn't pollute the baseline history. Schedule-only
+      # keeps the cadence quarterly.
+      - name: Open baseline PR
+        if: env.SKIP != 'true' && github.event_name == 'schedule'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          # The default GITHUB_TOKEN is sufficient — branch + PR live
+          # in the same repo. PR is reviewed by humans before merge.
+          token: ${{ secrets.GITHUB_TOKEN }}
+          add-paths: load-tests/baselines/${{ steps.baseline.outputs.iso_week }}.json
+          branch: chore/k6-baseline-${{ steps.baseline.outputs.iso_week }}
+          base: master
+          delete-branch: true
+          commit-message: "chore(perf): k6 baseline ${{ steps.baseline.outputs.iso_week }}"
+          title: "chore(perf): k6 baseline ${{ steps.baseline.outputs.iso_week }}"
+          labels: |
+            performance
+            automated
+          body: |
+            Quarterly k6 baseline auto-captured by `.github/workflows/k6-load.yml`.
+
+            **Week:** `${{ steps.baseline.outputs.iso_week }}`
+            **Commit:** `${{ github.sha }}`
+            **Run:** [#${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+            Comparison against the previous baseline already passed
+            (no regression beyond the +20% p95 threshold) — see the
+            "Compare against last baseline" step in the run log for
+            the exact deltas.
+
+            Merge to make this the new anchor for next quarter's
+            comparison.
+
+            See `load-tests/baselines/README.md` for the auto-baseline
+            workflow.
