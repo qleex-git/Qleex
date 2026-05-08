@@ -96,6 +96,33 @@ class SypexGeoDatabaseTest {
     }
 
     @Test
+    fun `lookup returns Miss for IP below first chunk in same first-byte (regression for off-by-one)`() {
+        // Regression for the M-index binary search edge case where ipU32 is
+        // smaller than mIndex[low] — i.e. it shares first byte with our chunks
+        // but falls in the gap before the first range. Without the fix
+        // chunkIdx would point to the previous first-byte's last chunk and we'd
+        // return its city as a false-positive Hit.
+        val file = writeFixture("ok.dat", SypexGeoTestFixture.build())
+        val db = newDb(file)
+
+        // 213.180.193.50 → Moscow (first record for first byte 213).
+        // 213.180.193.49 is one octet below — must return Miss, NOT a wrong-city Hit.
+        val below = db.lookup("213.180.193.49")
+        assertEquals(SypexGeoDatabase.LookupResult.Miss, below)
+    }
+
+    @Test
+    fun `lookup returns Hit for IP above last record in chunk (extends range)`() {
+        // Last record's range extends to the next first-byte boundary, so an
+        // IP one octet above the recorded suffix should still hit the same city.
+        val file = writeFixture("ok.dat", SypexGeoTestFixture.build())
+        val db = newDb(file)
+        val above = db.lookup("213.180.193.51")
+        assertTrue(above is SypexGeoDatabase.LookupResult.Hit, "Expected Hit, got $above")
+        assertEquals(524901L, (above as SypexGeoDatabase.LookupResult.Hit).geonameId)
+    }
+
+    @Test
     fun `lookup returns Miss for IP outside fixture's first-byte range`() {
         val file = writeFixture("ok.dat", SypexGeoTestFixture.build())
         val db = newDb(file)
@@ -155,6 +182,21 @@ class SypexGeoDatabaseTest {
             ex.message!!.contains("pack", ignoreCase = true) ||
                 ex.message!!.contains("M:id", ignoreCase = true) ||
                 ex.message!!.contains("city pack", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun `header validation rejects pack with M id_region as first city field (regression)`() {
+        // 'M:id_region' starts with 'M:id' but the field name is 'id_region', not 'id'.
+        // Loose startsWith check would accept this and we'd unpack the region ID as
+        // the geoname — silent data corruption. Strict equality test pins the fix.
+        val bad = SypexGeoTestFixture.build(packOverride = "T:n_country c2:iso M:id_region/M:id")
+        val file = writeFixture("packstartswith.dat", bad)
+        val ex = assertThrows(IllegalStateException::class.java) { newDb(file) }
+        assertTrue(
+            ex.message!!.contains("M:id", ignoreCase = true) ||
+                ex.message!!.contains("city pack", ignoreCase = true),
+            "Expected city-pack error mentioning M:id, got: ${ex.message}",
         )
     }
 
