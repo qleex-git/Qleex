@@ -10,8 +10,8 @@ import com.qleex.auth.otp.OtpIssue
 import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.DeliveryResult
-import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.security.JwtService
@@ -46,7 +46,7 @@ class AuthServiceTest {
 
     @Mock lateinit var phoneCodeDeliveryService: PhoneCodeDeliveryService
 
-    @Mock lateinit var emailSender: EmailSender
+    @Mock lateinit var otpEmailService: OtpEmailService
 
     @Mock lateinit var auditService: AuditService
 
@@ -77,7 +77,7 @@ class AuthServiceTest {
             consentService,
             otpCodeService,
             phoneCodeDeliveryService,
-            emailSender,
+            otpEmailService,
             auditService,
             jwtService,
             ObjectMapper(),
@@ -180,7 +180,7 @@ class AuthServiceTest {
         authService.requestEmailOtp("user@example.com")
 
         verify(otpCodeService).generate("user@example.com", OtpType.EMAIL)
-        verify(emailSender).sendEmail(eq("user@example.com"), any(), argThat { this.contains("654321") })
+        verify(otpEmailService).sendCode(to = eq("user@example.com"), code = eq("654321"), locale = any(), staff = eq(false))
         assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "EMAIL").count())
     }
 

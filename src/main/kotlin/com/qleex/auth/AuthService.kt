@@ -10,8 +10,8 @@ import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.EmailNormalizer
-import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.PhoneCodeDeliveryService
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -44,7 +44,7 @@ class AuthService(
     private val consentService: ConsentService,
     private val otpCodeService: OtpCodeService,
     private val phoneCodeDeliveryService: PhoneCodeDeliveryService,
-    private val emailSender: EmailSender,
+    private val otpEmailService: OtpEmailService,
     private val auditService: AuditService,
     private val jwtService: JwtService,
     private val objectMapper: ObjectMapper,
@@ -95,7 +95,7 @@ class AuthService(
     fun requestEmailOtp(email: String) {
         val normalized = EmailNormalizer.normalize(email)
         val issue = otpCodeService.generate(normalized, OtpType.EMAIL)
-        emailSender.sendEmail(normalized, "Qleex: код для входа", "Ваш код: ${issue.code}")
+        otpEmailService.sendCode(to = normalized, code = issue.code, staff = false)
         meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
@@ -104,7 +104,7 @@ class AuthService(
     fun requestStaffEmailOtp(email: String) {
         val normalized = EmailNormalizer.normalize(email)
         val issue = otpCodeService.generate(normalized, OtpType.EMAIL_STAFF)
-        emailSender.sendEmail(normalized, "Qleex: код для входа (staff)", "Ваш код: ${issue.code}")
+        otpEmailService.sendCode(to = normalized, code = issue.code, staff = true)
         meterRegistry.counter("otp.requests", "type", "EMAIL_STAFF").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized))))

@@ -1,8 +1,8 @@
 package com.qleex.integration
 
 import com.qleex.auth.AccountContext
-import com.qleex.auth.sender.EmailSender
 import com.qleex.auth.sender.SmsSender
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.bot.NotificationService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
@@ -73,7 +73,7 @@ abstract class AbstractIntegrationTest {
     lateinit var smsSender: SmsSender
 
     @MockitoBean
-    lateinit var emailSender: EmailSender
+    lateinit var otpEmailService: OtpEmailService
 
     @Autowired
     lateinit var dataSource: DataSource

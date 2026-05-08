@@ -24,10 +24,11 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    // Spring Mail: kept while SmtpEmailSender exists; will be dropped together with the
-    // SMTP transport once the Postbox cutover (Task #12) lands. The Postbox provider is
-    // SES-API-based and does not depend on JavaMailSender.
-    implementation("org.springframework.boot:spring-boot-starter-mail")
+    // jakarta.mail (Eclipse Angus) — used solely by PostboxRawMessageBuilder for RFC 5322
+    // MIME serialisation of the message that goes into the SES v2 RawMessage payload. We do
+    // NOT use Spring's JavaMailSender (no SMTP wiring, no autoconfig) — Postbox is the
+    // outbound transport, jakarta.mail is just a string-builder for MIME bytes.
+    implementation("org.eclipse.angus:jakarta.mail:2.0.3")
     // Thymeleaf renders email subjects + bodies + plain-text companions. Cache disabled in
     // non-prod (see application-{local,test,e2e}.yml) so template edits hot-reload during dev.
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
