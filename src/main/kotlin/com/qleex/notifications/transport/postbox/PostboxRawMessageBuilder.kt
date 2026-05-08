@@ -55,10 +55,14 @@ class PostboxRawMessageBuilder {
         multipart.addBodyPart(htmlPart)
 
         message.setContent(multipart)
-        // saveChanges() generates the MIME-Version + finalises content-type boundaries WITHOUT
-        // overwriting user-set headers (Message-ID, List-Unsubscribe, …) because we set them
-        // before content. JavaMail honours setHeader's value through saveChanges().
+        // saveChanges() generates MIME-Version + finalises content-type boundaries. It ALSO
+        // regenerates Message-ID to a JavaMail-flavoured `<timestamp.counter@hostname>`
+        // — our deterministic `<{deliveryId}@qleex.com>` set above gets clobbered. Re-apply
+        // every compliance header AFTER saveChanges so the wire bytes carry exactly what
+        // EmailTemplateRenderer produced. Verified by `YandexPostboxEmailProviderTest`
+        // (decodes the SES RawMessage payload and asserts every header).
         message.saveChanges()
+        email.headers.forEach { (name, value) -> message.setHeader(name, value) }
 
         return ByteArrayOutputStream().use { out ->
             message.writeTo(out)
