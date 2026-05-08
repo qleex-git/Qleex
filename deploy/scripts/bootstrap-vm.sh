@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+#
+# bootstrap-vm.sh — one-shot prod VM provisioning.
+#
+# Drives Track A9 + A10 of the launch sequence (see infra-plan.md):
+#   - Verify env (Ubuntu, expected SA attached, repo dir writeable)
+#   - Install Docker + Compose plugin if missing
+#   - Install yc CLI if missing (SA auth resolves via metadata server)
+#   - Clone Qleex repo to /opt/qleex (or fast-forward if already there)
+#   - Render .env.prod from Lockbox via fetch-secrets.sh
+#   - Pull images and start docker-compose stack
+#   - Wait for /actuator/health to return UP
+#
+# Idempotent — re-running on a bootstrapped VM is safe; everything
+# either skips (already done) or no-ops (already up). Use this for
+# the first stand-up AND for clean rebuilds after VM rebake.
+#
+# What this DOES NOT do (separate steps):
+#   - TLS certificate issuance — that's `cert-bootstrap.sh` (TODO)
+#   - Cold-backup cron install — that's `install-backup-cold.sh` (TODO)
+#   - Smoke test — run `bash deploy/scripts/smoke-test.sh` afterwards
+#
+# Pre-conditions (Track A6 must be applied first):
+#   - VM provisioned by Terraform with the runtime SA attached
+#   - SA has lockbox.payloadViewer on `qleex-prod-app-env`
+#   - VM external IP is in DNS (Track A7) — needed only for TLS later
+#
+# Usage:
+#   sudo bash deploy/scripts/bootstrap-vm.sh
+#   sudo bash deploy/scripts/bootstrap-vm.sh --env staging
+#   sudo bash deploy/scripts/bootstrap-vm.sh --skip-images   # skip docker pull (offline rebake)
+#   sudo bash deploy/scripts/bootstrap-vm.sh --no-up         # provision but don't start the stack
+
+set -euo pipefail
+
+ENV_NAME=prod
+QLEEX_DIR=/opt/qleex
+QLEEX_REPO="${QLEEX_REPO:-https://github.com/qleex-git/Qleex.git}"
+SKIP_IMAGES=false
+NO_UP=false
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env)         ENV_NAME="$2"; shift 2 ;;
+    --skip-images) SKIP_IMAGES=true; shift ;;
+    --no-up)       NO_UP=true; shift ;;
+    -h|--help)
+      sed -n '1,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//' | head -n -2
+      exit 0
+      ;;
+    *)
+      echo "ERROR: unknown arg $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$ENV_NAME" in
+  prod|staging) ;;
+  *) echo "ERROR: --env must be prod or staging" >&2; exit 2 ;;
+esac
+
+log() { printf '\033[1;36m[bootstrap-vm]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[bootstrap-vm WARN]\033[0m %s\n' "$*" >&2; }
+
+# ── 1. Environment sanity ─────────────────────────────────────────────
+if [ "$(id -u)" -ne 0 ]; then
+  echo "ERROR: must run as root (try: sudo bash $0)" >&2
+  exit 2
+fi
+
+if [ ! -f /etc/os-release ]; then
+  echo "ERROR: /etc/os-release missing — not a standard Linux?" >&2
+  exit 2
+fi
+# shellcheck disable=SC1091
+. /etc/os-release
+case "$ID" in
+  ubuntu|debian) ;;
+  *) warn "Untested distro $ID — apt-get assumed below; may need adjustment." ;;
+esac
+
+log "Distro: $PRETTY_NAME"
+
+# ── 2. Docker + Compose plugin ────────────────────────────────────────
+if command -v docker >/dev/null 2>&1; then
+  log "Docker already installed: $(docker --version)"
+else
+  log "Installing Docker via get.docker.com…"
+  curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+  sh /tmp/get-docker.sh
+  rm -f /tmp/get-docker.sh
+fi
+
+# Add deploy user (ubuntu by default) to docker group so non-root can
+# `docker compose ps`. This DOES grant root-equivalent on the host —
+# acceptable for single-VM ops; tighten when migrating to multi-tenant.
+DEPLOY_USER="${SUDO_USER:-ubuntu}"
+if ! getent group docker | grep -q "\b${DEPLOY_USER}\b"; then
+  log "Adding $DEPLOY_USER to docker group (re-login required for it to take effect)"
+  usermod -aG docker "$DEPLOY_USER"
+fi
+
+# Ensure compose v2 plugin is present (get.docker.com installs it on
+# fresh systems; old VMs may have docker-compose-v1 only).
+if ! docker compose version >/dev/null 2>&1; then
+  log "Installing docker-compose-plugin…"
+  apt-get update -qq
+  apt-get install -y -qq docker-compose-plugin
+fi
+log "Compose: $(docker compose version --short)"
+
+# ── 3. yc CLI ─────────────────────────────────────────────────────────
+if command -v yc >/dev/null 2>&1; then
+  log "yc CLI already installed: $(yc version | head -n1)"
+else
+  log "Installing yc CLI…"
+  # Official one-liner installer — drops binary in $HOME/yandex-cloud.
+  # We install for root + symlink so deploy user gets it too.
+  curl -fsSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash
+  ln -sf /root/yandex-cloud/bin/yc /usr/local/bin/yc
+fi
+
+# Sanity: SA auth via metadata server. If this fails, the VM has no
+# SA attached or its SA lacks scopes — Terraform module/vm/main.tf is
+# the place to fix.
+if ! yc compute instance get-from-metadata --help >/dev/null 2>&1; then
+  warn "yc CLI present but 'compute instance get-from-metadata' not available — old version?"
+fi
+
+# ── 4. Repo checkout at /opt/qleex ────────────────────────────────────
+mkdir -p "$(dirname "$QLEEX_DIR")"
+chown "$DEPLOY_USER:$DEPLOY_USER" "$(dirname "$QLEEX_DIR")"
+
+if [ -d "$QLEEX_DIR/.git" ]; then
+  log "Repo present at $QLEEX_DIR — fast-forwarding…"
+  sudo -u "$DEPLOY_USER" git -C "$QLEEX_DIR" fetch --quiet
+  sudo -u "$DEPLOY_USER" git -C "$QLEEX_DIR" pull --ff-only --quiet
+else
+  log "Cloning $QLEEX_REPO → $QLEEX_DIR…"
+  sudo -u "$DEPLOY_USER" git clone --quiet "$QLEEX_REPO" "$QLEEX_DIR"
+fi
+
+cd "$QLEEX_DIR"
+
+# ── 5. Render .env.prod from Lockbox ─────────────────────────────────
+log "Fetching secrets from Lockbox (env=$ENV_NAME)…"
+sudo -u "$DEPLOY_USER" bash deploy/scripts/fetch-secrets.sh --env "$ENV_NAME" --check || {
+  warn "Pre-flight Lockbox check failed — secret may be missing or SA lacks payloadViewer."
+  warn "Continuing to writeout step which will give a clearer error."
+}
+sudo -u "$DEPLOY_USER" bash deploy/scripts/fetch-secrets.sh --env "$ENV_NAME"
+
+ENV_FILE="$QLEEX_DIR/.env.$ENV_NAME"
+if [ ! -s "$ENV_FILE" ]; then
+  echo "ERROR: $ENV_FILE missing or empty after fetch-secrets.sh" >&2
+  exit 1
+fi
+
+# Sanity: BACKEND_IMAGE must be set or `docker compose` fails on first
+# substitution. fetch-secrets.sh writes the Lockbox payload verbatim,
+# so a missing key here means the Lockbox version was incomplete.
+if ! grep -q '^BACKEND_IMAGE=' "$ENV_FILE"; then
+  warn "BACKEND_IMAGE not set in $ENV_FILE — docker compose will fail."
+  warn "Add it to the Lockbox payload (e.g. cr.yandex/<reg>/qleex-backend:<sha>)."
+fi
+
+# ── 6. Pull + up ──────────────────────────────────────────────────────
+COMPOSE_FILE="docker-compose.${ENV_NAME}.yml"
+[ -f "$COMPOSE_FILE" ] || COMPOSE_FILE="docker-compose.prod.yml"
+log "Using compose file: $COMPOSE_FILE"
+
+if [ "$SKIP_IMAGES" = "false" ]; then
+  log "docker compose pull…"
+  sudo -u "$DEPLOY_USER" docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull
+fi
+
+if [ "$NO_UP" = "true" ]; then
+  log "Skipping docker compose up (per --no-up). VM is provisioned."
+  log "Next: docker compose --env-file $ENV_FILE -f $COMPOSE_FILE up -d"
+  exit 0
+fi
+
+log "docker compose up -d…"
+sudo -u "$DEPLOY_USER" docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
+
+# ── 7. Health wait ────────────────────────────────────────────────────
+# Use the existing wait-health.sh helper — it polls /actuator/health
+# with a sane timeout and exits non-zero on persistent failure.
+if [ -x deploy/scripts/wait-health.sh ]; then
+  log "Waiting for backend health…"
+  sudo -u "$DEPLOY_USER" bash deploy/scripts/wait-health.sh || {
+    warn "Health check timed out. Inspect: docker compose logs backend"
+    exit 1
+  }
+fi
+
+log "✓ VM bootstrap complete."
+log ""
+log "Next steps:"
+log "  1. TLS:        bash deploy/scripts/cert-bootstrap.sh   (TODO — manual certbot for now)"
+log "  2. Backups:    bash deploy/scripts/install-backup-cold.sh   (TODO)"
+log "  3. Smoke test: bash deploy/scripts/smoke-test.sh --base-url https://qleex.com --strict"
