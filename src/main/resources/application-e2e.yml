@@ -32,6 +32,12 @@ app:
   # not block e2e startup against a fresh config without `S3_CORS_ORIGINS`.
   storage:
     cors-origins: "*"
+  geo:
+    # E2E tests rely on the @ConditionalOnProperty exclusion path: no
+    # SypexGeo bean → GeoIpResolver runs header-only. Header is set by
+    # synthetic test fixtures or ngx_http_geoip2_module in real deploys.
+    sypexgeo:
+      enabled: false
 
 spring:
   mail:

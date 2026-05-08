@@ -14,6 +14,15 @@ app:
     no-show-delay: 9999999999
   telegram:
     bot-token: ""
+  geo:
+    # Disable SypexGeo bean wholesale in test context — it would otherwise
+    # try to load a non-existent /etc/sypexgeo/SxGeoCity.dat at @PostConstruct
+    # and crash the ApplicationContext. Unit tests that exercise the parser
+    # construct SypexGeoDatabase directly with a fixture file (see
+    # SypexGeoDatabaseTest); integration tests don't need GeoIP at all and
+    # falling through to FALLBACK Moscow is the correct test posture.
+    sypexgeo:
+      enabled: false
   # F91: required by StorageProperties @NotBlank guard.
   storage:
     cors-origins: "*"

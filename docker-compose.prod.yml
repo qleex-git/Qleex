@@ -38,6 +38,12 @@ services:
       start_period: 45s
     volumes:
       - backend-logs:/logs
+      # SypexGeo City DB read-only mount. Host path is populated by
+      # deploy/scripts/install-sypexgeo.sh and refreshed monthly by cron
+      # at /etc/cron.monthly/sypexgeo-update. Backend reads on @PostConstruct
+      # so a refreshed .dat is picked up only after `docker compose restart backend`.
+      # Mount is :ro so a compromised backend can't corrupt the DB.
+      - /etc/sypexgeo:/etc/sypexgeo:ro
     logging:
       driver: json-file
       options:
