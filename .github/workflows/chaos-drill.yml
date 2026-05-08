@@ -1,0 +1,164 @@
+name: Chaos Drill
+
+# I47-3 — manual entry point for quarterly chaos drills against staging.
+#
+# Always manual: chaos in CI on every push would be noise, and we never
+# want this to fire against prod by accident. The workflow only ever
+# targets the host the drill captain explicitly types in (defaults to
+# the staging host derived from `STAGING_API_URL` secret).
+#
+# Scenarios are documented in `docs/runbooks/chaos-drills.md`. This
+# workflow is the audited entry point so every drill has an Actions
+# run for postmortem reference (which scenario, who triggered, when,
+# how long).
+#
+# Pre-conditions enforced inline:
+#   1. The target hostname must NOT contain "qleex.com" without the
+#      "staging." prefix — defence-in-depth against typo'd dispatch.
+#   2. `STAGING_API_URL` secret must be configured; bare workflow_dispatch
+#      with no inputs becomes a no-op so a curious click doesn't cause
+#      anything.
+#   3. SSH keys / cabinet creds for staging are NOT loaded here — the
+#      drill is end-to-end via HTTPS, the captain runs the actual
+#      `docker stop` etc. via their own session. This workflow's job
+#      is signalling + recording, not action.
+#
+# After running: the captain MUST file a postmortem per the runbook.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'Drill scenario (see docs/runbooks/chaos-drills.md)'
+        required: true
+        type: choice
+        options:
+          - kill-backend
+          - kill-redis
+          - partition-tbank
+          - oom-backend
+          - smoke-only
+        default: smoke-only
+      target_url:
+        description: 'Staging URL override (default: STAGING_API_URL secret). MUST be a staging host.'
+        required: false
+        default: ''
+      captain:
+        description: 'GitHub login of the drill captain (for the audit trail)'
+        required: true
+
+permissions:
+  contents: read
+
+# Two captains kicking off the same scenario back-to-back is fine,
+# but `cancel-in-progress: false` keeps the audit trail intact —
+# we never want a drill run to be silently truncated.
+concurrency:
+  group: chaos-drill-${{ inputs.scenario }}
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: ${{ inputs.scenario }} (captain ${{ inputs.captain }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Resolve and gate target URL
+        id: target
+        run: |
+          set -euo pipefail
+
+          TARGET="${{ inputs.target_url }}"
+          if [ -z "$TARGET" ]; then
+            TARGET="${{ secrets.STAGING_API_URL }}"
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::error::No target URL: pass `target_url` input or set STAGING_API_URL secret."
+            exit 1
+          fi
+
+          # Hard guard: no production hostnames. The drill must run
+          # against staging only.
+          case "$TARGET" in
+            *staging.qleex.com*|*staging.qleex.ru*|*localhost*|*127.0.0.1*)
+              echo "Target accepted: $TARGET"
+              ;;
+            *qleex.com*|*qleex.ru*)
+              echo "::error::Target $TARGET looks like prod. Refusing."
+              exit 1
+              ;;
+            *)
+              # External / dev URL — allow with a warning.
+              echo "::warning::Non-standard target: $TARGET (allowed for ad-hoc drills)"
+              ;;
+          esac
+
+          echo "url=$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Pre-drill smoke
+        run: |
+          set -euo pipefail
+          TARGET='${{ steps.target.outputs.url }}'
+          # Quick reachability + status — establishes a baseline so the
+          # drill captain knows the env is healthy before chaos starts.
+          curl -fsS -o /dev/null -w 'pre-drill HTTP %{http_code} in %{time_total}s\n' \
+            "$TARGET/actuator/health" || {
+            echo "::error::Pre-drill health check failed. Aborting drill."
+            exit 1
+          }
+
+      - name: Announce drill (captain audit trail)
+        run: |
+          {
+            echo "### Chaos drill kicked off"
+            echo ""
+            echo "- Captain: \`${{ inputs.captain }}\`"
+            echo "- Scenario: \`${{ inputs.scenario }}\`"
+            echo "- Target: \`${{ steps.target.outputs.url }}\`"
+            echo "- Started: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
+            echo ""
+            echo "Runbook: [\`docs/runbooks/chaos-drills.md\`](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/runbooks/chaos-drills.md)"
+            echo ""
+            echo "After the drill: file a postmortem under \`docs/postmortems/\` per the runbook."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Each scenario step is a no-op-by-design — this workflow is the
+      # *signalling* surface, the captain runs the actual chaos action
+      # against staging from their own SSH session per the runbook. We
+      # gate per-scenario so the audit log shows exactly which case ran.
+      - name: Scenario | kill-backend
+        if: inputs.scenario == 'kill-backend'
+        run: |
+          echo "Captain action: ssh deploy@staging.qleex.com 'docker compose stop backend'"
+          echo "Then verify recovery via curl loop. See chaos-drills.md §1."
+
+      - name: Scenario | kill-redis
+        if: inputs.scenario == 'kill-redis'
+        run: |
+          echo "Captain action: ssh deploy@staging.qleex.com 'docker compose stop redis'"
+          echo "Then verify cache fall-through behaviour. See chaos-drills.md §2."
+
+      - name: Scenario | partition-tbank
+        if: inputs.scenario == 'partition-tbank'
+        run: |
+          echo "Captain action: temporarily blackhole api.tbank.ru via iptables on the staging VM."
+          echo "Watch CB transition: closed -> open -> half_open -> closed."
+          echo "See chaos-drills.md §4."
+
+      - name: Scenario | oom-backend
+        if: inputs.scenario == 'oom-backend'
+        run: |
+          echo "Captain action: redeploy staging backend with -Xmx256m + load via k6 smoke."
+          echo "Verify crash dump captured + alert fired pre-OOM. See chaos-drills.md §5."
+
+      - name: Scenario | smoke-only
+        if: inputs.scenario == 'smoke-only'
+        run: |
+          echo "Smoke-only: no chaos action, just exercise the dispatch path + audit trail."
+          echo "Use this on the first drill of each quarter to verify the workflow itself works."
+
+      - name: Reminder
+        if: always()
+        run: |
+          echo "::notice::Drill complete. File a postmortem in docs/postmortems/ per the runbook."

@@ -1,4 +1,30 @@
-# Repository-wide temporary ownership.
-# Intent: all PRs require review from backend team.
-# Fine-grained stewardship (per-module owners) planned after decomposition (Track D).
+# Qleex CODEOWNERS — fine-grained review requirements (I49-5).
+#
+# GitHub matches the LAST matching rule wins, so list general owners
+# first and tighter rules afterwards. Path globs follow gitignore syntax.
+#
+# `@accforallfull` is the explicit owner for security- and data-sensitive
+# paths so a non-author signoff is mandatory there. The team
+# `@qleex-git/backend` is the catch-all for everything else; it keeps
+# review velocity high on docs / FE / config without losing the gate
+# on the dangerous zones.
+
+# ─── Default: backend team reviews everything not specifically owned ───
 * @qleex-git/backend
+
+# ─── Security & auth — author cannot self-merge ────────────────────────
+/src/main/kotlin/com/qleex/security/         @accforallfull @qleex-git/backend
+/src/main/kotlin/com/qleex/auth/             @accforallfull @qleex-git/backend
+
+# ─── Database migrations — schema changes are immutable post-merge ─────
+/src/main/resources/db/migration/            @accforallfull @qleex-git/backend
+
+# ─── Operational runbooks — on-call must be in the loop on changes ─────
+/docs/runbooks/                              @accforallfull @qleex-git/backend
+
+# ─── CI / GitHub Actions — workflow secrets + deployment surface ───────
+/.github/workflows/                          @accforallfull @qleex-git/backend
+
+# ─── Infrastructure as code — apply blast radius is the prod cluster ───
+/infra/                                      @accforallfull @qleex-git/backend
+/deploy/                                     @accforallfull @qleex-git/backend
