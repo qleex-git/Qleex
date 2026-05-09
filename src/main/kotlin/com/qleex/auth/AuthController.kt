@@ -19,6 +19,7 @@ import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
+import com.qleex.security.TurnstileActions
 import com.qleex.security.TurnstileService
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -52,7 +53,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.PHONE_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val response = authService.requestPhoneOtp(dto.phone, dto.channel ?: DeliveryChannel.TELEGRAM)
@@ -76,7 +77,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         authService.requestEmailOtp(dto.email)
@@ -189,7 +190,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_LOGIN)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val tokens = authService.staffLogin(dto.email, dto.password, dto.deviceId)
@@ -202,7 +203,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_REQUEST)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         authService.requestStaffEmailOtp(dto.email)
@@ -215,7 +216,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request))) {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val tokens = authService.staffEmailOtpLogin(dto.email, dto.code, dto.deviceId)

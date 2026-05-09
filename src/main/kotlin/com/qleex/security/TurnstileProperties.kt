@@ -27,4 +27,17 @@ data class TurnstileProperties(
     val enabled: Boolean = false,
     val secretKey: String = "",
     val verifyUrl: String = "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    /**
+     * Cloudflare-doc-mandated server-side check: validate that the
+     * `hostname` in the siteverify response matches a domain we control.
+     * Without this gate, an attacker can copy our public site key, embed
+     * the Turnstile widget on a phishing page, and replay the resulting
+     * tokens against our backend — siteverify returns success=true but the
+     * `hostname` field exposes the relay. Empty list = no enforcement
+     * (intentional: dev / e2e profiles run with `enabled=false` anyway,
+     * and staging may use a sub-domain we don't want hard-coded). Configure
+     * `app.security.turnstile.expected-hostnames` in `application-prod.yml`.
+     * Audit-2026-05-09 finding VB3.
+     */
+    val expectedHostnames: List<String> = emptyList(),
 )

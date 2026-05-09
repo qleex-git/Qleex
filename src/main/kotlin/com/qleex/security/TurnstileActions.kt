@@ -1,0 +1,24 @@
+package com.qleex.security
+
+/**
+ * Stable per-endpoint action labels for Cloudflare Turnstile token binding.
+ *
+ * Frontend widgets at each form pass `action` to the Turnstile widget; the
+ * resulting token is signed by Cloudflare with that action embedded in the
+ * `action` field of the siteverify response. The backend then verifies the
+ * action matches the endpoint that received the token (see VB4 in the
+ * 2026-05-09 audit), preventing a token issued for /register from being
+ * replayed against /staff_login.
+ *
+ * Naming convention: `<role>_<action>` snake_case. Keep in lock-step with the
+ * `action` prop wired in `qleex-web/src/components/auth/TurnstileWidget.tsx`
+ * — a frontend / backend mismatch on this string causes 100% rejection at
+ * the offending endpoint.
+ */
+object TurnstileActions {
+    const val PHONE_OTP_REQUEST = "phone_otp_request"
+    const val EMAIL_OTP_REQUEST = "email_otp_request"
+    const val STAFF_LOGIN = "staff_login"
+    const val STAFF_EMAIL_OTP_REQUEST = "staff_email_otp_request"
+    const val STAFF_EMAIL_OTP_VERIFY = "staff_email_otp_verify"
+}

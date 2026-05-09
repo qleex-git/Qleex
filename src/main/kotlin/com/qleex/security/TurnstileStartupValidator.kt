@@ -50,15 +50,31 @@ class TurnstileStartupValidator(
         }
 
         // Common operator footgun: pasted the placeholder from
-        // `docs/env.prod.example` instead of the real Cloudflare key.
-        if (secret.startsWith("0x") && secret.length < 16) {
+        // `docs/env.prod.example` instead of the real Cloudflare key. Real
+        // keys match `^0x[0-9a-zA-Z_-]{30,}$` (35+ chars, base62-ish + dashes).
+        // Audit-2026-05-09 follow-up: previously used a length-only heuristic
+        // that passed long placeholder strings ("0xPLACEHOLDER_FILL_ME_IN").
+        if (!PROD_SECRET_KEY_REGEX.matches(secret)) {
             throw IllegalStateException(
-                "TURNSTILE_SECRET_KEY looks like a placeholder ('${secret}'). " +
-                    "Real Cloudflare secret keys are 35+ chars starting with '0x'. " +
-                    "Get the real value from Cloudflare → Turnstile → site → Settings.",
+                "TURNSTILE_SECRET_KEY does not match real Cloudflare secret-key shape " +
+                    "(expected /^0x[0-9a-zA-Z_-]{30,}\$/). Got length=${secret.length}, " +
+                    "starts-with=${secret.take(2)}***. Get the real value from Cloudflare → " +
+                    "Turnstile → site → Settings.",
             )
         }
 
-        log.info("TurnstileStartupValidator: enabled=true, secretKey present (length={}). OK.", secret.length)
+        if (properties.expectedHostnames.isEmpty()) {
+            log.warn(
+                "TurnstileStartupValidator: expectedHostnames is empty — hostname-binding " +
+                    "validation (Cloudflare-recommended VB3 audit) is DISABLED. Phishing " +
+                    "relays of this site key will pass. Set " +
+                    "app.security.turnstile.expected-hostnames in application-prod.yml.",
+            )
+        }
+        log.info("TurnstileStartupValidator: enabled=true, secretKey present (length={}), expectedHostnames={}. OK.", secret.length, properties.expectedHostnames)
+    }
+
+    companion object {
+        private val PROD_SECRET_KEY_REGEX = Regex("^0x[0-9a-zA-Z_-]{30,}$")
     }
 }

@@ -66,7 +66,7 @@ class AuthControllerTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(turnstileService.verify(anyOrNull(), anyOrNull())).thenReturn(true)
+        whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
     }
 
     // Phone OTP tests

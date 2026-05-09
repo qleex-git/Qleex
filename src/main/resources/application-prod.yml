@@ -64,6 +64,17 @@ app:
       # от OTP-брутфорса. В prod всегда true; чтобы экстренно выключить — TURNSTILE_ENABLED=false.
       # Audit-2026-05-09 HIGH finding.
       enabled: ${TURNSTILE_ENABLED:true}
+      # Hostname-binding allow-list — Cloudflare-recommended гейт (VB3).
+      # `siteverify` возвращает success=true даже на токены, выпущенные
+      # phishing-сайтом, скопировавшим наш public site key — но `hostname` в
+      # ответе выдаёт rogue origin. Без списка любая страница с нашим sitekey
+      # пройдёт CAPTCHA на нашем backend. Поддомены client/master/admin/support
+      # все включены явно: глоб-pattern не поддерживается на стороне Cloudflare.
+      expected-hostnames:
+        - qleex.com
+        - master.qleex.com
+        - admin.qleex.com
+        - support.qleex.com
   storage:
     access-key: ${S3_ACCESS_KEY}
     secret-key: ${S3_SECRET_KEY}
