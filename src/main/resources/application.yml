@@ -62,6 +62,15 @@ info:
     name: qleex
     environment: ${SPRING_PROFILES_ACTIVE:local}
     payments-enabled: ${app.payments.enabled:false}
+  # Operator identity disclosure (149-ФЗ ст.10 + 38-ФЗ ст.18). Frontend reads
+  # these to render the LegalFooter block on every page. Empty values pre-ООО
+  # render as "ИП Qleex (реквизиты будут опубликованы после регистрации)".
+  legal:
+    entity-name: ${LEGAL_ENTITY_NAME:Qleex}
+    entity-inn: ${LEGAL_ENTITY_INN:}
+    entity-ogrn: ${LEGAL_ENTITY_OGRN:}
+    entity-address: ${LEGAL_ENTITY_ADDRESS:}
+    support-email: ${LEGAL_SUPPORT_EMAIL:support@qleex.com}
 
 springdoc:
   api-docs:
