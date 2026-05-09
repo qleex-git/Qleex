@@ -1,39 +1,161 @@
 package com.qleex.notifications.delivery
 
-import com.qleex.auth.sender.EmailSender
-import com.qleex.auth.sender.SenderException
 import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.transport.ConfigurationSet
+import com.qleex.notifications.transport.EmailProvider
+import com.qleex.notifications.transport.OutgoingEmail
+import com.qleex.notifications.transport.SendStatus
+import com.qleex.notifications.transport.postbox.PostboxProperties
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.util.UUID
 
+/**
+ * Thin facade over [EmailProvider] for the notification handlers. The provider returns a
+ * fine-grained [SendStatus]; the handler still consumes the older [DeliveryResult] sealed
+ * shape (Sent / Failed) used by SMS too. This service does the mapping + metric emission +
+ * structured logging, leaving the handler to focus on orchestration (idempotency, retries,
+ * preference checks).
+ *
+ * `notification.email{eventType,status}` keeps its prior tag set unchanged; the
+ * provider-level `notification.email.template{template,locale,role,status}` counter (emitted
+ * by `YandexPostboxEmailProvider`) is the rich variant for per-template dashboards.
+ */
 @Service
 class EmailDeliveryService(
-    private val emailSender: EmailSender,
+    private val emailProvider: EmailProvider,
+    private val postboxProperties: PostboxProperties,
     private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(EmailDeliveryService::class.java)
 
-    fun send(to: String, subject: String, htmlBody: String, plainBody: String, eventType: String): DeliveryResult = try {
-        emailSender.sendEmail(to, subject, htmlBody, plainBody)
-        meterRegistry.counter("notification.email", "eventType", eventType, "status", "sent").increment()
-        DeliveryResult.Sent()
-    } catch (e: SenderException) {
-        val fc = classifyError(e)
-        log.warn("Email delivery failed: to={}, eventType={}, class={}, error={}", to, eventType, fc, e.message)
-        meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
-        DeliveryResult.Failed(fc, e.message ?: "Unknown error")
-    } catch (e: Exception) {
-        log.warn("Email delivery failed (unexpected): to={}, eventType={}, error={}", to, eventType, e.message)
-        meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
-        DeliveryResult.Failed(FailureClass.TRANSIENT, e.message ?: "Unknown error")
+    /**
+     * Send a fully-built [OutgoingEmail]. Caller is responsible for populating the eight
+     * compliance headers (see `EmailTemplateRenderer.REQUIRED_HEADERS`); the provider's
+     * `requireCompleteHeaders` runtime guard fails-fast if any are missing.
+     */
+    fun send(email: OutgoingEmail, eventType: String): DeliveryResult {
+        val result = emailProvider.send(email)
+        return when (result.status) {
+            SendStatus.SENT -> {
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "sent").increment()
+                DeliveryResult.Sent(providerMessageId = result.providerMessageId)
+            }
+            SendStatus.REJECTED_VALIDATION -> {
+                log.warn("Email validation rejected: to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+                DeliveryResult.Failed(FailureClass.INVALID_RECIPIENT, result.errorMessage ?: "validation rejected")
+            }
+            SendStatus.REJECTED_SUPPRESSED -> {
+                log.warn("Email recipient suppressed: to={}, eventType={}, msg={}", email.to, eventType, result.errorMessage)
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+                DeliveryResult.Failed(FailureClass.PERMANENT, result.errorMessage ?: "recipient suppressed")
+            }
+            SendStatus.RATE_LIMITED -> {
+                log.warn("Email rate-limited: to={}, eventType={}", email.to, eventType)
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+                DeliveryResult.Failed(FailureClass.RATE_LIMITED, result.errorMessage ?: "rate limited")
+            }
+            SendStatus.PERMANENT_PROVIDER -> {
+                log.error("Email provider permanent error (config drift / IAM / paused): to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+                DeliveryResult.Failed(FailureClass.PERMANENT, result.errorMessage ?: "provider permanent failure")
+            }
+            SendStatus.TRANSIENT -> {
+                log.warn("Email transient failure (will be retried): to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
+                DeliveryResult.Failed(FailureClass.TRANSIENT, result.errorMessage ?: "transient")
+            }
+        }
     }
 
-    private fun classifyError(e: SenderException): FailureClass = when {
-        e.errorCode?.startsWith("5") == true -> FailureClass.PERMANENT
-        e.errorCode?.startsWith("4") == true -> FailureClass.TRANSIENT
-        e.message?.contains("invalid", ignoreCase = true) == true -> FailureClass.INVALID_RECIPIENT
-        e.message?.contains("rate", ignoreCase = true) == true -> FailureClass.RATE_LIMITED
-        else -> FailureClass.TRANSIENT
+    /**
+     * Backwards-compat overload for ad-hoc one-off emails (e.g. `FeePromotionExpiryScheduler`)
+     * that build their own subject + body inline and predate the renderer. Allocates a
+     * synthetic deliveryId per send so the eight compliance headers stay populated; there's
+     * no persisted `NotificationDelivery` row, so retry isn't part of the contract — a
+     * transient failure here logs and the next scheduler tick re-derives both compute and send.
+     */
+    fun send(
+        to: String,
+        subject: String,
+        htmlBody: String,
+        plainBody: String,
+        eventType: String,
+    ): DeliveryResult = retrySend(
+        deliveryId = UUID.randomUUID(),
+        recipient = to,
+        subject = subject,
+        htmlBody = htmlBody,
+        plainBody = plainBody,
+        eventType = eventType,
+    )
+
+    /**
+     * Retry-friendly overload: rebuilds an [OutgoingEmail] from a persisted delivery row
+     * (subject + htmlBody + plainBody captured at first send for replay) plus the eight
+     * compliance headers + envelope sourced from `PostboxProperties` defaults.
+     *
+     * The original render-time `unsubscribeUrl` survives baked into `htmlBody` (the visible
+     * footer link); the `List-Unsubscribe` header value is regenerated to the same URL via
+     * the persisted body, but if that's awkward we fall back to a recipient-agnostic mailto.
+     * Configuration set defaults to `TRANSACTIONAL_UNTRACKED` because we do not know the
+     * recipient's current ANALYTICS consent at retry time and want to err on the side of NOT
+     * tracking — a reasonable v1 trade.
+     */
+    fun retrySend(
+        deliveryId: UUID,
+        recipient: String,
+        subject: String,
+        htmlBody: String,
+        plainBody: String,
+        eventType: String,
+        template: String = templateFromEventType(eventType),
+    ): DeliveryResult {
+        val outgoing = OutgoingEmail(
+            deliveryId = deliveryId,
+            to = recipient,
+            from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
+            replyTo = postboxProperties.replyToAddress,
+            subject = subject,
+            htmlBody = htmlBody,
+            plainBody = plainBody,
+            headers = retryDefaultHeaders(deliveryId, template),
+            tags = mapOf("template" to template, "deliveryId" to deliveryId.toString(), "retry" to "true"),
+            configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
+        )
+        return send(outgoing, eventType)
+    }
+
+    private fun retryDefaultHeaders(deliveryId: UUID, template: String): Map<String, String> {
+        // Mailto-only `List-Unsubscribe` because we don't have access to the original signed
+        // unsubscribe URL at retry time without re-issuing it (which would double-publish a
+        // token). The mailto form satisfies RFC 2369; Gmail / Yandex Mail still surface the
+        // inbox-level Unsubscribe button when both forms are present, but on retry we accept
+        // the mailto-only fallback.
+        val mailto = "<mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template>"
+        return mapOf(
+            "List-Unsubscribe" to mailto,
+            "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
+            "Auto-Submitted" to "auto-generated",
+            "X-Auto-Response-Suppress" to "All",
+            "Precedence" to "bulk",
+            "Message-ID" to "<retry-$deliveryId@qleex.com>",
+            "X-Qleex-Template" to template,
+            "X-Qleex-Locale" to "ru",
+        )
+    }
+
+    private fun templateFromEventType(eventType: String): String = when (eventType) {
+        "BOOKING_CREATED" -> "booking-created"
+        "BOOKING_CONFIRMED" -> "booking-confirmed"
+        "BOOKING_CANCELLED" -> "booking-cancelled"
+        "BOOKING_COMPLETED", "AUTO_COMPLETED" -> "booking-completed"
+        "BOOKING_RESCHEDULED" -> "booking-rescheduled"
+        "REMINDER_24H" -> "reminder-24h"
+        "REMINDER_1H" -> "reminder-1h"
+        "REVIEW_CREATED" -> "review-created"
+        else -> eventType.lowercase().replace('_', '-')
     }
 }

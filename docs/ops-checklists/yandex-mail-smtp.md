@@ -1,6 +1,14 @@
 # Yandex Mail for Domain — `noreply@qleex.com`
 
-**I-block**: I27-5
+> **STATUS — 2026-05-09 — DEPRECATED FOR OUTBOUND.**
+> Outbound transactional email moved to Yandex Cloud Postbox (see
+> [`postbox.md`](./postbox.md) and the `email-deliverability` runbook).
+> This checklist remains the source of truth for the **inbound** mailbox
+> setup — `support@qleex.com`, `dmarc-reports@qleex.com`, `tls-reports@qleex.com`,
+> `bounces@qleex.com`. Skip the SMTP-send sections; Postbox sends on the
+> qleex.com identity, Yandex 360 only receives.
+
+**I-block**: I27-5 (inbound only — outbound superseded by I-postbox)
 **Effort**: ~1 hour (incl. DNS propagation wait)
 **Pre-requisites**: `qleex.com` domain owned, DNS access at registrar / Yandex Cloud DNS, completed [`dns-records-template.txt`](../dns-records-template.txt) review
 **Cost**: free tier (Yandex 360 Light) up to 5 mailboxes; Mail Pro ~190 ₽/mailbox/month for ≥5

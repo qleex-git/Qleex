@@ -1,0 +1,36 @@
+<!--
+  BOOKING_RESCHEDULED — sent to both client and master.
+  Model: subject, previewText, heading, intro, ctaLabel + serviceName, oldStartsAt, newStartsAt,
+         masterDisplayName (or clientDisplayName when role=MASTER), ctaUrl.
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="22px" line-height="30px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 16px 0">[[${intro}]]</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 8px 24px">
+      <mj-column background-color="#F5F0FF" border-radius="14px" padding="20px">
+        <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 12px 0" font-weight="600">[[${serviceName}]]</mj-text>
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{reschedule.was}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 8px 0" font-weight="600" text-decoration="line-through">[[${oldStartsAt}]]</mj-text>
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="4px 0 4px 0">[[#{reschedule.now}]]</mj-text>
+        <mj-text font-size="15px" line-height="22px" color="#7C3AED" padding="0" font-weight="600">[[${newStartsAt}]]</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
+      <mj-column>
+        <mj-button th:href="${ctaUrl}" align="left">[[${ctaLabel}]]</mj-button>
+      </mj-column>
+    </mj-section>
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

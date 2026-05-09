@@ -1,0 +1,16 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${ratingStars}]]
+«[[${reviewSnippet}]]»
+— [[${clientDisplayName}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

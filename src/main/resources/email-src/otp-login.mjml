@@ -1,0 +1,76 @@
+<!--
+  OTP login email — replaces the inline buildHtml in the deleted SmtpEmailSender.
+  Recipient: end user requesting a sign-in code.
+
+  Thymeleaf model:
+    subject           — i18n-resolved subject line for <title>
+    previewText       — first 90 chars shown in inbox preview
+    code              — the 6-digit OTP code (already validated upstream)
+    ttlText           — i18n-aware text describing the validity window
+    reasonForReceipt  — bound by the renderer
+    manageUrl         — preferences URL
+    manageLabel       — localised label
+    legalEntityName / Inn / Ogrn / Address — bound by the renderer from app.legal.* env
+    supportEmail / privacyUrl / termsUrl — bound by the renderer from AppUrlProperties
+
+  Thymeleaf inline syntax:
+    [[${var}]]    HTML-escaped inner text
+    [(${var})]    raw inner text (use only for trusted values; never user input)
+    th:href / th:if / th:each — pass-through HTML attributes (MJML 'soft' validation lets them
+                  ride through to the compiled HTML, where Thymeleaf processes them at runtime).
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="24px" line-height="32px" color="#1A1625" padding="0 0 8px 0" font-weight="600">
+          [[#{otpLogin.heading}]]
+        </mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 24px 0">
+          [[#{otpLogin.intro}]]
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <!-- The code is rendered inside its own card to give Outlook + iOS Mail something to align
+         around. The letter-spacing creates the canonical "monospace block" feel without forcing
+         a monospace font (which Outlook 2019 ignores). -->
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 24px 24px">
+      <mj-column background-color="#F5F0FF" border-radius="14px">
+        <mj-text
+          align="center"
+          font-size="40px"
+          line-height="52px"
+          font-weight="700"
+          color="#1A1625"
+          css-class="qleex-text qleex-text-mso"
+          letter-spacing="12px"
+          padding="20px"
+        >
+          [[${code}]]
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">
+      <mj-column>
+        <mj-text css-class="qleex-mute" color="#6E6188" font-size="13px" line-height="20px" padding="0 0 4px 0">
+          [[${ttlText}]]
+        </mj-text>
+        <mj-text css-class="qleex-mute" color="#6E6188" font-size="13px" line-height="20px" padding="0">
+          [[#{otpLogin.didNotRequest}]]
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

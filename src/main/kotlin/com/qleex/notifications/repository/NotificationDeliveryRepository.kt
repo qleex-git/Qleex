@@ -34,4 +34,12 @@ interface NotificationDeliveryRepository : JpaRepository<NotificationDelivery, U
     fun findRetryable(now: Instant, pageable: Pageable): List<NotificationDelivery>
 
     fun countByUserIdAndStatus(userId: UUID, status: DeliveryStatus): Long
+
+    /**
+     * Webhook back-pointer: lookup by Postbox-issued message id. Used by
+     * `PostboxWebhookEventDispatcher` to flip status / failureClass on Bounce / Complaint /
+     * Delivery events. The column is non-unique in principle (delete-and-resend would reuse a
+     * provider id) but in practice Postbox's MessageID is unique per send call.
+     */
+    fun findFirstByProviderMessageId(providerMessageId: String): NotificationDelivery?
 }

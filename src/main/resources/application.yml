@@ -31,14 +31,9 @@ spring:
     open-in-view: false
     show-sql: false
 
-  mail:
-    host: ${SMTP_HOST:smtp.yandex.ru}
-    port: ${SMTP_PORT:465}
-    username: ${SMTP_USERNAME:}
-    password: ${SMTP_PASSWORD:}
-    properties:
-      mail.smtp.auth: true
-      mail.smtp.ssl.enable: true
+  # spring.mail.* removed 2026-05-09 with the Postbox cutover. Outbound email goes through
+  # YandexPostboxEmailProvider via the AWS SES v2 SDK; PostboxRawMessageBuilder uses
+  # jakarta.mail just for MIME serialisation, no Spring auto-config involvement.
 
   flyway:
     enabled: false   # managed by explicit FlywayConfig bean
@@ -95,6 +90,38 @@ app:
     # Length of the per-master 0%-fee promo window granted at signup.
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
+  email:
+    # Yandex Cloud Postbox transport. Defaults are safe for prod; test/local profiles override
+    # in their respective application-*.yml + EmailFeatureFlag routes everything to
+    # MockEmailProvider when the flag is empty.
+    postbox:
+      endpoint: ${POSTBOX_ENDPOINT:https://postbox.cloud.yandex.net}
+      region: ${POSTBOX_REGION:ru-central1}
+      access-key: ${POSTBOX_ACCESS_KEY:}
+      secret-key: ${POSTBOX_SECRET_KEY:}
+      webhook-secret: ${POSTBOX_WEBHOOK_HMAC_SECRET:}
+      default-from-address: ${EMAIL_FROM_ADDRESS:noreply@qleex.com}
+      default-from-name: ${EMAIL_FROM_NAME:Qleex}
+      reply-to-address: ${EMAIL_REPLY_TO:support@qleex.com}
+    feature:
+      # Comma-separated list of email categories that use the real EmailProvider (Postbox in
+      # prod). Categories not in this list silently route to MockEmailProvider. Default empty
+      # in non-prod profiles; production starts at `OTP` and expands per the staged rollout
+      # in docs/runbooks/email-deliverability.md.
+      enabled-categories: ${EMAIL_FEATURE_ENABLED_CATEGORIES:}
+  legal:
+    # Footer-shared identity disclosure (38-ФЗ ст.18 + 152-ФЗ + 54-ФЗ). Blank values render a
+    # degraded but legally-acceptable footer; populate after юрлицо registration completes.
+    entity-name: ${LEGAL_ENTITY_NAME:Qleex}
+    entity-inn: ${LEGAL_ENTITY_INN:}
+    entity-ogrn: ${LEGAL_ENTITY_OGRN:}
+    entity-address: ${LEGAL_ENTITY_ADDRESS:}
+    support-email: ${LEGAL_SUPPORT_EMAIL:support@qleex.com}
+  unsubscribe:
+    # HMAC secret signing one-click unsubscribe tokens (RFC 8058). Must be ≥ 32 bytes base64
+    # in non-test profiles — PostboxStartupValidator enforces presence.
+    secret: ${UNSUBSCRIBE_HMAC_SECRET:}
+    token-ttl-days: ${UNSUBSCRIBE_TOKEN_TTL_DAYS:30}
   geo:
     # Master switch for /api/v1/public/cities/detect. When false the controller
     # is excluded via @ConditionalOnProperty and the frontend middleware short-
@@ -183,13 +210,15 @@ app:
         callback-url: ${TG_GATEWAY_CALLBACK_URL:}
         fallback-mode: AFTER_DELAY
         fallback-delay-seconds: 30
+      # SMS provider switched 2026-05-09: sms.ru → smsc.ru (cleaner per-operator
+      # pricing transparency + 20K free testing balance). See SmscRuSender.kt.
       smsc-ru:
         enabled: ${SMSC_RU_ENABLED:false}
         apikey: ${SMSC_RU_APIKEY:}
         sender: ${SMSC_RU_SENDER:Qleex}
-      smtp:
-        from-address: ${SMTP_FROM_ADDRESS:noreply@qleex.com}
-        from-name: ${SMTP_FROM_NAME:Qleex}
+      # smtp.* removed 2026-05-09 with the Postbox cutover. From-address / from-name now
+      # source from app.email.postbox.{default-from-address, default-from-name}; the legacy
+      # SMTP_FROM_ADDRESS env var is unused. SenderProperties.smtp can be deleted in a follow-up.
     telegram-mini-app:
       init-data-ttl-seconds: ${TMA_INIT_DATA_TTL:300}
       enabled: ${TMA_AUTH_ENABLED:true}
@@ -415,6 +444,23 @@ resilience4j:
         slow-call-duration-threshold: 10s
         wait-duration-in-open-state: 60s
         permitted-number-of-calls-in-half-open-state: 2
+      postbox:
+        # Yandex Cloud Postbox — tuned for the documented 14 sends/sec/identity default. Window
+        # 10 keeps the breaker responsive; 50 % threshold matches the broader SES pattern.
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 5s
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+        record-exceptions:
+          - software.amazon.awssdk.core.exception.SdkException
+          - software.amazon.awssdk.services.sesv2.model.SesV2Exception
+          - java.io.IOException
+        ignore-exceptions:
+          # Validation / suppression are deterministic — don't count toward the breaker.
+          - software.amazon.awssdk.services.sesv2.model.MessageRejectedException
+          - software.amazon.awssdk.services.sesv2.model.BadRequestException
       sms:
         sliding-window-size: 10
         failure-rate-threshold: 50
@@ -451,6 +497,7 @@ resilience4j:
       tbank:        { max-concurrent-calls: 8,  max-wait-duration: 100ms }
       telegram:     { max-concurrent-calls: 16, max-wait-duration: 100ms }
       smtp:         { max-concurrent-calls: 4,  max-wait-duration: 200ms }
+      postbox:      { max-concurrent-calls: 8,  max-wait-duration: 200ms }
       sms:          { max-concurrent-calls: 4,  max-wait-duration: 200ms }
       s3:           { max-concurrent-calls: 16, max-wait-duration: 200ms }
 
@@ -468,6 +515,26 @@ resilience4j:
         wait-duration: 1s
         enable-exponential-backoff: true
         exponential-backoff-multiplier: 2.0
+      postbox:
+        # 5xx / IO / timeout get up to 3 attempts; 429 (TooManyRequests / LimitExceeded) gets
+        # 1 retry with backoff. Permanent failures (BadRequest / MessageRejected /
+        # MailFromDomainNotVerified) are excluded via retry-exceptions whitelist below.
+        max-attempts: 3
+        wait-duration: 1s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0
+        retry-exceptions:
+          - software.amazon.awssdk.services.sesv2.model.TooManyRequestsException
+          - software.amazon.awssdk.services.sesv2.model.LimitExceededException
+          - software.amazon.awssdk.core.exception.SdkException
+          - java.io.IOException
+        ignore-exceptions:
+          - software.amazon.awssdk.services.sesv2.model.MessageRejectedException
+          - software.amazon.awssdk.services.sesv2.model.BadRequestException
+          - software.amazon.awssdk.services.sesv2.model.MailFromDomainNotVerifiedException
+          - software.amazon.awssdk.services.sesv2.model.ConfigurationSetDoesNotExistException
+          - software.amazon.awssdk.services.sesv2.model.AccessDeniedException
+          - software.amazon.awssdk.services.sesv2.model.SendingPausedException
       sms:
         max-attempts: 2
         wait-duration: 500ms

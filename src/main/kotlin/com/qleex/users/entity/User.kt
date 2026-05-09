@@ -1,6 +1,7 @@
 package com.qleex.users.entity
 
 import com.qleex.auth.AccountContext
+import com.qleex.users.enums.Language
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import jakarta.persistence.Column
@@ -69,6 +70,15 @@ class User(
 
     @Column(name = "password_changed_at")
     var passwordChangedAt: Instant? = null,
+
+    /**
+     * User-facing locale for emails / push / SMS. Defaults to RU (primary market). Drives
+     * `EmailTemplateRenderer` MessageSource lookups and Thymeleaf locale-aware date / currency
+     * formatting. See `users.enums.Language`.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "preferred_language", nullable = false)
+    var preferredLanguage: Language = Language.RU,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

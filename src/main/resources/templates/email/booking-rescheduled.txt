@@ -1,0 +1,16 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[#{reschedule.was}]]: [[${oldStartsAt}]]
+[[#{reschedule.now}]]: [[${newStartsAt}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

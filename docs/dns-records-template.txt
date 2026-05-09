@@ -43,15 +43,28 @@ mta-sts IN  A      <vm-ip>                ; serves /.well-known/mta-sts.txt
 @   IN  MX  10  mx.yandex.net.
 
 ; ── Email — SPF (RFC 7208) ────────────────────────────────────────
-; -all = strict (rejects unauthorized senders); flip to ~all only if
-; transactional email vendors lag behind.
-@   IN  TXT  "v=spf1 include:_spf.yandex.net -all"
+; Two senders authorised:
+;   _spf.yandex.net           — Yandex 360 inbound mailbox + any one-off SMTP.
+;   postbox.cloud.yandex.net  — Yandex Cloud Postbox (transactional).
+; -all = strict (reject unauthorised). Keep -all once Postbox is the
+; default outbound — flip to ~all only during a multi-vendor migration.
+@   IN  TXT  "v=spf1 include:_spf.yandex.net include:postbox.cloud.yandex.net -all"
 
 ; ── Email — DKIM (RFC 6376) ───────────────────────────────────────
-; Selector "mail" is the Yandex 360 default. Get the public-key body
-; from: Yandex 360 → Domains → DKIM → "Show key".
+; Two parallel paths:
+;   1. Selector "mail" — Yandex 360 inbound + any one-off SMTP send.
+;      Get the body from Yandex 360 → Domains → DKIM → "Show key".
+;   2. selector1/2/3._domainkey — Postbox Easy DKIM CNAMEs.
+;      Apply infra/terraform/modules/postbox; the module's `dkim_records`
+;      output prints the three CNAME values to publish here. Postbox
+;      auto-rotates the keys annually so we never edit selector{1,2,3}
+;      bodies again — only re-apply if Postbox issues a new selector.
 mail._domainkey   IN  TXT  ( "v=DKIM1; k=rsa; "
                              "p=<dkim-public-key>" )
+
+selector1._domainkey   IN  CNAME  <postbox-selector1-target>.dkim.amazonses.com.
+selector2._domainkey   IN  CNAME  <postbox-selector2-target>.dkim.amazonses.com.
+selector3._domainkey   IN  CNAME  <postbox-selector3-target>.dkim.amazonses.com.
 
 ; ── Email — DMARC (RFC 7489) ──────────────────────────────────────
 ; Start at p=none for 2 weeks (collect reports, no rejection); then
@@ -63,9 +76,17 @@ _dmarc  IN  TXT  ( "v=DMARC1; p=none; "
                    "ruf=mailto:dmarc-forensic@qleex.com; "
                    "fo=1; pct=100; adkim=s; aspf=s" )
 
-; After 2 weeks of clean DMARC reports, replace the line above with:
+; Staged DMARC rollout (matches the Postbox plan):
+;   Day 0..14   : p=none      (collect reports, no rejection)
+;   Day 14..28  : p=quarantine; pct=25  (gradual; raise pct over the window)
+;   Day 28..42  : p=quarantine; pct=100
+;   Day 42+     : p=reject     (only after dmarc-reports@qleex.com is clean)
+;
+; Replace the active line above with the next stage's payload as cutover
+; progresses. Bump the SOA serial (line 19) on every edit so caches refresh.
+;
 ; _dmarc  IN  TXT  ( "v=DMARC1; p=quarantine; rua=...; pct=100; adkim=s; aspf=s" )
-; After 4-6 more weeks: p=reject
+; _dmarc  IN  TXT  ( "v=DMARC1; p=reject;     rua=...; pct=100; adkim=s; aspf=s" )
 
 ; ── BIMI (RFC 9092 — optional, after DMARC p=quarantine+) ─────────
 ; default._bimi  IN  TXT  ( "v=BIMI1; "

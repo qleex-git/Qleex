@@ -1,0 +1,53 @@
+<!--
+  Shared <mj-head> contents. Lives inside an <mj-head>...</mj-head> block of every template.
+  Tokens copied verbatim from qleex-web/src/app/globals.css:79-144 (brand canonical source).
+-->
+<mj-attributes>
+  <mj-all font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" />
+  <mj-text color="#4B3A6E" font-size="16px" line-height="24px" font-weight="400" />
+  <mj-button background-color="#7C3AED" color="#FFFFFF" font-weight="600" font-size="15px" border-radius="12px" inner-padding="14px 28px" />
+  <mj-section background-color="#FAFAF8" padding="0" />
+</mj-attributes>
+
+<mj-raw>
+  <!-- Tells the email client our HTML is dark-mode-aware. iOS Mail, Outlook 2019+, Outlook.com,
+       Apple Mail respect this and skip auto-darkening; the @media block below paints true dark. -->
+  <meta name="color-scheme" content="light dark" />
+  <meta name="supported-color-schemes" content="light dark" />
+</mj-raw>
+
+<mj-style>
+  /* Brand token reference (mirrors qleex-web/src/app/globals.css):
+     --raw-violet:        #7C3AED   primary CTA, links
+     --raw-gold:          #D4AF37   accent
+     --raw-dark:          #1A1625   primary text on light
+     --raw-warm-white:    #FAFAF8   surface base
+     --q-surface-card:    #FFFFFF
+     --q-border-rest:     #F0ECF5
+     --q-surface-footer:  #F5F3FA
+     --raw-text-secondary: #6B5F85
+     --raw-text-muted:    #6E6188
+  */
+  body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
+  a { color: #7C3AED; text-decoration: underline; }
+  .qleex-display { font-family: 'Lora', Georgia, 'Times New Roman', serif; font-weight: 600; }
+  .qleex-mute { color: #6E6188; font-size: 13px; line-height: 20px; }
+
+  /* Dark-mode overrides — applied via class hooks set on <mj-section> / <mj-text> via css-class. */
+  @media (prefers-color-scheme: dark) {
+    .qleex-bg { background-color: #1A1625 !important; }
+    .qleex-bg td { background-color: #1A1625 !important; }
+    .qleex-card { background-color: #221b34 !important; }
+    .qleex-card td { background-color: #221b34 !important; }
+    .qleex-text { color: #FAFAF8 !important; }
+    .qleex-text-secondary { color: #C7BCDD !important; }
+    .qleex-mute { color: #9C8FB8 !important; }
+    .qleex-footer-bg { background-color: #15101F !important; }
+    .qleex-footer-bg td { background-color: #15101F !important; }
+    .qleex-divider { border-color: #4B3A6E !important; }
+  }
+
+  /* Outlook ignores most CSS but reads `mso-line-height-rule` — without it Outlook collapses
+     line-height to font-size, breaking carefully-tuned spacing. */
+  .qleex-text-mso { mso-line-height-rule: exactly; }
+</mj-style>

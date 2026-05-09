@@ -1,0 +1,20 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${amount}]] [[${currencyLabel}]]
+[[${paidAt}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[#{booking.master}]]: [[${masterDisplayName}]]
+[[#{paymentReceipt.method}]]: [[${maskedPayment}]]
+
+[[#{paymentReceipt.fiscalLink}]]: [[${fiscalReceiptUrl}]]
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

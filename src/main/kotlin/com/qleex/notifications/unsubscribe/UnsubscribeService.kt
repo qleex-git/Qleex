@@ -1,0 +1,60 @@
+package com.qleex.notifications.unsubscribe
+
+import com.qleex.audit.AuditService
+import com.qleex.retention.entity.NotificationCategoryOptOut
+import com.qleex.retention.enums.SuppressionCategory
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
+import com.qleex.users.repository.UserRepository
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
+
+/**
+ * Apply a verified unsubscribe token: write a [NotificationCategoryOptOut] row (if not
+ * already present) + audit the event. Idempotent — the same token can be POSTed any number
+ * of times within its TTL and the user stays opted out without duplicate audit rows.
+ *
+ * Called from:
+ *  - `UnsubscribeController.handlePost` after `UnsubscribeTokenService.verify` returned Valid.
+ *  - `PostboxWebhookEventDispatcher` when a `Subscription` / `SubscriptionChange` webhook
+ *    fires (Postbox's own one-click in marketing-stream emails) — same effect.
+ */
+@Service
+class UnsubscribeService(
+    private val optOutRepository: NotificationCategoryOptOutRepository,
+    private val userRepository: UserRepository,
+    private val auditService: AuditService,
+) {
+    private val log = LoggerFactory.getLogger(UnsubscribeService::class.java)
+
+    /**
+     * Apply opt-out for `userId` × `category`. Returns true if a new row was created, false if
+     * the user was already opted out. Both branches write an audit row so a re-click is still
+     * traceable.
+     */
+    @Transactional
+    fun applyOptOut(userId: UUID, category: SuppressionCategory, source: String): Boolean {
+        val alreadyOptedOut = optOutRepository.existsByUserIdAndCategory(userId, category)
+        if (!alreadyOptedOut) {
+            val user = userRepository.findById(userId).orElseThrow {
+                IllegalStateException("Unsubscribe applied for unknown userId=$userId — should never happen because token verifier doesn't issue tokens for non-existent users; investigate as a possible token-secret leak.")
+            }
+            optOutRepository.save(NotificationCategoryOptOut(user = user, category = category))
+            log.info("Unsubscribe applied: userId={}, category={}, source={}", userId, category, source)
+        } else {
+            log.debug("Unsubscribe re-applied (already opted out): userId={}, category={}, source={}", userId, category, source)
+        }
+
+        auditService.log(
+            action = "NOTIFICATION_OPT_OUT_APPLIED",
+            actorId = userId,
+            entityType = "NOTIFICATION_CATEGORY",
+            entityId = category.name,
+            metadata = """{"source":"$source","previouslyOptedOut":$alreadyOptedOut}""",
+            reason = "User one-click unsubscribed via $source",
+        )
+
+        return !alreadyOptedOut
+    }
+}

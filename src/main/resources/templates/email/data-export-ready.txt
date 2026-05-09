@@ -1,0 +1,15 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{dataExport.fileLabel}]]: [[${fileSize}]]
+[[#{dataExport.expiresAt}]] [[${expiresAt}]]
+
+[[${ctaLabel}]]: [[${downloadUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

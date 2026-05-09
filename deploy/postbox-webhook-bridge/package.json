@@ -1,0 +1,13 @@
+{
+  "name": "qleex-postbox-webhook-bridge",
+  "version": "1.0.0",
+  "description": "Reads Postbox events from Yandex Cloud Logging, HMAC-signs each, POSTs to the backend webhook endpoint.",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test.js"
+  }
+}

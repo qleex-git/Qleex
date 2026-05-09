@@ -4,6 +4,8 @@ plugins {
     id("org.owasp.dependencycheck") version "12.1.1"
     id("com.github.jk1.dependency-license-report") version "2.9"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+    // Email templating: project-local Node toolchain (no system Node). Drives MJML compilation.
+    id("com.github.node-gradle.node") version "7.1.0"
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
     kotlin("plugin.jpa") version "2.1.10"
@@ -22,7 +24,14 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    implementation("org.springframework.boot:spring-boot-starter-mail")
+    // jakarta.mail (Eclipse Angus) — used solely by PostboxRawMessageBuilder for RFC 5322
+    // MIME serialisation of the message that goes into the SES v2 RawMessage payload. We do
+    // NOT use Spring's JavaMailSender (no SMTP wiring, no autoconfig) — Postbox is the
+    // outbound transport, jakarta.mail is just a string-builder for MIME bytes.
+    implementation("org.eclipse.angus:jakarta.mail:2.0.3")
+    // Thymeleaf renders email subjects + bodies + plain-text companions. Cache disabled in
+    // non-prod (see application-{local,test,e2e}.yml) so template edits hot-reload during dev.
+    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 
@@ -65,8 +74,10 @@ dependencies {
     implementation("io.sentry:sentry-spring-boot-starter-jakarta:8.13.0")
 
     // S3-compatible storage (MinIO local / Yandex Object Storage prod)
+    // + Yandex Cloud Postbox transport (AWS SES v2 API-compatible)
     implementation(platform("software.amazon.awssdk:bom:2.29.52"))
     implementation("software.amazon.awssdk:s3")
+    implementation("software.amazon.awssdk:sesv2")
 
     // Web Push (VAPID + aes128gcm encryption)
     implementation("com.interaso:webpush:1.2.0")
@@ -92,6 +103,9 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers:2.0.3")
     testImplementation("org.testcontainers:testcontainers-postgresql:2.0.3")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter:2.0.3")
+
+    // WireMock — stubs the Yandex Cloud Postbox SES v2 endpoint for provider contract tests.
+    testImplementation("org.wiremock:wiremock-standalone:3.10.0")
 }
 
 kotlin {
@@ -204,4 +218,46 @@ tasks.register<Test>("integrationTest") {
         includeTags("integration")
     }
     shouldRunAfter(tasks.named("test"))
+}
+
+// --- Email templating: MJML → email-safe HTML with inline CSS ---
+// gradle-node-plugin downloads Node 20 into .gradle/nodejs (project-local; no system Node).
+// `npmInstall` reads package.json. `compileEmailTemplates` runs scripts/build-email-templates.js,
+// which compiles every src/main/resources/email-src/<name>.mjml (skipping `_*` partials) into
+// src/main/resources/templates/email/<name>.html with juice-inlined styles + html-validate.
+// Wired as a dependency of `processResources` so the compiled HTML is always present in
+// build/resources/main/templates/email/ before tests run.
+node {
+    version.set("20.18.0")
+    download.set(true)
+    workDir.set(file(".gradle/nodejs"))
+    nodeProjectDir.set(projectDir)
+}
+
+// Clear NODE_OPTIONS for every gradle-node-plugin spawned process. The host shell may export
+// Node-25-only flags (e.g. --no-experimental-webstorage on this Mac via ~/.zshenv for the
+// qleex-web vitest workaround) that the project-local Node 20 rejects with exit 9. The flag is
+// only relevant to vitest/Node 25, never to MJML/juice/html-validate which run under Node 20.
+val emptyNodeEnv = mapOf("NODE_OPTIONS" to "")
+tasks.withType<com.github.gradle.node.npm.task.NpmTask>().configureEach {
+    environment.putAll(emptyNodeEnv)
+}
+tasks.withType<com.github.gradle.node.task.NodeTask>().configureEach {
+    environment.putAll(emptyNodeEnv)
+}
+
+tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
+    description = "Compile MJML sources to email-safe HTML (juice + html-validate)"
+    group = "build"
+    dependsOn(tasks.named("npmInstall"))
+    script.set(file("scripts/build-email-templates.js"))
+    inputs.dir("src/main/resources/email-src").withPropertyName("mjmlSources")
+    inputs.file("scripts/build-email-templates.js").withPropertyName("buildScript")
+    inputs.file("package.json").withPropertyName("npmManifest")
+    outputs.dir("src/main/resources/templates/email").withPropertyName("compiledHtml")
+    outputs.cacheIf { true }
+}
+
+tasks.named("processResources") {
+    dependsOn("compileEmailTemplates")
 }

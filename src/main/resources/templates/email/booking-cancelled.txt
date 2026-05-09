@@ -1,0 +1,16 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[#{booking.when}]]: [[${startsAt}]]
+[[${cancelledByText}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]
