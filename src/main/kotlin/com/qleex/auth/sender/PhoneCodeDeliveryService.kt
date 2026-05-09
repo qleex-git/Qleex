@@ -38,7 +38,12 @@ class PhoneCodeDeliveryService(
         }
 
         return try {
-            val result = telegramGateway.sendVerificationMessage(phone, code)
+            // payload = otpId is opaque correlation metadata that Telegram
+            // returns in delivery callbacks (when wired). Per spec it is NOT
+            // an idempotency / dedup-billing key — re-send with same payload
+            // is still billed. Spec-grade idempotency would use checkSendAbility
+            // → reuse request_id (free second call); deferred to backlog.
+            val result = telegramGateway.sendVerificationMessage(phone, code, payload = otpId.toString())
 
             when (props.telegramGateway.fallbackMode) {
                 SenderProperties.FallbackMode.AFTER_DELAY ->
@@ -93,6 +98,15 @@ class PhoneCodeDeliveryService(
             otpCodeRepository.save(otp)
 
             meterRegistry.counter("otp.delivery.fallback", "from", "tg_gateway", "to", "smsc_ru").increment()
+
+            // Best-effort revoke so Telegram doesn't keep the verification slot
+            // open until ttl naturally expires — TTL refund triggers automatically
+            // on expiry, but explicit revoke speeds up the billing reconciliation
+            // and finalises the request status. Outside the OTP-row tx because
+            // success of the revoke is not a precondition for the SMS we just sent.
+            // Per docs: returns False if message already delivered/read — that's
+            // fine, we still owe the user the SMS we already sent.
+            telegramGateway!!.revokeVerificationMessage(requestId)
         }
     }
 

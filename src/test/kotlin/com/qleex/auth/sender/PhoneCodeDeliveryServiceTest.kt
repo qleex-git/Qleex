@@ -59,7 +59,7 @@ class PhoneCodeDeliveryServiceTest {
 
     @Test
     fun `TELEGRAM channel with TG success returns TELEGRAM`() {
-        whenever(telegramGateway.sendVerificationMessage(any(), any()))
+        whenever(telegramGateway.sendVerificationMessage(any(), any(), anyOrNull()))
             .thenReturn(GatewaySendResult("req-123"))
 
         val service = createService()
@@ -71,7 +71,7 @@ class PhoneCodeDeliveryServiceTest {
 
     @Test
     fun `TELEGRAM channel with TG fail and ON_ERROR falls back to SMS`() {
-        whenever(telegramGateway.sendVerificationMessage(any(), any()))
+        whenever(telegramGateway.sendVerificationMessage(any(), any(), anyOrNull()))
             .thenThrow(SenderException("tg_gateway", null, "fail"))
 
         val service = createService(fallbackMode = SenderProperties.FallbackMode.ON_ERROR)
@@ -83,7 +83,7 @@ class PhoneCodeDeliveryServiceTest {
 
     @Test
     fun `TELEGRAM channel with TG fail and DISABLED throws`() {
-        whenever(telegramGateway.sendVerificationMessage(any(), any()))
+        whenever(telegramGateway.sendVerificationMessage(any(), any(), anyOrNull()))
             .thenThrow(SenderException("tg_gateway", null, "fail"))
 
         val service = createService(fallbackMode = SenderProperties.FallbackMode.DISABLED)
@@ -109,7 +109,7 @@ class PhoneCodeDeliveryServiceTest {
 
         assertEquals(DeliveryChannel.SMS, result.channel)
         verify(smsSender).sendSms(eq("+79991234567"), argThat { contains("123456") })
-        verify(telegramGateway, never()).sendVerificationMessage(any(), any())
+        verify(telegramGateway, never()).sendVerificationMessage(any(), any(), anyOrNull())
     }
 
     @Test
@@ -123,7 +123,7 @@ class PhoneCodeDeliveryServiceTest {
 
     @Test
     fun `TG fallback with ON_ERROR - TG success does not send SMS`() {
-        whenever(telegramGateway.sendVerificationMessage(any(), any()))
+        whenever(telegramGateway.sendVerificationMessage(any(), any(), anyOrNull()))
             .thenReturn(GatewaySendResult("req-123"))
 
         val service = createService(fallbackMode = SenderProperties.FallbackMode.ON_ERROR)
@@ -148,7 +148,7 @@ class PhoneCodeDeliveryServiceTest {
 
     @Test
     fun `TELEGRAM channel with TG fail and ON_ERROR sends SMS with correct message`() {
-        whenever(telegramGateway.sendVerificationMessage(any(), any()))
+        whenever(telegramGateway.sendVerificationMessage(any(), any(), anyOrNull()))
             .thenThrow(SenderException("tg_gateway", null, "fail"))
 
         val service = createService(fallbackMode = SenderProperties.FallbackMode.ON_ERROR)
