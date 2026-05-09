@@ -18,6 +18,12 @@ spring:
       connection-timeout: 20000   # 20 с — max ожидание свободного коннекта
       idle-timeout: 300000        # 5 мин — закрыть idle-коннект
       max-lifetime: 1200000       # 20 мин — переоткрыть коннект во избежание stale
+      # Утечки соединений (незакрытый ResultSet, забытый @Transactional) сейчас
+      # невидимы до pool exhaustion. Logging-stack reports leaks if connection is
+      # held > N ms; не отменяет close, только сигнализирует. 10s — комфортный
+      # порог: ниже — false positives на медленных запросах; выше — поздняя
+      # диагностика. Audit-2026-05-09 finding (Phase 1 quick wins).
+      leak-detection-threshold: 10000
 
   data:
     redis:
@@ -30,6 +36,17 @@ spring:
       ddl-auto: none
     open-in-view: false
     show-sql: false
+    properties:
+      hibernate:
+        # JDBC batch_size + order_inserts: пакетные вставки (BookingServiceItems,
+        # аудит-события, engagement-лог) по дефолту шли по одному roundtrip
+        # каждый. С batch_size=50 + order_inserts=true Hibernate группирует
+        # одинаковые INSERT по таблице → меньше сетевых задержек на schedulers
+        # и массовых импортах. Audit-2026-05-09 finding (Phase 1 quick wins).
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
 
   # spring.mail.* removed 2026-05-09 with the Postbox cutover. Outbound email goes through
   # YandexPostboxEmailProvider via the AWS SES v2 SDK; PostboxRawMessageBuilder uses
@@ -88,11 +105,23 @@ sentry:
   dsn: ${SENTRY_DSN:}
   # F8: env-tunable (was hardcoded 1.0 → cost + PII risk in prod). 1.0 stays
   # the default for local/dev/staging where volume is low and full traces aid
-  # debugging; prod overrides via `SENTRY_TRACES_SAMPLE_RATE=0.05` (or
-  # similar) — application-prod.yml could also pin a lower default if/when
-  # added.
+  # debugging; prod is pinned at 0.1 in application-prod.yml.
   traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:1.0}
   environment: ${SPRING_PROFILES_ACTIVE:local}
+  # Release tag: deploy pipeline sets SENTRY_RELEASE=qleex@<git-sha>. Без него
+  # source-map upload бесполезен и "last seen in release" не работает в UI.
+  # Empty default → Sentry просто не тэгирует release вне prod-пайплайна.
+  # Audit-2026-05-09 finding VB5.
+  release: ${SENTRY_RELEASE:}
+  # Sentry SDK по дефолту считает классы из jar'ов "framework" и сворачивает
+  # фреймы до com.qleex.* в "see N more frames". Эксплицитный whitelist
+  # делает прод-стектрейсы значительно более actionable. Audit F16.
+  in-app-includes:
+    - com.qleex
+  # Эксплицитно false — это default в SDK 8+, но защищает от регрессии при
+  # апгрейде. SentryPiiScrubber всё равно вычистит PII через beforeSend, но
+  # фундаментальный гейт лучше ставить в config. Audit F17.
+  send-default-pii: false
 
 app:
   commission:

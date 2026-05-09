@@ -36,7 +36,27 @@ springdoc:
   swagger-ui:
     enabled: false
 
+# Prod-only Sentry sampling: 0.1 (10%) баланс между observability и стоимостью.
+# Default 1.0 в application.yml — для local/dev/staging, где volume низкий.
+# Audit-2026-05-09 finding F14/VB6-BE.
+sentry:
+  traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:0.1}
+
 app:
+  consent:
+    # Audit-2026-05-09 finding B1 (BLOCKER, GDPR/152-ФЗ): default false в
+    # application.yml пишет analytics events для пользователей с consent=OFF
+    # в analytics_events. В prod это нарушение pre-launch consent контракта
+    # (policy-version 2). Фейлсейф: в prod всегда enforce.
+    enforce-on-analytics: true
+  security:
+    turnstile:
+      # Fail-safe: если ENV var не выставлен в Lockbox, default `false` в
+      # application.yml вырубит CAPTCHA на /auth/phone/request, /auth/email/request,
+      # /auth/staff/login. Rate-limit остаётся, но без CAPTCHA — единственная защита
+      # от OTP-брутфорса. В prod всегда true; чтобы экстренно выключить — TURNSTILE_ENABLED=false.
+      # Audit-2026-05-09 HIGH finding.
+      enabled: ${TURNSTILE_ENABLED:true}
   storage:
     access-key: ${S3_ACCESS_KEY}
     secret-key: ${S3_SECRET_KEY}
