@@ -11,6 +11,13 @@ spring:
       connection-init-sql: "SET TIME ZONE 'UTC'"
       maximum-pool-size: 10
       minimum-idle: 3
+      # Override base 10s. PostGIS spatial queries (ST_DWithin при поиске
+      # мастеров) и batched analytics-reports легитимно держат коннект
+      # 5–15 секунд. 30s — 2026 best-practice для prod: достаточно жёстко,
+      # чтобы поймать реальные утечки (забытый @Transactional, leaked
+      # ResultSet), но не ловит ложные срабатывания на медленных запросах.
+      # Audit-2026-05-09 doc-verification follow-up.
+      leak-detection-threshold: 30000
       data-source-properties:
         prepareThreshold: 0   # PgBouncer: отключить prepared statements
         options: "-c statement_timeout=30000"  # 30s — prevents runaway queries in prod

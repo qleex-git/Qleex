@@ -19,10 +19,13 @@ spring:
       idle-timeout: 300000        # 5 мин — закрыть idle-коннект
       max-lifetime: 1200000       # 20 мин — переоткрыть коннект во избежание stale
       # Утечки соединений (незакрытый ResultSet, забытый @Transactional) сейчас
-      # невидимы до pool exhaustion. Logging-stack reports leaks if connection is
-      # held > N ms; не отменяет close, только сигнализирует. 10s — комфортный
-      # порог: ниже — false positives на медленных запросах; выше — поздняя
-      # диагностика. Audit-2026-05-09 finding (Phase 1 quick wins).
+      # невидимы до pool exhaustion. HikariCP эмитит warning если коннект
+      # удерживается > N ms; не закрывает за нас, только сигнализирует.
+      # 10s — для local/dev/staging (быстрая сигнализация). Production override
+      # 30s в application-prod.yml — на медленных PostGIS-запросах (ST_DWithin
+      # по большой выборке мастеров) и batch reports 10s даёт false-positive
+      # storm в Sentry. 2026 best-practice диапазон prod: 15s–30s.
+      # Audit-2026-05-09 finding (Phase 1 quick wins) + doc-verification.
       leak-detection-threshold: 10000
 
   data:
@@ -110,9 +113,11 @@ sentry:
   environment: ${SPRING_PROFILES_ACTIVE:local}
   # Release tag: deploy pipeline sets SENTRY_RELEASE=qleex@<git-sha>. Без него
   # source-map upload бесполезен и "last seen in release" не работает в UI.
-  # Empty default → Sentry просто не тэгирует release вне prod-пайплайна.
-  # Audit-2026-05-09 finding VB5.
-  release: ${SENTRY_RELEASE:}
+  # SpEL #{null} resolves to literal null when env-var is unset; empty string
+  # default ("${SENTRY_RELEASE:}") would tag every event with `release: ""` and
+  # collapse Releases UI. SDK 8.x auto-detects release from git/build when null.
+  # Audit-2026-05-09 finding VB5; doc-verification 2026-05-09 (Sentry SDK 8.x).
+  release: ${SENTRY_RELEASE:#{null}}
   # Sentry SDK по дефолту считает классы из jar'ов "framework" и сворачивает
   # фреймы до com.qleex.* в "see N more frames". Эксплицитный whitelist
   # делает прод-стектрейсы значительно более actionable. Audit F16.
