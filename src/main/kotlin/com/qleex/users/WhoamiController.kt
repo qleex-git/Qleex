@@ -41,6 +41,23 @@ class WhoamiController(
     ): ResponseEntity<ApiResponse<UserDto>> {
         user.name = dto.name
         user.avatarUrl = dto.avatarUrl
+        // Demographics (V39): gender + birthDate. Both optional; null leaves existing value
+        // alone. birthDate validated ≥14 years to absorb typos — the binding 18+ assertion
+        // lives in users.ageDeclaredAt set immutably at registration.
+        dto.gender?.let { user.gender = it }
+        dto.birthDate?.let { newBirthDate ->
+            val today = java.time.LocalDate.now()
+            if (newBirthDate.isAfter(today)) {
+                throw com.qleex.common.exception.BusinessRuleException("Дата рождения не может быть в будущем")
+            }
+            val years = java.time.Period.between(newBirthDate, today).years
+            if (years < MIN_BIRTH_DATE_YEARS) {
+                throw com.qleex.common.exception.BusinessRuleException(
+                    "Дата рождения недостоверна (укажите реальную дату рождения)",
+                )
+            }
+            user.birthDate = newBirthDate
+        }
         val saved = userRepository.save(user)
         val identities = userAuthIdentityRepository.findAllByUserId(saved.id!!)
         return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))
@@ -65,4 +82,10 @@ class WhoamiController(
         @AuthenticationPrincipal user: User,
     ): ResponseEntity<ApiResponse<ClientSelfStatsDto>> =
         ResponseEntity.ok(ApiResponse.success(clientSelfStatsQueries.getMyStats(user.id!!)))
+
+    private companion object {
+        // Profile-edit floor — typos like "1900" or future-looking dates get caught. The
+        // binding 18+ assertion is in users.ageDeclaredAt, set at registration and immutable.
+        const val MIN_BIRTH_DATE_YEARS = 14
+    }
 }

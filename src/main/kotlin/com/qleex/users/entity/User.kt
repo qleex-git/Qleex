@@ -80,6 +80,30 @@ class User(
     @Column(name = "preferred_language", nullable = false)
     var preferredLanguage: Language = Language.RU,
 
+    /**
+     * Self-declared gender. NOT_SPECIFIED is the privacy-respecting default. Editable from
+     * `/settings/profile`. NOT a regulatory input — used only for service personalisation
+     * (e.g. master-recommendation by gender preference).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var gender: com.qleex.users.enums.Gender = com.qleex.users.enums.Gender.NOT_SPECIFIED,
+
+    /**
+     * Optional self-declared date of birth. Validated ≥18 years at signup, ≥14 years on
+     * profile edits. NOT a binding age proof — see [ageDeclaredAt] for that.
+     */
+    @Column(name = "birth_date")
+    var birthDate: java.time.LocalDate? = null,
+
+    /**
+     * Timestamp of the binding 18+ self-declaration recorded at registration via the
+     * AGE_DECLARATION legal-document acceptance flow. IMMUTABLE post-set (enforced by
+     * application code in `UserController.patchProfile`).
+     */
+    @Column(name = "age_declared_at")
+    var ageDeclaredAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
