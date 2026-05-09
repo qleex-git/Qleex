@@ -5,6 +5,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.legal.dto.LegalDocumentDto
 import com.qleex.legal.dto.UserLegalAcceptanceDto
+import com.qleex.legal.entity.LegalDocument
 import com.qleex.legal.entity.UserLegalAcceptance
 import com.qleex.legal.enums.LegalDocumentType
 import com.qleex.legal.repository.LegalDocumentRepository
@@ -76,6 +77,26 @@ class LegalDocumentService(
         if (docs.size != documentIds.size) {
             val missing = documentIds.toSet() - docs.mapNotNull { it.id }.toSet()
             throw NotFoundException("Documents not found: $missing")
+        }
+
+        return recordAcceptanceForDocs(userId, docs, request)
+    }
+
+    /**
+     * Internal overload that skips the document re-fetch when the caller has
+     * already resolved the documents (typically from
+     * [LegalGateService.assertAcceptanceComplete] which returns the resolved
+     * list). Closes the race window where a document could be deprecated
+     * between the gate check and the recorder fetch in the same transaction.
+     */
+    @Transactional
+    fun recordAcceptanceForDocs(
+        userId: UUID,
+        docs: List<LegalDocument>,
+        request: HttpServletRequest?,
+    ): List<UserLegalAcceptanceDto> {
+        if (docs.isEmpty()) {
+            throw BusinessRuleException("docs must not be empty")
         }
 
         val ipAddress = request?.let(clientIpResolver::resolve)
