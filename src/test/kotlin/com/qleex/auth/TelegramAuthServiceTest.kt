@@ -104,7 +104,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = false)
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -120,7 +120,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(99999, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = true)
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(Pair(newUser, true))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("99999"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(newUser, true))
         whenever(authService.generateTokens(eq(newUser), isNull(), eq(true))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -171,7 +171,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), eq("my-device"), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData, deviceId = "my-device"))
@@ -187,12 +187,12 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "client-access", refreshToken = "refresh")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
-        verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)
+        verify(authService).findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())
         assertEquals("client-access", result.accessToken)
     }
 
@@ -202,12 +202,12 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, masterBotToken)
         val tokens = TokenResponseDto(accessToken = "master-access", refreshToken = "refresh")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
-        verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)
+        verify(authService).findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())
         assertEquals("master-access", result.accessToken)
     }
 
@@ -262,7 +262,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
@@ -300,7 +300,7 @@ class TelegramAuthServiceTest {
         val initData = buildValidInitData(12345, clientBotToken)
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
 
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData))

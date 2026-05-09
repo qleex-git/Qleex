@@ -16,6 +16,9 @@ import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.consent.ConsentService
+import com.qleex.legal.LegalDocumentService
+import com.qleex.legal.LegalGateService
+import com.qleex.legal.LegalRegistrationContext
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
@@ -57,6 +60,8 @@ class AuthService(
     private val staffAuthProperties: StaffAuthProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    private val legalGateService: LegalGateService,
+    private val legalDocumentService: LegalDocumentService,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
@@ -89,8 +94,14 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyPhoneOtp(dto: PhoneOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto =
-        verifyOtpAndIssueTokens(PhoneNormalizer.normalize(dto.phone), dto.code, dto.deviceId, OtpType.PHONE, AuthProvider.PHONE, context)
+    fun verifyPhoneOtp(
+        dto: PhoneOtpVerifyDto,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: LegalRegistrationContext? = null,
+    ): TokenResponseDto = verifyOtpAndIssueTokens(
+        PhoneNormalizer.normalize(dto.phone), dto.code, dto.deviceId,
+        OtpType.PHONE, AuthProvider.PHONE, context, legalContext,
+    )
 
     fun requestEmailOtp(email: String) {
         val normalized = EmailNormalizer.normalize(email)
@@ -111,8 +122,14 @@ class AuthService(
     }
 
     @Transactional
-    fun verifyEmailOtp(dto: EmailOtpVerifyDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto =
-        verifyOtpAndIssueTokens(EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId, OtpType.EMAIL, AuthProvider.EMAIL, context)
+    fun verifyEmailOtp(
+        dto: EmailOtpVerifyDto,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: LegalRegistrationContext? = null,
+    ): TokenResponseDto = verifyOtpAndIssueTokens(
+        EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId,
+        OtpType.EMAIL, AuthProvider.EMAIL, context, legalContext,
+    )
 
     /**
      * Staff login by email + password.
@@ -273,6 +290,7 @@ class AuthService(
         otpType: OtpType,
         provider: AuthProvider,
         context: AccountContext,
+        legalContext: LegalRegistrationContext? = null,
     ): TokenResponseDto {
         if (!otpCodeService.verify(identifier, otpType, code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
@@ -280,7 +298,7 @@ class AuthService(
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUser(provider, identifier, context)
+        val (user, isNewUser) = findOrCreateUserWithLegalGate(provider, identifier, context, legalContext)
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         meterRegistry.counter("auth.logins", "provider", provider.name).increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
@@ -392,6 +410,72 @@ class AuthService(
         )
         auditService.log(action = "USER_REGISTERED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("provider" to provider.name, "context" to context.name)))
+        return Pair(user, true)
+    }
+
+    /**
+     * Wrapper around [findOrCreateUser] that enforces the legal-document
+     * acceptance gate (Guardrail 1). When this call results in a brand-new
+     * user (`isNewUser=true`):
+     *   1. [LegalGateService.assertAcceptanceComplete] validates the
+     *      mandatory acceptance set + 18+ self-declaration; throws
+     *      [BusinessRuleException] with a precise reason on any defect.
+     *   2. Demographics from the [LegalRegistrationContext] are persisted
+     *      on the freshly-saved user (gender / birthDate / immutable
+     *      ageDeclaredAt timestamp).
+     *   3. [LegalDocumentService.recordAcceptance] writes one immutable
+     *      `user_legal_acceptances` row per accepted document with the
+     *      full audit trail (Guardrail 2: ip / ua / requestId).
+     *
+     * Returning users (existing identity) skip the gate — re-acceptance
+     * for outdated versions is handled separately via the Sprint 4
+     * re-acceptance modal.
+     *
+     * Code paths that legitimately must NOT register users (admin seed,
+     * test fixtures) keep using the bare [findOrCreateUser] which has
+     * no legal gate. The six first-time-create code paths (phone-verify,
+     * email-verify, telegram-initData, telegram-deep-link, google,
+     * apple) all route through THIS method.
+     */
+    @Transactional
+    fun findOrCreateUserWithLegalGate(
+        provider: AuthProvider,
+        providerUserId: String,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: LegalRegistrationContext?,
+    ): Pair<User, Boolean> {
+        val (user, isNewUser) = findOrCreateUser(provider, providerUserId, context)
+        if (!isNewUser) return Pair(user, false)
+
+        val ctx = legalContext
+            ?: throw BusinessRuleException(
+                "Регистрация требует принятия пользовательского соглашения и согласия на обработку ПДн",
+            )
+
+        // Gate: throws on any defect (missing mandatory type, ageDeclared=false,
+        // birthDate < 18, document ID mismatch).
+        legalGateService.assertAcceptanceComplete(
+            acceptedDocumentIds = ctx.acceptedDocumentIds,
+            ageDeclared = ctx.ageDeclared,
+            birthDate = ctx.birthDate,
+            locale = ctx.locale,
+        )
+
+        // Demographics persistence (V39 user fields).
+        ctx.gender?.let { user.gender = it }
+        ctx.birthDate?.let { user.birthDate = it }
+        // age_declared_at: timestamp of the binding 18+ declaration. Immutable
+        // post-set — see WhoamiController.updateMe which never touches it.
+        user.ageDeclaredAt = Instant.now(clock)
+        userRepository.save(user)
+
+        // Atomic acceptance record + per-document audit event.
+        legalDocumentService.recordAcceptance(
+            userId = user.id!!,
+            documentIds = ctx.acceptedDocumentIds,
+            request = ctx.request,
+        )
+
         return Pair(user, true)
     }
 

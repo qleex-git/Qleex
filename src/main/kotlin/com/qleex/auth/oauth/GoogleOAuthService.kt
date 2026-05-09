@@ -34,7 +34,11 @@ class GoogleOAuthService(
     }
 
     @Transactional
-    fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
+    fun authenticate(
+        dto: OAuthLoginDto,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: com.qleex.legal.LegalRegistrationContext? = null,
+    ): TokenResponseDto {
         if (!oAuthProperties.google.enabled) {
             auditService.log(action = "OAUTH_PROVIDER_DISABLED", entityType = "AUTH", metadata = """{"provider":"google"}""")
             throw OAuthProviderDisabledException("google")
@@ -43,7 +47,9 @@ class GoogleOAuthService(
         val claims = verifyIdToken(dto.idToken)
         val sub = claims.subject ?: throw BadCredentialsException("Authentication failed")
 
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.GOOGLE, sub, context)
+        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+            AuthProvider.GOOGLE, sub, context, legalContext,
+        )
         if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"google"}""")
         return authService.generateTokens(user, dto.deviceId, isNewUser)

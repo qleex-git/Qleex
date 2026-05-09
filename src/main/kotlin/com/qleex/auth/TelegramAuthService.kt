@@ -32,7 +32,10 @@ class TelegramAuthService(
     private val log = LoggerFactory.getLogger(TelegramAuthService::class.java)
 
     @Transactional
-    fun authenticate(dto: TelegramAuthDto): TokenResponseDto {
+    fun authenticate(
+        dto: TelegramAuthDto,
+        legalContext: com.qleex.legal.LegalRegistrationContext? = null,
+    ): TokenResponseDto {
         // 1. Feature flag
         if (!miniAppProps.enabled) {
             throw BadCredentialsException("Mini App auth is disabled")
@@ -86,7 +89,9 @@ class TelegramAuthService(
         log.debug("Telegram Mini App auth: resolved context={}", resolvedContext)
 
         val telegramUserId = extractTelegramUserId(params)
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId, resolvedContext)
+        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+            AuthProvider.TELEGRAM, telegramUserId, resolvedContext, legalContext,
+        )
         if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
 
         meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()

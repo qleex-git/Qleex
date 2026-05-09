@@ -122,7 +122,7 @@ class TelegramLoginServiceTest {
 
         whenever(telegramLoginSessionRepository.findBySessionToken("test-session-token")).thenReturn(session)
         whenever(otpCodeService.verify("test-session-token", OtpType.TELEGRAM_LOGIN, "123456")).thenReturn(true)
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
@@ -187,7 +187,7 @@ class TelegramLoginServiceTest {
 
         whenever(telegramLoginSessionRepository.findBySessionToken("test-session-token")).thenReturn(session)
         whenever(otpCodeService.verify("test-session-token", OtpType.TELEGRAM_LOGIN, "123456")).thenReturn(true)
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)).thenReturn(Pair(user, true))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())).thenReturn(Pair(user, true))
         whenever(authService.generateTokens(eq(user), isNull(), eq(true))).thenReturn(tokens)
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
@@ -196,7 +196,7 @@ class TelegramLoginServiceTest {
         val result = telegramLoginService.verify(dto)
 
         assertEquals("master-access", result.accessToken)
-        verify(authService).findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)
+        verify(authService).findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())
     }
 
     @Test
@@ -298,7 +298,7 @@ class TelegramLoginServiceTest {
 
         whenever(telegramLoginSessionRepository.findBySessionToken("master-session")).thenReturn(session)
         whenever(otpCodeService.verify("master-session", OtpType.TELEGRAM_LOGIN, "654321")).thenReturn(true)
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.MASTER)).thenReturn(Pair(user, true))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())).thenReturn(Pair(user, true))
         whenever(authService.generateTokens(eq(user), isNull(), eq(true))).thenReturn(tokens)
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
@@ -327,7 +327,7 @@ class TelegramLoginServiceTest {
 
         whenever(telegramLoginSessionRepository.findBySessionToken("client-session")).thenReturn(session)
         whenever(otpCodeService.verify("client-session", OtpType.TELEGRAM_LOGIN, "111111")).thenReturn(true)
-        whenever(authService.findOrCreateUser(AuthProvider.TELEGRAM, "12345", AccountContext.CLIENT)).thenReturn(Pair(user, false))
+        whenever(authService.findOrCreateUserWithLegalGate(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(Pair(user, false))
         whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }

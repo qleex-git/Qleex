@@ -120,7 +120,7 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
-        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -137,7 +137,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST phone verify returns 401 on bad credentials`() {
-        whenever(authService.verifyPhoneOtp(any(), any()))
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
             .thenThrow(BadCredentialsException("Invalid OTP code"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "000000")
@@ -187,7 +187,7 @@ class AuthControllerTest {
     @Test
     fun `POST email verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
-        whenever(authService.verifyEmailOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyEmailOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "123456")
         mockMvc.perform(
@@ -202,7 +202,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST email verify returns 401 on bad credentials`() {
-        whenever(authService.verifyEmailOtp(any(), any()))
+        whenever(authService.verifyEmailOtp(any(), any(), anyOrNull()))
             .thenThrow(BadCredentialsException("Invalid OTP code"))
 
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "000000")
@@ -229,7 +229,7 @@ class AuthControllerTest {
     @Test
     fun `POST telegram auth returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh")
-        whenever(telegramAuthService.authenticate(any())).thenReturn(tokens)
+        whenever(telegramAuthService.authenticate(any(), anyOrNull())).thenReturn(tokens)
 
         val dto = TelegramAuthDto(initData = "user=test&hash=abc")
         mockMvc.perform(
@@ -244,7 +244,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST telegram auth returns 401 on invalid signature`() {
-        whenever(telegramAuthService.authenticate(any()))
+        whenever(telegramAuthService.authenticate(any(), anyOrNull()))
             .thenThrow(BadCredentialsException("Invalid Telegram initData signature"))
 
         val dto = TelegramAuthDto(initData = "invalid-data")
@@ -280,7 +280,7 @@ class AuthControllerTest {
     @Test
     fun `POST telegram verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh", isNewUser = true)
-        whenever(telegramLoginService.verify(any())).thenReturn(tokens)
+        whenever(telegramLoginService.verify(any(), anyOrNull())).thenReturn(tokens)
 
         val dto = TelegramLoginVerifyDto(sessionToken = "abc123", code = "123456")
         mockMvc.perform(
@@ -295,7 +295,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST telegram verify returns 401 on invalid session`() {
-        whenever(telegramLoginService.verify(any()))
+        whenever(telegramLoginService.verify(any(), anyOrNull()))
             .thenThrow(BadCredentialsException("Session not found"))
 
         val dto = TelegramLoginVerifyDto(sessionToken = "invalid", code = "123456")
@@ -311,7 +311,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST google with disabled provider returns 403`() {
-        whenever(googleOAuthService.authenticate(any(), any()))
+        whenever(googleOAuthService.authenticate(any(), any(), anyOrNull()))
             .thenThrow(OAuthProviderDisabledException("google"))
 
         val dto = OAuthLoginDto(idToken = "some-id-token")
@@ -327,7 +327,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST apple with disabled provider returns 403`() {
-        whenever(appleOAuthService.authenticate(any(), any()))
+        whenever(appleOAuthService.authenticate(any(), any(), anyOrNull()))
             .thenThrow(OAuthProviderDisabledException("apple"))
 
         val dto = OAuthLoginDto(idToken = "some-id-token")
@@ -379,7 +379,7 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify with X-Registration-Context MASTER is ignored but Host master resolves MASTER`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
-        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         // Both header and Host are master — header is ignored, Host drives the result
@@ -393,13 +393,13 @@ class AuthControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.accessToken").value("access"))
 
-        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER))
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER), anyOrNull())
     }
 
     @Test
     fun `POST phone verify without header defaults to CLIENT`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -409,13 +409,13 @@ class AuthControllerTest {
         )
             .andExpect(status().isOk)
 
-        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT))
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT), anyOrNull())
     }
 
     @Test
     fun `POST phone verify with invalid context header is ignored and defaults to CLIENT`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -427,13 +427,13 @@ class AuthControllerTest {
             .andExpect(status().isOk)
 
         // X-Registration-Context is ignored; unknown host → CLIENT fallback
-        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT))
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.CLIENT), anyOrNull())
     }
 
     @Test
     fun `POST phone verify with Host master qleex com defaults to MASTER`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -444,7 +444,7 @@ class AuthControllerTest {
         )
             .andExpect(status().isOk)
 
-        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER))
+        verify(authService).verifyPhoneOtp(any(), eq(AccountContext.MASTER), anyOrNull())
     }
 
     @Test

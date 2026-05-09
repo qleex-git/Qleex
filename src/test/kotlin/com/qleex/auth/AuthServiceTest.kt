@@ -64,11 +64,41 @@ class AuthServiceTest {
 
     @Mock lateinit var passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder
 
+    @Mock lateinit var legalGateService: com.qleex.legal.LegalGateService
+
+    @Mock lateinit var legalDocumentService: com.qleex.legal.LegalDocumentService
+
     private lateinit var authService: AuthService
 
     private lateinit var meterRegistry: SimpleMeterRegistry
     private val refreshTokenExpiration = 2_592_000_000L
     private val staffAuthProperties = StaffAuthProperties()
+
+    /**
+     * Test helper: minimal valid `RegistrationDataDto` for new-user-creation tests.
+     * Mocked LegalGateService no-ops `assertAcceptanceComplete` (Mockito default returns
+     * empty list, no throw), and LegalDocumentService.recordAcceptance returns empty
+     * list — these tests don't exercise the real gate, just the integration plumbing.
+     */
+    private fun registrationData() = com.qleex.auth.dto.RegistrationDataDto(
+        acceptances = listOf(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+        ageDeclared = true,
+    )
+
+    /**
+     * Builds a [com.qleex.legal.LegalRegistrationContext] from the test
+     * `RegistrationDataDto` — equivalent to what AuthController.buildLegalContext does.
+     */
+    private fun legalContextWithRequest(reg: com.qleex.auth.dto.RegistrationDataDto) =
+        com.qleex.legal.LegalRegistrationContext(
+            acceptedDocumentIds = reg.acceptances ?: emptyList(),
+            ageDeclared = reg.ageDeclared ?: false,
+            gender = reg.gender,
+            birthDate = reg.birthDate,
+            request = null,
+        )
+
+    private fun legalContext() = registrationData()
 
     @BeforeEach
     fun setUp() {
@@ -90,6 +120,8 @@ class AuthServiceTest {
             staffAuthProperties,
             meterRegistry,
             java.time.Clock.systemUTC(),
+            legalGateService,
+            legalDocumentService,
             refreshTokenExpiration,
         )
     }
@@ -145,7 +177,14 @@ class AuthServiceTest {
 
     @Test
     fun `verifyPhoneOtp creates new user when not found`() {
-        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        // Registration must include legalContext (Guardrail 1) — assertAcceptanceComplete
+        // is mocked to no-op via the @Mock default (returns empty list, no throw).
+        val regCtx = legalContextWithRequest(legalContext())
+        val dto = PhoneOtpVerifyDto(
+            phone = "+79991234567",
+            code = "123456",
+            registrationData = registrationData(),
+        )
         val newUser = testUser()
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
@@ -155,11 +194,27 @@ class AuthServiceTest {
         whenever(jwtService.generateAccessToken(newUser)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val result = authService.verifyPhoneOtp(dto)
+        val result = authService.verifyPhoneOtp(dto, AccountContext.CLIENT, regCtx)
 
         assertEquals("access-token", result.accessToken)
         assertTrue(result.isNewUser)
-        verify(userRepository).save(any<User>())
+        verify(userRepository, atLeastOnce()).save(any<User>())
+    }
+
+    @Test
+    fun `verifyPhoneOtp throws when new user attempts registration without legalContext (Guardrail 1)`() {
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        val newUser = testUser()
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(null)
+        whenever(userRepository.save(any<User>())).thenReturn(newUser)
+        whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+
+        // No legalContext → BusinessRuleException — guardrail enforced.
+        assertThrows(com.qleex.common.exception.BusinessRuleException::class.java) {
+            authService.verifyPhoneOtp(dto, AccountContext.CLIENT, null)
+        }
     }
 
     @Test
@@ -409,7 +464,7 @@ class AuthServiceTest {
 
     @Test
     fun `verifyPhoneOtp passes context to findOrCreateUser`() {
-        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", registrationData = registrationData())
         val user = testUser(accountContext = AccountContext.MASTER, role = com.qleex.users.enums.Role.MASTER)
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
@@ -421,7 +476,7 @@ class AuthServiceTest {
         whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val result = authService.verifyPhoneOtp(dto, AccountContext.MASTER)
+        val result = authService.verifyPhoneOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
 
         assertEquals("access-token", result.accessToken)
         assertTrue(result.isNewUser)
@@ -429,7 +484,7 @@ class AuthServiceTest {
 
     @Test
     fun `verifyEmailOtp passes context to findOrCreateUser`() {
-        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "654321")
+        val dto = EmailOtpVerifyDto(email = "user@example.com", code = "654321", registrationData = registrationData())
         val user = testUser(accountContext = AccountContext.MASTER, role = com.qleex.users.enums.Role.MASTER)
 
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
@@ -441,7 +496,7 @@ class AuthServiceTest {
         whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        val result = authService.verifyEmailOtp(dto, AccountContext.MASTER)
+        val result = authService.verifyEmailOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
 
         assertEquals("access-token", result.accessToken)
         assertTrue(result.isNewUser)

@@ -91,7 +91,10 @@ class TelegramLoginService(
     }
 
     @Transactional
-    fun verify(dto: TelegramLoginVerifyDto): TokenResponseDto {
+    fun verify(
+        dto: TelegramLoginVerifyDto,
+        legalContext: com.qleex.legal.LegalRegistrationContext? = null,
+    ): TokenResponseDto {
         val session = telegramLoginSessionRepository.findBySessionToken(dto.sessionToken)
             ?: throw BadCredentialsException("Authentication failed")
 
@@ -111,7 +114,9 @@ class TelegramLoginService(
             ?: throw BadCredentialsException("Authentication failed")
 
         val context = session.botContext.toAccountContext()
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.TELEGRAM, telegramUserId.toString(), context)
+        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+            AuthProvider.TELEGRAM, telegramUserId.toString(), context, legalContext,
+        )
         if (user.status in com.qleex.auth.AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
 
         // Link chat ID by bot context

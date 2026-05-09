@@ -66,7 +66,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val context = resolveContext(contextHeader, request)
-        val tokens = authService.verifyPhoneOtp(dto, context)
+        val tokens = authService.verifyPhoneOtp(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -90,7 +90,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val context = resolveContext(contextHeader, request)
-        val tokens = authService.verifyEmailOtp(dto, context)
+        val tokens = authService.verifyEmailOtp(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -98,11 +98,12 @@ class AuthController(
     fun telegramAuth(
         @Valid @RequestBody dto: TelegramAuthDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         if (!contextHeader.isNullOrBlank()) {
             log.debug("X-Registration-Context={} ignored for Mini App auth — context determined by signature", contextHeader)
         }
-        val tokens = telegramAuthService.authenticate(dto)
+        val tokens = telegramAuthService.authenticate(dto, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -119,11 +120,14 @@ class AuthController(
     }
 
     @PostMapping("/telegram/verify")
-    fun telegramLoginVerify(@Valid @RequestBody dto: TelegramLoginVerifyDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    fun telegramLoginVerify(
+        @Valid @RequestBody dto: TelegramLoginVerifyDto,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val service = telegramLoginService
             ?: throw NotFoundException("Вход через Telegram недоступен")
         // CLIENT-only in A0: verify reads context from session in A1
-        val tokens = service.verify(dto)
+        val tokens = service.verify(dto, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -134,7 +138,7 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val context = resolveContext(contextHeader, request)
-        val tokens = googleOAuthService.authenticate(dto, context)
+        val tokens = googleOAuthService.authenticate(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
@@ -145,8 +149,32 @@ class AuthController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
         val context = resolveContext(contextHeader, request)
-        val tokens = appleOAuthService.authenticate(dto, context)
+        val tokens = appleOAuthService.authenticate(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    /**
+     * Builds a `LegalRegistrationContext` for the auth-service first-time-create
+     * gate. Returns null when the frontend supplied no `registrationData`
+     * (returning user); otherwise wraps acceptances + demographics + the
+     * inbound request (for IP / UA capture in the audit row).
+     *
+     * Validation of the bundle's contents (mandatory acceptance set, 18+
+     * declaration, birthDate sanity) is the responsibility of
+     * `LegalGateService`. This helper just maps the DTO shape.
+     */
+    private fun buildLegalContext(
+        reg: com.qleex.auth.dto.RegistrationDataDto?,
+        request: HttpServletRequest,
+    ): com.qleex.legal.LegalRegistrationContext? {
+        val r = reg ?: return null
+        return com.qleex.legal.LegalRegistrationContext(
+            acceptedDocumentIds = r.acceptances.orEmpty(),
+            ageDeclared = r.ageDeclared ?: false,
+            gender = r.gender,
+            birthDate = r.birthDate,
+            request = request,
+        )
     }
 
     @PostMapping("/refresh")

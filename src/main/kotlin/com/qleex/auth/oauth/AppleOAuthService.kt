@@ -33,7 +33,11 @@ class AppleOAuthService(
     }
 
     @Transactional
-    fun authenticate(dto: OAuthLoginDto, context: AccountContext = AccountContext.CLIENT): TokenResponseDto {
+    fun authenticate(
+        dto: OAuthLoginDto,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: com.qleex.legal.LegalRegistrationContext? = null,
+    ): TokenResponseDto {
         if (!oAuthProperties.apple.enabled) {
             auditService.log(action = "OAUTH_PROVIDER_DISABLED", entityType = "AUTH", metadata = """{"provider":"apple"}""")
             throw OAuthProviderDisabledException("apple")
@@ -42,7 +46,9 @@ class AppleOAuthService(
         val claims = verifyIdToken(dto.idToken)
         val sub = claims.subject ?: throw BadCredentialsException("Authentication failed")
 
-        val (user, isNewUser) = authService.findOrCreateUser(AuthProvider.APPLE, sub, context)
+        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+            AuthProvider.APPLE, sub, context, legalContext,
+        )
         if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
         return authService.generateTokens(user, dto.deviceId, isNewUser)
