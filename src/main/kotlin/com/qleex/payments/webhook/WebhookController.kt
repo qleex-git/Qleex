@@ -77,7 +77,7 @@ class WebhookController(
         if (!paymentsFlag.isEnabled) {
             log.warn("T-Bank webhook ignored: payments disabled (provider={}), from {}", providerName, clientIp)
             meterRegistry.counter("payments.webhook.ignored_disabled", "provider", "TBANK").increment()
-            return ResponseEntity.ok("OK")
+            return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("OK")
         }
 
         // Parse JSON
@@ -118,7 +118,7 @@ class WebhookController(
         val notification = tBankNormalizer.normalize(fields)
         if (notification == null) {
             log.warn("T-Bank webhook: failed to normalize payload from {}", clientIp)
-            return ResponseEntity.ok("OK")  // Acknowledge to prevent retry
+            return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("OK")  // Acknowledge to prevent retry
         }
 
         val eventType = tBankNormalizer.mapEventType(notification.status)
@@ -137,7 +137,7 @@ class WebhookController(
                     "T-Bank webhook: PaymentId '{}' / OrderId '{}' not found, discarding event '{}'",
                     externalId, notification.orderId, eventType,
                 )
-                return ResponseEntity.ok("OK")
+                return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("OK")
             }
         }
 
@@ -149,6 +149,6 @@ class WebhookController(
         }
 
         // T-Bank requires HTTP 200 + body exactly "OK"
-        return ResponseEntity.ok("OK")
+        return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("OK")
     }
 }

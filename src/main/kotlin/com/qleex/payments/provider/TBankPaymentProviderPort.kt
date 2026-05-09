@@ -66,7 +66,13 @@ class TBankPaymentProviderPort(
                 put("TerminalKey", props.terminalKey)
                 put("Amount", request.amountKopecks)
                 put("OrderId", request.idempotencyKey.toString())
-                put("Description", request.description)
+                // T-Bank Init.Description hard limit is 140 characters; longer
+                // values return ErrorCode 1051. Description is composed from
+                // user-controlled snapshot fields (service.name + master.displayName)
+                // which can each grow well past 140 — silent truncation here is
+                // safer than failing the whole booking on the payment provider.
+                // Audit-2026-05-09 (T-Bank docs verification).
+                put("Description", request.description.take(140))
                 put("PayType", if (request.capture) "O" else "T")
 
                 if (request.merchantCustomerId != null) {
@@ -563,6 +569,18 @@ class TBankPaymentProviderPort(
         // Taxation per-terminal: всегда берём из props (единый для мерчанта). Receipt.taxation
         // выставляется builder'ом из тех же props — это всегда match, props приоритетнее.
         put("Taxation", props.taxation.wireValue)
+        // Payments.Electronic — для 54-ФЗ ОФД-чек ОБЯЗАН отражать способ оплаты
+        // отдельно от состава. Все текущие потоки Qleex (FULL_CARD, deposit) идут
+        // через карту → Electronic = сумма всех items. Без этого блока ОФД-чек
+        // показывает суммы в составе но без разбивки наличные/безналичные, что
+        // налоговая может счесть некомплектной отчётностью.
+        // TODO(qx-fiscal-mixed-payments): когда добавится DEPOSIT_PLUS_CASH или
+        //   другой mixed-payment поток — сюда нужно прокидывать раздельные
+        //   значения Cash + Electronic, и Receipt должен нести этот split
+        //   как поле (сейчас в модели его нет — все items суммируются как
+        //   Electronic). Audit-2026-05-09 (T-Bank docs verification).
+        val totalKopecks = receipt.items.sumOf { it.amountKopecks }
+        put("Payments", mapOf("Electronic" to totalKopecks))
         put("Items", receipt.items.map { item ->
             // Defensive guard: T-Bank rejects items with PaymentObject=
             // agent_commission unless AgentSign + SupplierInfo are
@@ -626,7 +644,7 @@ class TBankPaymentProviderPort(
     //   NEW, FORM_SHOWED, AUTHORIZING, AUTHORIZED, AUTH_FAIL, REJECTED,
     //   3DS_CHECKING, 3DS_CHECKED, CONFIRMING, CONFIRMED,
     //   REVERSING, REVERSED, REFUNDING, REFUNDED, PARTIAL_REFUNDED,
-    //   CANCELED, DEADLINE_EXPIRED.
+    //   CANCELED, DEADLINE_EXPIRED, ATTEMPTS_EXPIRED.
     //
     // `PARTIAL_REVERSED` is NOT in T-Bank's documented set — removed
     // from the mapping. If T-Bank ever sends it, fall through to
@@ -635,7 +653,11 @@ class TBankPaymentProviderPort(
         "AUTHORIZED" -> ProviderPaymentStatus.WAITING_FOR_CAPTURE
         "CONFIRMING", "CONFIRMED" -> ProviderPaymentStatus.SUCCEEDED
         "CANCELED", "REVERSED", "REVERSING" -> ProviderPaymentStatus.CANCELED
-        "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED" -> ProviderPaymentStatus.CANCELED
+        // ATTEMPTS_EXPIRED — terminal: card holder consumed all 3DS / CVV
+        // attempts and T-Bank closed the payment session. Without this branch
+        // we fell through to PENDING, leaving Booking.PaymentStatus stuck on
+        // PENDING forever. Audit-2026-05-09 finding VB1 (BLOCKER).
+        "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED", "ATTEMPTS_EXPIRED" -> ProviderPaymentStatus.CANCELED
         "REFUNDED" -> ProviderPaymentStatus.CANCELED
         // PARTIAL_REFUNDED → payment is still alive (subsequent refund possible).
         "PARTIAL_REFUNDED" -> ProviderPaymentStatus.SUCCEEDED

@@ -24,7 +24,18 @@ class TBankSigner(private val props: TBankProperties) {
     }
 
     companion object {
-        private val EXCLUDED_KEYS = setOf("Token", "Receipt", "DATA", "Data", "Shops")
+        // T-Bank spec excludes Receipt + DATA + Shops from token computation.
+        // "Data" (PascalCase, notification-side counterpart of Init's "DATA") is
+        // ALSO always a Map per spec, but rather than rely on a name-based
+        // exclusion we let `computeToken`'s type-filter (line below: filter out
+        // Map / List / null values) handle it. Defence-in-depth: if a future
+        // T-Bank protocol change ever ships a scalar `Data` field, the type
+        // filter naturally promotes it back into the signed payload — relying
+        // on the name list would silently drop it from verification, which is
+        // exactly the failure mode an attacker could weaponise. Token excluded
+        // because it's the output of computeToken and would self-reference.
+        // Audit-2026-05-09 finding (defense-in-depth).
+        private val EXCLUDED_KEYS = setOf("Token", "Receipt", "DATA", "Shops")
     }
 
     /**

@@ -15,13 +15,20 @@ class TBankNotificationNormalizer(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
+        // Mirrors TBankPaymentProviderPort.mapStatus comment block. ATTEMPTS_EXPIRED
+        // added (Audit-2026-05-09 VB1 — terminal status when card-holder consumed
+        // 3DS/CVV attempts; previously fell through to "tbank.unknown" + warn-counter).
+        // PARTIAL_REVERSED removed (Audit-2026-05-09 — not in T-Bank's documented
+        // status set per developer.tbank.ru/eacq/api; if it ever arrives, falls
+        // through to "tbank.unknown" + warn-counter, which is the correct safety
+        // net for an undocumented status rather than silent acceptance.)
         val KNOWN_STATUSES = setOf(
             "NEW", "FORM_SHOWED", "AUTHORIZING", "3DS_CHECKING", "3DS_CHECKED",
             "AUTHORIZED", "CONFIRMING", "CONFIRMED",
             "CANCELED", "REVERSED", "REVERSING",
-            "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED",
+            "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED", "ATTEMPTS_EXPIRED",
             "REFUNDED", "REFUNDING",
-            "PARTIAL_REFUNDED", "PARTIAL_REVERSED",
+            "PARTIAL_REFUNDED",
         )
     }
 
@@ -74,9 +81,19 @@ class TBankNotificationNormalizer(
         "AUTHORIZED" -> "tbank.authorized"
         "CONFIRMED" -> "tbank.confirmed"
         "CANCELED", "REVERSED", "REVERSING" -> "tbank.canceled"
-        "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED" -> "tbank.canceled"
+        // ATTEMPTS_EXPIRED: terminal failure (3DS/CVV attempts exhausted) — must
+        // route to tbank.canceled so WebhookProcessor sets Payment.status =
+        // CANCELED and downstream Booking unblocks. Without this branch
+        // ATTEMPTS_EXPIRED would not match any explicit case AND wasn't in
+        // KNOWN_STATUSES → fell through to "tbank.unknown" (warn + counter)
+        // and the booking sat in PENDING. Audit-2026-05-09 finding VB1.
+        "REJECTED", "AUTH_FAIL", "DEADLINE_EXPIRED", "ATTEMPTS_EXPIRED" -> "tbank.canceled"
         "REFUNDED" -> "tbank.refunded"
-        "PARTIAL_REFUNDED", "PARTIAL_REVERSED" -> "tbank.partial_refunded"
+        // PARTIAL_REVERSED removed — not in T-Bank's documented status set.
+        // If T-Bank ever sends it, fall through to "tbank.unknown" (counter +
+        // warn) — safer than silently treating it like PARTIAL_REFUNDED when
+        // the semantics may differ. Audit-2026-05-09.
+        "PARTIAL_REFUNDED" -> "tbank.partial_refunded"
         in KNOWN_STATUSES -> "tbank.${rawStatus.lowercase()}"
         else -> {
             log.warn("Unknown T-Bank status received: {}", rawStatus)
