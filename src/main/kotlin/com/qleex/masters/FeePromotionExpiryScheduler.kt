@@ -169,7 +169,7 @@ class FeePromotionExpiryScheduler(
 
                 Команда Qleex
             """.trimIndent().replace("\n", "<br/>")
-            sendFeePromotionEmail(userId, email, subject, htmlBody, plainBody)
+            sendFeePromotionEmail(userId, master, email, subject, htmlBody, plainBody)
         }
     }
 
@@ -193,6 +193,7 @@ class FeePromotionExpiryScheduler(
      */
     private fun sendFeePromotionEmail(
         userId: UUID,
+        master: com.qleex.masters.entity.MasterProfile,
         recipientEmail: String,
         subject: String,
         htmlBody: String,
@@ -200,7 +201,14 @@ class FeePromotionExpiryScheduler(
     ) {
         val deliveryId = UUID.randomUUID()
         val template = "fee_promotion_t7"
-        val locale = "ru"
+        // Localised X-Qleex-Locale header for analytics segmentation. Body text
+        // is currently RU-only (see plainBody / htmlBody construction in
+        // deliverOne), so locale=en for an EN master will mark the row as EN
+        // even though content is RU — this is acceptable interim until the
+        // template is fully translated; the header reflects the recipient's
+        // preference truthfully so post-launch analytics can spot the gap.
+        // Phase 4-5 review (kotlin-reviewer MEDIUM): previously hard-coded "ru".
+        val locale = master.user.preferredLanguage.tag
         val unsubscribeUrl = "https://qleex.com/legal/email-types#fee-promotion"
         val unsubscribeMailto = "mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template"
 

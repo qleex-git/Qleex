@@ -8,6 +8,7 @@ import com.qleex.auth.dto.PhoneOtpRequestDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.dto.StaffLoginDto
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
@@ -21,6 +22,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
+import com.qleex.security.TurnstileActions
 import com.qleex.security.TurnstileService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -466,5 +468,83 @@ class AuthControllerTest {
 
         // X-Registration-Context is ignored; no master Host → resolves CLIENT
         verify(telegramLoginService).createIntent(AccountContext.CLIENT)
+    }
+
+    // ─── Turnstile per-endpoint action binding (audit-2026-05-09 VB4) ─────────
+    //
+    // The mock in @BeforeEach accepts any() action, so the controller would
+    // also accept "anything" if a future refactor accidentally swapped two
+    // action constants. These verify() assertions pin the exact wire string
+    // each endpoint claims, so a swap surfaces as a unit-test diff.
+
+    @Test
+    fun `POST phone request binds turnstile action PHONE_OTP_REQUEST`() {
+        val response = PhoneOtpResponseDto(deliveryChannel = DeliveryChannel.TELEGRAM, cooldownSeconds = 60, expiresInSeconds = 300)
+        whenever(authService.requestPhoneOtp(any(), any())).thenReturn(response)
+        val dto = PhoneOtpRequestDto(phone = "+79991234567")
+
+        mockMvc.perform(
+            post("/api/v1/auth/phone/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.PHONE_OTP_REQUEST))
+    }
+
+    @Test
+    fun `POST email request binds turnstile action EMAIL_OTP_REQUEST`() {
+        val dto = EmailOtpRequestDto(email = "user@example.com")
+
+        mockMvc.perform(
+            post("/api/v1/auth/email/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.EMAIL_OTP_REQUEST))
+    }
+
+    @Test
+    fun `POST staff login binds turnstile action STAFF_LOGIN`() {
+        val tokens = TokenResponseDto(accessToken = "a", refreshToken = "r", isNewUser = false)
+        whenever(authService.staffLogin(any(), any(), anyOrNull())).thenReturn(tokens)
+        val dto = StaffLoginDto(email = "staff@qleex.com", password = "p4ssword!secure")
+
+        mockMvc.perform(
+            post("/api/v1/auth/staff/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_LOGIN))
+    }
+
+    @Test
+    fun `POST staff email request binds turnstile action STAFF_EMAIL_OTP_REQUEST`() {
+        val dto = EmailOtpRequestDto(email = "staff@qleex.com")
+
+        mockMvc.perform(
+            post("/api/v1/auth/staff/email/request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_EMAIL_OTP_REQUEST))
+    }
+
+    @Test
+    fun `POST staff email verify binds turnstile action STAFF_EMAIL_OTP_VERIFY`() {
+        val tokens = TokenResponseDto(accessToken = "a", refreshToken = "r", isNewUser = false)
+        whenever(authService.staffEmailOtpLogin(any(), any(), anyOrNull())).thenReturn(tokens)
+        val dto = EmailOtpVerifyDto(email = "staff@qleex.com", code = "123456")
+
+        mockMvc.perform(
+            post("/api/v1/auth/staff/email/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_EMAIL_OTP_VERIFY))
     }
 }

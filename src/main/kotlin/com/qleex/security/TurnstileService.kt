@@ -88,10 +88,16 @@ class TurnstileService(
                 add("secret", properties.secretKey.trim())
                 add("response", token)
                 if (!clientIp.isNullOrBlank()) add("remoteip", clientIp)
-                // Per Cloudflare docs: if a verification is retried with a
-                // different idempotency_key, Cloudflare permits the second
-                // call and re-evaluates; without the key, retries return
-                // `timeout-or-duplicate` and we'd treat that as a failure.
+                // Per Cloudflare docs: a verification call without an
+                // idempotency_key, when retried with the same `response`
+                // token, returns `timeout-or-duplicate` rejecting the
+                // legitimate retry. We mint a fresh UUID per call — at
+                // current zero-retry policy this is functionally a no-op,
+                // but if a future @Retry wrapper is added, pinning the
+                // SAME key across retries of the SAME logical verify is
+                // what protects against the duplicate-rejection. Today the
+                // value just needs to be unique-per-call; the per-retry
+                // pin is a future-Retry concern.
                 add("idempotency_key", UUID.randomUUID().toString())
             }
             val response = restClient.post()
@@ -101,15 +107,26 @@ class TurnstileService(
                 .retrieve()
                 .body(TurnstileResponse::class.java)
 
-            if (response?.success != true) {
+            // Distinguish "Cloudflare returned an empty / unparseable body"
+            // from "Cloudflare returned success=false". Both are fail-closed,
+            // but the metric tag separates "transport / parse anomaly" from
+            // "legitimate rejection" — ops needs different alerts (rotation
+            // vs. CF outage). Phase 4-5 review (kotlin-reviewer MEDIUM).
+            if (response == null) {
+                log.error("Turnstile siteverify returned null body — treating as transport error")
+                count("error")
+                return false
+            }
+
+            if (!response.success) {
                 // Cloudflare returns useful debug info in `error-codes` —
                 // log it so ops can distinguish "bad token" (user retry
                 // OK) from "invalid-input-secret" (rotation needed) from
                 // "hostname-mismatch" (whitelist needs update).
                 log.warn(
                     "Turnstile rejected token: error_codes={}, hostname={}",
-                    response?.errorCodes ?: emptyList<String>(),
-                    response?.hostname ?: "n/a",
+                    response.errorCodes ?: emptyList<String>(),
+                    response.hostname ?: "n/a",
                 )
                 count("failed")
                 return false
@@ -148,6 +165,14 @@ class TurnstileService(
 
             count("success")
             true
+        } catch (e: InterruptedException) {
+            // Honour cooperative cancellation — never swallow. servlet-thread
+            // path doesn't normally see this, but if verify is ever wrapped
+            // in coroutines / structured-concurrency primitives, swallowing
+            // would leak a cancelled scope as a "false captcha" reject and
+            // mask the actual interruption. Phase 4-5 review (kotlin-reviewer).
+            Thread.currentThread().interrupt()
+            throw e
         } catch (e: Exception) {
             // Cloudflare unreachable / parse failure — fail-closed. The
             // caller of TurnstileService treats false as "blocked", which

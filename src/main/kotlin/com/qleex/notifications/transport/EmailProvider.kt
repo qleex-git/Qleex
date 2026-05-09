@@ -90,6 +90,24 @@ data class OutgoingEmail(
     val tags: Map<String, String>,
     val configurationSet: ConfigurationSet,
 ) {
+    init {
+        // RFC 5322 header injection guard. JavaMail's setRecipients() doesn't
+        // throw on a CRLF in the address — it lets the bytes through, and
+        // `MimeMessage.writeTo` happily serialises a header continuation that
+        // closes the To: header and opens a new attacker-controlled one (e.g.
+        // BCC: hijack@evil.com). `to` and `subject` enter MIME headers
+        // verbatim, so they need explicit screening. `from` and `replyTo`
+        // come from PostboxProperties (operator-controlled, not user input)
+        // and are validated indirectly by the property loader; left as-is.
+        // Phase 4-5 review (security-reviewer HIGH).
+        require(!to.contains('\r') && !to.contains('\n')) {
+            "OutgoingEmail.to contains CRLF — potential header injection (deliveryId=$deliveryId)"
+        }
+        require(!subject.contains('\r') && !subject.contains('\n')) {
+            "OutgoingEmail.subject contains CRLF — potential header injection (deliveryId=$deliveryId)"
+        }
+    }
+
     fun requireCompleteHeaders() {
         val missing = EmailTemplateRenderer.REQUIRED_HEADERS - headers.keys
         check(missing.isEmpty()) {

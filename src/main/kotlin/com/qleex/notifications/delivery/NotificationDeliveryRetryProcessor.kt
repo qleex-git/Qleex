@@ -84,8 +84,17 @@ class NotificationDeliveryRetryProcessor(
         // Audit-2026-05-09 follow-up: previously called the deprecated 5-arg
         // send() which generated a fresh random UUID per retry (lost the link
         // back to NotificationDelivery row).
+        //
+        // requireNotNull guards against the silently-bad fallback path (was:
+        // `?: UUID.randomUUID()`). `findRetryable` returns persisted rows from
+        // the DB, so id is always populated — null here would be a data
+        // integrity violation that we want to surface, not paper over with a
+        // synthetic id that breaks downstream correlation. (Phase 4-5 review.)
+        val deliveryId = requireNotNull(delivery.id) {
+            "NotificationDelivery.id is null for outboxEventId=${delivery.outboxEventId} — data integrity violation; retry would lose webhook correlation"
+        }
         val result = emailDeliveryService.retrySend(
-            deliveryId = delivery.id ?: java.util.UUID.randomUUID(),
+            deliveryId = deliveryId,
             recipient = delivery.recipient,
             subject = subject,
             htmlBody = htmlBody,

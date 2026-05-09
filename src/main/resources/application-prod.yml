@@ -70,8 +70,12 @@ app:
       # ответе выдаёт rogue origin. Без списка любая страница с нашим sitekey
       # пройдёт CAPTCHA на нашем backend. Поддомены client/master/admin/support
       # все включены явно: глоб-pattern не поддерживается на стороне Cloudflare.
+      # `www.qleex.com` включён на случай если CF redirect www→apex срабатывает
+      # ПОСЛЕ рендеринга Turnstile widget — пользователь, набравший www в
+      # адресной строке, иначе получит 100% rejection. Phase 4-5 review.
       expected-hostnames:
         - qleex.com
+        - www.qleex.com
         - master.qleex.com
         - admin.qleex.com
         - support.qleex.com
