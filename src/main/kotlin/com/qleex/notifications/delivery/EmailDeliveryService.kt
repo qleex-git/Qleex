@@ -27,6 +27,7 @@ import java.util.UUID
 class EmailDeliveryService(
     private val emailProvider: EmailProvider,
     private val postboxProperties: PostboxProperties,
+    private val suppressionService: com.qleex.notifications.EmailSuppressionService,
     private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(EmailDeliveryService::class.java)
@@ -37,6 +38,21 @@ class EmailDeliveryService(
      * `requireCompleteHeaders` runtime guard fails-fast if any are missing.
      */
     fun send(email: OutgoingEmail, eventType: String): DeliveryResult {
+        // Audit-2026-05-09 Phase 7 part 2: account-level suppression check —
+        // Postbox does not maintain its own suppression list (verified per
+        // `yandex.cloud/ru/docs/postbox/operations/`). Without this gate, a hard
+        // bounce or complaint event has no follow-up effect on subsequent sends
+        // to the same address, and our sender reputation degrades each repeat.
+        // The suppressionService PK lookup is sub-ms; the cost is acceptable
+        // before every send. Returning PERMANENT (not RATE_LIMITED) bypasses
+        // the retry queue — a suppressed address will not be salvaged by waiting.
+        if (suppressionService.isSuppressed(email.to)) {
+            val maskedRecipient = PiiMasker.maskEmail(email.to)
+            log.info("Email suppressed (pre-send): to={}, eventType={}", maskedRecipient, eventType)
+            meterRegistry.counter("notification.email", "eventType", eventType, "status", "suppressed_local").increment()
+            return DeliveryResult.Failed(FailureClass.PERMANENT, "recipient on local suppression list")
+        }
+
         val result = emailProvider.send(email)
         // Audit-2026-05-09 follow-up: recipient address is PII (152-ФЗ); plain
         // logging at warn/error level pushes it into Sentry events + log

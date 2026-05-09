@@ -39,6 +39,7 @@ class PostboxWebhookEventDispatcher(
     private val deliveryRepository: NotificationDeliveryRepository,
     private val dedupRepository: NotificationEmailWebhookDedupRepository,
     private val engagementService: EmailEngagementService,
+    private val suppressionService: com.qleex.notifications.EmailSuppressionService,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
 
@@ -89,16 +90,54 @@ class PostboxWebhookEventDispatcher(
         if (delivery == null) {
             // Unknown messageId — Postbox event arrived but we have no row to update. Could
             // happen if the row was deleted (retention) or the messageId is from an out-of-band
-            // send. Log and move on; the dedup row stays so we don't reprocess.
+            // send. Log and move on; the dedup row stays so we don't reprocess. Note: we still
+            // record the suppression below — the address is bad regardless of whether we have
+            // a delivery row in our DB.
             log.warn("Postbox webhook {}: NotificationDelivery row not found for messageId={}", kind, providerMessageId)
+        } else {
+            delivery.status = DeliveryStatus.FAILED
+            delivery.failureClass = failure
+            delivery.failedAt = Instant.now()
+            delivery.errorMessage = extractFailureReason(body, kind)
+            deliveryRepository.save(delivery)
+            log.info("Postbox webhook {} applied: deliveryId={}, providerMessageId={}", kind, delivery.id, providerMessageId)
+        }
+
+        // Audit-2026-05-09 Phase 7 part 2: account-level suppression. Postbox does not maintain
+        // its own list — protecting sender reputation requires us to refuse subsequent sends
+        // ourselves. We extract the recipient (and bounce subtype, when present) from the body
+        // rather than trusting the delivery row, because (a) the row may be missing per the
+        // branch above, and (b) one bounce event can carry multiple recipients in
+        // bouncedRecipients[]. Recording all of them is correct.
+        when (kind) {
+            "Bounce" -> recordBounceSuppressions(body, providerMessageId)
+            "Complaint" -> recordComplaintSuppressions(body, providerMessageId)
+        }
+    }
+
+    private fun recordBounceSuppressions(body: JsonNode, providerMessageId: String) {
+        // Only Permanent bounces poison the address. Transient (mailbox full, greylisting)
+        // resolve themselves and re-suppressing on transient would over-block legitimate users.
+        val bounceType = body.path("bounce").path("bounceType").asText("")
+        if (bounceType != "Permanent") {
             return
         }
-        delivery.status = DeliveryStatus.FAILED
-        delivery.failureClass = failure
-        delivery.failedAt = Instant.now()
-        delivery.errorMessage = extractFailureReason(body, kind)
-        deliveryRepository.save(delivery)
-        log.info("Postbox webhook {} applied: deliveryId={}, providerMessageId={}", kind, delivery.id, providerMessageId)
+        val bounceSubtype = body.path("bounce").path("bounceSubType").asText("").ifBlank { null }
+        body.path("bounce").path("bouncedRecipients").forEach { recipientNode ->
+            val email = recipientNode.path("emailAddress").asText("")
+            if (email.isNotBlank()) {
+                suppressionService.recordHardBounce(email, bounceSubtype, providerMessageId)
+            }
+        }
+    }
+
+    private fun recordComplaintSuppressions(body: JsonNode, providerMessageId: String) {
+        body.path("complaint").path("complainedRecipients").forEach { recipientNode ->
+            val email = recipientNode.path("emailAddress").asText("")
+            if (email.isNotBlank()) {
+                suppressionService.recordComplaint(email, providerMessageId)
+            }
+        }
     }
 
     /**

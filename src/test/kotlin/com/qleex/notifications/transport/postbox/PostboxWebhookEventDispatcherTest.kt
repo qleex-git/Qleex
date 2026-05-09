@@ -1,5 +1,6 @@
 package com.qleex.notifications.transport.postbox
 
+import com.qleex.notifications.EmailSuppressionService
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
@@ -36,12 +37,15 @@ class PostboxWebhookEventDispatcherTest {
     private val deliveryRepository: NotificationDeliveryRepository = mock()
     private val dedupRepository: NotificationEmailWebhookDedupRepository = mock()
     private val engagementService: EmailEngagementService = mock()
+    private val suppressionService: EmailSuppressionService = mock()
 
     private lateinit var dispatcher: PostboxWebhookEventDispatcher
 
     @BeforeEach
     fun setUp() {
-        dispatcher = PostboxWebhookEventDispatcher(deliveryRepository, dedupRepository, engagementService)
+        dispatcher = PostboxWebhookEventDispatcher(
+            deliveryRepository, dedupRepository, engagementService, suppressionService,
+        )
     }
 
     private fun delivery(messageId: String): NotificationDelivery {
@@ -186,6 +190,101 @@ class PostboxWebhookEventDispatcherTest {
         )
 
         verify(deliveryRepository, org.mockito.kotlin.never()).save(any())
+    }
+
+    @Test
+    fun `Bounce Permanent records hard-bounce suppression for every bouncedRecipient`() {
+        val messageId = "postbox-msg-001"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(delivery(messageId))
+
+        val body = PostboxWebhookFixtures.bouncePermanent(
+            providerMessageId = messageId,
+            recipientEmail = "user@example.com",
+        )
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Bounce:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Bounce",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = body,
+        )
+
+        // Per Postbox-shape: bounce.bouncedRecipients[].emailAddress + bounce.bounceSubType.
+        verify(suppressionService).recordHardBounce(
+            email = eq("user@example.com"),
+            bounceSubtype = eq("Undetermined"),
+            sourceMessageId = eq(messageId),
+        )
+    }
+
+    @Test
+    fun `Bounce Transient does NOT record suppression (mailbox full resolves itself)`() {
+        val messageId = "postbox-msg-002"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(delivery(messageId))
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Bounce:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Bounce",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.bounceTransient(providerMessageId = messageId),
+        )
+
+        verify(suppressionService, org.mockito.kotlin.never()).recordHardBounce(any(), any(), any())
+    }
+
+    @Test
+    fun `Complaint records complaint suppression for every complainedRecipient`() {
+        val messageId = "postbox-msg-003"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(delivery(messageId))
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Complaint:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Complaint",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.complaint(
+                providerMessageId = messageId,
+                recipientEmail = "spamflagger@example.com",
+            ),
+        )
+
+        verify(suppressionService).recordComplaint(
+            email = eq("spamflagger@example.com"),
+            sourceMessageId = eq(messageId),
+        )
+    }
+
+    @Test
+    fun `Bounce Permanent on unknown messageId still records suppression (delivery row optional)`() {
+        // Suppression must happen even if we lost the delivery row (retention deletion / out-of-
+        // band send). The address is bad regardless of our DB state — refusing future sends is
+        // the whole point of the table.
+        val messageId = "postbox-msg-orphan"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(null)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Bounce:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Bounce",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.bouncePermanent(
+                providerMessageId = messageId,
+                recipientEmail = "orphan@example.com",
+            ),
+        )
+
+        verify(deliveryRepository, org.mockito.kotlin.never()).save(any())
+        verify(suppressionService).recordHardBounce(eq("orphan@example.com"), any(), eq(messageId))
     }
 
     @Test
