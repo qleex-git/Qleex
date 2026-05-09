@@ -133,6 +133,30 @@ class EmailTemplateRendererTest {
         )
     }
 
+    @Test
+    fun `default Auto-Submitted is auto-replied for user-action-triggered emails (RFC 3834)`() {
+        // booking-confirmed is the canonical user-action-triggered template (response to the
+        // booking-creation API call). RFC 3834 §5 forbids `auto-generated` for direct
+        // responses; default in RenderInput must be auto-replied. Audit-2026-05-09 Phase 7.
+        val rendered = renderTemplate("booking-confirmed", Locale.forLanguageTag("ru"))
+        assertEquals("auto-replied", rendered.headers["Auto-Submitted"])
+    }
+
+    @Test
+    fun `Auto-Submitted explicit AUTO_GENERATED override produces auto-generated header`() {
+        val rendered = renderer.render(
+            EmailTemplateRenderer.RenderInput(
+                template = "booking-confirmed",
+                locale = Locale.forLanguageTag("ru"),
+                deliveryId = UUID.fromString("11111111-2222-3333-4444-555555555555"),
+                unsubscribeUrl = "https://qleex.com/u/x",
+                model = EmailPreviewFixtures.seedModel("booking-confirmed", Locale.forLanguageTag("ru"), "CLIENT"),
+                autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
+            ),
+        )
+        assertEquals("auto-generated", rendered.headers["Auto-Submitted"])
+    }
+
     private fun renderTemplate(template: String, locale: Locale) = renderer.render(
         EmailTemplateRenderer.RenderInput(
             template = template,

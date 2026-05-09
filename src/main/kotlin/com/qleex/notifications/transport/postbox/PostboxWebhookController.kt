@@ -16,14 +16,26 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Receives Postbox webhook events relayed by the Cloud Function bridge.
+ * Receives Postbox webhook events relayed by **our Cloud Function bridge**, NOT by Postbox
+ * directly.
  *
  * Wire format (HMAC + Bearer-style signing identical to Stripe / Postmark conventions):
  *
- *   POST /api/v1/webhooks/postbox
+ *   POST /api/v1/webhooks/postbox-bridge
  *   X-Postbox-Signature: t=1715284200,v1=<hex hmac>
  *   Content-Type: application/json
  *   { "providerMessageId": "...", "eventType": "Bounce", "occurredAt": "...", ...event-specific... }
+ *
+ * **About the path name** (audit-2026-05-09 VB8): Yandex Postbox does not have a configurable
+ * webhook URL. Per
+ * [`yandex.cloud/ru/docs/postbox/concepts/notification`](https://yandex.cloud/ru/docs/postbox/concepts/notification)
+ * Postbox writes event-notifications **only to Yandex Data Streams (YDS)**; we run a Cloud
+ * Function as a YDS-consumer that reads each event, signs it with our HMAC secret, and POSTs
+ * it here. Calling this endpoint `/postbox` (the previous name) would have invited a future
+ * developer to wire Postbox event-targets here directly — but Postbox has no such target, and
+ * the unsigned bytes from a misdirected SDK call would 401-storm. The `-bridge` suffix names
+ * the actual contract: this endpoint speaks our bridge's HMAC envelope, not Postbox's wire
+ * format.
  *
  * Path lives under the `/api/v1/webhooks/` prefix which `SecurityConfig.kt:118` marks `permitAll`.
  * The Cloud Function bridge cannot present a JWT — the HMAC signature + 5-min replay window
@@ -53,7 +65,7 @@ class PostboxWebhookController(
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookController::class.java)
 
-    @PostMapping("/postbox")
+    @PostMapping("/postbox-bridge")
     fun handle(
         @RequestHeader(value = "X-Postbox-Signature", required = false) signatureHeader: String?,
         @RequestBody rawBody: ByteArray,

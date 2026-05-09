@@ -236,6 +236,8 @@ class FeePromotionExpiryScheduler(
             headers = mapOf(
                 "List-Unsubscribe" to "<$unsubscribeUrl>, <$unsubscribeMailto>",
                 "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
+                // RFC 3834: this is a scheduler-driven T-7 reminder (cron at 09:00, no user
+                // action triggers it) → auto-generated is the correct tag, not auto-replied.
                 "Auto-Submitted" to "auto-generated",
                 "X-Auto-Response-Suppress" to "All",
                 "Precedence" to "bulk",

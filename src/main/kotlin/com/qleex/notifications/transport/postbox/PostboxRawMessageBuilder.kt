@@ -22,12 +22,28 @@ import java.util.Properties
  *     `notification_delivery.providerMessageId` row even if Postbox's own MessageId column
  *     drifts between SES SDK versions.
  *
- * The message is `multipart/alternative` with the plain-text part FIRST (so any client that
- * picks the first part — there are still some legacy ones — gets readable text) and the HTML
- * part second. UTF-8 throughout.
+ * Body is `multipart/alternative` with **plain-text part first, HTML second**. RFC 2046 §5.1.4
+ * mandates increasing order of preference (preferred format last) — receiving user-agents pick
+ * the LAST format they can render, so HTML wins on any modern client. The plain-first ordering
+ * is RFC 2046's recommended *friendly fallback for non-MIME-conformant viewers* (text-only mail
+ * clients that ignore Content-Type and just splice the first body part). It is NOT about
+ * "legacy MIME-aware clients" — those obey RFC 2046 and still pick HTML last. UTF-8 throughout.
+ *
+ * Postbox enforces a 10 MB cap on the raw message
+ * ([yandex.cloud/ru/docs/postbox/concepts/limits](https://yandex.cloud/ru/docs/postbox/concepts/limits)).
+ * AWS SES v2 native quota is 40 MB but our backend is Postbox — guard at the lower limit and
+ * fail fast at build time rather than letting SES return a `BadRequestException` after the
+ * SDK call. Audit-2026-05-09 finding (Phase 7).
  */
 @Component
 class PostboxRawMessageBuilder {
+
+    companion object {
+        // Postbox limit per `concepts/limits`. Counts bytes after MIME-encoding (i.e. AFTER
+        // base64 / quoted-printable expansion of HTML + plain bodies + headers + boundaries).
+        private const val POSTBOX_RAW_MESSAGE_MAX_BYTES = 10 * 1024 * 1024
+    }
+
     fun build(email: OutgoingEmail): ByteArray {
         val session = Session.getInstance(Properties())
         val message = MimeMessage(session)
@@ -66,7 +82,13 @@ class PostboxRawMessageBuilder {
 
         return ByteArrayOutputStream().use { out ->
             message.writeTo(out)
-            out.toByteArray()
+            val bytes = out.toByteArray()
+            check(bytes.size <= POSTBOX_RAW_MESSAGE_MAX_BYTES) {
+                "Outgoing email exceeds Postbox 10 MB raw-message limit: ${bytes.size} bytes " +
+                    "(template=${email.tags["template"]}, deliveryId=${email.deliveryId}). " +
+                    "Trim the body or move the attachment to S3 + signed link."
+            }
+            bytes
         }
     }
 }

@@ -62,6 +62,11 @@ class NotificationDeliveryRetryProcessorTest {
         )
     }
 
+    // findRetryable returns ONLY persisted rows in production — id is always non-null. The
+    // retry-processor's requireNotNull(delivery.id) (Phase 4-5 follow-up) is a data-integrity
+    // guard, not a state we can reach via the real query. Test fixtures must therefore mirror
+    // that invariant; passing an explicit id keeps the test focused on the actual retry logic
+    // rather than NPE-equivalent on the guard.
     private fun emailDelivery(attempts: Int = 1, maxAttempts: Int = 5): NotificationDelivery =
         NotificationDelivery(
             outboxEventId = UUID.randomUUID(),
@@ -73,6 +78,7 @@ class NotificationDeliveryRetryProcessorTest {
             attempts = attempts,
             maxAttempts = maxAttempts,
             nextRetryAt = Instant.now().minusSeconds(10),
+            id = UUID.randomUUID(),
         )
 
     private fun smsDelivery(attempts: Int = 1, maxAttempts: Int = 3): NotificationDelivery =
@@ -86,6 +92,7 @@ class NotificationDeliveryRetryProcessorTest {
             attempts = attempts,
             maxAttempts = maxAttempts,
             nextRetryAt = Instant.now().minusSeconds(10),
+            id = UUID.randomUUID(),
         )
 
     @Test
@@ -141,20 +148,24 @@ class NotificationDeliveryRetryProcessorTest {
             plainBody = "Your booking is confirmed"
         }
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
-            .thenReturn(DeliveryResult.Sent("provider-msg-1"))
+        // Phase 4-5 follow-up: retry path now goes through retrySend (preserves
+        // delivery.id as Message-ID anchor for webhook correlation).
+        whenever(
+            emailDeliveryService.retrySend(any(), any(), any(), any(), any(), any(), any()),
+        ).thenReturn(DeliveryResult.Sent("provider-msg-1"))
 
         processor.processRetries()
 
         assertEquals(DeliveryStatus.SENT, delivery.status)
         assertEquals("provider-msg-1", delivery.providerMessageId)
         assertEquals(2, delivery.attempts)
-        verify(emailDeliveryService).send(
-            "user@example.com",
-            "Booking confirmed",
-            "<p>Your booking is confirmed</p>",
-            "Your booking is confirmed",
-            "BOOKING_CONFIRMED",
+        verify(emailDeliveryService).retrySend(
+            deliveryId = delivery.id!!,
+            recipient = "user@example.com",
+            subject = "Booking confirmed",
+            htmlBody = "<p>Your booking is confirmed</p>",
+            plainBody = "Your booking is confirmed",
+            eventType = "BOOKING_CONFIRMED",
         )
     }
 
@@ -178,8 +189,9 @@ class NotificationDeliveryRetryProcessorTest {
             plainBody = "Hi"
         }
         whenever(deliveryRepository.findRetryable(any(), any())).thenReturn(listOf(delivery))
-        whenever(emailDeliveryService.send(any(), any(), any(), any(), any()))
-            .thenReturn(DeliveryResult.Failed(FailureClass.TRANSIENT, "smtp 5xx"))
+        whenever(
+            emailDeliveryService.retrySend(any(), any(), any(), any(), any(), any(), any()),
+        ).thenReturn(DeliveryResult.Failed(FailureClass.TRANSIENT, "smtp 5xx"))
 
         processor.processRetries()
 
