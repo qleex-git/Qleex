@@ -3,22 +3,24 @@ package com.qleex.bot
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.outbox.DomainEvent
-import com.qleex.common.outbox.OutboxService
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
-import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
-import org.mockito.kotlin.*
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -32,7 +34,12 @@ class ReminderSchedulerTest {
 
     @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
 
-    @Mock lateinit var outboxService: OutboxService
+    // Audit-2026-05-09 Phase 3 (B3): publish*Reminder*h moved into a separate
+    // @Service [ReminderPublisher] so @Transactional works through the proxied
+    // bean reference (self-invocation bypasses Spring AOP). Test now verifies
+    // calls land on the publisher; transactional save+publish atomicity has
+    // its own dedicated unit at ReminderPublisherTest.
+    @Mock lateinit var reminderPublisher: ReminderPublisher
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
@@ -70,7 +77,7 @@ class ReminderSchedulerTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, outboxService, executor, fixedClock)
+        scheduler = ReminderScheduler(bookingRepository, clientNoteRepository, reminderPublisher, executor, fixedClock)
         lenient().whenever(clientNoteRepository.findAllByMasterIdAndClientIdIn(any(), any())).thenReturn(emptyList())
         lenient().whenever(bookingRepository.findLastMasterNoteByClientIdsAndMaster(any(), any())).thenReturn(emptyList())
     }
@@ -78,16 +85,13 @@ class ReminderSchedulerTest {
     // --- send24hReminders ---
 
     @Test
-    fun `send24hReminders sends reminders and marks sent`() {
+    fun `send24hReminders delegates to publisher per booking`() {
         val booking = testBooking()
         whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(listOf(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send24hReminders()
 
-        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder24h })
-        assertNotNull(booking.reminder24hSentAt)
-        verify(bookingRepository).save(booking)
+        verify(reminderPublisher).publishReminder24h(eq(booking), any(), any())
     }
 
     @Test
@@ -96,22 +100,19 @@ class ReminderSchedulerTest {
 
         scheduler.send24hReminders()
 
-        verify(outboxService, never()).publish(any<DomainEvent>())
+        verify(reminderPublisher, never()).publishReminder24h(any(), any(), any())
     }
 
     // --- send1hReminders ---
 
     @Test
-    fun `send1hReminders sends reminders and marks sent`() {
+    fun `send1hReminders delegates to publisher per booking`() {
         val booking = testBooking()
         whenever(bookingRepository.findNeedingReminder1h(any(), any(), any(), any())).thenReturn(listOf(booking))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send1hReminders()
 
-        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder1h })
-        assertNotNull(booking.reminder1hSentAt)
-        verify(bookingRepository).save(booking)
+        verify(reminderPublisher).publishReminder1h(eq(booking), any(), any())
     }
 
     @Test
@@ -120,7 +121,7 @@ class ReminderSchedulerTest {
 
         scheduler.send1hReminders()
 
-        verify(outboxService, never()).publish(any<DomainEvent>())
+        verify(reminderPublisher, never()).publishReminder1h(any(), any(), any())
     }
 
     @Test
@@ -128,11 +129,9 @@ class ReminderSchedulerTest {
         val b1 = testBooking()
         val b2 = testBooking().also { setId(it, UUID.randomUUID()) }
         whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(listOf(b1, b2))
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.send24hReminders()
 
-        verify(outboxService, times(2)).publish(argThat<DomainEvent> { this is DomainEvent.Reminder24h })
-        verify(bookingRepository, times(2)).save(any<Booking>())
+        verify(reminderPublisher, times(2)).publishReminder24h(any(), any(), any())
     }
 }

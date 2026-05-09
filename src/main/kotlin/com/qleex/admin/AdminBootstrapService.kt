@@ -270,7 +270,20 @@ class AdminBootstrapService(
     }
 
     private fun ensureVerified(vararg identities: UserAuthIdentity?) {
-        identities.filterNotNull().filter { !it.verified }.forEach { it.verified = true }
+        // Audit-2026-05-09 (DB-reviewer follow-up): UserRepository.updateRole now
+        // uses @Modifying(clearAutomatically = true) — the L1 cache is wiped
+        // after the bulk UPDATE, leaving every identity entity in this session
+        // detached. A bare `it.verified = true` on a detached entity never
+        // reaches the DB (no dirty-check, no flush), so the mutation was
+        // silently lost. Explicit save() re-attaches and persists. Affects
+        // exactly one path: existing user with role!=SUPER_ADMIN AND identities
+        // with verified=false — bootstrap upgrades the role then must verify
+        // identities (Invariant 4). Pre-fix, Invariant 4 was a no-op when
+        // role bump happened first.
+        identities.filterNotNull().filter { !it.verified }.forEach {
+            it.verified = true
+            identityRepository.save(it)
+        }
     }
 
     private fun isFullyVerified(state: ResolvedState): Boolean =

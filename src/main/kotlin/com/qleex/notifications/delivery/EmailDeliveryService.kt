@@ -1,5 +1,6 @@
 package com.qleex.notifications.delivery
 
+import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.transport.ConfigurationSet
 import com.qleex.notifications.transport.EmailProvider
@@ -37,33 +38,39 @@ class EmailDeliveryService(
      */
     fun send(email: OutgoingEmail, eventType: String): DeliveryResult {
         val result = emailProvider.send(email)
+        // Audit-2026-05-09 follow-up: recipient address is PII (152-ФЗ); plain
+        // logging at warn/error level pushes it into Sentry events + log
+        // aggregator. PiiMasker.maskEmail keeps debug value (first letter +
+        // domain) for correlation without re-identifying. Same masking pattern
+        // as AuthService.maskIdentifier on the audit log path.
+        val maskedRecipient = PiiMasker.maskEmail(email.to)
         return when (result.status) {
             SendStatus.SENT -> {
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "sent").increment()
                 DeliveryResult.Sent(providerMessageId = result.providerMessageId)
             }
             SendStatus.REJECTED_VALIDATION -> {
-                log.warn("Email validation rejected: to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                log.warn("Email validation rejected: to={}, eventType={}, code={}, msg={}", maskedRecipient, eventType, result.errorCode, result.errorMessage)
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.INVALID_RECIPIENT, result.errorMessage ?: "validation rejected")
             }
             SendStatus.REJECTED_SUPPRESSED -> {
-                log.warn("Email recipient suppressed: to={}, eventType={}, msg={}", email.to, eventType, result.errorMessage)
+                log.warn("Email recipient suppressed: to={}, eventType={}, msg={}", maskedRecipient, eventType, result.errorMessage)
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.PERMANENT, result.errorMessage ?: "recipient suppressed")
             }
             SendStatus.RATE_LIMITED -> {
-                log.warn("Email rate-limited: to={}, eventType={}", email.to, eventType)
+                log.warn("Email rate-limited: to={}, eventType={}", maskedRecipient, eventType)
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.RATE_LIMITED, result.errorMessage ?: "rate limited")
             }
             SendStatus.PERMANENT_PROVIDER -> {
-                log.error("Email provider permanent error (config drift / IAM / paused): to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                log.error("Email provider permanent error (config drift / IAM / paused): to={}, eventType={}, code={}, msg={}", maskedRecipient, eventType, result.errorCode, result.errorMessage)
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.PERMANENT, result.errorMessage ?: "provider permanent failure")
             }
             SendStatus.TRANSIENT -> {
-                log.warn("Email transient failure (will be retried): to={}, eventType={}, code={}, msg={}", email.to, eventType, result.errorCode, result.errorMessage)
+                log.warn("Email transient failure (will be retried): to={}, eventType={}, code={}, msg={}", maskedRecipient, eventType, result.errorCode, result.errorMessage)
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.TRANSIENT, result.errorMessage ?: "transient")
             }

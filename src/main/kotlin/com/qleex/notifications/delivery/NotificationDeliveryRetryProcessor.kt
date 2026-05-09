@@ -75,13 +75,18 @@ class NotificationDeliveryRetryProcessor(
             markMissingContent(delivery, "FAILED_NO_CONTENT")
             return
         }
-        // Use the 5-arg overload — it generates a fresh random Message-ID per retry, which
-        // is fine: recipient mail servers don't correlate retries by Message-ID (they
-        // already see different timestamps + slightly-altered envelope from Resilience4j
-        // backoff). Webhook events from Postbox correlate to NotificationDelivery via
-        // `providerMessageId`, NOT the Message-ID header.
-        val result = emailDeliveryService.send(
-            to = delivery.recipient,
+        // retrySend keeps the persisted delivery.id as Message-ID anchor (so
+        // a Postbox event correlates back to THIS row even on retry) and pins
+        // ConfigurationSet.TRANSACTIONAL_UNTRACKED — at retry time we don't
+        // have a live consent context to re-evaluate, so erring on no-tracking
+        // is the conservative choice. Webhook events correlate via
+        // providerMessageId, not Message-ID, so reusing the deliveryId is safe.
+        // Audit-2026-05-09 follow-up: previously called the deprecated 5-arg
+        // send() which generated a fresh random UUID per retry (lost the link
+        // back to NotificationDelivery row).
+        val result = emailDeliveryService.retrySend(
+            deliveryId = delivery.id ?: java.util.UUID.randomUUID(),
+            recipient = delivery.recipient,
             subject = subject,
             htmlBody = htmlBody,
             plainBody = plainBody,

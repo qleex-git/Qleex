@@ -111,13 +111,13 @@ sentry:
   # debugging; prod is pinned at 0.1 in application-prod.yml.
   traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:1.0}
   environment: ${SPRING_PROFILES_ACTIVE:local}
-  # Release tag: deploy pipeline sets SENTRY_RELEASE=qleex@<git-sha>. Без него
-  # source-map upload бесполезен и "last seen in release" не работает в UI.
-  # SpEL #{null} resolves to literal null when env-var is unset; empty string
-  # default ("${SENTRY_RELEASE:}") would tag every event with `release: ""` and
-  # collapse Releases UI. SDK 8.x auto-detects release from git/build when null.
-  # Audit-2026-05-09 finding VB5; doc-verification 2026-05-09 (Sentry SDK 8.x).
-  release: ${SENTRY_RELEASE:#{null}}
+  # Release tag: deploy pipeline sets SENTRY_RELEASE=qleex@<git-sha>. Spring
+  # Boot relaxed binding auto-maps env var SENTRY_RELEASE → sentry.release —
+  # so the property is intentionally absent here. Adding `release:` with any
+  # default (empty string OR `${SENTRY_RELEASE:#{null}}`) breaks the Releases
+  # UI: Spring Boot 4 does NOT combine ${...} placeholders with SpEL #{}, so
+  # the literal `"#{null}"` would be tagged on every event. Audit-2026-05-09
+  # finding VB5 + 2026-05-09 docs verification (Sentry SDK 8.x + Spring Boot 4).
   # Sentry SDK по дефолту считает классы из jar'ов "framework" и сворачивает
   # фреймы до com.qleex.* в "see N more frames". Эксплицитный whitelist
   # делает прод-стектрейсы значительно более actionable. Audit F16.
