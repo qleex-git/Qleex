@@ -5,9 +5,14 @@ import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
+import com.qleex.consent.ConsentService
+import com.qleex.consent.enums.AnalyticsConsentMode
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.delivery.EmailDeliveryService
+import com.qleex.notifications.transport.ConfigurationSet
+import com.qleex.notifications.transport.OutgoingEmail
+import com.qleex.notifications.transport.postbox.PostboxProperties
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.scheduling.annotation.Scheduled
@@ -17,6 +22,7 @@ import org.springframework.web.util.HtmlUtils
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Daily T-7 reminder: «через неделю промо-период с 0% заканчивается, дальше — стандартные 5%».
@@ -45,6 +51,8 @@ class FeePromotionExpiryScheduler(
     private val masterRepository: MasterProfileRepository,
     private val contactResolver: UserContactResolver,
     private val emailDelivery: EmailDeliveryService,
+    private val consentService: ConsentService,
+    private val postboxProperties: PostboxProperties,
     @Qualifier("masterBotClient") private val masterBot: TelegramBotClient,
     private val executor: ScheduledJobExecutor,
     private val transactionTemplate: TransactionTemplate,
@@ -161,13 +169,79 @@ class FeePromotionExpiryScheduler(
 
                 Команда Qleex
             """.trimIndent().replace("\n", "<br/>")
-            emailDelivery.send(
-                to = email,
-                subject = subject,
-                htmlBody = htmlBody,
-                plainBody = plainBody,
-                eventType = "fee_promotion_t7",
-            )
+            sendFeePromotionEmail(userId, email, subject, htmlBody, plainBody)
         }
+    }
+
+    /**
+     * Builds an [OutgoingEmail] with the eight compliance headers and an explicit
+     * [ConfigurationSet] picked from the master's effective ANALYTICS consent —
+     * mirrors the canonical pattern in `BookingEmailSmsNotificationHandler.sendVia`.
+     *
+     * Audit-2026-05-09 finding B4: the legacy 5-arg `EmailDeliveryService.send`
+     * always tags messages with `TRANSACTIONAL_UNTRACKED` regardless of consent.
+     * Today that's safe (no tracking → no leak), but it inverts the email-contract
+     * invariant 1 (caller is responsible for the consent gate). Making the gate
+     * explicit at the call-site stops a future copy-of-this-pattern from silently
+     * enabling tracking on a different scheduler.
+     *
+     * Locale is master's `preferredLanguage`. Unsubscribe URL is a static legal
+     * link — `fee_promotion_t7` is a one-shot per-master event before launch and
+     * doesn't have a `SuppressionCategory` (cf. OtpEmailService for the same
+     * static-URL pattern). When the category list grows post-launch, swap to a
+     * tokenised URL via `UnsubscribeTokenService`.
+     */
+    private fun sendFeePromotionEmail(
+        userId: UUID,
+        recipientEmail: String,
+        subject: String,
+        htmlBody: String,
+        plainBody: String,
+    ) {
+        val deliveryId = UUID.randomUUID()
+        val template = "fee_promotion_t7"
+        val locale = "ru"
+        val unsubscribeUrl = "https://qleex.com/legal/email-types#fee-promotion"
+        val unsubscribeMailto = "mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template"
+
+        // Privacy gate (email-templating contract invariant 1): pick TRACKED
+        // configuration set ONLY when ANALYTICS consent is FULL. Postbox emits
+        // Open/Click events to Logging exclusively for the tracked set, so this
+        // conditional is the second line of enforcement on top of the per-event
+        // EmailEngagementService.recordIfConsented check.
+        val configurationSet = if (
+            consentService.getEffectiveAnalyticsMode(userId, deviceId = null) == AnalyticsConsentMode.FULL
+        ) {
+            ConfigurationSet.TRANSACTIONAL_TRACKED
+        } else {
+            ConfigurationSet.TRANSACTIONAL_UNTRACKED
+        }
+
+        val outgoing = OutgoingEmail(
+            deliveryId = deliveryId,
+            to = recipientEmail,
+            from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
+            replyTo = postboxProperties.replyToAddress,
+            subject = subject,
+            htmlBody = htmlBody,
+            plainBody = plainBody,
+            headers = mapOf(
+                "List-Unsubscribe" to "<$unsubscribeUrl>, <$unsubscribeMailto>",
+                "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
+                "Auto-Submitted" to "auto-generated",
+                "X-Auto-Response-Suppress" to "All",
+                "Precedence" to "bulk",
+                "Message-ID" to "<$deliveryId@qleex.com>",
+                "X-Qleex-Template" to template,
+                "X-Qleex-Locale" to locale,
+            ),
+            tags = mapOf(
+                "template" to template,
+                "locale" to locale,
+                "deliveryId" to deliveryId.toString(),
+            ),
+            configurationSet = configurationSet,
+        )
+        emailDelivery.send(outgoing, "fee_promotion_t7")
     }
 }

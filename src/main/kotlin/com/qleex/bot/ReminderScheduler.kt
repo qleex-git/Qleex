@@ -6,8 +6,6 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.bot.dto.toNotificationData
 import com.qleex.clientnotes.ClientNoteRepository
-import com.qleex.common.outbox.DomainEvent
-import com.qleex.common.outbox.OutboxService
 import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
@@ -16,7 +14,6 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -26,7 +23,7 @@ import java.util.UUID
 class ReminderScheduler(
     private val bookingRepository: BookingRepository,
     private val clientNoteRepository: ClientNoteRepository,
-    private val outboxService: OutboxService,
+    private val reminderPublisher: ReminderPublisher,
     private val executor: ScheduledJobExecutor,
     private val clock: Clock,
 ) {
@@ -73,16 +70,12 @@ class ReminderScheduler(
                     log.warn("Missing CRM data for booking {}, skipping reminder", booking.id)
                     return@forEach
                 }
-                publishReminder24h(booking, data, now)
+                // Through proxied bean reference — Spring AOP wraps the call in a
+                // transaction; save + outbox publish are atomic. Self-invocation
+                // (this.publishReminder24h) was the B3 bug — proxy bypassed.
+                reminderPublisher.publishReminder24h(booking, data, now)
             }
         }
-    }
-
-    @Transactional
-    fun publishReminder24h(booking: Booking, data: BookingNotificationData, now: Instant) {
-        booking.reminder24hSentAt = now
-        bookingRepository.save(booking)
-        outboxService.publish(DomainEvent.Reminder24h(booking.id!!, data))
     }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.reminder-1h-delay:60000}")
@@ -115,16 +108,9 @@ class ReminderScheduler(
                     log.warn("Missing CRM data for booking {}, skipping reminder", booking.id)
                     return@forEach
                 }
-                publishReminder1h(booking, data, now)
+                reminderPublisher.publishReminder1h(booking, data, now)
             }
         }
-    }
-
-    @Transactional
-    fun publishReminder1h(booking: Booking, data: BookingNotificationData, now: Instant) {
-        booking.reminder1hSentAt = now
-        bookingRepository.save(booking)
-        outboxService.publish(DomainEvent.Reminder1h(booking.id!!, data))
     }
 
     private fun enrichWithCrm(bookings: List<Booking>): Map<UUID, BookingNotificationData> {

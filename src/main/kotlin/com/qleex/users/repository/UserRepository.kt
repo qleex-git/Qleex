@@ -17,12 +17,16 @@ import java.util.UUID
 
 interface UserRepository : JpaRepository<User, UUID> {
 
-    @Modifying
+    // clearAutomatically + flushAutomatically — Hibernate L1-cache fix. Без них
+    // managed entity, загруженная вызывающим кодом перед updateRole(), остаётся
+    // в session с прежним значением role; следующий findById() возвращает её же
+    // → admin-API отвечает СТАРОЙ ролью клиенту. Audit-2026-05-09 finding B2.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("UPDATE User u SET u.role = :role WHERE u.id = :id")
     fun updateRole(@Param("id") id: UUID, @Param("role") role: Role): Int
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("UPDATE User u SET u.status = :status WHERE u.id = :id")
     fun updateStatus(@Param("id") id: UUID, @Param("status") status: UserStatus): Int

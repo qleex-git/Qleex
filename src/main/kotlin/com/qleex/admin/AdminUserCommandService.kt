@@ -60,7 +60,8 @@ class AdminUserCommandService(
             oldValue = oldRole, newValue = dto.role.name,
         )
 
-        val updated = userRepository.findById(id).get()
+        val updated = userRepository.findById(id)
+            .orElseThrow { NotFoundException("Пользователь не найден после обновления роли") }
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
         return AdminUserDto.from(updated, identities, master)
@@ -91,7 +92,8 @@ class AdminUserCommandService(
             oldValue = oldStatus, newValue = dto.status.name,
         )
 
-        val updated = userRepository.findById(id).get()
+        val updated = userRepository.findById(id)
+            .orElseThrow { NotFoundException("Пользователь не найден после обновления статуса") }
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
         return AdminUserDto.from(updated, identities, master)

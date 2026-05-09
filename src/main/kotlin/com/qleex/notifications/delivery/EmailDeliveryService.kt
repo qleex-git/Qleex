@@ -71,12 +71,30 @@ class EmailDeliveryService(
     }
 
     /**
-     * Backwards-compat overload for ad-hoc one-off emails (e.g. `FeePromotionExpiryScheduler`)
-     * that build their own subject + body inline and predate the renderer. Allocates a
-     * synthetic deliveryId per send so the eight compliance headers stay populated; there's
-     * no persisted `NotificationDelivery` row, so retry isn't part of the contract — a
-     * transient failure here logs and the next scheduler tick re-derives both compute and send.
+     * Legacy ad-hoc overload — DO NOT USE for new call-sites.
+     *
+     * Hard-codes [ConfigurationSet.TRANSACTIONAL_UNTRACKED] (via [retrySend]) so it
+     * **silently bypasses the per-recipient ANALYTICS consent gate** that the
+     * canonical `send(OutgoingEmail, eventType)` path enforces in callers like
+     * `BookingEmailSmsNotificationHandler.sendVia`. Today the hard-coded UNTRACKED
+     * is safe (no tracking is the conservative choice), but the missing consent
+     * decision is a contract gap (email-templating invariant 1 expects callers to
+     * make the gate explicit). A future PR copying this pattern but flipping to
+     * TRACKED would silently leak Open/Click events to consent-OFF users.
+     *
+     * Audit-2026-05-09 finding B4. The remaining caller [retrySend] (background
+     * retry, no live consent context) is the only legitimate user; mark this
+     * @Deprecated to surface a compile-time warning on any new caller that finds
+     * its way in.
      */
+    @Deprecated(
+        message = "Build OutgoingEmail explicitly with ConfigurationSet picked from " +
+            "ConsentService.getEffectiveAnalyticsMode(userId, null). See " +
+            "FeePromotionExpiryScheduler.sendFeePromotionEmail for the canonical " +
+            "ad-hoc shape; BookingEmailSmsNotificationHandler.sendVia for the " +
+            "templated shape.",
+        replaceWith = ReplaceWith("send(OutgoingEmail(...), eventType)"),
+    )
     fun send(
         to: String,
         subject: String,
