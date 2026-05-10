@@ -41,6 +41,7 @@ class MasterTaxStatusServiceTest {
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var clientIpResolver: ClientIpResolver
     @Mock lateinit var masterProfileService: MasterProfileService
+    @Mock lateinit var innVerificationService: com.qleex.fns.InnVerificationService
     @Mock lateinit var request: HttpServletRequest
 
     private lateinit var service: MasterTaxStatusService
@@ -54,6 +55,7 @@ class MasterTaxStatusServiceTest {
             auditService,
             clientIpResolver,
             masterProfileService,
+            innVerificationService,
             clock,
         )
     }

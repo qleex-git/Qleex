@@ -34,6 +34,7 @@ class MasterTaxStatusService(
     private val auditService: AuditService,
     private val clientIpResolver: ClientIpResolver,
     private val masterProfileService: MasterProfileService,
+    private val innVerificationService: com.qleex.fns.InnVerificationService,
     private val clock: Clock,
 ) {
 
@@ -109,6 +110,13 @@ class MasterTaxStatusService(
             userAgent = request?.getHeader("User-Agent")?.take(MAX_UA_LENGTH),
             requestId = MDC.get("requestId"),
         )
+
+        // Phase A: kick off async ИНН verification through ФНС status endpoint.
+        // For NPD masters this hits statusnpd.nalog.ru; for IP/OOO the
+        // service no-ops until DaData adapter (Phase B) lands. Failures are
+        // self-healing via InnVerificationRetryScheduler — caller path
+        // remains unaffected.
+        profile.id?.let { innVerificationService.verifyAsync(it) }
 
         return masterProfileService.getMyProfile(user)
     }

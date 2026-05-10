@@ -45,6 +45,30 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findAllByIsActiveTrue(): List<MasterProfile>
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
+
+    /**
+     * V42 — masters whose ИНН has been declared (column not null) but never
+     * verified, and either (a) never attempted, or (b) attempted but next
+     * retry slot reached. Bounded by attempts < 10 — past that it's
+     * permanent failure, admin must intervene.
+     *
+     * Used by [com.qleex.fns.InnVerificationRetryScheduler]. Pageable LIMIT
+     * caps the per-tick batch so we don't hit ФНС rate limits.
+     */
+    @Query(
+        """
+        SELECT m FROM MasterProfile m
+        WHERE m.inn IS NOT NULL
+          AND m.innVerifiedAt IS NULL
+          AND m.innVerifyAttempts < 10
+          AND (m.innVerifyNextAttemptAt IS NULL OR m.innVerifyNextAttemptAt <= :now)
+        ORDER BY m.taxStatusDeclaredAt ASC NULLS LAST
+        """,
+    )
+    fun findPendingInnVerification(
+        @Param("now") now: Instant,
+        pageable: Pageable,
+    ): List<MasterProfile>
     fun countBySalonId(salonId: UUID): Int
     fun countByIsActiveTrueAndCityIgnoreCase(city: String): Long
     fun findBySlug(slug: String): MasterProfile?
