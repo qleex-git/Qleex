@@ -2,6 +2,7 @@ package com.qleex.masters.entity
 
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
+import com.qleex.masters.enums.TaxStatus
 import com.qleex.salons.entity.Salon
 import com.qleex.users.entity.User
 import jakarta.persistence.Column
@@ -179,6 +180,38 @@ class MasterProfile(
 
     @Column(name = "deactivated_by_salon", nullable = false)
     var deactivatedBySalon: Boolean = false,
+
+    /**
+     * V41 — Tax status declared at master-signup wizard. NOT_SET → master
+     * cannot accept bookings (gate in MasterCatalogService) and is hidden
+     * from catalog. Once set, change requires admin approval.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tax_status", nullable = false)
+    var taxStatus: TaxStatus = TaxStatus.NOT_SET,
+
+    /**
+     * V41 — Self-declared ИНН (10 digits for ООО, 12 for физ.лицо/ИП).
+     * Validated by checksum on write. Real verification (DaData / npd.nalog.ru)
+     * happens out-of-band; until then `innVerifiedAt = null` and UI shows
+     * "ИНН не подтверждён" badge.
+     */
+    @Column(name = "inn")
+    var inn: String? = null,
+
+    /**
+     * V41 — Last successful verification of [inn] via DaData / ФНС.
+     * NULL = not yet verified.
+     */
+    @Column(name = "inn_verified_at")
+    var innVerifiedAt: Instant? = null,
+
+    /**
+     * V41 — Timestamp when master declared their tax status. Once set,
+     * mutation requires admin approval (audit trail for tax disputes).
+     */
+    @Column(name = "tax_status_declared_at")
+    var taxStatusDeclaredAt: Instant? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

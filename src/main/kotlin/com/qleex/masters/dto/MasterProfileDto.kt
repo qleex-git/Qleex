@@ -49,6 +49,22 @@ data class MasterProfileDto(
     val avgResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
     val profileType: String = "INDIVIDUAL",
+    /**
+     * V41 — Tax status declared by master at signup wizard. NOT_SET — wizard
+     * not completed; UI shows badge «Налоговая форма не указана» and gates
+     * booking. Always exposed (not masked) so client UI can render correctly.
+     */
+    val taxStatus: String = "NOT_SET",
+    /**
+     * V41 — Masked ИНН for public display (booking pre-confirm, salon
+     * card). Format: first 4 + last 2 digits, middle masked with `*`.
+     * Empty string when [taxStatus] = NOT_SET.
+     */
+    val innMasked: String = "",
+    /** V41 — Whether ИНН has been verified through DaData / npd.nalog.ru. */
+    val innVerified: Boolean = false,
+    /** V41 — Timestamp when master declared their tax status (immutable post-set). */
+    val taxStatusDeclaredAt: Instant? = null,
 ) {
     companion object {
         /**
@@ -115,6 +131,22 @@ data class MasterProfileDto(
             avgResponseMinutes = profile.avgResponseMinutes,
             lastActiveAt = profile.lastActiveAt,
             profileType = profile.profileType.name,
+            taxStatus = profile.taxStatus.name,
+            innMasked = maskInn(profile.inn),
+            innVerified = profile.innVerifiedAt != null,
+            taxStatusDeclaredAt = profile.taxStatusDeclaredAt,
         )
+
+        /**
+         * Mask ИНН for public display: first 4 + last 2 digits, middle replaced
+         * with `*`. Returns empty string for null. Same algorithm used by
+         * MasterTaxStatusService for audit metadata to keep the two views
+         * consistent.
+         */
+        private fun maskInn(inn: String?): String {
+            if (inn.isNullOrBlank()) return ""
+            if (inn.length < 6) return "*".repeat(inn.length)
+            return inn.take(4) + "*".repeat(inn.length - 6) + inn.takeLast(2)
+        }
     }
 }
