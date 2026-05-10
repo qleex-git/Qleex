@@ -107,6 +107,10 @@ class MasterCatalogPrivacyTest {
         val f = MasterProfile::class.java.getDeclaredField("id")
         f.isAccessible = true; f.set(p, masterId)
         p.isActive = true
+        // V41 — catalog gate hides masters with NOT_SET taxStatus; set to NPD
+        // so this fixture renders publicly. The masking-test contract is
+        // independent of tax-status; we just need the master to be visible.
+        p.taxStatus = com.qleex.masters.enums.TaxStatus.NPD
         return p
     }
 

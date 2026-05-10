@@ -225,5 +225,12 @@ class MasterCatalogService(
     }
 
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
-        profile.isActive && profile.user.status == UserStatus.ACTIVE
+        profile.isActive &&
+            profile.user.status == UserStatus.ACTIVE &&
+            // V41 — masters who haven't completed signup wizard (no declared
+            // tax status) are hidden from public catalog. Clients must not
+            // be able to book a master whose НПД/ИП/ООО status is unknown
+            // because ЗоЗПП ст.10 requires pre-purchase disclosure of the
+            // service-provider's identity and tax status.
+            profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET
 }
