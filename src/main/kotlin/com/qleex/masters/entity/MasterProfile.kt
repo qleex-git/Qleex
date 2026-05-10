@@ -213,6 +213,71 @@ class MasterProfile(
     @Column(name = "tax_status_declared_at")
     var taxStatusDeclaredAt: Instant? = null,
 
+    /**
+     * V42 — Async ИНН verification retry counter. Incremented on each scheduled
+     * probe; capped at 10 before manual review.
+     */
+    @Column(name = "inn_verify_attempts", nullable = false)
+    var innVerifyAttempts: Int = 0,
+
+    /** V42 — Last error from ИНН verification, if any. NULL on success. */
+    @Column(name = "inn_verify_last_error")
+    var innVerifyLastError: String? = null,
+
+    /** V42 — When the next verification attempt should fire. NULL = no retry queued. */
+    @Column(name = "inn_verify_next_attempt_at")
+    var innVerifyNextAttemptAt: Instant? = null,
+
+    /**
+     * V42 — Provider that confirmed the ИНН (FNS_NPD / DADATA / MANUAL_BY_ADMIN /
+     * SELF_DECLARED). NULL until verified.
+     */
+    @Column(name = "inn_verified_via")
+    var innVerifiedVia: String? = null,
+
+    /**
+     * V42 — FNS НПД partner-binding lifecycle status. Drives the master
+     * dashboard «Подключить «Мой налог»» card and the FnsNpdPartnerScheduler
+     * polling cycle.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fns_bind_status", nullable = false)
+    var fnsBindStatus: com.qleex.fns.FnsBindStatus = com.qleex.fns.FnsBindStatus.NOT_BOUND,
+
+    /** V42 — When the master successfully bound to Qleex as partner in «Мой налог». */
+    @Column(name = "fns_bound_at")
+    var fnsBoundAt: Instant? = null,
+
+    /** V42 — When the master revoked the partnership (or it was force-revoked by ФНС). */
+    @Column(name = "fns_revoked_at")
+    var fnsRevokedAt: Instant? = null,
+
+    /**
+     * V42 — JSONB array of permission codes granted by master.
+     * Example: ["INCOME_REGISTRATION","CANCEL_INCOME","INCOME_LIST"].
+     * Re-fetched daily via getGrantedPermissions to detect master-side
+     * revocations from «Мой налог».
+     */
+    @Column(name = "fns_granted_permissions", columnDefinition = "jsonb")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    var fnsGrantedPermissions: List<String>? = null,
+
+    /** V42 — Last time the platform polled FNS for permission verification. */
+    @Column(name = "fns_last_verified_at")
+    var fnsLastVerifiedAt: Instant? = null,
+
+    /** V42 — FNS-side requestId for the in-flight bind request. NULL when no request is pending. */
+    @Column(name = "fns_request_id")
+    var fnsRequestId: String? = null,
+
+    /**
+     * V42 — When master clicked «Подключить «Мой налог»» on dashboard.
+     * Tracked separately from fnsBoundAt so we can age out stale PENDING
+     * intents (default 7 days) and re-prompt the master.
+     */
+    @Column(name = "fns_bind_intent_at")
+    var fnsBindIntentAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
