@@ -43,21 +43,18 @@ open class AnalyticsQuerySupport(
 
     /**
      * Validates that an extraWhere clause contains only safe patterns:
-     * column names from the allowlist, positional parameters (?N), comparison operators,
-     * logical operators, and parentheses. Rejects anything that could be SQL injection.
+     * column names from [ALLOWED_COLUMNS], positional parameters (?N), comparison operators,
+     * logical operators, and parentheses. Rejects anything that could be SQL injection,
+     * including column names not in the allowlist for all clause types (comparison, IS NULL, IN).
      */
-    private fun requireSafeExtraWhere(extraWhere: String) {
+    internal fun requireSafeExtraWhere(extraWhere: String) {
         if (extraWhere.isBlank()) return
-        val allowedTokenPattern = Regex(
-            """^[\s()ANDORNOT]+$|""" +
-                """^[a-z_.]+\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$|""" +
-                """^[a-z_.]+\s+IS\s+(NOT\s+)?NULL$|""" +
-                """^[a-z_.]+\s+IN\s*\([?\d,\s]+\)$""",
-            RegexOption.IGNORE_CASE,
-        )
-        // Split on AND/OR, validate each clause individually. Use matches() so the
-        // whole token must conform; containsMatchIn would silently accept trailing
-        // noise (the anchors in each branch prevent that, but matches is explicit).
+        val logicOnlyPattern = Regex("""^[\s()ANDORNOT]+$""", RegexOption.IGNORE_CASE)
+        val comparisonPattern = Regex("""^([a-z_.]+)\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$""", RegexOption.IGNORE_CASE)
+        val nullPattern = Regex("""^([a-z_.]+)\s+IS\s+(?:NOT\s+)?NULL$""", RegexOption.IGNORE_CASE)
+        val inPattern = Regex("""^([a-z_.]+)\s+IN\s*\([?\d,\s]+\)$""", RegexOption.IGNORE_CASE)
+
+        // Split on AND/OR, validate each clause individually.
         val clauses = extraWhere.split(Regex("\\bAND\\b|\\bOR\\b", RegexOption.IGNORE_CASE))
         for (clause in clauses) {
             var trimmed = clause.trim()
@@ -66,8 +63,16 @@ open class AnalyticsQuerySupport(
                 trimmed = trimmed.substring(1, trimmed.length - 1).trim()
             }
             if (trimmed.isBlank()) continue
-            require(allowedTokenPattern.matches(trimmed)) {
-                "extraWhere clause contains disallowed pattern: '$trimmed'"
+
+            val col = when {
+                logicOnlyPattern.matches(trimmed) -> null
+                comparisonPattern.matches(trimmed) -> comparisonPattern.find(trimmed)!!.groupValues[1]
+                nullPattern.matches(trimmed) -> nullPattern.find(trimmed)!!.groupValues[1]
+                inPattern.matches(trimmed) -> inPattern.find(trimmed)!!.groupValues[1]
+                else -> throw IllegalArgumentException("extraWhere clause contains disallowed pattern: '$trimmed'")
+            }
+            if (col != null) {
+                require(col in ALLOWED_COLUMNS) { "extraWhere contains disallowed column: '$col'" }
             }
         }
     }

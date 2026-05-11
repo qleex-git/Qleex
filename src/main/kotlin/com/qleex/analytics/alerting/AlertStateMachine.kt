@@ -1,5 +1,8 @@
 package com.qleex.analytics.alerting
 
+import com.qleex.analytics.alerting.AlertSeverity.CRITICAL
+import com.qleex.analytics.alerting.AlertSeverity.HEALTHY
+import com.qleex.analytics.alerting.AlertSeverity.WARNING
 import com.qleex.analytics.dto.OperationalHealthDto
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
@@ -50,13 +53,13 @@ class AlertStateMachine(
         policyVersion: Int,
     ): Pair<AlertTransition, AlertIncident>? = when {
         // healthy + no incident → no-op
-        severity == "healthy" && existing == null -> null
+        severity == HEALTHY && existing == null -> null
 
         // severity + no incident → CREATE
-        severity != "healthy" && existing == null -> createIncident(name, severity, value, threshold, policyVersion)
+        severity != HEALTHY && existing == null -> createIncident(name, severity, value, threshold, policyVersion)
 
         // healthy + incident → grace countdown
-        severity == "healthy" && existing != null -> handleGraceCountdown(existing)
+        severity == HEALTHY && existing != null -> handleGraceCountdown(existing)
 
         // severity + incident → update
         else -> handleSeverityUpdate(existing!!, severity, value, threshold)
@@ -119,12 +122,12 @@ class AlertStateMachine(
 
         val transition = when {
             existing.severity == severity -> AlertTransition.UNCHANGED
-            severity == "critical" && existing.severity == "warning" -> {
-                existing.severity = "critical"
+            severity == CRITICAL && existing.severity == WARNING -> {
+                existing.severity = CRITICAL
                 AlertTransition.ESCALATED
             }
-            severity == "warning" && existing.severity == "critical" -> {
-                existing.severity = "warning"
+            severity == WARNING && existing.severity == CRITICAL -> {
+                existing.severity = WARNING
                 AlertTransition.DOWNGRADED
             }
             else -> AlertTransition.UNCHANGED
