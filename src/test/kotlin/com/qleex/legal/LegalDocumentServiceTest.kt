@@ -25,6 +25,7 @@ import org.mockito.kotlin.argThat
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -74,6 +75,7 @@ class LegalDocumentServiceTest {
             acceptanceRepository,
             auditService,
             clientIpResolver,
+            Clock.systemUTC(),
         )
     }
 

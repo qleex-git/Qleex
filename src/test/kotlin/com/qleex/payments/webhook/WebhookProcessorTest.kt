@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
+import java.time.Clock
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -73,6 +74,7 @@ class WebhookProcessorTest {
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             refundRepository = mock(),
+            clock = Clock.systemUTC(),
             transactionManager = txManager,
         )
     }

@@ -78,6 +78,7 @@ class WebhookProcessorExtendedTest {
             tBankNormalizer = TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             refundRepository = mock(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = txManager,
         )
     }

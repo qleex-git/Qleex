@@ -4,6 +4,7 @@ import com.qleex.analytics.dto.OperationalHealthDto
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
+import java.time.Clock
 import java.time.Instant
 
 /**
@@ -21,6 +22,7 @@ import java.time.Instant
 class AlertStateMachine(
     private val repository: AlertIncidentRepository,
     private val props: AlertingProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -92,10 +94,10 @@ class AlertStateMachine(
     }
 
     private fun handleGraceCountdown(existing: AlertIncident): Pair<AlertTransition, AlertIncident> {
-        existing.lastEvaluatedAt = Instant.now()
+        existing.lastEvaluatedAt = Instant.now(clock)
         existing.graceRemaining--
         return if (existing.graceRemaining <= 0) {
-            existing.resolvedAt = Instant.now()
+            existing.resolvedAt = Instant.now(clock)
             repository.save(existing)
             AlertTransition.RESOLVED to existing
         } else {
@@ -110,7 +112,7 @@ class AlertStateMachine(
         value: Long,
         threshold: Long,
     ): Pair<AlertTransition, AlertIncident> {
-        existing.lastEvaluatedAt = Instant.now()
+        existing.lastEvaluatedAt = Instant.now(clock)
         existing.currentValue = value
         existing.threshold = threshold
         existing.graceRemaining = props.graceEvaluations // reset grace on non-healthy

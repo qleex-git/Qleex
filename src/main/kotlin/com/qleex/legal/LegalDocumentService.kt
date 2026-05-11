@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.MDC
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -31,6 +32,7 @@ class LegalDocumentService(
     private val acceptanceRepository: UserLegalAcceptanceRepository,
     private val auditService: AuditService,
     private val clientIpResolver: ClientIpResolver,
+    private val clock: Clock,
 ) {
     fun getCurrentDocuments(locale: String = "ru"): List<LegalDocumentDto> =
         documentRepository.findCurrentByLocale(locale).map(LegalDocumentDto::from)
@@ -102,7 +104,7 @@ class LegalDocumentService(
         val ipAddress = request?.let(clientIpResolver::resolve)
         val userAgent = request?.getHeader("User-Agent")?.take(MAX_UA_LENGTH)
         val requestId = MDC.get("requestId")
-        val now = Instant.now()
+        val now = Instant.now(clock)
 
         val saved = docs.map { doc ->
             val acceptance = UserLegalAcceptance(
@@ -155,7 +157,7 @@ class LegalDocumentService(
             throw BusinessRuleException("No active acceptance to withdraw for ${documentType.name}")
         }
 
-        val now = Instant.now()
+        val now = Instant.now(clock)
         activeRows.forEach { row ->
             row.withdrawnAt = now
             row.withdrawalReason = reason?.take(MAX_REASON_LENGTH)
