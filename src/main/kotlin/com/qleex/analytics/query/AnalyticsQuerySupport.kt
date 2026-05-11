@@ -44,13 +44,16 @@ open class AnalyticsQuerySupport(
     /**
      * Validates that an extraWhere clause contains only safe patterns:
      * column names from [ALLOWED_COLUMNS], positional parameters (?N), comparison operators,
-     * logical operators, and parentheses. Rejects anything that could be SQL injection,
-     * including column names not in the allowlist for all clause types (comparison, IS NULL, IN).
+     * logical operators, parentheses, and quoted uppercase-only enum literals (e.g. status = 'CAPTURED').
+     * Rejects anything that could be SQL injection, including column names not in the allowlist.
      */
     internal fun requireSafeExtraWhere(extraWhere: String) {
         if (extraWhere.isBlank()) return
         val logicOnlyPattern = Regex("""^[\s()ANDORNOT]+$""", RegexOption.IGNORE_CASE)
         val comparisonPattern = Regex("""^([a-z_.]+)\s*(=|<>|!=|<=|>=|<|>)\s*\?\d+$""", RegexOption.IGNORE_CASE)
+        // Allows column = 'ENUM_VALUE' where value is uppercase letters and underscores only.
+        // Used by MoneyAggregation: status = 'CAPTURED', status = 'REFUNDED', etc.
+        val enumLiteralPattern = Regex("""^([a-z_.]+)\s*(=|<>|!=)\s*'[A-Z_]+'$""")
         val nullPattern = Regex("""^([a-z_.]+)\s+IS\s+(?:NOT\s+)?NULL$""", RegexOption.IGNORE_CASE)
         val inPattern = Regex("""^([a-z_.]+)\s+IN\s*\([?\d,\s]+\)$""", RegexOption.IGNORE_CASE)
 
@@ -67,6 +70,7 @@ open class AnalyticsQuerySupport(
             val col = when {
                 logicOnlyPattern.matches(trimmed) -> null
                 comparisonPattern.matches(trimmed) -> comparisonPattern.find(trimmed)!!.groupValues[1]
+                enumLiteralPattern.matches(trimmed) -> enumLiteralPattern.find(trimmed)!!.groupValues[1]
                 nullPattern.matches(trimmed) -> nullPattern.find(trimmed)!!.groupValues[1]
                 inPattern.matches(trimmed) -> inPattern.find(trimmed)!!.groupValues[1]
                 else -> throw IllegalArgumentException("extraWhere clause contains disallowed pattern: '$trimmed'")

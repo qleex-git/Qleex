@@ -1,7 +1,7 @@
 package com.qleex.auth.sender
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -45,7 +45,7 @@ class SmscRuSenderTest {
 
     @Test
     fun `send success returns id`() {
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andExpect(method(HttpMethod.POST))
             .andRespond(
                 withSuccess(
@@ -62,7 +62,7 @@ class SmscRuSenderTest {
 
     @Test
     fun `send fail with error_code 1 invalid auth`() {
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
                     """{"error":"invalid login or password","error_code":1}""",
@@ -84,7 +84,7 @@ class SmscRuSenderTest {
         // earlier draft of this test mis-labelled it as "insufficient
         // balance" (sms.ru semantics, not applicable to smsc.ru's 1..9
         // single-digit code space).
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
                     """{"error":"invalid request data","error_code":5}""",
@@ -103,7 +103,7 @@ class SmscRuSenderTest {
         // Special-cased downstream by SmsDeliveryService.classifySmscRu
         // → FailureClass.INVALID_RECIPIENT. This test pins the wire shape
         // that the classifier depends on.
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
                     """{"error":"invalid phone","error_code":7}""",
@@ -122,7 +122,7 @@ class SmscRuSenderTest {
         // smsc.ru returns this when our concurrent-request rate exceeds
         // their per-account threshold. Classifier maps to RATE_LIMITED so
         // retry+backoff (Resilience4j @Retry) handles it.
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
                     """{"error":"too many concurrent requests","error_code":9}""",
@@ -140,7 +140,7 @@ class SmscRuSenderTest {
     fun `send fail when response has no id and no error`() {
         // Defensive: if smsc.ru ever returns 200 with an unexpected body
         // shape, treat it as a failure rather than silently logging "sent".
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(withSuccess("""{}""", MediaType.APPLICATION_JSON))
 
         val ex = assertThrows(SenderException::class.java) {
@@ -151,7 +151,7 @@ class SmscRuSenderTest {
 
     @Test
     fun `network error throws SenderException`() {
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(withServerError())
 
         val ex = assertThrows(SenderException::class.java) {
@@ -182,7 +182,7 @@ class SmscRuSenderTest {
         field.isAccessible = true
         field.set(noisySender, builder.build())
 
-        noisyServer.expect(requestTo(containsString("/rest/send/")))
+        noisyServer.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andExpect(method(HttpMethod.POST))
             .andExpect(jsonPath("$.apikey").value("noisy-key"))
             .andExpect(jsonPath("$.sender").value("Qleex"))
@@ -198,16 +198,21 @@ class SmscRuSenderTest {
     }
 
     @Test
-    fun `request body contains tracking id, OTP validity window and cost reporting param`() {
+    fun `request body contains tracking id in Int32 range, OTP validity window and cost reporting param`() {
         // Phase 10 audit-2026-05-09 F3+F4:
         // valid="00:10" → HH:MM format, docs-verified: bare int = hours, not minutes.
         // cost=2 → returns cost+cnt+id in response; is NOT a price cap (docs-verified).
         // id → per-request tracking correlation tag, not a server-side idempotency key.
-        server.expect(requestTo(containsString("/rest/send/")))
+        //      smsc.ru documents id as Int32 (1..2147483647); raw epoch millis overflow that.
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andExpect(method(HttpMethod.POST))
             .andExpect(jsonPath("$.valid").value("00:10"))
             .andExpect(jsonPath("$.cost").value(2))
-            .andExpect(jsonPath("$.id").isNotEmpty)
+            .andExpect(jsonPath("$.id").isNumber)
+            .andExpect(jsonPath("$.id").value(Matchers.allOf(
+                Matchers.greaterThanOrEqualTo(1),
+                Matchers.lessThanOrEqualTo(2_000_000_000),
+            )))
             .andRespond(
                 withSuccess(
                     """{"id":12345,"cnt":1,"cost":"5.70","balance":"19994.30"}""",
@@ -221,7 +226,7 @@ class SmscRuSenderTest {
 
     @Test
     fun `metrics track failed sends`() {
-        server.expect(requestTo(containsString("/rest/send/")))
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
                     """{"error":"phone format","error_code":2}""",

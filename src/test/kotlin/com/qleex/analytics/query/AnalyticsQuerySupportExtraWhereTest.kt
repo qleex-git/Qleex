@@ -35,6 +35,19 @@ class AnalyticsQuerySupportExtraWhereTest {
         assertDoesNotThrow { support.requireSafeExtraWhere(clause) }
     }
 
+    // MoneyAggregation passes these exact strings — must remain allowed.
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "status = 'CAPTURED'",
+        "status = 'REFUNDED'",
+        "status = 'PENDING'",
+        "status != 'CANCELLED'",
+        "status <> 'NO_SHOW'",
+    ])
+    fun `uppercase enum literals with allowed columns pass`(clause: String) {
+        assertDoesNotThrow { support.requireSafeExtraWhere(clause) }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = [
         "disallowed_col = ?1",
@@ -43,6 +56,8 @@ class AnalyticsQuerySupportExtraWhereTest {
         "disallowed_col IS NULL",
         "bad_column IN (?1)",
         "1=1 OR disallowed = ?1",
+        // enum literal with disallowed column
+        "user_password = 'CAPTURED'",
     ])
     fun `clauses with disallowed columns are rejected`(clause: String) {
         assertThrows<IllegalArgumentException> { support.requireSafeExtraWhere(clause) }
@@ -50,11 +65,17 @@ class AnalyticsQuerySupportExtraWhereTest {
 
     @ParameterizedTest
     @ValueSource(strings = [
+        // lowercase value — only uppercase allowed in enum literals
         "status = 'literal'",
+        // LIKE is not a whitelisted operator
         "status LIKE '%admin%'",
         "1=1",
         "; DROP TABLE bookings;",
         "status = ?1 UNION SELECT * FROM users",
+        // mixed-case value — not allowed
+        "status = 'Captured'",
+        // space inside value — not [A-Z_]+ only
+        "status = 'CAPTURED OR 1=1'",
     ])
     fun `injection patterns are rejected`(clause: String) {
         assertThrows<IllegalArgumentException> { support.requireSafeExtraWhere(clause) }

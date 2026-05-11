@@ -72,6 +72,7 @@ class AlertStateMachine(
         threshold: Long,
         policyVersion: Int,
     ): Pair<AlertTransition, AlertIncident> {
+        val now = Instant.now(clock)
         val incident = AlertIncident(
             indicatorName = name,
             severity = severity,
@@ -79,6 +80,8 @@ class AlertStateMachine(
             threshold = threshold,
             policyVersion = policyVersion,
             graceRemaining = props.graceEvaluations,
+            startedAt = now,
+            lastEvaluatedAt = now,
         )
         return try {
             repository.save(incident)

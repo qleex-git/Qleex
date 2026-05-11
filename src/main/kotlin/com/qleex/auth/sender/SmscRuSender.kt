@@ -87,8 +87,9 @@ class SmscRuSender(
                     if (sender.isNotEmpty()) put("sender", sender)
                     put("fmt", FORMAT_JSON)
                     // F3 audit-2026-05-09: per-request tracking ID for status-query correlation.
-                    // Not a server-side idempotency key — smsc.ru will still send on re-submission.
-                    put("id", System.currentTimeMillis().toString())
+                    // smsc.ru `id` is Int32 (1..2147483647); epoch millis overflow that range.
+                    // Modulo keeps the value in 1..2_000_000_000 — unique enough for correlation.
+                    put("id", (System.currentTimeMillis() % 2_000_000_000L + 1L).toInt())
                     // F4 audit-2026-05-09: OTP validity window. smsc.ru `valid` is in HH:MM format
                     // (docs-verified 2026-05-11 — bare integer = hours, not minutes; "00:10" = 10 min).
                     put("valid", "00:10")

@@ -162,7 +162,7 @@ class SalonService(
         masterProfileRepository.save(profile)
     }
 
-    @Cacheable("public-salons")
+    @Cacheable("public-salons", key = "#city + ':' + #q + ':' + #page + ':' + T(java.lang.Math).min(#size, 100)")
     fun listPublicSalons(city: String?, q: String?, page: Int, size: Int): List<SalonListingDto> {
         val cappedSize = size.coerceIn(1, 100)
         return salonCatalogSearchService.search(
