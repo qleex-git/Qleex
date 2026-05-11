@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
+import java.time.Clock
 import java.time.Instant
 
 @ExtendWith(MockitoExtension::class)
@@ -33,7 +34,7 @@ class AlertStateMachineTest {
     @BeforeEach
     fun setUp() {
         whenever(repository.save(any<AlertIncident>())).thenAnswer { it.arguments[0] }
-        stateMachine = AlertStateMachine(repository, props)
+        stateMachine = AlertStateMachine(repository, props, Clock.systemUTC())
     }
 
     private fun health(vararg indicators: HealthIndicator) = OperationalHealthDto(

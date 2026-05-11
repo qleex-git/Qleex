@@ -3,6 +3,7 @@ package com.qleex.masters.repository
 import com.qleex.masters.entity.MasterProfile
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -43,6 +44,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     ): List<MasterProfile>
 
     fun findAllByIsActiveTrue(): List<MasterProfile>
+
+    // Eagerly loads `user` to avoid N+1 in batch loops (SitemapService, AdminLocationQualityService).
+    @EntityGraph(attributePaths = ["user"])
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
 
@@ -264,7 +268,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,
-            COALESCE(r.avg_rating, 0) DESC
+            COALESCE(r.avg_rating, 0) DESC,
+            mp.id
         LIMIT :limit OFFSET :offset
         """,
         nativeQuery = true,

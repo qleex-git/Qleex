@@ -6,8 +6,6 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.salons.entity.Salon
-import com.qleex.salons.repository.SalonMasterRepository
-import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
@@ -18,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
@@ -27,11 +26,9 @@ class SalonServiceTest {
 
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
-    @Mock lateinit var salonMasterRepository: SalonMasterRepository
-
-    @Mock lateinit var salonMasterServiceRepository: SalonMasterServiceRepository
-
     @Mock lateinit var reviewRepository: ReviewRepository
+
+    @Mock lateinit var salonCatalogSearchService: SalonCatalogSearchService
 
     private lateinit var service: SalonService
 
@@ -61,7 +58,7 @@ class SalonServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonService(salonRepository, masterProfileRepository, salonMasterRepository, salonMasterServiceRepository, reviewRepository)
+        service = SalonService(salonRepository, masterProfileRepository, reviewRepository, salonCatalogSearchService, Clock.systemUTC())
     }
 
     // --- getSalon ---

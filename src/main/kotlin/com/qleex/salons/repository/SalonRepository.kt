@@ -12,6 +12,7 @@ import java.util.UUID
 interface SalonRepository : JpaRepository<Salon, UUID> {
     fun findByOwnerId(ownerId: UUID): Salon?
     fun findAllByIsActiveTrue(): List<Salon>
+    fun findAllByIsActiveTrue(pageable: Pageable): Page<Salon>
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: Instant): List<Salon>
     fun findAllByNameContainingIgnoreCase(name: String, pageable: Pageable): Page<Salon>
 
@@ -100,7 +101,8 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
             CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(mc.master_count, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM s.created_at) ELSE 0 END DESC,
-            COALESCE(r.avg_rating, 0) DESC
+            COALESCE(r.avg_rating, 0) DESC,
+            s.id
         LIMIT :limit OFFSET :offset
         """,
         nativeQuery = true,

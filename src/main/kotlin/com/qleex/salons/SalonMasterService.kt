@@ -11,6 +11,8 @@ import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.entity.SalonMasterSchedule
 import com.qleex.salons.entity.SalonMasterService
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
@@ -30,6 +32,8 @@ class SalonMasterService(
     private val scheduleRepository: SalonMasterScheduleRepository,
     private val serviceRepository: SalonMasterServiceRepository,
     private val salonServiceRepository: SalonServiceRepository,
+    private val masterProfileRepository: MasterProfileRepository,
+    private val masterServiceRepository: MasterServiceRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -132,12 +136,25 @@ class SalonMasterService(
         val existing = serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(master.id!!)
         existing.forEach { it.isActive = false; it.updatedAt = Instant.now(clock) }
 
+        // Pre-load owner's MasterService catalog for FK resolution at assignment time.
+        // Resolving here (once, at admin action) eliminates the per-booking fuzzy match
+        // in SalonBookingService (Phase 12 audit-2026-05-09).
+        val ownerProfile = masterProfileRepository.findByUserId(salon.owner.id!!)
+        val ownerServicesByKey: Map<String, com.qleex.masters.entity.MasterService> =
+            if (ownerProfile != null) {
+                masterServiceRepository.findAllByMasterIdAndIsActiveTrue(ownerProfile.id!!)
+                    .associateBy { "${it.name.trim().lowercase()}:${it.durationMinutes}" }
+            } else emptyMap()
+
         // Create new assignments
         val saved = catalogServices.mapIndexed { idx, (dto, catalogSvc) ->
+            val effectiveDuration = dto.durationOverride ?: catalogSvc.durationMinutes
+            val masterSvc = ownerServicesByKey["${catalogSvc.name.trim().lowercase()}:$effectiveDuration"]
             serviceRepository.save(
                 SalonMasterService(
                     salonMaster = master,
                     salonService = catalogSvc,
+                    masterService = masterSvc,
                     priceKopecksOverride = dto.priceOverride?.let { it.toLong() * 100L },
                     durationMinutesOverride = dto.durationOverride,
                     sortOrder = idx,

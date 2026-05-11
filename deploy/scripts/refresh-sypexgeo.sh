@@ -89,6 +89,19 @@ fi
 
 echo "[refresh] validation passed (size=${size}B, type=${type_byte}, charset=${charset_byte})"
 
+# Optional SHA256 pin: set SXGEO_EXPECTED_SHA256 to enforce supply-chain integrity.
+# SypexGeo CDN is anonymous and does not publish per-release checksums, so this pin
+# is only practical when the operator has verified a known-good download out-of-band.
+# Leave unset for automated monthly cron updates (structural validation above suffices).
+if [ -n "${SXGEO_EXPECTED_SHA256:-}" ]; then
+  actual_sha256=$(sha256sum "$new_dat" | awk '{print $1}')
+  if [ "$actual_sha256" != "$SXGEO_EXPECTED_SHA256" ]; then
+    echo "[refresh] ERROR: sha256 mismatch — expected=${SXGEO_EXPECTED_SHA256} actual=${actual_sha256}" >&2
+    exit 1
+  fi
+  echo "[refresh] sha256 pin verified (${actual_sha256})"
+fi
+
 # Retain previous DB for rollback before promoting.
 if [ -f "$DEST_FILE" ]; then
   cp -p "$DEST_FILE" "$PREV_FILE"

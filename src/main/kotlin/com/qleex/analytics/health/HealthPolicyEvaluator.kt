@@ -1,5 +1,8 @@
 package com.qleex.analytics.health
 
+import com.qleex.analytics.alerting.AlertSeverity.CRITICAL
+import com.qleex.analytics.alerting.AlertSeverity.HEALTHY
+import com.qleex.analytics.alerting.AlertSeverity.WARNING
 import com.qleex.analytics.dto.HealthIndicator
 import com.qleex.analytics.dto.OperationalHealthDto
 import org.springframework.stereotype.Component
@@ -26,14 +29,14 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
 
         // Outbox age is a special case: only critical (no warning level)
         val outboxAgeSeverity = if (facts.outboxOldestMinutes != null &&
-            facts.outboxOldestMinutes >= props.outboxAgeMinutesCritical) "critical" else "healthy"
+            facts.outboxOldestMinutes >= props.outboxAgeMinutesCritical) CRITICAL else HEALTHY
 
         val allSeverities = indicators.map { it.severity } + outboxAgeSeverity
 
         val overallStatus = when {
-            allSeverities.any { it == "critical" } -> "critical"
-            allSeverities.any { it == "warning" } -> "warning"
-            else -> "healthy"
+            allSeverities.any { it == CRITICAL } -> CRITICAL
+            allSeverities.any { it == WARNING } -> WARNING
+            else -> HEALTHY
         }
 
         return OperationalHealthDto(
@@ -46,9 +49,9 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
 
     private fun indicator(name: String, value: Long, warnThreshold: Int, critThreshold: Int): HealthIndicator {
         val severity = when {
-            value >= critThreshold -> "critical"
-            value >= warnThreshold -> "warning"
-            else -> "healthy"
+            value >= critThreshold -> CRITICAL
+            value >= warnThreshold -> WARNING
+            else -> HEALTHY
         }
         return HealthIndicator(
             name = name,

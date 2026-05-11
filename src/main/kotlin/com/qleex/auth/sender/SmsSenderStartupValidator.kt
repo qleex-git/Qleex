@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component
 @Profile("prod", "staging")
 class SmsSenderStartupValidator(
     private val smsSender: SmsSender?,
+    private val senderProperties: SenderProperties,
 ) {
     private val log = LoggerFactory.getLogger(SmsSenderStartupValidator::class.java)
 
@@ -36,6 +37,16 @@ class SmsSenderStartupValidator(
                     "`app.auth.senders.smsc-ru.enabled=true` (env: SMSC_RU_ENABLED=true) and " +
                     "supply SMSC_RU_APIKEY. To intentionally run without SMS in a non-prod " +
                     "environment, deactivate the `prod`/`staging` profile.",
+            )
+        }
+        // F5 audit-2026-05-09: blank sender causes smsc.ru to use their generic default,
+        // which carriers may replace or reject. Pre-registered Latin sender ID ("Qleex")
+        // is required for reliable delivery on Russian networks.
+        if (senderProperties.smscRu.enabled && senderProperties.smscRu.sender.isBlank()) {
+            log.warn(
+                "SmsSenderStartupValidator: app.auth.senders.smsc-ru.sender is blank — " +
+                    "smsc.ru will use a generic sender name. Set a pre-registered Latin sender " +
+                    "ID (max 11 chars) in application-prod.yml to ensure message deliverability.",
             )
         }
         log.info("SmsSenderStartupValidator: SmsSender bean=${smsSender.javaClass.simpleName} OK")

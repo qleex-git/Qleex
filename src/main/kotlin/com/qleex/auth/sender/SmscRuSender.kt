@@ -86,6 +86,16 @@ class SmscRuSender(
                     val sender = props.smscRu.sender.trim()
                     if (sender.isNotEmpty()) put("sender", sender)
                     put("fmt", FORMAT_JSON)
+                    // F3 audit-2026-05-09: per-request tracking ID for status-query correlation.
+                    // smsc.ru `id` is Int32 (1..2147483647); epoch millis overflow that range.
+                    // Modulo keeps the value in 1..2_000_000_000 — unique enough for correlation.
+                    put("id", (System.currentTimeMillis() % 2_000_000_000L + 1L).toInt())
+                    // F4 audit-2026-05-09: OTP validity window. smsc.ru `valid` is in HH:MM format
+                    // (docs-verified 2026-05-11 — bare integer = hours, not minutes; "00:10" = 10 min).
+                    put("valid", "00:10")
+                    // F4: cost=2 returns cost + message-part count + id in the response body.
+                    // Does NOT cap price — billing is unaffected (docs-verified 2026-05-11).
+                    put("cost", 2)
                 }
                 val response = restClient.post()
                     .uri("/rest/send/")

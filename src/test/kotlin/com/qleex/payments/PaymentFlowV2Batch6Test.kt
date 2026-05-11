@@ -119,6 +119,7 @@ class PaymentFlowV2Batch6Test {
             tBankNormalizer = com.qleex.payments.webhook.TBankNotificationNormalizer(io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
             tBankProperties = com.qleex.payments.provider.TBankProperties(),
             refundRepository = mock(),
+            clock = java.time.Clock.systemUTC(),
             transactionManager = transactionManager,
         )
     }

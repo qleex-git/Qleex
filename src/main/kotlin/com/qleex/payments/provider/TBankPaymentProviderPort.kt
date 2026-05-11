@@ -10,6 +10,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
 import java.net.http.HttpClient
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -31,6 +32,7 @@ class TBankPaymentProviderPort(
     private val signer: TBankSigner,
     private val customerService: TBankCustomerService,
     private val apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
+    private val clock: Clock,
 ) : PaymentProviderPort {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -141,7 +143,7 @@ class TBankPaymentProviderPort(
                 confirmationUrl = paymentUrl,
                 paymentMethodSaved = false,  // saved flag comes from AUTHORIZED notification with RebillId
                 paymentMethodId = null,
-                expiresAt = if (!request.capture) Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
+                expiresAt = if (!request.capture) Instant.now(clock).plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
             )
         }
 
@@ -229,7 +231,7 @@ class TBankPaymentProviderPort(
             confirmationUrl = null,  // autopay — no redirect
             paymentMethodSaved = false,
             paymentMethodId = null,
-            expiresAt = if (!request.capture) Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
+            expiresAt = if (!request.capture) Instant.now(clock).plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS) else null,
         )
     }
 
@@ -390,7 +392,7 @@ class TBankPaymentProviderPort(
                 recipientAccountId = null,  // T-Bank doesn't expose this
                 expiresAt = if (rawStatus == "AUTHORIZED") {
                     // T-Bank doesn't return exact expires_at; use configurable default
-                    Instant.now().plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS)
+                    Instant.now(clock).plus(props.holdDurationDays.toLong(), ChronoUnit.DAYS)
                 } else {
                     null
                 },

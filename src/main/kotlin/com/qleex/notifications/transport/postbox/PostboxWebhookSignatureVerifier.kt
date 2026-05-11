@@ -54,7 +54,11 @@ class PostboxWebhookSignatureVerifier(
             return VerifyResult.ReplayWindowExceeded
         }
 
-        val payload = "$t.${String(body, Charsets.UTF_8)}".toByteArray(Charsets.UTF_8)
+        // Concatenate bytes directly to avoid the String round-trip ($t.${String(body)}).toByteArray()
+        // which would re-encode a UTF-8 decoded string — harmless for ASCII-only bodies but
+        // introduces a potential mismatch if the Cloud Function bridge ever sends binary content.
+        val prefix = "$t.".toByteArray(Charsets.UTF_8)
+        val payload = prefix + body
         val expected = hmacSha256(properties.webhookSecret.toByteArray(Charsets.UTF_8), payload)
         val provided = decodeHex(v1) ?: return VerifyResult.MalformedHeader
 

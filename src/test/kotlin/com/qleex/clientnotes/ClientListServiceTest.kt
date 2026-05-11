@@ -238,7 +238,7 @@ class ClientListServiceTest {
 
     @Test
     fun `noteExcerpt truncated at 100 chars`() {
-        val assemblerReal = ClientCrmAssembler(clientNoteRepository, clientTagAssignmentRepository, bookingRepository)
+        val assemblerReal = ClientCrmAssembler(clientNoteRepository, clientTagAssignmentRepository, bookingRepository, fixedClock)
         val longNote = "A".repeat(150)
         val truncated = longNote.take(100) + "…"
 

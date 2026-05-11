@@ -91,6 +91,7 @@ class MasterProfileService(
     }
 
     // Master's own view: shows all photos including REJECTED
+    @Transactional(readOnly = true)
     fun getMyProfile(user: User): MasterProfileDto {
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден. Сначала создайте его.")
@@ -300,6 +301,7 @@ class MasterProfileService(
 
     // ── Stats & Trust ─────────────────────────────────────────────────────────
 
+    @Transactional(readOnly = true)
     fun getMasterStats(user: User): MasterStatsDto {
         val profile = getMasterProfileByUser(user)
         val masterId = profile.id!!
@@ -326,6 +328,7 @@ class MasterProfileService(
         )
     }
 
+    @Transactional(readOnly = true)
     fun getMasterTrust(profile: MasterProfile): MasterTrustDto {
         val masterId = profile.id!!
         val completed = bookingRepository.countByMasterIdAndStatus(masterId, BookingStatus.COMPLETED)
@@ -425,6 +428,7 @@ class MasterProfileService(
         return profile
     }
 
+    @Transactional(readOnly = true)
     fun buildProfileDto(
         profile: MasterProfile,
         filterRejected: Boolean = false,

@@ -20,6 +20,7 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -39,6 +40,7 @@ class WebhookProcessor(
     private val tBankNormalizer: TBankNotificationNormalizer,
     private val tBankProperties: TBankProperties,
     private val refundRepository: RefundRepository,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val txTemplate = TransactionTemplate(transactionManager)
@@ -59,7 +61,7 @@ class WebhookProcessor(
                 failureMode = FailureMode.CONTINUE_PER_ITEM,
             ),
         ) {
-            val events = webhookEventRepository.findReadyForProcessing(Instant.now())
+            val events = webhookEventRepository.findReadyForProcessing(Instant.now(clock))
             if (events.isEmpty()) return@execute
 
             events.forEach { event ->
@@ -71,12 +73,12 @@ class WebhookProcessor(
                             meterRegistry.counter("webhook.unsupported_source", "source", event.source).increment()
                         }
                     }
-                    event.processedAt = Instant.now()
+                    event.processedAt = Instant.now(clock)
                     event.error = null
                     meterRegistry.counter("webhook.processed", "source", event.source).increment()
                 } catch (e: PermanentWebhookException) {
                     // Security mismatch — will never fix itself; dead-letter immediately
-                    event.processedAt = Instant.now()
+                    event.processedAt = Instant.now(clock)
                     event.attempts = MAX_ATTEMPTS
                     event.error = e.message?.take(500)
                     log.error(
@@ -90,7 +92,7 @@ class WebhookProcessor(
 
                     if (event.attempts >= MAX_ATTEMPTS) {
                         // Dead-letter: stop retrying, alert needed
-                        event.processedAt = Instant.now()
+                        event.processedAt = Instant.now(clock)
                         log.error(
                             "Webhook dead-letter after {} attempts: event={}, externalId={}, error={}",
                             event.attempts, event.id, event.externalId, e.message
@@ -99,7 +101,7 @@ class WebhookProcessor(
                     } else {
                         // Exponential backoff: 1, 2, 4, 8, 16 minutes
                         val delayMinutes = (1L shl (event.attempts - 1))
-                        event.nextRetryAt = Instant.now().plus(delayMinutes, ChronoUnit.MINUTES)
+                        event.nextRetryAt = Instant.now(clock).plus(delayMinutes, ChronoUnit.MINUTES)
                         log.warn(
                             "Webhook processing failed (attempt {}/{}), retry in {}min: event={}, error={}",
                             event.attempts, MAX_ATTEMPTS, delayMinutes, event.id, e.message
@@ -193,8 +195,8 @@ class WebhookProcessor(
                     PaymentStatus.CREATING, PaymentStatus.PENDING -> {
                         payment.status = PaymentStatus.AUTHORIZED
                         payment.holdExpiresAt = payment.holdExpiresAt
-                            ?: Instant.now().plus(tBankProperties.holdDurationDays.toLong(), ChronoUnit.DAYS)
-                        payment.updatedAt = Instant.now()
+                            ?: Instant.now(clock).plus(tBankProperties.holdDurationDays.toLong(), ChronoUnit.DAYS)
+                        payment.updatedAt = Instant.now(clock)
                         paymentRepository.save(payment)
                         log.info("T-Bank: payment {} → AUTHORIZED (holdExpiresAt={})", externalId, payment.holdExpiresAt)
                         meterRegistry.counter("payments.authorized").increment()
@@ -251,7 +253,7 @@ class WebhookProcessor(
             "tbank.canceled" -> {
                 if (currentStatus !in listOf(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED)) {
                     payment.status = PaymentStatus.CANCELED
-                    payment.updatedAt = Instant.now()
+                    payment.updatedAt = Instant.now(clock)
                     paymentRepository.save(payment)
                     log.info("T-Bank: payment {} → CANCELED (raw={})", externalId, rawStatus)
 
@@ -259,7 +261,7 @@ class WebhookProcessor(
                     payment.reconfirmationIntent?.let { intent ->
                         if (intent.status == "PENDING") {
                             intent.status = "FAILED"
-                            intent.updatedAt = Instant.now()
+                            intent.updatedAt = Instant.now(clock)
                             reconfirmationIntentRepository.save(intent)
                         }
                     }
@@ -288,7 +290,7 @@ class WebhookProcessor(
                                 "creating reconciliation entry to keep over-refund guard accurate",
                             externalId,
                         )
-                        val now = Instant.now()
+                        val now = Instant.now(clock)
                         val reconciliation = com.qleex.payments.entity.Refund(
                             payment = payment,
                             amountKopecks = payment.amountKopecks,
@@ -305,7 +307,7 @@ class WebhookProcessor(
                         refundRepository.save(reconciliation)
                     }
                     payment.status = PaymentStatus.REFUNDED
-                    payment.updatedAt = Instant.now()
+                    payment.updatedAt = Instant.now(clock)
                     paymentRepository.save(payment)
                     log.info("T-Bank: payment {} → REFUNDED", externalId)
                 } else {
@@ -361,8 +363,8 @@ class WebhookProcessor(
         if (intent.status != "PENDING") return
 
         intent.status = "COMPLETED"
-        intent.completedAt = Instant.now()
-        intent.updatedAt = Instant.now()
+        intent.completedAt = Instant.now(clock)
+        intent.updatedAt = Instant.now(clock)
         reconfirmationIntentRepository.save(intent)
 
         // Mark device as trusted

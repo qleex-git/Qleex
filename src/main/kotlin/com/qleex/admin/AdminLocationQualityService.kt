@@ -7,6 +7,7 @@ import com.qleex.location.LocationQualityService
 import com.qleex.location.LocationSnapshot
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonRepository
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 
 /**
@@ -44,7 +45,7 @@ class AdminLocationQualityService(
         require(threshold in 0..100) { "threshold must be between 0 and 100" }
 
         val masterRows = if (kind == null || kind == LocationQualityKind.MASTER) {
-            masterProfileRepository.findAllByIsActiveTrue()
+            masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(0, 5_000)).content
                 .filter { city == null || it.city.equals(city, ignoreCase = true) }
                 .map { profile ->
                     val score = locationQualityService.score(
@@ -87,7 +88,7 @@ class AdminLocationQualityService(
         }
 
         val salonRows = if (kind == null || kind == LocationQualityKind.SALON) {
-            salonRepository.findAllByIsActiveTrue()
+            salonRepository.findAllByIsActiveTrue(PageRequest.of(0, 5_000)).content
                 .filter { city == null || (it.city?.equals(city, ignoreCase = true) == true) }
                 .map { salon ->
                     val score = locationQualityService.score(

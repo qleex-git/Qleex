@@ -85,7 +85,7 @@ class SitemapServiceTest {
             updatedAt = Instant.parse("2025-06-02T10:00:00Z")
             setId(this, sid)
         }
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(listOf(salon))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(salon)))
 
         val entries = service.salonEntries()
 
@@ -96,7 +96,7 @@ class SitemapServiceTest {
 
     @Test
     fun `salonEntries returns empty when no active salons`() {
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         assertTrue(service.salonEntries().isEmpty())
     }

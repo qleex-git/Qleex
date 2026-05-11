@@ -1,5 +1,6 @@
 package com.qleex.salons.entity
 
+import com.qleex.masters.entity.MasterService
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.FetchType
@@ -26,6 +27,13 @@ class SalonMasterService(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "salon_service_id", nullable = false)
     val salonService: SalonService,
+
+    // Phase 12 audit-2026-05-09: FK resolved at assignment time to eliminate
+    // name-based fuzzy match in SalonBookingService. Nullable for legacy rows
+    // (backfill via re-assignment or a future migration).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "master_service_id")
+    var masterService: MasterService? = null,
 
     @Column(name = "price_kopecks_override")
     var priceKopecksOverride: Long? = null,
