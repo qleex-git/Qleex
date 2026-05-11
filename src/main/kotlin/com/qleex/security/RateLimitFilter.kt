@@ -39,7 +39,12 @@ class RateLimitFilter(
             return
         }
 
-        val path = request.requestURI
+        // Prefer servletPath (Tomcat-decoded, normalized) over requestURI (raw,
+        // percent-encoded) so that e.g. /auth/phone/v%65rify resolves to "verify"
+        // category rather than falling through to the weaker "auth" bucket.
+        // Fall back to requestURI in test environments where MockHttpServletRequest
+        // leaves servletPath empty.
+        val path = request.servletPath.takeIf { it.isNotEmpty() } ?: request.requestURI
         val category = resolveCategory(path, request.method)
         // For /cities/detect: the request is normally relayed by Next.js
         // middleware on loopback with `X-Qleex-Geo-IP` carrying the real

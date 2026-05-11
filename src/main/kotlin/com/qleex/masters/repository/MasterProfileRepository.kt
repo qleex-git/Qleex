@@ -3,6 +3,7 @@ package com.qleex.masters.repository
 import com.qleex.masters.entity.MasterProfile
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -43,6 +44,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     ): List<MasterProfile>
 
     fun findAllByIsActiveTrue(): List<MasterProfile>
+
+    // Eagerly loads `user` to avoid N+1 in batch loops (SitemapService, AdminLocationQualityService).
+    @EntityGraph(attributePaths = ["user"])
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
 

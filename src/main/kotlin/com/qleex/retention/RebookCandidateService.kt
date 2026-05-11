@@ -15,6 +15,12 @@ class RebookCandidateService(
     private val clock: Clock,
 ) {
     fun fetchPage(lastClientId: UUID?, lastMasterId: UUID?): List<RebookCandidateProjection> {
+        // Both must be null (first page) or both non-null (subsequent pages).
+        // A half-null cursor causes (client_id, master_id) > (X, NULL) which PostgreSQL
+        // evaluates to UNKNOWN (treated as false), silently resetting to page 1.
+        require((lastClientId == null) == (lastMasterId == null)) {
+            "lastClientId and lastMasterId must be both null or both non-null"
+        }
         val now = Instant.now(clock)
         val overdueCutoff = now.minus(properties.preFilterDays.toLong(), ChronoUnit.DAYS)
         val cooldownCutoff = now.minus(properties.cooldownDays.toLong(), ChronoUnit.DAYS)
