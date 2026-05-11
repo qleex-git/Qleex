@@ -84,9 +84,11 @@ class RebookReminderSchedulerTest {
         val c1 = candidate()
         val c2 = candidate()
         val c3 = candidate()
-        whenever(candidateService.fetchPage(0)).thenReturn(listOf(c1, c2))
-        whenever(candidateService.fetchPage(2)).thenReturn(listOf(c3))
-        whenever(candidateService.fetchPage(3)).thenReturn(emptyList())
+        // Sequential stubs: first call → page1, second → page2, third → empty (done)
+        whenever(candidateService.fetchPage(anyOrNull(), anyOrNull()))
+            .thenReturn(listOf(c1, c2))
+            .thenReturn(listOf(c3))
+            .thenReturn(emptyList())
 
         whenever(eligibilityService.evaluate(any(), any())).thenReturn(
             EligibilityEvaluation(EligibilityResult.ELIGIBLE, 10, LocalDate.now())
@@ -108,9 +110,9 @@ class RebookReminderSchedulerTest {
 
     @Test
     fun `stops at max per run`() {
-        // 10 candidates but max is 5
+        // 10 candidates but max is 5; all fit in one page
         val candidates = (1..10).map { candidate() }
-        whenever(candidateService.fetchPage(0)).thenReturn(candidates)
+        whenever(candidateService.fetchPage(anyOrNull(), anyOrNull())).thenReturn(candidates)
 
         whenever(eligibilityService.evaluate(any(), any())).thenReturn(
             EligibilityEvaluation(EligibilityResult.ELIGIBLE, 10, LocalDate.now())
@@ -132,7 +134,7 @@ class RebookReminderSchedulerTest {
 
     @Test
     fun `executes via executor`() {
-        whenever(candidateService.fetchPage(any())).thenReturn(emptyList())
+        whenever(candidateService.fetchPage(anyOrNull(), anyOrNull())).thenReturn(emptyList())
 
         scheduler.run()
 
@@ -150,15 +152,16 @@ class RebookReminderSchedulerTest {
         disabledScheduler.run()
 
         verify(executor, never()).execute<Unit>(any(), any())
-        verify(candidateService, never()).fetchPage(any())
+        verify(candidateService, never()).fetchPage(anyOrNull(), anyOrNull())
     }
 
     @Test
     fun `tracks metrics`() {
         val c1 = candidate()
         val c2 = candidate()
-        whenever(candidateService.fetchPage(0)).thenReturn(listOf(c1, c2))
-        whenever(candidateService.fetchPage(2)).thenReturn(emptyList())
+        whenever(candidateService.fetchPage(anyOrNull(), anyOrNull()))
+            .thenReturn(listOf(c1, c2))
+            .thenReturn(emptyList())
 
         whenever(eligibilityService.evaluate(eq(c1), any())).thenReturn(
             EligibilityEvaluation(EligibilityResult.ELIGIBLE, 10, LocalDate.now())

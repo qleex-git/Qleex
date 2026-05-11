@@ -6,6 +6,7 @@ import com.qleex.salons.dto.SalonAlertSeverity
 import com.qleex.salons.dto.SalonAlertType
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonRepository
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
@@ -114,7 +115,7 @@ class SalonAlertService(
     }
 
     fun getAlertsForAllSalons(): List<SalonAlertDto> {
-        val activeSalons = salonRepository.findAllByIsActiveTrue()
+        val activeSalons = salonRepository.findAllByIsActiveTrue(PageRequest.of(0, 500)).content
         return activeSalons.flatMap { getAlertsForSalon(it.id!!) }
     }
 }

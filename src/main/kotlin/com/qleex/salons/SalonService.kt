@@ -58,7 +58,7 @@ class SalonService(
 
     /** All active, non-deleted salons. Used by CSV export + admin tools. */
     fun listActiveSalonEntities(): List<Salon> =
-        salonRepository.findAllByIsActiveTrue()
+        salonRepository.findAllByIsActiveTrue(PageRequest.of(0, 5_000)).content
             .filter { it.deletionFinalizedAt == null }
 
     fun getMySalon(owner: User): SalonDto {
@@ -166,7 +166,7 @@ class SalonService(
     // TODO: replace full table scan with paginated DB query (city/q filters in SQL)
     @Cacheable("public-salons")
     fun listPublicSalons(city: String?, q: String?, page: Int, size: Int): List<SalonListingDto> {
-        val salons = salonRepository.findAllByIsActiveTrue()
+        val salons = salonRepository.findAllByIsActiveTrue(PageRequest.of(0, 2_000)).content
         val ownerIds = salons.map { it.owner.id!! }
         val ownerProfiles = masterProfileRepository.findAllByUserIdIn(ownerIds)
             .associateBy { it.user.id!! }

@@ -42,8 +42,17 @@ class SitemapService(
         return result
     }
 
-    fun salonEntries(): List<SitemapEntry> =
-        salonRepository.findAllByIsActiveTrue().map { salon ->
-            SitemapEntry(path = "/salons/${salon.id}", updatedAt = salon.updatedAt.toString())
+    fun salonEntries(): List<SitemapEntry> {
+        val result = mutableListOf<SitemapEntry>()
+        var page = 0
+        while (true) {
+            val batch = salonRepository.findAllByIsActiveTrue(PageRequest.of(page, PAGE_SIZE))
+            batch.forEach { salon ->
+                result.add(SitemapEntry(path = "/salons/${salon.id}", updatedAt = salon.updatedAt.toString()))
+            }
+            if (!batch.hasNext()) break
+            page++
         }
+        return result
+    }
 }

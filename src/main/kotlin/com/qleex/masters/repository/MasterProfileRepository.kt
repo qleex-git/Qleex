@@ -264,7 +264,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,
-            COALESCE(r.avg_rating, 0) DESC
+            COALESCE(r.avg_rating, 0) DESC,
+            mp.id
         LIMIT :limit OFFSET :offset
         """,
         nativeQuery = true,

@@ -22,7 +22,9 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
+import org.springframework.data.domain.PageImpl
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -53,7 +55,7 @@ class AdminLocationQualityServiceTest {
         source = GeoSource.GEOCODER,
         updatedAt = now,
         landmark = "Рядом с м. Тверская",
-        accessNotes = mapOf(
+        accessNotes = mapOf<String, Any?>(
             "entrance" to "3", "apartment" to "45", "floor" to "5",
             "intercom" to "4521", "parking" to "во дворе", "comment" to "х",
         ),
@@ -101,8 +103,8 @@ class AdminLocationQualityServiceTest {
     fun `listLowQuality returns profiles below threshold sorted by score asc`() {
         val high = highQualityMaster()
         val low = lowQualityMaster()
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(high, low))
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(high, low)))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 60)
 
@@ -118,9 +120,9 @@ class AdminLocationQualityServiceTest {
     fun `threshold 100 excludes only perfect-score rows`() {
         // Filter is strict `< threshold`; a profile scoring exactly 100 is
         // by definition not "low quality" and stays out of the dashboard.
-        whenever(masterProfileRepository.findAllByIsActiveTrue())
-            .thenReturn(listOf(highQualityMaster(), lowQualityMaster()))
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any()))
+            .thenReturn(PageImpl(listOf(highQualityMaster(), lowQualityMaster())))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 100)
 
@@ -130,9 +132,9 @@ class AdminLocationQualityServiceTest {
 
     @Test
     fun `threshold 0 returns empty`() {
-        whenever(masterProfileRepository.findAllByIsActiveTrue())
-            .thenReturn(listOf(highQualityMaster(), lowQualityMaster()))
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any()))
+            .thenReturn(PageImpl(listOf(highQualityMaster(), lowQualityMaster())))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 0)
 
@@ -151,8 +153,8 @@ class AdminLocationQualityServiceTest {
             precision = PrecisionLevel.NONE, source = null, updatedAt = null,
             landmark = null, accessNotes = null, city = "Saint Petersburg",
         )
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(mskLow, spbLow))
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mskLow, spbLow)))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 100, city = "moscow")
 
@@ -165,7 +167,7 @@ class AdminLocationQualityServiceTest {
     fun `kind filter excludes the other type`() {
         // With kind=SALON the service never queries masters — stubbing
         // masterProfileRepository would trip UnnecessaryStubbingException.
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 100, kind = LocationQualityKind.SALON)
 
@@ -184,8 +186,8 @@ class AdminLocationQualityServiceTest {
         val f = Salon::class.java.getDeclaredField("id")
         f.isAccessible = true; f.set(salon, java.util.UUID.randomUUID())
 
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(listOf(salon))
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(salon)))
 
         val page = service.listLowQuality(threshold = 60)
 
@@ -202,8 +204,8 @@ class AdminLocationQualityServiceTest {
             updatedAt = now.minus(Duration.ofDays(300)), landmark = "X",
             accessNotes = mapOf("entrance" to "1"), city = "Moscow",
         )
-        whenever(masterProfileRepository.findAllByIsActiveTrue()).thenReturn(listOf(stale))
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(stale)))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 100)
 
@@ -215,9 +217,9 @@ class AdminLocationQualityServiceTest {
 
     @Test
     fun `limit caps the returned page size`() {
-        whenever(masterProfileRepository.findAllByIsActiveTrue())
-            .thenReturn(List(5) { lowQualityMaster() })
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(emptyList())
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any()))
+            .thenReturn(PageImpl(List(5) { lowQualityMaster() }))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         val page = service.listLowQuality(threshold = 100, limit = 2)
 

@@ -10,6 +10,7 @@ import com.qleex.salons.repository.SalonRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
+import org.springframework.data.domain.PageImpl
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -221,13 +222,13 @@ class SalonAlertServiceTest {
 
     @Test
     fun `getAlertsForAllSalons aggregates alerts across active salons`() {
-        whenever(salonRepository.findAllByIsActiveTrue()).thenReturn(listOf(sampleSalon()))
+        whenever(salonRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(sampleSalon())))
         whenever(salonRepository.findById(salonId)).thenReturn(Optional.of(sampleSalon()))
         whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId)).thenReturn(emptyList())
 
         val result = service.getAlertsForAllSalons()
 
         assertNotNull(result)
-        verify(salonRepository).findAllByIsActiveTrue()
+        verify(salonRepository).findAllByIsActiveTrue(any())
     }
 }

@@ -43,15 +43,19 @@ class RebookReminderScheduler(
     }
 
     private fun processAll() {
-        var offset = 0
+        var lastClientId: UUID? = null
+        var lastMasterId: UUID? = null
         var totalDispatched = 0
         val sentTodayClientIds = mutableSetOf<UUID>()
 
         while (totalDispatched < properties.maxPerRun) {
-            val candidates = candidateService.fetchPage(offset)
+            val candidates = candidateService.fetchPage(lastClientId, lastMasterId)
             if (candidates.isEmpty()) break
 
             meterRegistry.counter("retention.candidates_fetched").increment(candidates.size.toDouble())
+            val last = candidates.last()
+            lastClientId = last.getClientId()
+            lastMasterId = last.getMasterId()
 
             for (candidate in candidates) {
                 if (totalDispatched >= properties.maxPerRun) break
@@ -75,7 +79,6 @@ class RebookReminderScheduler(
                         candidate.getClientId(), candidate.getMasterProfileId(), e.message)
                 }
             }
-            offset += candidates.size
         }
 
         meterRegistry.counter("retention.run_total").increment(totalDispatched.toDouble())

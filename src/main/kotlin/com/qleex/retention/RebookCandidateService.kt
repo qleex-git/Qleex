@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @Service
 class RebookCandidateService(
@@ -13,10 +14,10 @@ class RebookCandidateService(
     private val properties: RebookProperties,
     private val clock: Clock,
 ) {
-    fun fetchPage(offset: Int): List<RebookCandidateProjection> {
+    fun fetchPage(lastClientId: UUID?, lastMasterId: UUID?): List<RebookCandidateProjection> {
         val now = Instant.now(clock)
         val overdueCutoff = now.minus(properties.preFilterDays.toLong(), ChronoUnit.DAYS)
         val cooldownCutoff = now.minus(properties.cooldownDays.toLong(), ChronoUnit.DAYS)
-        return bookingRepository.findRebookCandidates(overdueCutoff, cooldownCutoff, properties.batchSize, offset)
+        return bookingRepository.findRebookCandidatesKeyset(overdueCutoff, cooldownCutoff, properties.batchSize, lastClientId, lastMasterId)
     }
 }
