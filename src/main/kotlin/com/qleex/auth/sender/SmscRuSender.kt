@@ -86,6 +86,15 @@ class SmscRuSender(
                     val sender = props.smscRu.sender.trim()
                     if (sender.isNotEmpty()) put("sender", sender)
                     put("fmt", FORMAT_JSON)
+                    // F3 audit-2026-05-09: per-request tracking ID for status-query correlation.
+                    // Not a server-side idempotency key — smsc.ru will still send on re-submission.
+                    put("id", System.currentTimeMillis().toString())
+                    // F4 audit-2026-05-09: OTP validity window. smsc.ru `valid` is in HH:MM format
+                    // (docs-verified 2026-05-11 — bare integer = hours, not minutes; "00:10" = 10 min).
+                    put("valid", "00:10")
+                    // F4: cost=2 returns cost + message-part count + id in the response body.
+                    // Does NOT cap price — billing is unaffected (docs-verified 2026-05-11).
+                    put("cost", 2)
                 }
                 val response = restClient.post()
                     .uri("/rest/send/")

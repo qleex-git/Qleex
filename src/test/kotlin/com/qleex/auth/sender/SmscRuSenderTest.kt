@@ -198,6 +198,28 @@ class SmscRuSenderTest {
     }
 
     @Test
+    fun `request body contains tracking id, OTP validity window and cost reporting param`() {
+        // Phase 10 audit-2026-05-09 F3+F4:
+        // valid="00:10" → HH:MM format, docs-verified: bare int = hours, not minutes.
+        // cost=2 → returns cost+cnt+id in response; is NOT a price cap (docs-verified).
+        // id → per-request tracking correlation tag, not a server-side idempotency key.
+        server.expect(requestTo(containsString("/rest/send/")))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(jsonPath("$.valid").value("00:10"))
+            .andExpect(jsonPath("$.cost").value(2))
+            .andExpect(jsonPath("$.id").isNotEmpty)
+            .andRespond(
+                withSuccess(
+                    """{"id":12345,"cnt":1,"cost":"5.70","balance":"19994.30"}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        sender.sendSms("+79991234567", "Qleex: код 123456")
+        server.verify()
+    }
+
+    @Test
     fun `metrics track failed sends`() {
         server.expect(requestTo(containsString("/rest/send/")))
             .andRespond(
