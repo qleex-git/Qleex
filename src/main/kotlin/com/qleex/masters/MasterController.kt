@@ -17,6 +17,7 @@ import com.qleex.masters.dto.CityDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
+import com.qleex.masters.dto.DeclareTaxStatusDto
 import com.qleex.masters.dto.DayAvailabilityDto
 import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterCatalogFilters
@@ -68,6 +69,7 @@ class MasterController(
     private val masterProfileLifecycleService: MasterProfileLifecycleService,
     private val masterScheduleCommandService: MasterScheduleCommandService,
     private val masterAvailabilityQueryService: MasterAvailabilityQueryService,
+    private val masterTaxStatusService: MasterTaxStatusService,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val nextSlotService: NextSlotService,
     private val anyMasterSlotService: AnyMasterSlotService,
@@ -274,6 +276,20 @@ class MasterController(
         @Valid @RequestBody dto: UpsertMasterProfileDto,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.updateProfile(user, dto)))
+
+    /**
+     * Sprint 4 — master signup wizard step «выбор формы регистрации».
+     * Once set, change requires admin approval (см. MasterTaxStatusService).
+     * 422-ФЗ + ЗоЗПП ст.10 + booking pre-confirm disclosure (commit c88c330).
+     */
+    @PostMapping("/api/v1/app/masters/me/tax-status")
+    @PreAuthorize("hasRole('MASTER')")
+    fun declareTaxStatus(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: DeclareTaxStatusDto,
+        request: jakarta.servlet.http.HttpServletRequest,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterTaxStatusService.declareTaxStatus(user, dto, request)))
 
     @PostMapping("/api/v1/app/masters/me/services")
     @PreAuthorize("hasRole('MASTER')")

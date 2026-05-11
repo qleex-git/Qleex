@@ -42,8 +42,11 @@ class WhoamiController(
         user.name = dto.name
         user.avatarUrl = dto.avatarUrl
         // Demographics (V39): gender + birthDate. Both optional; null leaves existing value
-        // alone. birthDate validated ≥14 years to absorb typos — the binding 18+ assertion
-        // lives in users.ageDeclaredAt set immutably at registration.
+        // alone. birthDate must imply ≥18 years — the same floor used at registration in
+        // LegalGateService — because the user is bound by an immutable AGE_DECLARATION
+        // (users.ageDeclaredAt). Allowing a post-registration birth date that contradicts
+        // that signed declaration would create a forged-minor evidence trail (152-ФЗ ст.9
+        // burden-of-proof violation).
         dto.gender?.let { user.gender = it }
         dto.birthDate?.let { newBirthDate ->
             val today = java.time.LocalDate.now()
@@ -51,9 +54,9 @@ class WhoamiController(
                 throw com.qleex.common.exception.BusinessRuleException("Дата рождения не может быть в будущем")
             }
             val years = java.time.Period.between(newBirthDate, today).years
-            if (years < MIN_BIRTH_DATE_YEARS) {
+            if (years < MIN_REGISTRATION_AGE_YEARS) {
                 throw com.qleex.common.exception.BusinessRuleException(
-                    "Дата рождения недостоверна (укажите реальную дату рождения)",
+                    "Сервис доступен с $MIN_REGISTRATION_AGE_YEARS лет",
                 )
             }
             user.birthDate = newBirthDate
@@ -84,8 +87,10 @@ class WhoamiController(
         ResponseEntity.ok(ApiResponse.success(clientSelfStatsQueries.getMyStats(user.id!!)))
 
     private companion object {
-        // Profile-edit floor — typos like "1900" or future-looking dates get caught. The
-        // binding 18+ assertion is in users.ageDeclaredAt, set at registration and immutable.
-        const val MIN_BIRTH_DATE_YEARS = 14
+        // Profile-edit floor — must mirror LegalGateService.MINIMUM_REGISTRATION_AGE.
+        // Allowing a sub-18 birth date here would contradict the signed
+        // AGE_DECLARATION (users.ageDeclaredAt) and undermine 152-ФЗ ст.9
+        // burden-of-proof evidence.
+        const val MIN_REGISTRATION_AGE_YEARS = 18
     }
 }

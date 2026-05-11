@@ -45,6 +45,30 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findAllByIsActiveTrue(): List<MasterProfile>
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
+
+    /**
+     * V42 — masters whose ИНН has been declared (column not null) but never
+     * verified, and either (a) never attempted, or (b) attempted but next
+     * retry slot reached. Bounded by attempts < 10 — past that it's
+     * permanent failure, admin must intervene.
+     *
+     * Used by [com.qleex.fns.InnVerificationRetryScheduler]. Pageable LIMIT
+     * caps the per-tick batch so we don't hit ФНС rate limits.
+     */
+    @Query(
+        """
+        SELECT m FROM MasterProfile m
+        WHERE m.inn IS NOT NULL
+          AND m.innVerifiedAt IS NULL
+          AND m.innVerifyAttempts < 10
+          AND (m.innVerifyNextAttemptAt IS NULL OR m.innVerifyNextAttemptAt <= :now)
+        ORDER BY m.taxStatusDeclaredAt ASC NULLS LAST
+        """,
+    )
+    fun findPendingInnVerification(
+        @Param("now") now: Instant,
+        pageable: Pageable,
+    ): List<MasterProfile>
     fun countBySalonId(salonId: UUID): Int
     fun countByIsActiveTrueAndCityIgnoreCase(city: String): Long
     fun findBySlug(slug: String): MasterProfile?
@@ -162,6 +186,10 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
         WHERE mp.is_active = true
+          -- V41 — masters who haven't completed signup wizard (no declared
+          -- tax status) are hidden from public catalog. ЗоЗПП ст.10 — клиент
+          -- должен видеть налоговую форму исполнителя до бронирования.
+          AND mp.tax_status != 'NOT_SET'
           AND (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (

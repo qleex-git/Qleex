@@ -51,4 +51,32 @@ class AsyncConfig {
         setAwaitTerminationSeconds(30)
         initialize()
     }
+
+    /**
+     * Verification executor: 1 core / 2 max threads, queue 200, CALLER_RUNS rejection.
+     *
+     * Sizing rationale:
+     *  - ФНС НПД endpoint statusnpd.nalog.ru is rate-limited to **2 requests
+     *    per minute per IP** (statement from FNS spec). DaData (future Phase B)
+     *    has 30 rps. Both are vastly more permissive than our likely signup
+     *    rate, but we still want bounded concurrency to prevent burst → 429s.
+     *  - 1 core / 2 max keeps verification serial-ish; combined with the
+     *    retry scheduler's 15-min cadence and exponential backoff on
+     *    TransientFailure, we naturally stay under ФНС's bucket.
+     *  - 200-slot queue absorbs registration bursts (e.g. promo campaign).
+     *  - CALLER_RUNS — fallback to inline execution if queue full; the
+     *    @Async caller (MasterTaxStatusService.declareTaxStatus) becomes
+     *    synchronous in extreme cases, which is acceptable.
+     */
+    @Bean(name = ["verificationExecutor"])
+    fun verificationExecutor(): Executor = ThreadPoolTaskExecutor().apply {
+        corePoolSize = 1
+        maxPoolSize = 2
+        queueCapacity = 200
+        setThreadNamePrefix("inn-verify-")
+        setRejectedExecutionHandler(ThreadPoolExecutor.CallerRunsPolicy())
+        setWaitForTasksToCompleteOnShutdown(true)
+        setAwaitTerminationSeconds(30)
+        initialize()
+    }
 }

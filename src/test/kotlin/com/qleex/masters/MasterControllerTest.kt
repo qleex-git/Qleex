@@ -47,6 +47,8 @@ class MasterControllerTest {
 
     @MockitoBean lateinit var masterAvailabilityQueryService: MasterAvailabilityQueryService
 
+    @MockitoBean lateinit var masterTaxStatusService: MasterTaxStatusService
+
     @MockitoBean lateinit var slotAvailabilityService: SlotAvailabilityService
 
     @MockitoBean lateinit var nextSlotService: com.qleex.bookings.NextSlotService

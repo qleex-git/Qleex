@@ -19,6 +19,11 @@ object MasterTestFixtures {
     ): MasterProfile {
         val profile = MasterProfile(user = user, displayName = displayName, city = city, timezone = timezone)
         TestIdHelper.setId(profile, id)
+        // V41 — catalog gate hides masters with NOT_SET. Default fixtures set
+        // taxStatus = NPD so existing tests against MasterCatalogService.getBySlug
+        // / getMasterProfile / listMasters keep passing without per-test overrides.
+        // Tests that specifically exercise the NOT_SET gate override this back.
+        profile.taxStatus = com.qleex.masters.enums.TaxStatus.NPD
         return profile
     }
 

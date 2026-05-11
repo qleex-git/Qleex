@@ -453,8 +453,10 @@ class AuthService(
             )
 
         // Gate: throws on any defect (missing mandatory type, ageDeclared=false,
-        // birthDate < 18, document ID mismatch).
-        legalGateService.assertAcceptanceComplete(
+        // birthDate < 18, document ID mismatch). Returns the resolved doc list
+        // so the recorder doesn't have to re-fetch — closes the race window
+        // where a doc could be deprecated between gate and recorder reads.
+        val resolvedDocs = legalGateService.assertAcceptanceComplete(
             acceptedDocumentIds = ctx.acceptedDocumentIds,
             ageDeclared = ctx.ageDeclared,
             birthDate = ctx.birthDate,
@@ -469,10 +471,12 @@ class AuthService(
         user.ageDeclaredAt = Instant.now(clock)
         userRepository.save(user)
 
-        // Atomic acceptance record + per-document audit event.
-        legalDocumentService.recordAcceptance(
+        // Atomic acceptance record + per-document audit event. Pass the gate's
+        // pre-resolved doc list so this stays in lockstep with what the gate
+        // validated.
+        legalDocumentService.recordAcceptanceForDocs(
             userId = user.id!!,
-            documentIds = ctx.acceptedDocumentIds,
+            docs = resolvedDocs,
             request = ctx.request,
         )
 
