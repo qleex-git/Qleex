@@ -137,9 +137,19 @@ class TBankNotificationNormalizerTest {
         assertEquals("tbank.canceled", normalizer.mapEventType("REJECTED"))
         assertEquals("tbank.canceled", normalizer.mapEventType("AUTH_FAIL"))
         assertEquals("tbank.canceled", normalizer.mapEventType("DEADLINE_EXPIRED"))
+        // Audit-2026-05-09 Phase 4 (VB1 BLOCKER): ATTEMPTS_EXPIRED is a
+        // documented terminal T-Bank status (3DS / CVV attempts exhausted)
+        // that previously fell through to "tbank.unknown" + warn-counter,
+        // leaving Booking stuck in PENDING. Now explicitly routed to canceled.
+        assertEquals("tbank.canceled", normalizer.mapEventType("ATTEMPTS_EXPIRED"))
         assertEquals("tbank.refunded", normalizer.mapEventType("REFUNDED"))
         assertEquals("tbank.partial_refunded", normalizer.mapEventType("PARTIAL_REFUNDED"))
-        assertEquals("tbank.partial_refunded", normalizer.mapEventType("PARTIAL_REVERSED"))
+        // Phase 4 (audit-2026-05-09): PARTIAL_REVERSED is NOT in T-Bank's
+        // documented status set (developer.tbank.ru/eacq/api). Previously
+        // silently aliased to "tbank.partial_refunded" — risky because
+        // semantics may differ. Now falls through to "tbank.unknown" +
+        // warn-counter — the correct safety net for an undocumented status.
+        assertEquals("tbank.unknown", normalizer.mapEventType("PARTIAL_REVERSED"))
     }
 
     @Test
