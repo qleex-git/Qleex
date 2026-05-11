@@ -8,6 +8,7 @@ import com.qleex.payments.fiscal.ReceiptTaxRate
 import com.qleex.payments.fiscal.ReceiptTaxation
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import java.time.Clock
 
 class TBankPaymentProviderPortTest {
 
@@ -250,7 +251,7 @@ class TBankPaymentProviderPortTest {
             customProps, customSigner,
             org.springframework.web.client.RestClient.builder().baseUrl("http://localhost:1").build(),
         )
-        val port = TBankPaymentProviderPort(customProps, customSigner, customCustomer, customMetrics)
+        val port = TBankPaymentProviderPort(customProps, customSigner, customCustomer, customMetrics, Clock.systemUTC())
         val receipt = com.qleex.payments.fiscal.Receipt(
             phone = "+79991234567",
             // receipt запрашивает OSN, но properties выставлены в patent — приоритет у properties.
@@ -393,6 +394,6 @@ class TBankPaymentProviderPortTest {
             .build()
         val customerService = TBankCustomerService(props, signer, restClient)
         val apiMetrics = com.qleex.analytics.telemetry.ExternalApiMetrics(io.micrometer.core.instrument.simple.SimpleMeterRegistry())
-        return TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
+        return TBankPaymentProviderPort(props, signer, customerService, apiMetrics, Clock.systemUTC())
     }
 }

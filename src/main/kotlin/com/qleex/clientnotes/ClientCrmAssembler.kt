@@ -7,6 +7,7 @@ import com.qleex.clientnotes.enums.ClientRiskLevel
 import com.qleex.clientnotes.enums.ClientSegment
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -43,6 +44,7 @@ class ClientCrmAssembler(
     private val clientNoteRepository: ClientNoteRepository,
     private val clientTagAssignmentRepository: ClientTagAssignmentRepository,
     private val bookingRepository: BookingRepository,
+    private val clock: Clock,
 ) {
     companion object {
         const val NOTE_EXCERPT_MAX = 100
@@ -298,7 +300,7 @@ class ClientCrmAssembler(
         val result = mutableListOf<ClientExportRow>()
         val pageSize = cap.coerceAtMost(200)
         var pageNum = 0
-        val now = Instant.now()
+        val now = Instant.now(clock)
 
         while (result.size < cap) {
             val page = bookingRepository.findDistinctClientsByMaster(masterId, PageRequest.of(pageNum, pageSize))
@@ -326,7 +328,7 @@ class ClientCrmAssembler(
         val result = mutableListOf<ClientExportRow>()
         val pageSize = cap.coerceAtMost(200)
         var pageNum = 0
-        val now = Instant.now()
+        val now = Instant.now(clock)
 
         while (result.size < cap) {
             val page = bookingRepository.findDistinctClientsBySalonMasters(salonMasterIds, PageRequest.of(pageNum, pageSize))

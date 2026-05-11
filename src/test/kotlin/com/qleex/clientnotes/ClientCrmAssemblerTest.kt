@@ -10,8 +10,10 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 @ExtendWith(MockitoExtension::class)
@@ -26,10 +28,11 @@ class ClientCrmAssemblerTest {
     private lateinit var assembler: ClientCrmAssembler
 
     private val now = Instant.parse("2025-06-01T12:00:00Z")
+    private val fixedClock = Clock.fixed(now, ZoneOffset.UTC)
 
     @BeforeEach
     fun setUp() {
-        assembler = ClientCrmAssembler(clientNoteRepository, clientTagAssignmentRepository, bookingRepository)
+        assembler = ClientCrmAssembler(clientNoteRepository, clientTagAssignmentRepository, bookingRepository, fixedClock)
     }
 
     // --- Segment tests ---

@@ -11,6 +11,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
 import java.net.http.HttpClient
+import java.time.Clock
 import java.time.Duration
 
 /**
@@ -33,8 +34,8 @@ class PaymentProviderConfig {
 
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
-    fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService, apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics): PaymentProviderPort =
-        TBankPaymentProviderPort(props, signer, customerService, apiMetrics)
+    fun tbankPort(props: TBankProperties, signer: TBankSigner, customerService: TBankCustomerService, apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics, clock: Clock): PaymentProviderPort =
+        TBankPaymentProviderPort(props, signer, customerService, apiMetrics, clock)
 
     @Bean
     @ConditionalOnProperty("app.payments.provider", havingValue = "TBANK")
@@ -67,6 +68,7 @@ class PaymentProviderConfig {
         tbankCustomerService: TBankCustomerService?,
         tbankProperties: TBankProperties,
         apiMetrics: com.qleex.analytics.telemetry.ExternalApiMetrics,
+        clock: Clock,
     ): LegacyProviderResolver {
         val ports = mutableMapOf<PaymentProvider, PaymentProviderPort>()
         ports[PaymentProvider.STUB] = StubPaymentProviderPort()
@@ -79,7 +81,7 @@ class PaymentProviderConfig {
         // Register T-Bank legacy port (if credentials configured but not active)
         if (tbankSigner != null && tbankCustomerService != null &&
             activePort !is TBankPaymentProviderPort) {
-            ports.putIfAbsent(PaymentProvider.TBANK, TBankPaymentProviderPort(tbankProperties, tbankSigner, tbankCustomerService, apiMetrics))
+            ports.putIfAbsent(PaymentProvider.TBANK, TBankPaymentProviderPort(tbankProperties, tbankSigner, tbankCustomerService, apiMetrics, clock))
         }
 
         return LegacyProviderResolver(ports)

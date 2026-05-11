@@ -73,7 +73,7 @@ class SupportTicketService(
             dto.bookingId?.let { bookingRepository.findById(it).orElse(null) }
         }
 
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val ticket = ticketRepository.save(
             SupportTicket(
                 author = user,
@@ -163,7 +163,7 @@ class SupportTicketService(
         )
 
         ticket.replyCount++
-        ticket.updatedAt = Instant.now()
+        ticket.updatedAt = Instant.now(clock)
         if (!isInternal) {
             ticket.lastReplyAt = reply.createdAt
             ticket.lastReplyPreview = trimmedMessage.take(100)
@@ -212,11 +212,11 @@ class SupportTicketService(
         val ticket = findTicketOrThrow(ticketId)
         val oldStatus = ticket.status
         ticket.status = newStatus
-        ticket.updatedAt = Instant.now()
+        ticket.updatedAt = Instant.now(clock)
 
         // Lifecycle timestamps
         when (newStatus) {
-            TicketStatus.RESOLVED, TicketStatus.CLOSED -> ticket.resolvedAt = Instant.now()
+            TicketStatus.RESOLVED, TicketStatus.CLOSED -> ticket.resolvedAt = Instant.now(clock)
             TicketStatus.OPEN -> if (oldStatus == TicketStatus.RESOLVED) ticket.resolvedAt = null
             else -> {}
         }

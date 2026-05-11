@@ -99,11 +99,15 @@ class SupportTicketServiceTest {
         type: TicketType = TicketType.GENERAL,
         booking: Booking? = null,
     ): SupportTicket {
+        // updatedAt pinned before fixedClock (2026-01-15) so assertions like
+        // `ticket.updatedAt >= oldUpdatedAt` hold after the service sets it to fixedClock.
+        val before = fixedClock.instant().minusSeconds(3600)
         val ticket = SupportTicket(
             author = author, booking = booking, type = type,
             status = status, category = TicketCategory.OTHER,
-            replyCount = 1, lastReplyAt = Instant.now(),
+            replyCount = 1, lastReplyAt = before,
             lastReplyPreview = "Hello", lastReplyByRole = author.role,
+            updatedAt = before,
         )
         setId(ticket, ticketId)
         return ticket

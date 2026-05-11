@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.util.*
 
 @ExtendWith(MockitoExtension::class)
@@ -61,7 +62,7 @@ class SalonServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonService(salonRepository, masterProfileRepository, salonMasterRepository, salonMasterServiceRepository, reviewRepository)
+        service = SalonService(salonRepository, masterProfileRepository, salonMasterRepository, salonMasterServiceRepository, reviewRepository, Clock.systemUTC())
     }
 
     // --- getSalon ---

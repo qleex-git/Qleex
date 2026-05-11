@@ -15,6 +15,7 @@ import com.qleex.users.entity.User
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 
 @Service
@@ -22,6 +23,7 @@ class RebookDispatchService(
     private val reminderRepository: RetentionReminderRepository,
     private val outboxService: OutboxService,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) {
     @Transactional
     fun dispatch(
@@ -67,7 +69,7 @@ class RebookDispatchService(
         )
 
         reminder.status = ReminderStatus.DISPATCHED
-        reminder.dispatchedAt = Instant.now()
+        reminder.dispatchedAt = Instant.now(clock)
         reminderRepository.save(reminder)
 
         meterRegistry.counter("retention.dispatched", "trigger", "SMART_REBOOK").increment()

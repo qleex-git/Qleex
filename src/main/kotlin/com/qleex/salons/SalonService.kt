@@ -20,6 +20,7 @@ import org.springframework.cache.annotation.Cacheable
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -30,6 +31,7 @@ class SalonService(
     private val salonMasterRepository: SalonMasterRepository,
     private val salonMasterServiceRepository: SalonMasterServiceRepository,
     private val reviewRepository: ReviewRepository,
+    private val clock: Clock,
 ) {
 
     fun getSalon(salonId: UUID): SalonDto {
@@ -127,9 +129,9 @@ class SalonService(
         dto.landmark?.let { salon.landmark = it }
         dto.confidence?.let { salon.confidence = it }
         if (dtoTouchesGeo && (dto.latitude != null || dto.longitude != null || dto.geoSource != null)) {
-            salon.geoUpdatedAt = Instant.now()
+            salon.geoUpdatedAt = Instant.now(clock)
         }
-        salon.updatedAt = Instant.now()
+        salon.updatedAt = Instant.now(clock)
         salonRepository.save(salon)
         val count = masterProfileRepository.countBySalonId(salon.id!!)
         return SalonDto.from(salon, count)
@@ -145,7 +147,7 @@ class SalonService(
             throw BusinessRuleException("Мастер уже принадлежит салону")
         }
         profile.salon = salon
-        profile.updatedAt = Instant.now()
+        profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
     }
 
@@ -159,7 +161,7 @@ class SalonService(
             throw BusinessRuleException("Мастер не принадлежит этому салону")
         }
         profile.salon = null
-        profile.updatedAt = Instant.now()
+        profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
     }
 

@@ -21,6 +21,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -69,7 +70,7 @@ class RebookNotificationHandlerTest {
         handler = RebookNotificationHandler(
             inboxService, notificationService, contentBuilder, pushContentBuilder,
             pushOrchestrator, deliveryRepository, preferenceService, userRepository,
-            objectMapper, pushProperties, meterRegistry,
+            objectMapper, pushProperties, meterRegistry, Clock.systemUTC(),
         )
     }
 
