@@ -8,10 +8,47 @@
 Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
 API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
 
+**Количественно (2026-05):** 894 Kotlin-файлов · 36 пакетов · 303 тест-класса · 45 Flyway-миграций · 358 RBAC-защищённых endpoint-ов · 33 scheduler-а под единым executor-ом.
+
 > **Offline Settlement Mode**: payments rail OFF by default (`app.payments.enabled=false`).
 > Бронирования создаются без депозита, оплата — наличными между клиентом и мастером.
 > Earnings/revenue display работает; вся PaymentsFeatureFlag-инфраструктура готова к включению.
 > См. [`docs/adr/0006-payments-off-by-default-feature-flag.md`](docs/adr/0006-payments-off-by-default-feature-flag.md).
+
+---
+
+## Содержание
+
+- [Что нового (May 2026)](#что-нового-may-2026)
+- [Стек](#стек)
+- [Быстрый старт](#быстрый-старт)
+- [Переменные окружения](#переменные-окружения)
+- [API](#api)
+- [Структура пакетов](#структура-пакетов)
+- [Миграции БД](#миграции-бд)
+- [Ключевые фичи](#ключевые-фичи)
+- [Telegram Bot](#telegram-bot)
+- [OpenAPI / Swagger UI](#openapi--swagger-ui)
+- [Тесты](#тесты)
+- [Операции](#операции)
+- [Лицензия](#лицензия)
+
+---
+
+## Что нового (May 2026)
+
+| Дата | Что | Где |
+|---|---|---|
+| 2026-05-11 | **Legal Sprint Tier 1+3 закрыт** — Guardrail 1/2/3 (no user creation без acceptance + полный audit trail + no FE-bypass). 31-case `AuthControllerLegalGateTest` HTTP matrix + 3 E2E + 9 a11y axe specs + cookie management в `/settings/privacy` | `com.qleex.legal/`, `e2e/signup-acceptance.spec.ts` |
+| 2026-05-11 | **Social Proof chip** — Booking.com-style "Онлайн / N мин назад / N человек в избранном" на каталоге мастеров | `qleex-web/src/components/shared/SocialProofChip.tsx` |
+| 2026-05-11 | **Sprint 5 placeholder tooling** — `scripts/legal-substitute.sh` + `docs/legal/PLACEHOLDERS.md` (38 placeholders, ИНН/КПП/ОГРН validation, 10 templates → `dist/legal/`) | `docs/legal/`, `scripts/` |
+| 2026-05-09 | **Email infrastructure (Postbox + ECC)** — V45 email_suppression, EmailSuppressionService, MJML templates, webhook bounce/complaint tracking, RFC 3834/2046 compliance, 10MB guard | `notifications/`, `V45__email_suppression.sql` |
+| 2026-05-08 | **ФНС НПД partner integration scaffold** — Phase A live (statusnpd.nalog.ru, 2 req/min) + retry scheduler с exponential backoff + InnVerificationPort sealed Result. UI готов; partner cert через `npd@nalog.ru` (2-4 мес) | `com.qleex.fns/`, V42 |
+| 2026-05-08 | **Master tax status** — НПД/ИП/ООО + ИНН declaration, ФНС-verified badge, catalog gate hides `NOT_SET` masters | `masters/MasterTaxStatusService.kt`, V41 |
+| 2026-05-07 | **I51 Auto-city by IP** — SypexGeo Phase 1 dark-launch (Geolocation API fallback, ~100MB on-disk DB, ms-level lookup) | `cities/sypexgeo/`, `qleex-web/src/lib/city-detection.ts` |
+| 2026-05 | **Legal foundation (V39+V40)** — `legal_documents` + `user_legal_acceptances` + `users.gender/birthDate/ageDeclaredAt`; LegalGateService gates все 6 first-time-create paths; ReacceptanceModal на version bump | `com.qleex.legal/`, `V39`+`V40` |
+
+См. полный список изменений в [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -155,11 +192,20 @@ GET  /api/v1/public/salons/{id}                # Салон
 GET  /api/v1/public/cities                     # Список городов
 ```
 
+### Legal (152-ФЗ / 289-ФЗ / 422-ФЗ)
+
+```
+GET    /api/v1/public/legal/documents              # Текущие версии документов (TERMS / PRIVACY / PD_CONSENT / AGE_DECLARATION / COOKIE / MASTER_TERMS / REFUND_POLICY)
+GET    /api/v1/app/legal/acceptances               # История принятых пользователем документов
+POST   /api/v1/app/legal/acceptances               # Принять документы (атомарно, audit trail)
+GET    /api/v1/app/legal/required                  # Требуется ли re-acceptance после version bump
+```
+
 ### Авторизованные (Bearer token)
 
 ```
 GET    /api/v1/app/me                              # Текущий пользователь
-PUT    /api/v1/app/me                              # Обновить профиль (name, avatarUrl)
+PUT    /api/v1/app/me                              # Обновить профиль (name, avatarUrl, gender, birthDate)
 DELETE /api/v1/app/me                              # Запросить удаление аккаунта
 POST   /api/v1/app/me/restore                      # Отменить удаление
 POST   /api/v1/app/me/data-export                  # GDPR экспорт данных (JSON+ZIP)
@@ -180,6 +226,12 @@ GET    /api/v1/app/masters/me/earnings             # Доходы (?from=&to=)
 PUT    /api/v1/app/masters/me/vacation             # Установить отпуск
 DELETE /api/v1/app/masters/me/vacation             # Отменить отпуск
 PUT    /api/v1/app/masters/me/buffer               # Установить буфер между записями
+
+POST   /api/v1/app/masters/me/tax-status           # Объявить НПД/ИП/ООО + ИНН (async ФНС-verify)
+GET    /api/v1/app/masters/me/tax-status           # Текущий tax status + verification state
+POST   /api/v1/app/masters/me/fns/bind/intent      # Начать привязку партнёра ФНС НПД (Stub mode до cert)
+GET    /api/v1/app/masters/me/fns/status           # Статус привязки + granted permissions
+DELETE /api/v1/app/masters/me/fns/bind             # Отвязать партнёра ФНС НПД
 
 POST   /api/v1/app/bookings                        # Создать запись
 GET    /api/v1/app/bookings                        # Мои записи (?status=)
@@ -261,23 +313,25 @@ GET    /api/v1/support/tickets                     # Тикеты поддерж
 ## Структура пакетов
 
 ```
-com/qleex/                              760+ Kotlin-файлов, 30 пакетов
-├── admin/           — ADMIN эндпоинты, салоны, toggle featured
+com/qleex/                              894 Kotlin-файлов, 36 пакетов
+├── admin/           — ADMIN эндпоинты, салоны, toggle featured, fee promotion
 ├── analytics/       — Трекинг событий, агрегация, аналитика, alerting
 ├── audit/           — Append-only лог действий
 │   └── chain/       — Hash chain (V25/V26 seq_num + RLS), tamper-evident
 ├── auth/            — Auth контроллер и сервис
-│   ├── dto/         — DTO для всех auth-флоу
+│   ├── dto/         — DTO для всех auth-флоу + RegistrationDataDto (legal gate)
 │   ├── oauth/       — Google/Apple OAuth (JWKS-верификация, OFF по умолчанию)
 │   ├── otp/         — OTP-сервис (SHA-256 + pepper, rate limit, TTL)
 │   ├── sender/      — SmsSender/EmailSender + Mock + SmtpSender + SmscRu/TgGateway
 │   └── telegram/    — Telegram Deep-Link auth
 ├── bookings/        — Бронирования, статусы, слоты, reschedule, recurring
 ├── bot/             — Telegram Bot: dual polling, уведомления, напоминания, leader election
+├── chaos/           — Chaos drill — fault injection harness для production resilience tests
 ├── chat/            — Per-booking чат (threads, cursor-based) + team chat (salon)
+├── cities/          — CityRegistry + SypexGeo IP → city lookup (I51 dark-launch)
 ├── clientnotes/     — CRM: заметки, теги, алерты клиентов
 ├── common/
-│   ├── config/      — CacheConfig (Redis), FlywayConfig, AsyncConfig (bounded auditExecutor)
+│   ├── config/      — CacheConfig (Redis), FlywayConfig, AsyncConfig (bounded auditExecutor + verificationExecutor)
 │   ├── exception/   — GlobalExceptionHandler, NotFoundException, BusinessRuleException
 │   ├── lock/        — Distributed locking (Redis SET NX EX)
 │   ├── outbox/      — Transactional outbox + domain events + handler registry + dead-letter
@@ -286,10 +340,25 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 ├── config/          — OpenApiConfig, WebMvcConfig
 ├── consent/         — GDPR consent management (processing control + analytics enforcement)
 ├── favorites/       — Избранные мастера (CRUD, weighted search)
+├── featureflags/    — Feature flag abstraction (см. ADR 0010)
+├── fns/             — ФНС НПД partner integration (V41+V42)
+│   ├── InnVerificationPort.kt + Result   — Sealed Result (Verified/StatusMismatch/Permanent/Transient)
+│   ├── FnsNpdStatusAdapter.kt            — Phase A: public statusnpd.nalog.ru (2 req/min, бесплатно)
+│   ├── InnVerificationService.kt         — Orchestrator + idempotent + exponential backoff
+│   ├── InnVerificationRetryScheduler.kt  — @Scheduled 15min, Pageable LIMIT 50, backoff cap 24h
+│   ├── FnsNpdPartnerService.kt           — Stub mode до КПЭ-cert; bind intent + audit
+│   └── FnsNpdPartnerController.kt        — POST /bind/intent / GET /status / DELETE /bind
 ├── giftcards/       — Подарочные сертификаты
 ├── intake/          — Анкеты перед записью
-├── masters/         — Профили, услуги, расписание, портфолио, поиск, vanity URLs
-├── notifications/   — Inbox, push (Web Push VAPID), email, SMS, Telegram — multi-channel
+├── internal/        — Internal endpoints (deploy automation, health probes)
+├── legal/           — Legal documents (V39+V40) — 152-ФЗ Guardrail 1/2/3
+│   ├── LegalDocumentService.kt           — recordAcceptance + withdrawAcceptance + requiresReacceptance
+│   ├── LegalGateService.kt               — Gate первичной регистрации (152-ФЗ ст.9)
+│   ├── LegalController.kt                — public/legal/documents + app/legal/{acceptances,required}
+│   └── LegalRegistrationContext.kt       — Bundle для AuthService.findOrCreateUserWithLegalGate
+├── location/        — Geo-search (PostGIS) + address resolution
+├── masters/         — Профили, услуги, расписание, портфолио, поиск, vanity URLs, tax status (V41)
+├── notifications/   — Inbox, push (Web Push VAPID), email (Postbox + MJML), SMS, Telegram + V45 EmailSuppression
 ├── packages/        — Пакеты услуг
 ├── payments/        — T-Bank (prod) / stub (dev), hold/capture, autopay, refunds
 │   ├── fiscal/      — 54-ФЗ Receipt model (extracted в W3.9 part 2)
@@ -306,7 +375,7 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 ├── seo/             — Vanity URLs, slug validation
 ├── storage/         — S3-совместимое хранилище (MinIO / Yandex Object Storage)
 ├── support/         — SUPPORT эндпоинты, тикеты, SLA
-├── users/           — User, UserAuthIdentity, RefreshToken (account deletion 152-ФЗ)
+├── users/           — User, UserAuthIdentity, RefreshToken (account deletion 152-ФЗ + gender/birthDate V39)
 └── waitlist/        — Листы ожидания (slot matching, offer lifecycle)
 ```
 
@@ -317,7 +386,7 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 
 ## Миграции БД
 
-Текущий счётчик: **V1 → V32**. Файлы в `src/main/resources/db/migration/`.
+Текущий счётчик: **V1 → V45**. Файлы в `src/main/resources/db/migration/`.
 
 | Группа | Миграции | Содержимое |
 |---|---|---|
@@ -327,10 +396,13 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 | **Money widening** | V19–V21 | Int → BIGINT для всех money columns (Int.MAX_VALUE = ~21 475 RUB — overflow risk fixed) |
 | **Salons drop** | V22–V24 | bookings.cancelled_at, gift_cards/packages, **V24 drops subscriptions table** (premium tier removed 2026-04-27) |
 | **Audit hash chain** | V25–V28 | V25 hash chain, V26 monotonic seq_num + autovacuum tuning, V27 SQL audit fixes, V28 remaining audit deferrals + RLS |
-| **Outbox dead-letter** | V29 | retry_count + dead_lettered_at + partial index (F74 audit) |
-| **Index cleanup** | V30 | Drop dead `idx_audit_events_chain_head` (was unused after V26 seq_num seal) |
-| **Notification content** | V31 | subject + html_body + plain_body + text_body на notification_deliveries (replays no longer send empty messages) |
-| **Audit lookups** | V32 | action+created_at + entity_type+entity_id partial indexes (F17+F23) |
+| **Outbox + cleanups** | V29–V32 | V29 outbox dead-letter (F74), V30 drop dead idx_audit_events_chain_head, V31 notification_deliveries content columns (replay), V32 audit lookup indexes (F17+F23) |
+| **Platform fee + master meta** | V33–V36 | fee_promotion (T-Bank), master_profile_version, master_rating denormalization, user_preferred_language |
+| **Email engagement** | V37–V38 | notification_email_webhook_dedup, notification_email_engagement (open/click tracking) |
+| **Legal (152-ФЗ)** | V39–V40 | `legal_documents` + `user_legal_acceptances` + `users.gender/birthDate/ageDeclaredAt`; V40 seed 7 типов документов (TERMS / PRIVACY / PD_CONSENT / AGE_DECLARATION / COOKIE_POLICY / REFUND_POLICY / MASTER_TERMS) |
+| **Master tax** | V41–V42 | master_profiles.tax_status + ИНН + ageDeclaredAt; ФНС НПД partner (4 inn-verify columns + 7 partner-binding columns + 3 partial indexes) |
+| **Audit indexes (May 2026)** | V43–V44 | missing-indexes audit followups (high-traffic queries) |
+| **Email suppression** | V45 | `email_suppressions` table — bounce/complaint dedup, RFC 3834/2046 compliance |
 
 Все enum-ы хранятся как `TEXT` с `CHECK`-ограничениями. Двойная запись предотвращается на уровне БД:
 `EXCLUDE USING GIST (master_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE status != 'CANCELLED'`.
@@ -360,10 +432,16 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 - **Per-user upload rate limit** — Bucket4j + magic-bytes validation + size guard
 
 ### Compliance
-- **152-ФЗ** — account deletion 2-phase (24h cooldown + 30-day grace + PII wipe), avatarUrl S3 erasure, erased providers tracking, 90-day analytics retention, 5-year consent_audit retention
+- **152-ФЗ ст.9** — отдельное согласие на ПДн (V40 seed), `LegalGateService` блокирует регистрацию без 4 mandatory acceptances (TERMS + PRIVACY + PD_CONSENT + AGE_DECLARATION). 31-case HTTP matrix test (`AuthControllerLegalGateTest`) + E2E devtools-bypass test (`signup-acceptance.spec.ts`).
+- **152-ФЗ deletion** — account deletion 2-phase (24h cooldown + 30-day grace + PII wipe), avatarUrl S3 erasure, erased providers tracking, 90-day analytics retention, 5-year consent_audit retention
+- **152-ФЗ ст.22.1** — `S8__responsible-officer-order.md` template + sed-substitute script (`scripts/legal-substitute.sh`)
 - **GDPR data export** — JSON+ZIP экспорт всех персональных данных
-- **Personal data consent** — processing control layer с analytics enforcement
+- **Personal data consent** — processing control layer + per-category banner + `/settings/privacy` revoke UI (закрывает `/legal/cookies` §3 promise)
 - **54-ФЗ Receipt** — fiscal receipt model в `payments/fiscal/`, GIFT_CARD/PACKAGE → FULL_PREPAYMENT + AGENT_COMMISSION
+- **422-ФЗ НПД** — master tax status (НПД/ИП/ООО), ФНС-verified ИНН badge, дедлайн чека 9-го числа, штрафы НК ст.129.13 (20%/100%). Async verification через `verificationExecutor` (1/2/200) — естественный rate-limit под ФНС 2 req/min cap
+- **289-ФЗ (с 01.10.2026)** — `/legal/ranking-policy` + `/legal/dispute-procedure` опубликованы (15+15 SLA, ст.333.36 НК)
+- **38-ФЗ ст.18** — marketing opt-in отдельный (unchecked by default), `consentApi.updateAuth({marketing:'GRANTED'})` only when explicit
+- **Sprint 5 templates** — `docs/legal/{breach-runbook, rkn-notification-template, internal/S5-S14}.md` с 38 placeholders; `scripts/legal-substitute.sh` подставляет реквизиты после регистрации ИП/ООО → `dist/legal/`
 
 ### Платежи
 - **PaymentsFeatureFlag (single source of truth)** — `paymentsFlag.require()` для гейтов, `@OnPaymentsEnabled` для bean-уровня. См. [`docs/adr/0006-payments-off-by-default-feature-flag.md`](docs/adr/0006-payments-off-by-default-feature-flag.md), [`docs/adr/0010-feature-flag-abstraction.md`](docs/adr/0010-feature-flag-abstraction.md)
@@ -419,9 +497,13 @@ com/qleex/                              760+ Kotlin-файлов, 30 пакет�
 
 ## Тесты
 
-- **264+ тест-классов** (JUnit 5 + Mockito + MockMvc), полный suite ~7 мин
+- **303 тест-класса** (JUnit 5 + Mockito + MockMvc), полный suite ~7 мин
 - **Integration тесты** — Testcontainers: PostgreSQL 18 + Redis 7
 - **ArchUnit** — package-by-feature boundary enforcement
+- **Notable test matrices:**
+  - `AuthControllerLegalGateTest` — 31 cases (6 endpoints × 5 missing-condition scenarios + bonus coercion test)
+  - `LegalGateServiceTest` — 15 cases (Guardrail 1 negative-path matrix)
+  - `FlywayMigrationIntegrationTest` — все 45 миграций применяются чисто на pristine Postgres 18
 - **CI**: GitHub Actions — Backend CI / release-please / Deploy / Terraform Plan/Apply
   - JDK 23, PostgreSQL 18 (postgis/postgis:18-3.6), Redis 7
 - **Supply chain (W4)**: Gitleaks + Trivy CVE (HIGH/CRITICAL gate) + Cosign keyless verify (owner-pinned regex) + SBOM (CycloneDX) + Dependabot
