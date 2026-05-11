@@ -94,14 +94,15 @@ class BookingService(
 
     @Transactional
     fun createBooking(client: User, dto: CreateBookingDto, clientIp: String? = null, userAgent: String? = null): BookingDto {
+        val clientId = requireNotNull(client.id) { "User must be persisted before creating a booking" }
         val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
-        val count = bookingRepository.countLateCancellationsByClientSince(client.id!!, since)
+        val count = bookingRepository.countLateCancellationsByClientSince(clientId, since)
         if (count >= MAX_LATE_CANCELLATIONS) {
             throw BusinessRuleException("Запись временно недоступна из-за частых поздних отмен")
         }
 
         val noShowSince = Instant.now(clock).minus(NO_SHOW_BLOCK_WINDOW_DAYS, ChronoUnit.DAYS)
-        val noShowCount = bookingRepository.countNoShowsByClientSince(client.id, noShowSince)
+        val noShowCount = bookingRepository.countNoShowsByClientSince(clientId, noShowSince)
         if (noShowCount >= MAX_NO_SHOWS) {
             throw BusinessRuleException("Запись временно недоступна из-за частых неявок")
         }

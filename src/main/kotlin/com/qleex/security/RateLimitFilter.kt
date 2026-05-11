@@ -89,7 +89,7 @@ class RateLimitFilter(
     private data class CategoryLimit(val maxRequests: Long, val window: Duration)
 
     companion object {
-        private val SECURITY_CRITICAL_CATEGORIES = setOf("otp", "verify", "staff_login", "card_bind")
+        private val SECURITY_CRITICAL_CATEGORIES = setOf("otp", "verify", "staff_login", "card_bind", "webhook")
 
         /**
          * Internal-only header carrying the real client IP for /cities/detect

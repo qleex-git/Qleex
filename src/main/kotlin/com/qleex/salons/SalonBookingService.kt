@@ -46,13 +46,17 @@ class SalonBookingService(
         val ownerProfile = masterProfileRepository.findByUserId(salon.owner.id!!)
             ?: throw BusinessRuleException("Профиль владельца салона не найден")
 
-        // Find matching MasterService on the owner's profile by catalog name + catalog duration
-        // (not effective/overridden duration — owner profile should match the canonical catalog entry)
+        // Prefer FK (set at assignment time by SalonMasterService.replaceServices);
+        // fall back to name+duration fuzzy match for legacy rows that predate V46.
+        // Phase 12 audit-2026-05-09: eliminates per-booking fuzzy scan in the hot path.
         val catalogService = assignment.salonService
-        val serviceName = catalogService.name.trim().lowercase()
-        val catalogDuration = catalogService.durationMinutes
-        val ownerService = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(ownerProfile.id!!)
-            .find { it.name.trim().lowercase() == serviceName && it.durationMinutes == catalogDuration }
+        val ownerService = assignment.masterService
+            ?: run {
+                val serviceName = catalogService.name.trim().lowercase()
+                val catalogDuration = catalogService.durationMinutes
+                masterServiceRepository.findAllByMasterIdAndIsActiveTrue(ownerProfile.id!!)
+                    .find { it.name.trim().lowercase() == serviceName && it.durationMinutes == catalogDuration }
+            }
             ?: throw BusinessRuleException("Услуга не настроена для записи через салон. Обратитесь к администратору салона.")
 
         return bookingService.createBooking(

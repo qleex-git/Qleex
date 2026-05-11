@@ -10,6 +10,10 @@ import com.qleex.salons.dto.UpdateSalonMasterDto
 import com.qleex.salons.entity.Salon
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.entity.SalonMasterSchedule
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterScheduleRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
@@ -21,6 +25,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.ArgumentCaptor
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
@@ -44,6 +49,10 @@ class SalonMasterServiceTest {
     @Mock lateinit var serviceRepository: SalonMasterServiceRepository
 
     @Mock lateinit var salonServiceRepository: SalonServiceRepository
+
+    @Mock lateinit var masterProfileRepository: MasterProfileRepository
+
+    @Mock lateinit var masterServiceRepository: MasterServiceRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)
     private lateinit var service: SalonMasterService
@@ -74,7 +83,10 @@ class SalonMasterServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonMasterService(salonRepository, salonMasterRepository, scheduleRepository, serviceRepository, salonServiceRepository, fixedClock)
+        service = SalonMasterService(
+            salonRepository, salonMasterRepository, scheduleRepository, serviceRepository,
+            salonServiceRepository, masterProfileRepository, masterServiceRepository, fixedClock,
+        )
     }
 
     @Test
@@ -216,6 +228,8 @@ class SalonMasterServiceTest {
         whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
         whenever(salonServiceRepository.findById(catalogServiceId)).thenReturn(Optional.of(catalogService))
         whenever(serviceRepository.save(any<SalonMasterServiceEntity>())).thenAnswer { it.getArgument(0) }
+        // owner has no MasterProfile → FK resolution skipped → masterService stays null
+        whenever(masterProfileRepository.findByUserId(ownerId)).thenReturn(null)
 
         val assignments = listOf(
             AssignSalonServiceDto(salonServiceId = catalogServiceId),
@@ -227,6 +241,45 @@ class SalonMasterServiceTest {
         // DTO exposes price in rubles (storage in kopecks / 100)
         assertEquals(1500, result[0].price)
         assertEquals(catalogServiceId, result[0].salonServiceId)
+    }
+
+    @Test
+    fun `replaceServices resolves masterService FK by name and duration at assignment time`() {
+        // Phase 12 audit-2026-05-09: FK resolved at admin assignment time, not at booking time.
+        val salon = testSalon()
+        val master = testSalonMaster(salon)
+        val owner = testOwner()
+        val catalogServiceId = UUID.fromString("00000000-0000-0000-0000-000000000070")
+        val profileId = UUID.fromString("00000000-0000-0000-0000-000000000080")
+        val masterServiceId = UUID.fromString("00000000-0000-0000-0000-000000000090")
+
+        val catalogService = SalonServiceEntity(
+            salon = salon, name = "Стрижка", priceKopecks = 150000, durationMinutes = 60,
+        )
+        setId(catalogService, catalogServiceId)
+
+        val ownerProfile = mock<com.qleex.masters.entity.MasterProfile>()
+        whenever(ownerProfile.id).thenReturn(profileId)
+
+        val masterService = mock<MasterService>()
+        whenever(masterService.name).thenReturn("Стрижка")
+        whenever(masterService.durationMinutes).thenReturn(60)
+
+        val captor = org.mockito.ArgumentCaptor.forClass(SalonMasterServiceEntity::class.java)
+
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(salonMasterRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(serviceRepository.findAllBySalonMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(salonServiceRepository.findById(catalogServiceId)).thenReturn(Optional.of(catalogService))
+        whenever(masterProfileRepository.findByUserId(ownerId)).thenReturn(ownerProfile)
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(profileId)).thenReturn(listOf(masterService))
+        whenever(serviceRepository.save(any<SalonMasterServiceEntity>())).thenAnswer { it.getArgument(0) }
+
+        service.replaceServices(owner, masterId, listOf(AssignSalonServiceDto(salonServiceId = catalogServiceId)))
+
+        verify(serviceRepository).save(captor.capture())
+        assertEquals(masterService, captor.value.masterService,
+            "masterService FK should be resolved at assignment time, not left null")
     }
 
     @Test
