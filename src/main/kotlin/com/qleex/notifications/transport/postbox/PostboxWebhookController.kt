@@ -1,7 +1,7 @@
 package com.qleex.notifications.transport.postbox
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.qleex.notifications.transport.postbox.PostboxWebhookSignatureVerifier.VerifyResult
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory

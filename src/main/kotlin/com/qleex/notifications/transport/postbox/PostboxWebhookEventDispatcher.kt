@@ -1,6 +1,6 @@
 package com.qleex.notifications.transport.postbox
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.engagement.EngagementAction
 import com.qleex.notifications.enums.DeliveryStatus

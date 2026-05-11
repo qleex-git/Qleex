@@ -575,8 +575,7 @@ resilience4j:
           - software.amazon.awssdk.services.sesv2.model.MessageRejectedException
           - software.amazon.awssdk.services.sesv2.model.BadRequestException
           - software.amazon.awssdk.services.sesv2.model.MailFromDomainNotVerifiedException
-          - software.amazon.awssdk.services.sesv2.model.ConfigurationSetDoesNotExistException
-          - software.amazon.awssdk.services.sesv2.model.AccessDeniedException
+          - software.amazon.awssdk.services.sesv2.model.NotFoundException
           - software.amazon.awssdk.services.sesv2.model.SendingPausedException
       sms:
         max-attempts: 2

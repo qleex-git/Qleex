@@ -190,7 +190,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
         WHERE mp.is_active = true
-          -- V41 — masters who haven't completed signup wizard (no declared
+          -- V41 — masters who have not completed signup wizard (no declared
           -- tax status) are hidden from public catalog. ЗоЗПП ст.10 — клиент
           -- должен видеть налоговую форму исполнителя до бронирования.
           AND mp.tax_status != 'NOT_SET'
@@ -198,12 +198,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
               :query IS NULL
-              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '\'
+              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '#'
               OR EXISTS (
                   SELECT 1 FROM master_services ms
                   WHERE ms.master_id = mp.id
                     AND ms.is_active = true
-                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '\'
+                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '#'
               )
           )
           AND (
