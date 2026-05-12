@@ -10,13 +10,13 @@ import com.qleex.salons.repository.SalonRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.*
-import org.springframework.data.domain.PageImpl
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.data.domain.PageImpl
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate

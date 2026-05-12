@@ -11,9 +11,9 @@ import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.DeliveryResult
 import com.qleex.auth.sender.PhoneCodeDeliveryService
-import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.security.JwtService
 import com.qleex.testUser
 import com.qleex.users.entity.RefreshToken

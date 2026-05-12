@@ -115,7 +115,7 @@ class UnsubscribeController(
         <h1>Не получилось отписаться</h1>
         <p>$reason</p>
         </body></html>
-        """.trimIndent()
+            """.trimIndent()
     }
 
     private fun escapeAttr(s: String): String =

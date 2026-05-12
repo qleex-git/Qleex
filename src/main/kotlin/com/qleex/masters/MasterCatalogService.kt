@@ -74,8 +74,13 @@ class MasterCatalogService(
         val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
         // Escape ILIKE wildcards so a user query of "%" or "_" does not become a
         // SQL-level wildcard causing full-table scans or overly broad matches.
+        // Escape char is `!` (matches repository's ESCAPE '!' clauses). Backslash
+        // was the conventional pick but breaks ktlint's Kotlin parser on the
+        // triple-quoted @Query SQL — `!` is semantically identical and rare in
+        // master display names. Order matters: escape `!` FIRST to avoid
+        // double-escaping a user's literal `!`.
         val escapedQuery = filters.q?.let { q ->
-            q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         }
         val projections = masterProfileRepository.searchMasters(
             query = escapedQuery,
