@@ -11,7 +11,6 @@ import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneCodeDeliveryService
-import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -19,6 +18,7 @@ import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
 import com.qleex.legal.LegalRegistrationContext
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User

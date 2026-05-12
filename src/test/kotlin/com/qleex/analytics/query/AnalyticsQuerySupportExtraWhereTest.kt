@@ -1,11 +1,11 @@
 package com.qleex.analytics.query
 
 import jakarta.persistence.EntityManager
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 
 class AnalyticsQuerySupportExtraWhereTest {

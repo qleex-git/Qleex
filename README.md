@@ -8,7 +8,7 @@
 Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
 API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
 
-**Количественно (2026-05):** 894 Kotlin-файлов · 36 пакетов · 303 тест-класса · 45 Flyway-миграций · 358 RBAC-защищённых endpoint-ов · 33 scheduler-а под единым executor-ом.
+**Количественно (2026-05):** 894 Kotlin-файлов · 36 пакетов · 303 тест-класса · 47 Flyway-миграций · 358 RBAC-защищённых endpoint-ов · 33 scheduler-а под единым executor-ом.
 
 > **Offline Settlement Mode**: payments rail OFF by default (`app.payments.enabled=false`).
 > Бронирования создаются без депозита, оплата — наличными между клиентом и мастером.
@@ -386,7 +386,7 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 
 ## Миграции БД
 
-Текущий счётчик: **V1 → V45**. Файлы в `src/main/resources/db/migration/`.
+Текущий счётчик: **V1 → V47**. Файлы в `src/main/resources/db/migration/`.
 
 | Группа | Миграции | Содержимое |
 |---|---|---|
@@ -403,6 +403,7 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 | **Master tax** | V41–V42 | master_profiles.tax_status + ИНН + ageDeclaredAt; ФНС НПД partner (4 inn-verify columns + 7 partner-binding columns + 3 partial indexes) |
 | **Audit indexes (May 2026)** | V43–V44 | missing-indexes audit followups (high-traffic queries) |
 | **Email suppression** | V45 | `email_suppressions` table — bounce/complaint dedup, RFC 3834/2046 compliance |
+| **Salon FK + rebook keyset** | V46–V47 | V46 `salon_master_services.master_service_id` FK (заменяет name-based fuzzy match под transactional load), V47 partial index `(client_id, master_id, starts_at DESC) WHERE status='COMPLETED'` для `findRebookCandidatesKeyset` scheduler |
 
 Все enum-ы хранятся как `TEXT` с `CHECK`-ограничениями. Двойная запись предотвращается на уровне БД:
 `EXCLUDE USING GIST (master_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE status != 'CANCELLED'`.

@@ -17,8 +17,8 @@ import com.qleex.masters.dto.CityDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
-import com.qleex.masters.dto.DeclareTaxStatusDto
 import com.qleex.masters.dto.DayAvailabilityDto
+import com.qleex.masters.dto.DeclareTaxStatusDto
 import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterCatalogFilters
 import com.qleex.masters.dto.MasterProfileDto

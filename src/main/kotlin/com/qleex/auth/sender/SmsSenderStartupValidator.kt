@@ -2,6 +2,7 @@ package com.qleex.auth.sender
 
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
@@ -16,12 +17,15 @@ import org.springframework.stereotype.Component
  * outage is far worse than a refusal to start, so this validator throws
  * at startup with a clear, actionable message.
  *
- * Active only on profiles `prod` / `staging`. The Spring profile machinery
- * picks it up automatically; tests stay green because they run without
- * those profiles activated.
+ * Active only on profiles `prod` / `staging` AND when `app.auth.phone.enabled=true`.
+ * When phone-auth is disabled the validator is absent — boot succeeds without an
+ * `SmsSender` bean, which is the intended state until the legal entity / SMS
+ * aggregator contract is in place. See `PhoneAuthFeatureFlag` + the
+ * `phone-auth-toggle` runbook for the enable procedure.
  */
 @Component
 @Profile("prod", "staging")
+@ConditionalOnProperty(value = ["app.auth.phone.enabled"], havingValue = "true")
 class SmsSenderStartupValidator(
     private val smsSender: SmsSender?,
     private val senderProperties: SenderProperties,

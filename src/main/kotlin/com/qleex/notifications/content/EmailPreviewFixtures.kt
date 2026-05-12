@@ -72,10 +72,10 @@ object EmailPreviewFixtures {
             }
             "booking-confirmed" -> {
                 base["heading"] = if (locale.language == "en") "Your booking is confirmed"
-                    else "Запись подтверждена"
+                else "Запись подтверждена"
                 base["intro"] = if (locale.language == "en")
                     "Your master is looking forward to seeing you."
-                    else "Мастер ждёт вас."
+                else "Мастер ждёт вас."
                 base["serviceName"] = "Стрижка + укладка"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["startsAt"] = fmt(FIXED_INSTANT)

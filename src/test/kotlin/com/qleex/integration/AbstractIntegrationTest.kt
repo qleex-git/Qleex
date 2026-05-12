@@ -2,7 +2,6 @@ package com.qleex.integration
 
 import com.qleex.auth.AccountContext
 import com.qleex.auth.sender.SmsSender
-import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.bot.NotificationService
 import com.qleex.masters.MasterProfileService
 import com.qleex.masters.MasterScheduleCommandService
@@ -14,6 +13,7 @@ import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository

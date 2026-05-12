@@ -35,7 +35,7 @@ object PostboxWebhookFixtures {
           "providerMessageId": "$providerMessageId",
           "eventType": "Bounce",
           "occurredAt": "$occurredAt",
-          "eventId": "evt-postbox-${'$'}${providerMessageId}-bounce",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-bounce",
           "mail": {
             "messageId": "$providerMessageId",
             "identityId": "ymq.test.identity-1",
@@ -74,7 +74,7 @@ object PostboxWebhookFixtures {
           "providerMessageId": "$providerMessageId",
           "eventType": "Bounce",
           "occurredAt": "$occurredAt",
-          "eventId": "evt-postbox-${'$'}${providerMessageId}-tbounce",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-tbounce",
           "mail": {
             "messageId": "$providerMessageId",
             "identityId": "ymq.test.identity-1",
@@ -104,7 +104,7 @@ object PostboxWebhookFixtures {
           "providerMessageId": "$providerMessageId",
           "eventType": "Complaint",
           "occurredAt": "$occurredAt",
-          "eventId": "evt-postbox-${'$'}${providerMessageId}-complaint",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-complaint",
           "mail": {
             "messageId": "$providerMessageId",
             "identityId": "ymq.test.identity-1",
@@ -129,7 +129,7 @@ object PostboxWebhookFixtures {
           "providerMessageId": "$providerMessageId",
           "eventType": "Delivery",
           "occurredAt": "$occurredAt",
-          "eventId": "evt-postbox-${'$'}${providerMessageId}-delivery",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-delivery",
           "mail": {
             "messageId": "$providerMessageId",
             "identityId": "ymq.test.identity-1",

@@ -17,7 +17,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
 
     /**
      * T-7 promo expiry reminder window: masters whose 0%-fee promo ends in the
-     * provided [from..to] interval and who haven't yet been reminded
+     * provided `[from, to]` interval and who haven't yet been reminded
      * (`fee_promotion_t7_sent_at IS NULL`). Backed by
      * `idx_master_profiles_active_promotion`.
      *
@@ -198,12 +198,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
               :query IS NULL
-              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '#'
+              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
               OR EXISTS (
                   SELECT 1 FROM master_services ms
                   WHERE ms.master_id = mp.id
                     AND ms.is_active = true
-                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '#'
+                    AND ms.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
               )
           )
           AND (

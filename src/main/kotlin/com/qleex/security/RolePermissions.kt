@@ -8,6 +8,7 @@ import com.qleex.security.Permission.CHANGE_USER_ROLE
 import com.qleex.security.Permission.CHANGE_USER_STATUS
 import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
+import com.qleex.security.Permission.LOG_SECRET_ROTATION
 import com.qleex.security.Permission.MANAGE_BOOKINGS
 import com.qleex.security.Permission.MANAGE_PROMO_CODES
 import com.qleex.security.Permission.MANAGE_SALONS
@@ -35,7 +36,6 @@ import com.qleex.security.Permission.VIEW_SALONS_ADMIN
 import com.qleex.security.Permission.VIEW_STUCK_PAYMENTS
 import com.qleex.security.Permission.VIEW_TICKETS
 import com.qleex.security.Permission.VIEW_USERS
-import com.qleex.security.Permission.LOG_SECRET_ROTATION
 import com.qleex.users.enums.Role
 
 object RolePermissions {
