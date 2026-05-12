@@ -1,7 +1,7 @@
 package com.qleex.notifications.transport.postbox
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * JSON fixtures shaped exactly like the Yandex Postbox event-notifications written to Yandex
@@ -21,7 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
  */
 object PostboxWebhookFixtures {
 
-    private val mapper = ObjectMapper()
+    private val mapper = JsonMapper.builder().build()
 
     fun bouncePermanent(
         providerMessageId: String = "postbox-msg-001",

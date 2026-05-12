@@ -1,6 +1,6 @@
 package com.qleex.notifications.transport.postbox
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import com.qleex.notifications.transport.postbox.PostboxWebhookSignatureVerifier.VerifyResult
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -31,7 +31,7 @@ class PostboxWebhookControllerTest {
     private val verifier: PostboxWebhookSignatureVerifier = mock()
     private val dedupRepo: NotificationEmailWebhookDedupRepository = mock()
     private val dispatcher: PostboxWebhookEventDispatcher = mock()
-    private val objectMapper = ObjectMapper()
+    private val objectMapper = JsonMapper.builder().build()
     private val meterRegistry = SimpleMeterRegistry()
 
     private lateinit var controller: PostboxWebhookController
