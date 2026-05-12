@@ -193,6 +193,7 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 | `TELEGRAM_BOT_USERNAME` | Username бота без @ (дефолт: `QleexBot`) — для deep-link URL |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID (требуется если `app.auth.oauth.google.enabled: true`) |
 | `APPLE_CLIENT_ID` | Apple OAuth client ID (требуется если `app.auth.oauth.apple.enabled: true`) |
+| `PHONE_AUTH_ENABLED` | Master gate для phone-OTP. Default `false` — `/api/v1/auth/phone/*` возвращают 404, `SmsSenderStartupValidator` отключён. Включается после ИП и контракта с SMS-агрегатором; frontend mirrors через `NEXT_PUBLIC_PHONE_AUTH_ENABLED`. См. `docs/runbooks/phone-auth-toggle.md` |
 
 ### OpenAPI / Swagger
 

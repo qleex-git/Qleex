@@ -2,6 +2,10 @@ app:
   test:
     enabled: true
   auth:
+    # E2E fixtures (authenticateByPhone) hit the phone endpoints directly for
+    # master/admin/support test setup — must stay ON regardless of prod default.
+    phone:
+      enabled: true
     otp:
       fixed-code: "123456"
       test-phone-pattern: "\\+7999000\\d{4}"

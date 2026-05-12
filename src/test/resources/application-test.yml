@@ -5,6 +5,13 @@ app:
     turnstile:
       enabled: false
   auth:
+    # Tests exercise the phone-OTP code path; default is `false` in base
+    # application.yml so test contexts that do NOT activate this profile
+    # (e.g. @WebMvcTest without @ActiveProfiles("test")) still need the
+    # AuthController phone tests to pin the flag via @TestPropertySource.
+    # PhoneAuthFlagOff tests deliberately override back to `false`.
+    phone:
+      enabled: true
     otp:
       cooldown-seconds: 0
   scheduling:

@@ -77,7 +77,22 @@ import java.util.stream.Stream
  */
 @WebMvcTest(AuthController::class)
 @AutoConfigureMockMvc(addFilters = false)
+@org.springframework.context.annotation.Import(AuthControllerLegalGateTest.TestBeans::class)
 class AuthControllerLegalGateTest {
+
+    // WebMvcTest slices don't auto-discover the @Component PhoneAuthFeatureFlag
+    // or a MeterRegistry — provide both as real beans here. Flag stays ON so
+    // existing phone-path tests behave as before this change.
+    @org.springframework.boot.test.context.TestConfiguration
+    class TestBeans {
+        @org.springframework.context.annotation.Bean
+        fun meterRegistry(): io.micrometer.core.instrument.MeterRegistry =
+            io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+
+        @org.springframework.context.annotation.Bean
+        fun phoneAuthFlag(): PhoneAuthFeatureFlag =
+            PhoneAuthFeatureFlag(PhoneAuthProperties(enabled = true))
+    }
 
     @Autowired lateinit var mockMvc: MockMvc
 
@@ -102,6 +117,8 @@ class AuthControllerLegalGateTest {
     @MockitoBean lateinit var turnstileService: TurnstileService
 
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
+
+    @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
 
     @BeforeEach
     fun setUp() {

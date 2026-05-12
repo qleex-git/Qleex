@@ -1,5 +1,6 @@
 package com.qleex.auth
 
+import com.qleex.audit.AuditService
 import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.OAuthLoginDto
@@ -21,16 +22,23 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
 import com.qleex.security.TurnstileActions
 import com.qleex.security.TurnstileService
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.ObjectMapper
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -41,6 +49,11 @@ class AuthController(
     private val appleOAuthService: AppleOAuthService,
     private val turnstileService: TurnstileService,
     private val clientIpResolver: com.qleex.security.ClientIpResolver,
+    private val phoneAuthFlag: PhoneAuthFeatureFlag,
+    private val auditService: AuditService,
+    private val meterRegistry: MeterRegistry,
+    private val objectMapper: ObjectMapper,
+    @Value("\${app.auth.otp.pepper:}") private val otpPepper: String,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
 
@@ -53,6 +66,10 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
+        if (!phoneAuthFlag.isEnabled) {
+            recordPhoneAuthDisabledHit("request", request)
+            phoneAuthFlag.require()
+        }
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.PHONE_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
@@ -66,9 +83,48 @@ class AuthController(
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        if (!phoneAuthFlag.isEnabled) {
+            recordPhoneAuthDisabledHit("verify", request)
+            phoneAuthFlag.require()
+        }
         val context = resolveContext(contextHeader, request)
         val tokens = authService.verifyPhoneOtp(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    /**
+     * Records a hit on a disabled phone-auth endpoint for observability — counter
+     * for live alerting, audit row for forensic retention. Hashes IP + User-Agent
+     * via HMAC-SHA-256 keyed by `app.auth.otp.pepper` so we never log raw PII on
+     * a path that returns 404 (defensive-in-depth for stale clients / scanners).
+     *
+     * Always followed by `phoneAuthFlag.require()` at the call site; this helper
+     * does NOT throw so audit/metric ordering is explicit at the caller.
+     */
+    private fun recordPhoneAuthDisabledHit(endpoint: String, request: HttpServletRequest) {
+        meterRegistry.counter("auth.phone.disabled_hits", "endpoint", endpoint).increment()
+        val ip = clientIpResolver.resolve(request)
+        val ua = request.getHeader("User-Agent")
+        val metadata = objectMapper.writeValueAsString(
+            mapOf(
+                "endpoint" to endpoint,
+                "ipHash" to hashForAudit(ip),
+                "uaHash" to hashForAudit(ua),
+            ),
+        )
+        auditService.log(
+            action = "PHONE_AUTH_DISABLED_HIT",
+            entityType = "AUTH",
+            metadata = metadata,
+        )
+    }
+
+    private fun hashForAudit(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val keyBytes = otpPepper.ifBlank { "qleex-audit-hasher-fallback" }.toByteArray(StandardCharsets.UTF_8)
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(keyBytes, "HmacSHA256")) }
+        val digest = mac.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest).take(16)
     }
 
     @PostMapping("/email/request")

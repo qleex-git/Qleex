@@ -1,5 +1,6 @@
 package com.qleex.auth
 
+import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
 import com.qleex.auth.dto.EmailOtpRequestDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
@@ -24,12 +25,17 @@ import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import com.qleex.security.TurnstileActions
 import com.qleex.security.TurnstileService
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -40,7 +46,19 @@ import tools.jackson.databind.ObjectMapper
 
 @WebMvcTest(AuthController::class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(AuthControllerTest.TestBeans::class)
 class AuthControllerTest {
+
+    // WebMvcTest slices don't auto-discover @Component classes. We provide
+    // real (non-mock) PhoneAuthFeatureFlag + MeterRegistry beans because the
+    // controller calls .isEnabled before any test code runs — enabled=true
+    // keeps the phone-on path live. Flag-off coverage lives in
+    // AuthControllerPhoneFlagOffTest.
+    @TestConfiguration
+    class TestBeans {
+        @Bean fun meterRegistry(): MeterRegistry = SimpleMeterRegistry()
+        @Bean fun phoneAuthFlag(): PhoneAuthFeatureFlag = PhoneAuthFeatureFlag(PhoneAuthProperties(enabled = true))
+    }
 
     @Autowired lateinit var mockMvc: MockMvc
 
@@ -65,6 +83,8 @@ class AuthControllerTest {
     @MockitoBean lateinit var turnstileService: TurnstileService
 
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
+
+    @MockitoBean lateinit var auditService: AuditService
 
     @BeforeEach
     fun setUp() {
