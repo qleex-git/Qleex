@@ -37,72 +37,73 @@ adds the *surface*, not the gate.
 
 1. **V49 migration applied in prod.** Confirm via
    `select max(installed_rank), max(version) from flyway_schema_history;` —
-   the latest `installed_rank` row must be the V49 (or later) entry with
-   `success = true`.
-2. **Postbox `app.email.management.enabled=true` requires
-   `app.unsubscribe.secret` to be non-blank.** `EmailManagementService.init`
-   throws on startup if the secret is missing. Verify via
-   `/actuator/health/email` (the indicator surfaces `managementSecret: ok`
-   when management is enabled and the secret is set; `MISSING_REQUIRED`
-   otherwise — boot fails before health is reachable in that case).
-3. **`/actuator/health/email` green for ≥24 h pre-flip.**
-   `email.postboxAccessKey=set`, `email.postboxSecretKey=set`,
-   `email.postboxWebhookSecret=set`, `email.fromAddress=noreply@qleex.com`,
-   `email.suppressionRepo=reachable`.
+   the row with the highest `installed_rank` must have `version='49'` (or
+   later) and `success=true`.
+2. **`app.unsubscribe.secret` is non-blank in prod.**
+   `EmailManagementService.init` throws `IllegalStateException` on startup if
+   the flag is ON and the secret is blank — boot fails before health is
+   reachable. Verify the value is in Lockbox `qleex-prod-app-env` under key
+   `UNSUBSCRIBE_HMAC_SECRET` (or whichever key the VM mounts).
+3. **`/actuator/health/email` green for ≥24 h pre-flip.** Detail keys to
+   confirm: `postboxAccessKey=set`, `postboxSecretKey=set`,
+   `postboxWebhookSecret=set`, `fromAddress=noreply@qleex.com`,
+   `suppressionRepo=reachable`. When you flip the flag the indicator will
+   also start asserting `managementSecret=ok` — pre-flip-time it reports
+   `managementEnabled=false` and skips that check.
 4. **Synthetic canary green for ≥24 h.** Tail
-   `email_canary_send_total{result="success"}` in Grafana — non-zero, no
+   `email_canary_send_total{result="success"}` in Grafana (Prometheus
+   exposition of the Micrometer counter `email.canary.send`). Non-zero, no
    failure spikes. If `EmailCanaryScheduler` is not yet enabled in prod,
    set `app.email.canary.enabled=true` + `app.email.canary.recipient=...`
-   first (separate, lighter flip — see deployment env).
+   in Lockbox first (separate, lighter flip).
 5. **Suppression-list snapshot taken.** `pg_dump --table=email_suppressions
-   --data-only` to S3, dated. Lets us rebuild after a webhook-side regression
-   in the first 24 h of management traffic.
+   --data-only` to the cold-backup S3 bucket, dated. Lets us rebuild after a
+   webhook-side regression in the first 24 h of management traffic.
 
 ---
 
 ## Flip — production
 
 The flag is env-var-driven; no code change, no redeploy. Production env-var
-storage is Yandex Lockbox + secret-mounted into the VM systemd unit / container
-env. Path: `~/.claude/projects/-Users-kirill-Documents-projects-Qleex/memory/infra-state-2026-05-06.md` for the operator
-quick-reference (cloud / folder / VM IP).
+storage is Yandex Lockbox secret `qleex-prod-app-env` (Terraform-managed shell,
+operator-populated payload — see `infra/terraform/environments/prod/main.tf`).
+The canonical CLI pattern matches the established `geo-rollback.md` runbook.
 
 ```bash
-# Step 1 — write the new value into Lockbox (or your secret store).
-yc lockbox payload add \
-  --secret-name qleex-app-prod \
-  --payload '[{"key":"EMAIL_MANAGEMENT_ENABLED","text_value":"true"}]'
+# 1. Add a new Lockbox version with EMAIL_MANAGEMENT_ENABLED=true.
+#    `version add` merges with the current payload — list the full key-set
+#    if the deploy tooling does NOT auto-merge (check infra/README before
+#    flipping the first time).
+yc lockbox version add --secret-name qleex-prod-app-env \
+    --payload '[{"key":"EMAIL_MANAGEMENT_ENABLED","text_value":"true"}]'
 
-# Step 2 — propagate by restarting the backend service.
-# systemd:
-ssh prod-vm 'sudo systemctl restart qleex'
-# OR docker-compose:
-ssh prod-vm 'cd /opt/qleex && docker compose up -d --force-recreate backend'
+# 2. Propagate by restarting the backend. The flag is read at startup; a
+#    rolling restart is preferred when multi-node — requests landing
+#    mid-rollout on an old node still return 404 until that node recycles.
+ssh deploy@qleex.com 'sudo systemctl restart qleex-backend'
 ```
-
-A rolling restart is preferred when multi-node — the flag is read at startup;
-a request landing mid-rollout on an old node still returns 404 until that node
-recycles.
 
 ---
 
 ## Verify (≤5 min after flip)
 
 ```bash
-# 1. Endpoints return 401/400, not 404.
-#    A 404 here means the controller did NOT register — flag still OFF on this node.
-curl -sS -X POST https://qleex.com/api/v1/app/me/email/add \
-  -H 'Authorization: Bearer <test-user-jwt>' \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"smoke-test@qleex.com"}' | jq .
-
-# Expected: 200 (real send) OR 400 (validation) OR 401 (auth) — NOT 404.
-
-# 2. /actuator/health/email still UP.
+# 1. /actuator/health/email still UP and now reports managementSecret=ok.
 curl -sS https://qleex.com/actuator/health/email | jq .
 
-# 3. Confirm bean wiring.
-ssh prod-vm 'docker compose logs backend | grep -i "EmailManagementController\|management.enabled"'
+# 2. Endpoints register — a 404 here means the flag flip didn't take.
+#    401 / 400 is success: controller is up, auth/validation rejected the
+#    smoke call.
+curl -isS -X POST https://qleex.com/api/v1/app/me/email/add \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"smoke-test@qleex.com"}' | head -1
+
+# Expected: HTTP/1.1 401 (or 400 / 405 depending on filter order) — NOT 404.
+
+# 3. Confirm bean wiring in the live JVM.
+ssh deploy@qleex.com \
+  'sudo journalctl -u qleex-backend --since "5 minutes ago" \
+     | grep -E "EmailManagementController|management\.enabled"'
 ```
 
 ---
@@ -115,13 +116,12 @@ Single env-var flip, no data migration to reverse. In-flight
 required for a flag flip back to false.
 
 ```bash
-# Step 1 — flip the flag.
-yc lockbox payload add \
-  --secret-name qleex-app-prod \
-  --payload '[{"key":"EMAIL_MANAGEMENT_ENABLED","text_value":"false"}]'
+# 1. Flip the flag.
+yc lockbox version add --secret-name qleex-prod-app-env \
+    --payload '[{"key":"EMAIL_MANAGEMENT_ENABLED","text_value":"false"}]'
 
-# Step 2 — restart.
-ssh prod-vm 'sudo systemctl restart qleex'
+# 2. Restart.
+ssh deploy@qleex.com 'sudo systemctl restart qleex-backend'
 ```
 
 After rollback:
@@ -150,14 +150,20 @@ After rollback:
 
 ## Monitoring after flip
 
-Watch for ≥24 h:
+Watch for ≥24 h. Note: management-endpoint-specific counters
+(`email_management_action_total{action,result}`) are planned but not yet
+emitted by the service — for now use the generic HTTP + provider counters
+below.
 
-| Signal | Threshold | Source |
-|---|---|---|
-| `email_management_action_total{action=add,result=failure}` rate | < 5 % | Prometheus |
-| `email_send_total{template=email-add-verify,result=success}` ≠ 0 | non-zero within 1 h | Prometheus |
-| Postbox bounce rate (`email_bounce_rate`) | ≤ 0.5 % rolling 1h | Grafana |
-| `pending_email_changes` row count | < 100 in first 24 h | Postgres |
-| `delivery_id` correlation green in logs | no orphan render → no send | Loki |
+| Signal | What it measures | Threshold | Source |
+|---|---|---|---|
+| `http_server_requests_seconds_count{uri="/api/v1/app/me/email/add"}` rate | Add-email traffic — should rise above zero post-Phase 1 | non-zero by Phase 1, no 5xx spikes | Spring Boot Actuator / Prometheus |
+| `notification_email_template_total{template="email-add-verify",status="ok"}` | Successful OTP send for add-email | matches add rate within delivery latency | Prometheus (from `notification.email.template` in `YandexPostboxEmailProvider`) |
+| `notification_email_template_total{template="email-add-verify",status="failure"}` | Failed OTP send (transport error) | < 5 % of total | Prometheus |
+| `email_render_error_total{template="email-add-verify"}` rate | Rendering pipeline broken (i18n key gap, MJML re-compile drift) | = 0 | Prometheus (from `email.render.error` in `LifecycleEmailService`) |
+| `notification_email_webhook_total{result="processed",type="Bounce"}` rate | Bounce ingest rate — if it spikes, the new add-email volume hit a bad recipient pool | no sustained ≥2× baseline | Prometheus (from `notification.email.webhook` in `PostboxWebhookController`) |
+| `email_canary_send_total{result="failure"}` | Synthetic end-to-end signal stays green | = 0 | Prometheus (from `email.canary.send` in `EmailCanaryScheduler`) |
+| Active `pending_email_changes` row count | In-flight changes — sanity check; absurd growth = abuse or bug | `SELECT COUNT(*) FROM pending_email_changes WHERE finalized_at IS NULL AND reverted_at IS NULL AND revoked_at IS NULL;` < 100 in first 24 h | Postgres |
+| `delivery_id` log correlation | render → send → webhook trace closes cleanly | no orphan render-without-send entries | Loki |
 
 If any of the above breaches, follow the rollback above and open an incident.

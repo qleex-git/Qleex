@@ -51,6 +51,13 @@ app:
       # default — flip via EMAIL_MANAGEMENT_ENABLED=true if you want to hit
       # the endpoints from a dev curl session.
       enabled: true
+  unsubscribe:
+    # EmailManagementService.init throws when `management.enabled=true` AND this
+    # secret is blank — pairs of features must boot together. Provide a fixed
+    # non-blank fixture key (32-byte base64) so standalone `--profiles=e2e`
+    # bootRun + integration-test contexts come up clean without env-var faff.
+    # NOT a real secret — never used to sign anything that escapes a test JVM.
+    secret: "ZTJlLXRlc3Qta2V5LWZpeGVkLTMyLWJ5dGUtYmFzZTY0LXBhZGQ="
 
 spring:
   mail:
