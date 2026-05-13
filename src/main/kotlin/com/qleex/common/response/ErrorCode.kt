@@ -36,6 +36,7 @@ enum class ErrorCode {
     EMAIL_NO_PENDING_CHANGE,       // confirm without active pending row
     EMAIL_REVERT_EXPIRED,          // 24h revert window passed
     EMAIL_REVERT_INVALID_TOKEN,    // token tampered/malformed/already-consumed
+    EMAIL_CHANGE_CONFLICT,         // SERIALIZABLE race — two parallel confirm/revert; client retries
     EMAIL_REQUIRED_FOR_BOOKING,    // booking-create without verified email (PR-6)
     EMAIL_REQUIRED_FOR_PAYMENT,    // payment-create without verified email (post-cutover)
 }

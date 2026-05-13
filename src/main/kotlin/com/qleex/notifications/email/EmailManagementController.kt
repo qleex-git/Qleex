@@ -1,7 +1,7 @@
 package com.qleex.notifications.email
 
 import com.qleex.auth.ReAuthService
-import com.qleex.common.exception.NotFoundException
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.response.ApiResponse
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.entity.User
@@ -11,9 +11,11 @@ import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
+import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
 
 /**
  * Public + authenticated email-management surface (PR-3 of email-system plan §1.1).
@@ -57,7 +60,7 @@ import org.springframework.web.bind.annotation.RestController
  */
 @RestController
 @RequestMapping
-@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+@ConditionalOnProperty(
     prefix = "app.email.management",
     name = ["enabled"],
     havingValue = "true",
@@ -67,7 +70,8 @@ class EmailManagementController(
     private val reAuthService: ReAuthService,
     private val lifecycleEmailService: LifecycleEmailService,
     private val managementProperties: EmailManagementProperties,
-    private val publicAppUrl: AppUrlProvider,
+    private val appUrlProperties: AppUrlProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementController::class.java)
 
@@ -102,7 +106,7 @@ class EmailManagementController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
         // Step-up auth: recent JWT iat AND a fresh-OTP Redis marker (consumed atomically).
-        val token = bearerToken(request) ?: throw NotFoundException("Missing bearer token")
+        val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, user.id!!)
         service.requestChange(user, dto.email)
         return ResponseEntity.ok(
@@ -116,37 +120,55 @@ class EmailManagementController(
         @Valid @RequestBody dto: EmailVerifyDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailVerifyResponse>> {
-        val token = bearerToken(request) ?: throw NotFoundException("Missing bearer token")
+        val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, user.id!!)
 
         val outcome = service.confirmChange(user, dto.email, dto.code)
-        // Send alert (revert link) to OLD + final confirmation to BOTH addresses.
-        // Run AFTER the transactional change-confirm commits so a Postbox blip
-        // doesn't roll back the identity swap.
+        // Send alert + 2× confirmation AFTER the transactional change-confirm commits so a
+        // Postbox blip doesn't roll back the identity swap.
+        //
+        // Each send is wrapped in its own try/catch so a failure on the alert (the
+        // security-critical email) does NOT silently skip the two confirmation sends.
+        // Alert failure is logged at ERROR with userId + masked old email so ops can
+        // alert on the metric and manually re-send. Confirmation failures are warn-only.
+        val changedAt = outcome.revertExpiresAt.minusSeconds(managementProperties.revertWindowHours * 3600)
         try {
             lifecycleEmailService.sendEmailChangeAlert(
                 to = outcome.oldEmail,
                 locale = outcome.userLocale.toLocale(),
                 maskedNewEmail = service.maskEmail(outcome.newEmail),
-                revertUrl = "${publicAppUrl.publicBaseUrl()}/email/revert?token=${outcome.revertToken}",
+                revertUrl = appUrlProperties.clientUrl("/email/revert?token=${outcome.revertToken}"),
                 revertExpiresAt = outcome.revertExpiresAt,
             )
+        } catch (e: Exception) {
+            log.error(
+                "[CRITICAL] sendEmailChangeAlert FAILED for userId={} oldEmail={} — " +
+                    "user has no revert-link email; ops must investigate Postbox + manually notify owner. " +
+                    "Cause: {}",
+                user.id, service.maskEmail(outcome.oldEmail), e.message,
+            )
+        }
+        try {
             lifecycleEmailService.sendEmailChangedConfirmed(
                 to = outcome.oldEmail,
                 locale = outcome.userLocale.toLocale(),
                 oldEmail = outcome.oldEmail,
                 newEmail = outcome.newEmail,
-                changedAt = outcome.revertExpiresAt.minusSeconds(managementProperties.revertWindowHours * 3600),
+                changedAt = changedAt,
             )
+        } catch (e: Exception) {
+            log.warn("sendEmailChangedConfirmed-to-old failed for userId={}: {}", user.id, e.message)
+        }
+        try {
             lifecycleEmailService.sendEmailChangedConfirmed(
                 to = outcome.newEmail,
                 locale = outcome.userLocale.toLocale(),
                 oldEmail = outcome.oldEmail,
                 newEmail = outcome.newEmail,
-                changedAt = outcome.revertExpiresAt.minusSeconds(managementProperties.revertWindowHours * 3600),
+                changedAt = changedAt,
             )
         } catch (e: Exception) {
-            log.warn("Failed to send change-alert/confirmation emails for userId={}: {}", user.id, e.message)
+            log.warn("sendEmailChangedConfirmed-to-new failed for userId={}: {}", user.id, e.message)
         }
         return ResponseEntity.ok(ApiResponse.success(EmailVerifyResponse(verified = true)))
     }
@@ -169,21 +191,26 @@ class EmailManagementController(
         val outcome = service.executeRevert(token)
         return when (outcome) {
             is EmailManagementService.RevertOutcome.Reverted -> {
+                val revertedAt = clock.instant()
                 try {
                     lifecycleEmailService.sendEmailReverted(
                         to = outcome.oldEmail,
                         locale = outcome.userLocale.toLocale(),
                         restoredEmail = outcome.oldEmail,
-                        revertedAt = java.time.Instant.now(),
+                        revertedAt = revertedAt,
                     )
+                } catch (e: Exception) {
+                    log.warn("sendEmailReverted-to-old failed: {}", e.message)
+                }
+                try {
                     lifecycleEmailService.sendEmailReverted(
                         to = outcome.newEmail,
                         locale = outcome.userLocale.toLocale(),
                         restoredEmail = outcome.oldEmail,
-                        revertedAt = java.time.Instant.now(),
+                        revertedAt = revertedAt,
                     )
                 } catch (e: Exception) {
-                    log.warn("Failed to send revert-confirmation emails: {}", e.message)
+                    log.warn("sendEmailReverted-to-new failed: {}", e.message)
                 }
                 ResponseEntity.ok(renderRevertedPage())
             }
@@ -196,9 +223,18 @@ class EmailManagementController(
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private fun bearerToken(request: HttpServletRequest): String? {
-        val header = request.getHeader("Authorization") ?: return null
-        return header.removePrefix("Bearer ").trim().takeIf { it.isNotBlank() }
+    /**
+     * Auth-required surfaces hit this. JwtAuthFilter normally rejects requests with
+     * no Authorization header upstream (HTTP 401), so this branch is defence-in-depth
+     * for misconfiguration / future test paths. Throws BadCredentialsException →
+     * GlobalExceptionHandler maps to HTTP 401 (correct semantic for missing-token).
+     */
+    private fun requireBearerToken(request: HttpServletRequest): String {
+        val header = request.getHeader("Authorization")
+            ?: throw BadCredentialsException("Authorization header missing")
+        val token = header.removePrefix("Bearer ").trim()
+        if (token.isBlank()) throw BadCredentialsException("Bearer token missing")
+        return token
     }
 
     private fun renderConfirmPage(token: String, maskedNewEmail: String): String = """
@@ -239,11 +275,21 @@ class EmailManagementController(
         </body></html>
         """.trimIndent()
 
+    /**
+     * Defence-in-depth attribute escaping. The token alphabet is URL-safe-base64 +
+     * dot — does not contain any of these characters today. Escapes the full set
+     * (including `'`) so that if the token format ever changes (e.g. JWS), the
+     * confirm page does not become an XSS surface.
+     */
     private fun escapeAttr(s: String): String =
-        s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        s.replace("&", "&amp;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
 }
 
-// ── DTOs + thin port for app URL (kept here as PR-3 doesn't need its own file) ──
+// ── DTOs ───────────────────────────────────────────────────────────────────
 
 data class EmailAddRequestDto(
     @field:NotBlank
@@ -263,20 +309,3 @@ data class EmailVerifyDto(
 data class EmailRequestAck(val ttlSeconds: Long)
 
 data class EmailVerifyResponse(val verified: Boolean)
-
-/**
- * Tiny port for "what is our public base URL?" so the controller does not depend
- * on AppUrlProperties (which lives in a different module-ish package). Implemented
- * as a Spring bean below — `@Component` annotation discovers it automatically.
- */
-interface AppUrlProvider {
-    fun publicBaseUrl(): String
-}
-
-@org.springframework.stereotype.Component
-class DefaultAppUrlProvider(
-    @org.springframework.beans.factory.annotation.Value("\${app.urls.client:https://qleex.com}")
-    private val clientUrl: String,
-) : AppUrlProvider {
-    override fun publicBaseUrl(): String = clientUrl
-}

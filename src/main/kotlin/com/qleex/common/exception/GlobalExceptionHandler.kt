@@ -100,6 +100,30 @@ class GlobalExceptionHandler {
             )
     }
 
+    /**
+     * SERIALIZABLE-isolation transaction race (Postgres SQLState 40001). Today's
+     * primary source: parallel `EmailManagementService.confirmChange` /
+     * `executeRevert` calls. Surfaces as 409 so the client (frontend / TMA) can
+     * refetch + retry instead of getting an opaque 500. We do NOT auto-retry
+     * server-side because the operations are user-intent (a click) — silent retry
+     * could double-apply if the original commit landed too. The `EMAIL_CHANGE_CONFLICT`
+     * code lets the frontend show a polite "try again" without leaking implementation.
+     */
+    @ExceptionHandler(org.springframework.dao.CannotSerializeTransactionException::class)
+    fun handleSerializationConflict(
+        ex: org.springframework.dao.CannotSerializeTransactionException,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        log.warn("Transaction serialization conflict: {}", ex.message)
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(
+                ApiResponse.error(
+                    "Параллельный запрос — повторите попытку",
+                    ErrorCode.EMAIL_CHANGE_CONFLICT,
+                ),
+            )
+    }
+
     @ExceptionHandler(OAuthProviderDisabledException::class)
     fun handleOAuthDisabled(ex: OAuthProviderDisabledException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity

@@ -71,6 +71,22 @@ class EmailManagementService(
     private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
     private val rng = SecureRandom()
 
+    init {
+        // Defence-in-depth — refuse to start the email-management surface when its
+        // signing secret is empty. Scope the check to `enabled=true` so dev/test
+        // profiles (where UNSUBSCRIBE_SECRET is typically unset) keep loading the
+        // bean without crashing — the surface is off there anyway. In prod with
+        // the flag on but secret missing we fail fast at startup; mistake-stops at
+        // SecretKeySpec("Empty key") on first HMAC call would be opaque.
+        if (managementProperties.enabled && unsubscribeProperties.secret.isBlank()) {
+            throw IllegalStateException(
+                "app.unsubscribe.secret must be set when app.email.management.enabled=true — " +
+                    "the email-revert HMAC token is signed with this key. Configure UNSUBSCRIBE_SECRET " +
+                    "(min 32 bytes, e.g. via gen-secrets.sh) before flipping the email-management flag.",
+            )
+        }
+    }
+
     /**
      * Reuses [unsubscribeProperties.secret] for revert-token signing — both share
      * the same operational rotation lifecycle and the per-purpose namespacing is
@@ -165,7 +181,11 @@ class EmailManagementService(
             throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
         }
 
-        // Cooldown — 48h since last successful change (any terminal state).
+        // Cooldown — 48h since last change ATTEMPT (any state, terminal or in-flight).
+        // Intentional: rate-limits change attempts, not just completions, so an attacker
+        // who steals a session cannot rapid-init multiple changes hoping one bypasses
+        // alerts. Abandoned (never confirmed) flows still consume the cooldown window;
+        // the in-flight-active branch below covers the same case with a different code.
         val cooldown = Duration.ofHours(managementProperties.changeCooldownHours)
         val recent = pendingChangeRepository
             .findLatestByUserId(user.id!!, PageRequest.of(0, 1))
@@ -209,8 +229,12 @@ class EmailManagementService(
      * 24h revert window to the alert-sent time.
      *
      * SERIALIZABLE isolation prevents two parallel confirm calls from racing
-     * on the identity swap — the second will hit a serialization failure and
-     * Spring's @Retryable handles or surfaces a 409.
+     * on the identity swap — the second hits a serialization failure that
+     * `GlobalExceptionHandler.handleSerializationConflict` maps to HTTP 409
+     * with `ErrorCode.EMAIL_CHANGE_CONFLICT` for client retry. We do NOT
+     * auto-retry server-side because the operation is user-intent (clicking
+     * "confirm") — silent retry could double-apply if the original commit
+     * landed too.
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
     fun confirmChange(user: User, rawNewEmail: String, code: String): ChangeOutcome {
@@ -239,26 +263,38 @@ class EmailManagementService(
         val tokenString = revertTokenService.issue(payload)
         val tokenHash = sha256(tokenString)
 
-        // Identity swap — same row, new providerUserId.
+        // Identity swap — same row, new providerUserId. Wrapped to translate the
+        // unique-constraint race (another user just claimed this email between our
+        // pre-OTP isEmailTakenByAnotherUser check and this save) into the correct
+        // BusinessRuleException(EMAIL_ALREADY_TAKEN) → HTTP 409 instead of an opaque 500.
         identity.providerUserId = newEmail
-        userAuthIdentityRepository.save(identity)
+        try {
+            userAuthIdentityRepository.save(identity)
 
-        // Pending row uses the pre-generated id so the token's pendingId matches.
-        // old_email_alert_sent_at = now is correct: alert send happens immediately
-        // after this transaction commits; if send fails the user can re-request
-        // change but the existing row's window is already counting down.
-        pendingChangeRepository.save(
-            PendingEmailChange(
-                user = user,
-                oldEmail = oldEmail,
-                newEmail = newEmail,
-                revertTokenHash = tokenHash,
-                oldEmailAlertSentAt = now,
-                revertExpiresAt = revertExpiresAt,
-                createdAt = now,
-                id = pendingId,
-            ),
-        )
+            // Pending row uses the pre-generated id so the token's pendingId matches.
+            // old_email_alert_sent_at = now is correct: alert send happens immediately
+            // after this transaction commits; if send fails the user can re-request
+            // change but the existing row's window is already counting down.
+            pendingChangeRepository.save(
+                PendingEmailChange(
+                    user = user,
+                    oldEmail = oldEmail,
+                    newEmail = newEmail,
+                    revertTokenHash = tokenHash,
+                    oldEmailAlertSentAt = now,
+                    revertExpiresAt = revertExpiresAt,
+                    createdAt = now,
+                    id = pendingId,
+                ),
+            )
+        } catch (e: DataIntegrityViolationException) {
+            // Either uq_identity_provider_userid_context (another user claimed the email)
+            // or uq_pending_email_changes_new_email_active (another user mid-change targets it).
+            throw BusinessRuleException(
+                "Этот email уже используется другим аккаунтом",
+                ErrorCode.EMAIL_ALREADY_TAKEN,
+            )
+        }
 
         auditService.log(
             action = "EMAIL_CHANGED",
