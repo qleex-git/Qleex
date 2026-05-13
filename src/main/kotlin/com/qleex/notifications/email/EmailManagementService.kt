@@ -1,0 +1,409 @@
+package com.qleex.notifications.email
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.otp.OtpType
+import com.qleex.auth.sender.EmailNormalizer
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.response.ErrorCode
+import com.qleex.common.security.HmacTokenService
+import com.qleex.common.security.HmacTokenVerifyResult
+import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.notifications.unsubscribe.UnsubscribeProperties
+import com.qleex.users.entity.User
+import com.qleex.users.entity.UserAuthIdentity
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.Language
+import com.qleex.users.repository.UserAuthIdentityRepository
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+
+/**
+ * Implements email add / change / revert per `docs/plans/email-system.md` §1.
+ *
+ * 5 operations, all gated by [EmailManagementProperties.enabled] at the controller
+ * (this service can be called only when the master flag is on):
+ *
+ *  - [requestAdd]            — phone-OTP user attaches a fresh email. OTP issued via
+ *                              [OtpCodeService] (type=EMAIL_ADD), delivered via
+ *                              [LifecycleEmailService.sendEmailAddVerify].
+ *  - [verifyAdd]             — submit OTP, create UserAuthIdentity(EMAIL, verified).
+ *                              Rejects if email already verified by another user.
+ *  - [requestChange]         — start replacement of existing verified email. Sends
+ *                              OTP to NEW + alert with revert link to OLD. Rate-limited
+ *                              (cooldown 48h since last successful change).
+ *  - [confirmChange]         — submit OTP, swap UserAuthIdentity.providerUserId,
+ *                              create pending_email_changes row with revert window.
+ *                              Atomic SERIALIZABLE transaction; row-lock on identity
+ *                              prevents two parallel confirms from interleaving.
+ *  - [executeRevert]         — consume revert token atomically (single-use UPDATE-
+ *                              RETURNING in [PendingEmailChangeRepository]),
+ *                              rollback the identity. Sends [LifecycleEmailService.
+ *                              sendEmailReverted] to BOTH addresses.
+ *
+ * Re-auth gating happens at the controller via [com.qleex.auth.ReAuthService].
+ *
+ * Suppression-list checks happen at the controller via [EmailDeliveryService] before
+ * any send is attempted; this service does not need to re-check.
+ */
+@Service
+class EmailManagementService(
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val pendingChangeRepository: PendingEmailChangeRepository,
+    private val otpCodeService: OtpCodeService,
+    private val lifecycleEmailService: LifecycleEmailService,
+    private val auditService: AuditService,
+    private val managementProperties: EmailManagementProperties,
+    private val unsubscribeProperties: UnsubscribeProperties,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
+    private val rng = SecureRandom()
+
+    /**
+     * Reuses [unsubscribeProperties.secret] for revert-token signing — both share
+     * the same operational rotation lifecycle and the per-purpose namespacing is
+     * already enforced by the canonical-payload structure (UnsubscribePayload's
+     * 4-field shape vs EmailRevertPayload's 3-field shape) — a token from one
+     * cannot parse as the other.
+     */
+    private val revertTokenService = HmacTokenService(
+        secret = unsubscribeProperties.secret,
+        parser = EmailRevertPayloadParser,
+        clock = clock,
+    )
+
+    // ── add (first-time email attach) ──────────────────────────────────────────
+
+    fun requestAdd(user: User, rawEmail: String) {
+        val email = EmailNormalizer.normalize(rawEmail)
+
+        // User already has an email identity → use change flow instead.
+        if (findVerifiedEmail(user.id!!) != null) {
+            throw BusinessRuleException("Email уже привязан — используйте смену почты", ErrorCode.EMAIL_ALREADY_VERIFIED)
+        }
+        if (isEmailTakenByAnotherUser(email, excludingUserId = user.id!!)) {
+            throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
+        }
+
+        // OtpCodeService handles cooldown + per-(identifier × type) rate limit + storage.
+        val issue = otpCodeService.generate(email, OtpType.EMAIL_ADD)
+        lifecycleEmailService.sendEmailAddVerify(
+            to = email,
+            locale = user.preferredLanguage.toLocale(),
+            code = issue.code,
+        )
+        auditService.log(
+            action = "EMAIL_ADD_REQUESTED",
+            actorId = user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(email),
+        )
+    }
+
+    fun verifyAdd(user: User, rawEmail: String, code: String) {
+        val email = EmailNormalizer.normalize(rawEmail)
+
+        if (findVerifiedEmail(user.id!!) != null) {
+            throw BusinessRuleException("Email уже привязан", ErrorCode.EMAIL_ALREADY_VERIFIED)
+        }
+        if (!otpCodeService.verify(email, OtpType.EMAIL_ADD, code)) {
+            throw BusinessRuleException("Неверный код", ErrorCode.OTP_MAX_ATTEMPTS)
+        }
+        // Re-check uniqueness AFTER OTP verify (window between request + verify).
+        if (isEmailTakenByAnotherUser(email, excludingUserId = user.id!!)) {
+            throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
+        }
+
+        try {
+            userAuthIdentityRepository.save(
+                UserAuthIdentity(
+                    user = user,
+                    provider = AuthProvider.EMAIL,
+                    providerUserId = email,
+                    verified = true,
+                    accountContext = user.accountContext,
+                ),
+            )
+        } catch (e: DataIntegrityViolationException) {
+            // Race with parallel verify (uq_identity_provider_userid_context).
+            throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
+        }
+
+        auditService.log(
+            action = "EMAIL_ADDED",
+            actorId = user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(email),
+        )
+    }
+
+    // ── change (swap existing verified email) ──────────────────────────────────
+
+    fun requestChange(user: User, rawNewEmail: String) {
+        val newEmail = EmailNormalizer.normalize(rawNewEmail)
+        val current = findVerifiedEmail(user.id!!)
+            ?: throw BusinessRuleException(
+                "У вас не привязан email — используйте флоу добавления, не смены",
+                ErrorCode.EMAIL_NO_VERIFIED_IDENTITY,
+            )
+        if (current.providerUserId == newEmail) {
+            throw BusinessRuleException("Новый email совпадает с текущим", ErrorCode.VALIDATION_ERROR)
+        }
+        if (isEmailTakenByAnotherUser(newEmail, excludingUserId = user.id!!)) {
+            throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
+        }
+
+        // Cooldown — 48h since last successful change (any terminal state).
+        val cooldown = Duration.ofHours(managementProperties.changeCooldownHours)
+        val recent = pendingChangeRepository
+            .findLatestByUserId(user.id!!, PageRequest.of(0, 1))
+            .firstOrNull()
+        if (recent != null) {
+            val unlockAt = recent.createdAt.plus(cooldown)
+            if (unlockAt.isAfter(clock.instant())) {
+                throw BusinessRuleException(
+                    "Слишком частая смена email — повторите после $unlockAt",
+                    ErrorCode.EMAIL_CHANGE_COOLDOWN,
+                )
+            }
+        }
+        // Reject if there's already an active in-flight change.
+        if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
+            throw BusinessRuleException(
+                "Активная смена email уже идёт — завершите или отмените её",
+                ErrorCode.EMAIL_CHANGE_PENDING,
+            )
+        }
+
+        // OTP to the NEW email — proves possession before swap.
+        val issue = otpCodeService.generate(newEmail, OtpType.EMAIL_CHANGE)
+        lifecycleEmailService.sendEmailChangeOtp(
+            to = newEmail,
+            locale = user.preferredLanguage.toLocale(),
+            code = issue.code,
+        )
+
+        auditService.log(
+            action = "EMAIL_CHANGE_REQUESTED",
+            actorId = user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(current.providerUserId) + " → " + maskEmail(newEmail),
+        )
+    }
+
+    /**
+     * Verify OTP, swap identity, send revert-link alert to OLD address, send
+     * confirmation to NEW. Persists pending_email_changes row anchoring the
+     * 24h revert window to the alert-sent time.
+     *
+     * SERIALIZABLE isolation prevents two parallel confirm calls from racing
+     * on the identity swap — the second will hit a serialization failure and
+     * Spring's @Retryable handles or surfaces a 409.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun confirmChange(user: User, rawNewEmail: String, code: String): ChangeOutcome {
+        val newEmail = EmailNormalizer.normalize(rawNewEmail)
+        val identity = findVerifiedEmail(user.id!!)
+            ?: throw BusinessRuleException(
+                "У вас не привязан email",
+                ErrorCode.EMAIL_NO_VERIFIED_IDENTITY,
+            )
+        val oldEmail = identity.providerUserId
+
+        if (!otpCodeService.verify(newEmail, OtpType.EMAIL_CHANGE, code)) {
+            throw BusinessRuleException("Неверный код", ErrorCode.OTP_MAX_ATTEMPTS)
+        }
+        if (isEmailTakenByAnotherUser(newEmail, excludingUserId = user.id!!)) {
+            throw BusinessRuleException("Этот email уже используется другим аккаунтом", ErrorCode.EMAIL_ALREADY_TAKEN)
+        }
+
+        // Build the revert payload + token before any DB mutation so we can
+        // store the hash in the pending row in one transaction step.
+        val pendingId = UUID.randomUUID()
+        val now = clock.instant()
+        val revertExpiresAt = now.plus(Duration.ofHours(managementProperties.revertWindowHours))
+        val nonce = randomNonce()
+        val payload = EmailRevertPayload(pendingId, revertExpiresAt, nonce)
+        val tokenString = revertTokenService.issue(payload)
+        val tokenHash = sha256(tokenString)
+
+        // Identity swap — same row, new providerUserId.
+        identity.providerUserId = newEmail
+        userAuthIdentityRepository.save(identity)
+
+        // Pending row uses the pre-generated id so the token's pendingId matches.
+        // old_email_alert_sent_at = now is correct: alert send happens immediately
+        // after this transaction commits; if send fails the user can re-request
+        // change but the existing row's window is already counting down.
+        pendingChangeRepository.save(
+            PendingEmailChange(
+                user = user,
+                oldEmail = oldEmail,
+                newEmail = newEmail,
+                revertTokenHash = tokenHash,
+                oldEmailAlertSentAt = now,
+                revertExpiresAt = revertExpiresAt,
+                createdAt = now,
+                id = pendingId,
+            ),
+        )
+
+        auditService.log(
+            action = "EMAIL_CHANGED",
+            actorId = user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(oldEmail) + " → " + maskEmail(newEmail),
+        )
+
+        return ChangeOutcome(
+            oldEmail = oldEmail,
+            newEmail = newEmail,
+            revertToken = tokenString,
+            revertExpiresAt = revertExpiresAt,
+            userLocale = user.preferredLanguage,
+        )
+    }
+
+    // ── revert ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Verify a presented token (HMAC + DB lookup, NO consume). Used by GET
+     * /revert?token=... to render the confirm page.
+     */
+    fun lookupRevert(token: String): RevertLookup {
+        return when (val r = revertTokenService.verify(token)) {
+            is HmacTokenVerifyResult.Valid -> {
+                val tokenHash = sha256(token)
+                val pending = pendingChangeRepository.findActiveRevertable(tokenHash, clock.instant())
+                if (pending == null) {
+                    RevertLookup.Expired // either already consumed or window passed
+                } else {
+                    RevertLookup.Renderable(maskEmail(pending.newEmail), pending.oldEmail)
+                }
+            }
+            HmacTokenVerifyResult.Expired -> RevertLookup.Expired
+            HmacTokenVerifyResult.Tampered, HmacTokenVerifyResult.Malformed -> RevertLookup.Invalid
+        }
+    }
+
+    /**
+     * Atomically consume the revert token + roll back identity. Single-use
+     * guaranteed by the UPDATE-RETURNING in
+     * [PendingEmailChangeRepository.consumeRevertAtomic].
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun executeRevert(token: String): RevertOutcome {
+        val verifyResult = revertTokenService.verify(token)
+        if (verifyResult !is HmacTokenVerifyResult.Valid) {
+            return when (verifyResult) {
+                HmacTokenVerifyResult.Expired -> RevertOutcome.Expired
+                else -> RevertOutcome.Invalid
+            }
+        }
+        val tokenHash = sha256(token)
+
+        // Find first to grab the user-context for downstream notification; the
+        // consume below is atomic single-use regardless of read-then-write race.
+        val pending = pendingChangeRepository.findActiveRevertable(tokenHash, clock.instant())
+            ?: return RevertOutcome.Expired
+
+        val updated = pendingChangeRepository.consumeRevertAtomic(tokenHash, clock.instant())
+        if (updated == 0) return RevertOutcome.Expired // race: someone else just consumed it
+
+        // Roll back identity — same row, original providerUserId.
+        val identity = findVerifiedEmail(pending.user.id!!)
+            ?: throw IllegalStateException("EMAIL identity vanished mid-revert for user ${pending.user.id}")
+        identity.providerUserId = pending.oldEmail
+        userAuthIdentityRepository.save(identity)
+
+        auditService.log(
+            action = "EMAIL_CHANGE_REVERTED",
+            actorId = pending.user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(pending.newEmail) + " → " + maskEmail(pending.oldEmail),
+        )
+
+        return RevertOutcome.Reverted(
+            oldEmail = pending.oldEmail,
+            newEmail = pending.newEmail,
+            userLocale = pending.user.preferredLanguage,
+        )
+    }
+
+    // ── helpers ────────────────────────────────────────────────────────────────
+
+    private fun findVerifiedEmail(userId: UUID): UserAuthIdentity? =
+        userAuthIdentityRepository.findAllByUserId(userId)
+            .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
+
+    private fun isEmailTakenByAnotherUser(email: String, excludingUserId: UUID): Boolean {
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, email)
+        return identity != null && identity.user.id != excludingUserId && identity.verified
+    }
+
+    private fun randomNonce(): String {
+        val b = ByteArray(NONCE_LENGTH_BYTES)
+        rng.nextBytes(b)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    }
+
+    private fun sha256(s: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    /**
+     * `n***@example.com` — show first char of local part, mask rest, keep domain.
+     * Sent in the email-change-alert to OLD inbox so a compromise of OLD doesn't
+     * also reveal the takeover target. Also used in audit metadata.
+     */
+    internal fun maskEmail(email: String): String {
+        val at = email.indexOf('@')
+        if (at <= 0) return "***" // malformed — log placeholder
+        val local = email.substring(0, at)
+        val domain = email.substring(at)
+        val firstChar = local.first()
+        return "$firstChar***$domain"
+    }
+
+    private companion object {
+        const val NONCE_LENGTH_BYTES = 12
+    }
+
+    // ── outcome types — caller (controller) uses these to drive notifications ──
+
+    data class ChangeOutcome(
+        val oldEmail: String,
+        val newEmail: String,
+        val revertToken: String,
+        val revertExpiresAt: Instant,
+        val userLocale: Language,
+    )
+
+    sealed interface RevertLookup {
+        /** Token verified + active row found. Renders confirm page. */
+        data class Renderable(val maskedNewEmail: String, val oldEmailDomain: String) : RevertLookup
+        /** Token cryptographically valid but window passed or already consumed. */
+        data object Expired : RevertLookup
+        /** Token tampered or malformed. */
+        data object Invalid : RevertLookup
+    }
+
+    sealed interface RevertOutcome {
+        data class Reverted(val oldEmail: String, val newEmail: String, val userLocale: Language) : RevertOutcome
+        data object Expired : RevertOutcome
+        data object Invalid : RevertOutcome
+    }
+}

@@ -1,0 +1,54 @@
+<!--
+  EMAIL_CHANGED_CONFIRMED — final confirmation sent to BOTH old and new addresses
+  after the change is committed (after the revert window opens — this email
+  immediately follows the change-alert sent to OLD).
+
+  The intent is operational closure: the user (and their inbox audit trail) get
+  a single durable record of the change they can search later. NOT a security
+  alert (that role is filled by email-change-alert).
+
+  Thymeleaf model:
+    subject, previewText  — i18n-resolved
+    heading, intro         — model vars
+    oldEmail               — full old address (visible to BOTH recipients)
+    newEmail               — full new address (visible to BOTH recipients)
+    changedAt              — formatted timestamp
+    + footer.
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="22px" line-height="30px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 16px 0">[[${intro}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 8px 24px">
+      <mj-column background-color="#F5F0FF" border-radius="14px" padding="20px">
+        <mj-text font-size="13px" line-height="18px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{emailChange.from}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 12px 0">[[${oldEmail}]]</mj-text>
+        <mj-text font-size="13px" line-height="18px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{emailChange.to}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#7C3AED" padding="0 0 12px 0" font-weight="600">[[${newEmail}]]</mj-text>
+        <mj-text font-size="13px" line-height="18px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{security.when}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0">[[${changedAt}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
+      <mj-column>
+        <mj-text css-class="qleex-mute" color="#6E6188" font-size="13px" line-height="20px" padding="0">[[#{emailChange.confirmedHelp}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

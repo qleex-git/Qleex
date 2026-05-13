@@ -1,0 +1,351 @@
+package com.qleex.notifications.email
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
+import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.otp.OtpIssue
+import com.qleex.auth.otp.OtpType
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.response.ErrorCode
+import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.notifications.unsubscribe.UnsubscribeProperties
+import com.qleex.testUser
+import com.qleex.users.entity.UserAuthIdentity
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+/**
+ * High-value behavioural tests for [EmailManagementService]. Covers the four
+ * failure modes that matter for security:
+ *  - already-attached email (must not allow second add)
+ *  - email taken by another user (race-resolved via DataIntegrityViolation)
+ *  - active pending change (refuse second concurrent)
+ *  - revert single-use (consume returns 0 → expired)
+ *
+ * Plus the happy paths for add/verify-add/request-change/confirm-change/revert
+ * to lock the behavioural contract before we wire frontend.
+ */
+class EmailManagementServiceTest {
+
+    private val now: Instant = Instant.parse("2026-05-14T12:00:00Z")
+    private val clock: Clock = Clock.fixed(now, ZoneOffset.UTC)
+
+    private val identityRepo: UserAuthIdentityRepository = mock()
+    private val pendingRepo: PendingEmailChangeRepository = mock()
+    private val otpService: OtpCodeService = mock()
+    private val lifecycleEmail: LifecycleEmailService = mock()
+    private val auditService: AuditService = mock()
+    private val managementProps = EmailManagementProperties(
+        enabled = true,
+        changeCooldownHours = 48,
+        revertWindowHours = 24,
+        otpTtlSeconds = 300,
+    )
+    private val unsubscribeProps = UnsubscribeProperties(
+        secret = "test-secret-min-32-bytes-base64-pad",
+        tokenTtlDays = 30,
+    )
+
+    private lateinit var service: EmailManagementService
+    private val user = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000aa"))
+
+    @BeforeEach
+    fun setUp() {
+        service = EmailManagementService(
+            identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
+            managementProps, unsubscribeProps, clock,
+        )
+    }
+
+    private fun verifiedEmail(addr: String): UserAuthIdentity = UserAuthIdentity(
+        user = user,
+        provider = AuthProvider.EMAIL,
+        providerUserId = addr,
+        verified = true,
+        accountContext = AccountContext.CLIENT,
+    )
+
+    // ── add ──────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `requestAdd happy — generates OTP and sends verify email`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_ADD))
+            .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestAdd(user, "new@example.com")
+
+        verify(lifecycleEmail).sendEmailAddVerify(eq("new@example.com"), any(), eq("123456"))
+    }
+
+    @Test
+    fun `requestAdd refuses when user already has verified email — must use change flow`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.requestAdd(user, "new@example.com")
+        }
+        assertEquals(ErrorCode.EMAIL_ALREADY_VERIFIED, ex.errorCode)
+        verify(otpService, never()).generate(any(), any())
+    }
+
+    @Test
+    fun `requestAdd refuses when email already taken by another verified user`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        // Another user owns this address.
+        val otherIdentity = UserAuthIdentity(
+            user = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000bb")),
+            provider = AuthProvider.EMAIL,
+            providerUserId = "taken@example.com",
+            verified = true,
+            accountContext = AccountContext.CLIENT,
+        )
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "taken@example.com")).thenReturn(otherIdentity)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.requestAdd(user, "taken@example.com")
+        }
+        assertEquals(ErrorCode.EMAIL_ALREADY_TAKEN, ex.errorCode)
+    }
+
+    @Test
+    fun `verifyAdd happy — saves new EMAIL identity`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(otpService.verify("new@example.com", OtpType.EMAIL_ADD, "123456")).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+
+        service.verifyAdd(user, "new@example.com", "123456")
+
+        val captured = argumentCaptor<UserAuthIdentity>()
+        verify(identityRepo).save(captured.capture())
+        assertEquals("new@example.com", captured.firstValue.providerUserId)
+        assertTrue(captured.firstValue.verified)
+        assertEquals(AuthProvider.EMAIL, captured.firstValue.provider)
+    }
+
+    @Test
+    fun `verifyAdd refuses when OTP wrong`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(otpService.verify(any(), any(), any())).thenReturn(false)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.verifyAdd(user, "new@example.com", "wrong0")
+        }
+        assertEquals(ErrorCode.OTP_MAX_ATTEMPTS, ex.errorCode)
+        verify(identityRepo, never()).save(any())
+    }
+
+    @Test
+    fun `verifyAdd handles parallel-save race via DataIntegrityViolation → EMAIL_ALREADY_TAKEN`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(otpService.verify(any(), any(), any())).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(any(), any())).thenReturn(null)
+        whenever(identityRepo.save(any<UserAuthIdentity>()))
+            .thenThrow(DataIntegrityViolationException("uq_identity violation"))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.verifyAdd(user, "race@example.com", "123456")
+        }
+        assertEquals(ErrorCode.EMAIL_ALREADY_TAKEN, ex.errorCode)
+    }
+
+    // ── change ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun `requestChange refuses without current email`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.requestChange(user, "new@example.com")
+        }
+        assertEquals(ErrorCode.EMAIL_NO_VERIFIED_IDENTITY, ex.errorCode)
+    }
+
+    @Test
+    fun `requestChange refuses inside 48h cooldown`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        // Last change was 24h ago → still inside 48h cooldown.
+        val recentChange = PendingEmailChange(
+            user = user,
+            oldEmail = "previous@example.com",
+            newEmail = "old@example.com",
+            revertTokenHash = "irrelevant",
+            oldEmailAlertSentAt = now.minusSeconds(24 * 3600),
+            revertExpiresAt = now,
+            createdAt = now.minusSeconds(24 * 3600),
+            finalizedAt = now,
+        )
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(listOf(recentChange))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.requestChange(user, "new@example.com")
+        }
+        assertEquals(ErrorCode.EMAIL_CHANGE_COOLDOWN, ex.errorCode)
+    }
+
+    @Test
+    fun `requestChange refuses when active pending change exists`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(
+            PendingEmailChange(
+                user = user,
+                oldEmail = "old@example.com",
+                newEmail = "midflight@example.com",
+                revertTokenHash = "h",
+                oldEmailAlertSentAt = now.minusSeconds(60),
+                revertExpiresAt = now.plusSeconds(86_400),
+            ),
+        )
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.requestChange(user, "new@example.com")
+        }
+        assertEquals(ErrorCode.EMAIL_CHANGE_PENDING, ex.errorCode)
+    }
+
+    @Test
+    fun `confirmChange happy — swaps identity and persists pending row with revert token`() {
+        val identity = verifiedEmail("old@example.com")
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+        whenever(otpService.verify("new@example.com", OtpType.EMAIL_CHANGE, "123456")).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+
+        val outcome = service.confirmChange(user, "new@example.com", "123456")
+
+        assertEquals("old@example.com", outcome.oldEmail)
+        assertEquals("new@example.com", outcome.newEmail)
+        assertNotNull(outcome.revertToken)
+        // Revert token MUST contain a dot — base64url(payload).base64url(sig) shape.
+        assertTrue(outcome.revertToken.contains("."), "revert token should be base64url.base64url shape")
+
+        // Identity providerUserId is now the new address.
+        assertEquals("new@example.com", identity.providerUserId)
+        verify(identityRepo).save(identity)
+
+        val pendingCaptor = argumentCaptor<PendingEmailChange>()
+        verify(pendingRepo).save(pendingCaptor.capture())
+        assertEquals("old@example.com", pendingCaptor.firstValue.oldEmail)
+        assertEquals("new@example.com", pendingCaptor.firstValue.newEmail)
+        // revert window anchored to now (= alert-sent time), 24h forward
+        assertEquals(now.plusSeconds(24 * 3600), pendingCaptor.firstValue.revertExpiresAt)
+    }
+
+    // ── revert ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun `executeRevert atomically consumes single-use token → identity rolled back`() {
+        // Build a token via service to get the right HMAC signature.
+        val identity = verifiedEmail("old@example.com")
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+        whenever(otpService.verify(any(), any(), any())).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        val token = service.confirmChange(user, "new@example.com", "123456").revertToken
+
+        // Now identity is "new@example.com". Stub repo for revert path.
+        val pending = PendingEmailChange(
+            user = user,
+            oldEmail = "old@example.com",
+            newEmail = "new@example.com",
+            revertTokenHash = "irrelevant", // findActiveRevertable mock doesn't validate hash
+            oldEmailAlertSentAt = now,
+            revertExpiresAt = now.plusSeconds(24 * 3600),
+        )
+        whenever(pendingRepo.findActiveRevertable(any(), any())).thenReturn(pending)
+        whenever(pendingRepo.consumeRevertAtomic(any(), any())).thenReturn(1) // first call wins
+        // Identity lookup for rollback returns the same identity (now mutated to new@).
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+
+        val outcome = service.executeRevert(token)
+        assertTrue(outcome is EmailManagementService.RevertOutcome.Reverted, "expected Reverted, got $outcome")
+
+        // Identity rolled back to old.
+        assertEquals("old@example.com", identity.providerUserId)
+    }
+
+    @Test
+    fun `executeRevert second call returns Expired — single-use guarantee`() {
+        // Fresh service for clean state.
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(otpService.verify(any(), any(), any())).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        val token = service.confirmChange(user, "new@example.com", "123456").revertToken
+
+        // First call: consumeRevertAtomic returns 1 (success).
+        // Second call: returns 0 (already consumed).
+        whenever(pendingRepo.findActiveRevertable(any(), any())).thenReturn(
+            PendingEmailChange(
+                user = user, oldEmail = "old@example.com", newEmail = "new@example.com",
+                revertTokenHash = "h", oldEmailAlertSentAt = now,
+                revertExpiresAt = now.plusSeconds(86_400),
+            ),
+        )
+        whenever(pendingRepo.consumeRevertAtomic(any(), any())).thenReturn(1).thenReturn(0)
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("new@example.com")))
+
+        val first = service.executeRevert(token)
+        val second = service.executeRevert(token)
+
+        assertTrue(first is EmailManagementService.RevertOutcome.Reverted)
+        assertSame(EmailManagementService.RevertOutcome.Expired, second)
+    }
+
+    @Test
+    fun `executeRevert with tampered token returns Invalid`() {
+        val outcome = service.executeRevert("tampered.signature")
+        assertSame(EmailManagementService.RevertOutcome.Invalid, outcome)
+    }
+
+    @Test
+    fun `lookupRevert valid — returns Renderable with masked new email`() {
+        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(otpService.verify(any(), any(), any())).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        val token = service.confirmChange(user, "new@example.com", "123456").revertToken
+
+        whenever(pendingRepo.findActiveRevertable(any(), any())).thenReturn(
+            PendingEmailChange(
+                user = user, oldEmail = "old@example.com", newEmail = "new@example.com",
+                revertTokenHash = "h", oldEmailAlertSentAt = now,
+                revertExpiresAt = now.plusSeconds(86_400),
+            ),
+        )
+
+        val r = service.lookupRevert(token)
+        assertTrue(r is EmailManagementService.RevertLookup.Renderable)
+        r as EmailManagementService.RevertLookup.Renderable
+        // Masked: first char + *** + @domain
+        assertEquals("n***@example.com", r.maskedNewEmail)
+    }
+
+    @Test
+    fun `maskEmail edge cases`() {
+        assertEquals("a***@example.com", service.maskEmail("a@example.com"))
+        assertEquals("u***@example.com", service.maskEmail("user.name@example.com"))
+        // Malformed (no @) returns placeholder
+        assertEquals("***", service.maskEmail("notanemail"))
+    }
+}

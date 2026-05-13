@@ -26,4 +26,16 @@ enum class ErrorCode {
     PROVIDER_UNAVAILABLE,
     CONCURRENT_MODIFICATION,
     INTERNAL_ERROR,
+
+    // Email management (PR-3 of email-system plan, §1).
+    EMAIL_ALREADY_VERIFIED,        // user already has verified EMAIL identity (during add)
+    EMAIL_ALREADY_TAKEN,           // another user already has this email verified
+    EMAIL_NO_VERIFIED_IDENTITY,    // change-request when user has no email yet
+    EMAIL_CHANGE_COOLDOWN,         // change-request inside 48h cooldown
+    EMAIL_CHANGE_PENDING,          // change-request while another change is mid-flow
+    EMAIL_NO_PENDING_CHANGE,       // confirm without active pending row
+    EMAIL_REVERT_EXPIRED,          // 24h revert window passed
+    EMAIL_REVERT_INVALID_TOKEN,    // token tampered/malformed/already-consumed
+    EMAIL_REQUIRED_FOR_BOOKING,    // booking-create without verified email (PR-6)
+    EMAIL_REQUIRED_FOR_PAYMENT,    // payment-create without verified email (post-cutover)
 }

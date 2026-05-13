@@ -1,8 +1,18 @@
 <!--
-  EMAIL_CHANGE_REQUESTED — verify-by-link sent to the *new* email address before the swap.
-  Without confirmation the change is rolled back after `ttlText` window. Standard 63-ФЗ
-  verify-ownership flow.
-  Model: heading, intro + currentEmail, newEmail, verifyUrl, ttlText, ctaLabel.
+  EMAIL_CHANGE_VERIFY — OTP code email sent to the *new* email address before the swap.
+  Recipient enters the code in the app to confirm possession; only then does the
+  identity swap commit and the alert email fire to the OLD address.
+  Recipient: end user requesting an email change.
+
+  Thymeleaf model:
+    subject           — i18n-resolved subject line for <title>
+    previewText       — first 90 chars shown in inbox preview
+    heading           — model variable from LifecycleEmailService.sendEmailChangeOtp
+    intro             — model variable
+    code              — the 6-digit OTP code
+    ttlText           — i18n-aware text describing the validity window
+    didNotRequest     — model variable (RU/EN, hard-coded in the service)
+    + standard footer fields bound by the renderer.
 -->
 <mjml>
   <mj-head>
@@ -10,6 +20,7 @@
     <mj-preview>[[${previewText}]]</mj-preview>
     <mj-include path="./_partials/head_meta.mjml" />
   </mj-head>
+
   <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
     <mj-include path="./_partials/header.mjml" />
 
@@ -20,24 +31,27 @@
       </mj-column>
     </mj-section>
 
-    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 8px 24px">
-      <mj-column background-color="#F5F0FF" border-radius="14px" padding="20px">
-        <mj-text font-size="13px" line-height="18px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{emailChange.from}]]</mj-text>
-        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 12px 0">[[${currentEmail}]]</mj-text>
-        <mj-text font-size="13px" line-height="18px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[#{emailChange.to}]]</mj-text>
-        <mj-text font-size="14px" line-height="20px" color="#7C3AED" padding="0" font-weight="600">[[${newEmail}]]</mj-text>
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 24px 24px">
+      <mj-column background-color="#F5F0FF" border-radius="14px">
+        <mj-text
+          align="center"
+          font-size="40px"
+          line-height="52px"
+          font-weight="700"
+          color="#1A1625"
+          css-class="qleex-text qleex-text-mso"
+          letter-spacing="12px"
+          padding="20px"
+        >
+          [[${code}]]
+        </mj-text>
       </mj-column>
     </mj-section>
 
-    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 8px 24px">
-      <mj-column>
-        <mj-button th:href="${verifyUrl}" align="left">[[${ctaLabel}]]</mj-button>
-      </mj-column>
-    </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">
       <mj-column>
-        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0 0 4px 0">[[${ttlText}]]</mj-text>
-        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0">[[#{verify.didNotRequest}]]</mj-text>
+        <mj-text css-class="qleex-mute" color="#6E6188" font-size="13px" line-height="20px" padding="0 0 4px 0">[[${ttlText}]]</mj-text>
+        <mj-text css-class="qleex-mute" color="#6E6188" font-size="13px" line-height="20px" padding="0">[[${didNotRequest}]]</mj-text>
       </mj-column>
     </mj-section>
 

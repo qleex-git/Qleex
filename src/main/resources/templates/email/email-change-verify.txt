@@ -2,13 +2,10 @@
 
 [[${intro}]]
 
-[[#{emailChange.from}]]: [[${currentEmail}]]
-[[#{emailChange.to}]]: [[${newEmail}]]
-
-[[${ctaLabel}]]: [[${verifyUrl}]]
+[[${code}]]
 
 [[${ttlText}]]
-[[#{verify.didNotRequest}]]
+[[${didNotRequest}]]
 
 — — —
 [[${reasonForReceipt}]]

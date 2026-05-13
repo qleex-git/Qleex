@@ -67,8 +67,9 @@ class EmailPreviewController(
         @PathVariable template: String,
         @RequestParam(defaultValue = "ru") locale: String,
         @RequestParam(defaultValue = "client") role: String,
+        @RequestParam(name = "paymentsEnabled", required = false) paymentsEnabled: Boolean?,
     ): ResponseEntity<String> {
-        val rendered = render(template, locale, role)
+        val rendered = render(template, locale, role, paymentsEnabled)
         return ResponseEntity.ok(rendered.htmlBody)
     }
 
@@ -78,18 +79,29 @@ class EmailPreviewController(
         @PathVariable template: String,
         @RequestParam(defaultValue = "ru") locale: String,
         @RequestParam(defaultValue = "client") role: String,
+        @RequestParam(name = "paymentsEnabled", required = false) paymentsEnabled: Boolean?,
     ): ResponseEntity<String> {
-        val rendered = render(template, locale, role)
+        val rendered = render(template, locale, role, paymentsEnabled)
         return ResponseEntity.ok(rendered.plainBody)
     }
 
-    private fun render(template: String, localeStr: String, role: String) = renderer.render(
+    /**
+     * Per `docs/plans/email-system.md` §13.5 — accept `paymentsEnabled` so QA can
+     * preview both ON/OFF branches of booking-{created,confirmed,completed} without
+     * flipping the global PaymentsFeatureFlag. When the param is absent the model
+     * inherits whatever paymentsEnabled key the seed produces (typically null →
+     * th:if false → onsite branch renders).
+     */
+    private fun render(template: String, localeStr: String, role: String, paymentsEnabled: Boolean?) = renderer.render(
         EmailTemplateRenderer.RenderInput(
             template = template,
             locale = Language.fromTag(localeStr).toLocale(),
             deliveryId = EmailPreviewFixtures.FIXED_DELIVERY_ID,
             unsubscribeUrl = "https://qleex.com/api/v1/public/notifications/unsubscribe?token=preview-token",
-            model = EmailPreviewFixtures.seedModel(template, Language.fromTag(localeStr).toLocale(), role.uppercase()),
+            model = EmailPreviewFixtures.seedModel(template, Language.fromTag(localeStr).toLocale(), role.uppercase())
+                .let { base ->
+                    if (paymentsEnabled != null) base + ("paymentsEnabled" to paymentsEnabled) else base
+                },
         ),
     )
 

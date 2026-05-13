@@ -31,8 +31,14 @@ class UserAuthIdentity(
     @Column(nullable = false)
     val provider: AuthProvider,
 
+    // `var` (was `val` pre-2026-05-13) so EmailManagementService can swap the address
+    // during an email-change flow without deleting + recreating the row (preserves
+    // createdAt and any FK references). Unique constraint
+    // (provider, provider_user_id, account_context) catches accidental collisions
+    // at SQL level. Other providers (PHONE / TELEGRAM / GOOGLE / APPLE) never mutate
+    // this field — only EMAIL does, and only via the dedicated change flow.
     @Column(name = "provider_user_id", nullable = false)
-    val providerUserId: String,
+    var providerUserId: String,
 
     @Column(nullable = false)
     var verified: Boolean = false,

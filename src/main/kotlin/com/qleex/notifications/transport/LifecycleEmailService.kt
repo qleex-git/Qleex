@@ -180,6 +180,144 @@ class LifecycleEmailService(
         )
     }
 
+    // ── Email management flow (PR-3 of email-system plan) ─────────────────────
+
+    /** OTP code email for first-time email attach. Direct-send (latency-critical). */
+    fun sendEmailAddVerify(to: String, locale: Locale, code: String): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "email-add-verify",
+            to = to,
+            locale = locale,
+            eventType = "EMAIL_ADD_VERIFY",
+            extras = mapOf(
+                "heading" to (if (isRu) "Подтвердите email" else "Verify your email"),
+                "intro" to (if (isRu)
+                    "Введите этот код в приложении, чтобы привязать email к аккаунту Qleex."
+                else
+                    "Enter this code in the app to attach this email to your Qleex account."),
+                "code" to code,
+                "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
+                "didNotRequest" to (if (isRu)
+                    "Если вы не запрашивали привязку — проигнорируйте это письмо."
+                else
+                    "If you didn't request this attachment, ignore this email."),
+            ),
+        )
+    }
+
+    /** OTP code email for changing the verified email to a new address. */
+    fun sendEmailChangeOtp(to: String, locale: Locale, code: String): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "email-change-verify",
+            to = to,
+            locale = locale,
+            eventType = "EMAIL_CHANGE_VERIFY",
+            extras = mapOf(
+                "heading" to (if (isRu) "Подтвердите смену email" else "Verify the email change"),
+                "intro" to (if (isRu)
+                    "Введите этот код в приложении, чтобы завершить смену email на этот адрес."
+                else
+                    "Enter this code in the app to complete the email change to this address."),
+                "code" to code,
+                "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
+                "didNotRequest" to (if (isRu)
+                    "Если вы не запрашивали смену — проигнорируйте это письмо."
+                else
+                    "If you didn't request this change, ignore this email."),
+            ),
+        )
+    }
+
+    /**
+     * Security alert sent to OLD email when a change is confirmed. Carries the
+     * revert link. New email is masked (`n***@example.com`) per plan §9.7 — a
+     * compromise of OLD inbox must not also reveal the takeover target.
+     */
+    fun sendEmailChangeAlert(
+        to: String,
+        locale: Locale,
+        maskedNewEmail: String,
+        revertUrl: String,
+        revertExpiresAt: Instant,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "email-change-alert",
+            to = to,
+            locale = locale,
+            eventType = "EMAIL_CHANGE_ALERT",
+            extras = mapOf(
+                "heading" to (if (isRu) "Изменён email на аккаунте" else "Account email was changed"),
+                "intro" to (if (isRu)
+                    "Кто-то изменил email на вашем аккаунте Qleex. Если это были вы — ничего делать не нужно."
+                else
+                    "Someone changed the email on your Qleex account. If this was you, no action is required."),
+                "maskedNewEmail" to maskedNewEmail,
+                "revertExpiresAt" to formatDateTime(revertExpiresAt, locale),
+                "ctaUrl" to revertUrl,
+                "ctaLabel" to (if (isRu) "Отменить смену" else "Cancel the change"),
+                "revertHelp" to (if (isRu)
+                    "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
+                else
+                    "The link is single-use and valid for 24 hours. After that the email change becomes permanent."),
+            ),
+        )
+    }
+
+    /** Final confirmation sent to BOTH addresses after change is committed. */
+    fun sendEmailChangedConfirmed(
+        to: String,
+        locale: Locale,
+        oldEmail: String,
+        newEmail: String,
+        changedAt: Instant,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "email-changed-confirmed",
+            to = to,
+            locale = locale,
+            eventType = "EMAIL_CHANGED_CONFIRMED",
+            extras = mapOf(
+                "heading" to (if (isRu) "Email на аккаунте обновлён" else "Account email updated"),
+                "intro" to (if (isRu)
+                    "Все следующие письма Qleex будут приходить на новый адрес."
+                else
+                    "All future Qleex emails will be sent to the new address."),
+                "oldEmail" to oldEmail,
+                "newEmail" to newEmail,
+                "changedAt" to formatDateTime(changedAt, locale),
+            ),
+        )
+    }
+
+    /** Sent to BOTH addresses after a successful revert via the alert link. */
+    fun sendEmailReverted(
+        to: String,
+        locale: Locale,
+        restoredEmail: String,
+        revertedAt: Instant,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "email-reverted",
+            to = to,
+            locale = locale,
+            eventType = "EMAIL_REVERTED",
+            extras = mapOf(
+                "heading" to (if (isRu) "Смена email отменена" else "Email change reverted"),
+                "intro" to (if (isRu)
+                    "Email на вашем аккаунте Qleex остался прежним. Письма продолжат приходить на этот адрес."
+                else
+                    "The email on your Qleex account remains unchanged. Emails will continue to arrive at this address."),
+                "restoredEmail" to restoredEmail,
+                "revertedAt" to formatDateTime(revertedAt, locale),
+            ),
+        )
+    }
+
     /**
      * Common pipeline: render template → wrap OutgoingEmail → ship through provider. Each
      * caller method customises only the `template` + `extras` map. Configuration set is

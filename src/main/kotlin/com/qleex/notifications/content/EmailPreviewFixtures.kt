@@ -187,13 +187,42 @@ object EmailPreviewFixtures {
                 base["fiscalReceiptUrl"] = "https://ofd.qleex.com/tip/preview"
             }
             "email-change-verify" -> {
-                base["heading"] = "Подтвердите новый адрес"
-                base["intro"] = "Чтобы сменить email на аккаунте Qleex, перейдите по кнопке ниже."
-                base["currentEmail"] = "old@example.com"
+                // Refactored 2026-05-13 from link-based to OTP-based per
+                // docs/plans/email-system.md §1.2. Now matches LifecycleEmailService.sendEmailChangeOtp.
+                base["heading"] = "Подтвердите смену email"
+                base["intro"] = "Введите этот код в приложении, чтобы завершить смену email на этот адрес."
+                base["code"] = "654321"
+                base["ttlText"] = "Код действует 5 минут."
+                base["didNotRequest"] = "Если вы не запрашивали смену — проигнорируйте это письмо."
+            }
+            "email-add-verify" -> {
+                base["heading"] = "Подтвердите email"
+                base["intro"] = "Введите этот код в приложении, чтобы привязать email к аккаунту Qleex."
+                base["code"] = "123456"
+                base["ttlText"] = "Код действует 5 минут."
+                base["didNotRequest"] = "Если вы не запрашивали привязку — проигнорируйте это письмо."
+            }
+            "email-change-alert" -> {
+                base["heading"] = "Изменён email на аккаунте"
+                base["intro"] = "Кто-то изменил email на вашем аккаунте Qleex. Если это были вы — ничего делать не нужно."
+                base["maskedNewEmail"] = "n***@example.com"
+                base["revertExpiresAt"] = fmt(FIXED_INSTANT.plusSeconds(24 * 3600))
+                base["ctaUrl"] = "https://qleex.com/email/revert?token=preview"
+                base["ctaLabel"] = "Отменить смену"
+                base["revertHelp"] = "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
+            }
+            "email-changed-confirmed" -> {
+                base["heading"] = "Email на аккаунте обновлён"
+                base["intro"] = "Все следующие письма Qleex будут приходить на новый адрес."
+                base["oldEmail"] = "old@example.com"
                 base["newEmail"] = "new@example.com"
-                base["verifyUrl"] = "https://qleex.com/auth/email-change/verify?token=preview"
-                base["ttlText"] = "Ссылка действует 24 часа."
-                base["ctaLabel"] = "Подтвердить адрес"
+                base["changedAt"] = fmt(FIXED_INSTANT)
+            }
+            "email-reverted" -> {
+                base["heading"] = "Смена email отменена"
+                base["intro"] = "Email на вашем аккаунте Qleex остался прежним. Письма продолжат приходить на этот адрес."
+                base["restoredEmail"] = "old@example.com"
+                base["revertedAt"] = fmt(FIXED_INSTANT)
             }
             "magic-link-login" -> {
                 base["heading"] = "Войти в Qleex"
@@ -277,6 +306,11 @@ object EmailPreviewFixtures {
         "refund-receipt",
         "tip-receipt",
         "email-change-verify",
+        // Email management batch (2026-05-13, PR-3 of email-system plan):
+        "email-add-verify",
+        "email-change-alert",
+        "email-changed-confirmed",
+        "email-reverted",
         "magic-link-login",
         "password-changed",
         "new-device-login",
