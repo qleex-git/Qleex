@@ -56,6 +56,12 @@ app:
     access-key: ${S3_ACCESS_KEY}
     secret-key: ${S3_SECRET_KEY}
     cors-origins: ${S3_CORS_ORIGINS:https://staging.qleex.com,https://master.staging.qleex.com,https://admin.staging.qleex.com}
+  email:
+    # Email-management endpoints ON in staging by default for QA validation
+    # before prod rollout (Phase 0 of email-system plan §14.2). Env-var
+    # override still works for emergency disable: EMAIL_MANAGEMENT_ENABLED=false.
+    management:
+      enabled: ${EMAIL_MANAGEMENT_ENABLED:true}
 
 logging:
   level:

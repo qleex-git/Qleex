@@ -42,6 +42,15 @@ app:
     # synthetic test fixtures or ngx_http_geoip2_module in real deploys.
     sypexgeo:
       enabled: false
+  email:
+    management:
+      # Enabled in e2e so integration tests can exercise the email-management
+      # endpoints (add / verify / change / revert) without per-test env-var
+      # plumbing. Mirrors the prod-rollout target state (Phase 0 of the
+      # email-system plan §14.2). Local profile keeps the master `false`
+      # default — flip via EMAIL_MANAGEMENT_ENABLED=true if you want to hit
+      # the endpoints from a dev curl session.
+      enabled: true
 
 spring:
   mail:
