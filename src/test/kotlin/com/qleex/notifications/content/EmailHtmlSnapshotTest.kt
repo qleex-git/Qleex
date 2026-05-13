@@ -78,6 +78,21 @@ class EmailHtmlSnapshotTest {
                     val file = File(snapshotDir, "$template-$langTag.html")
                     val htmlBody = rendered.htmlBody
 
+                    // Strict invariant: Spring's MessageSource returns `??{key}_{locale}??` for
+                    // missing i18n keys (we set `useCodeAsDefaultMessage(false)` so the failure
+                    // is visible rather than swallowed). If this pattern appears in the rendered
+                    // body, a template references a key that isn't in either email.properties
+                    // or email_{locale}.properties. Caught 2026-05-13: booking-confirmed.mjml
+                    // used `bookingConfirmed.heading` / `bookingConfirmed.intro` which were
+                    // never in any bundle, so users would have received emails with placeholder
+                    // strings in place of body copy.
+                    val placeholderRegex = Regex("""\?\?[\w.-]+_\w+\?\?""")
+                    val placeholders = placeholderRegex.findAll(htmlBody).map { it.value }.toList()
+                    assertTrue(
+                        placeholders.isEmpty(),
+                        "$template / $langTag: unresolved i18n placeholders in rendered HTML: $placeholders. Add the missing keys to messages/email/email{,_$langTag}.properties.",
+                    )
+
                     if (updateMode) {
                         file.parentFile.mkdirs()
                         file.writeText(htmlBody)
