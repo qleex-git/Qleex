@@ -93,7 +93,7 @@ class PostboxWebhookEventDispatcher(
         when (eventType.lowercase()) {
             "bounce" -> applyBounceLike(providerMessageId, FailureClass.PERMANENT, body, "Bounce")
             "complaint" -> applyBounceLike(providerMessageId, FailureClass.PERMANENT, body, "Complaint")
-            "delivery" -> markDelivered(providerMessageId)
+            "delivery" -> markDelivered(providerMessageId, occurredAt)
             "open" -> recordEngagement(providerMessageId, EngagementAction.OPEN, occurredAt, body, "open")
             "click" -> recordEngagement(providerMessageId, EngagementAction.CLICK, occurredAt, body, "click")
             "unsubscribe" -> applyUnsubscribe(providerMessageId, body)
@@ -214,7 +214,7 @@ class PostboxWebhookEventDispatcher(
         )
     }
 
-    private fun markDelivered(providerMessageId: String) {
+    private fun markDelivered(providerMessageId: String, occurredAt: Instant) {
         val delivery = deliveryRepository.findFirstByProviderMessageId(providerMessageId)
         if (delivery == null) {
             log.debug("Postbox webhook Delivery: no NotificationDelivery row for messageId={}", providerMessageId)
@@ -225,9 +225,11 @@ class PostboxWebhookEventDispatcher(
         if (delivery.status == DeliveryStatus.SENT) {
             // Status enum doesn't currently have a DELIVERED value — the SENT state already
             // implies "Postbox accepted"; the Delivery webhook provides "recipient MX accepted"
-            // which we capture by stamping `sentAt` precisely. A future migration adds a
-            // dedicated DELIVERED enum value if ops need to surface it on the operator UI.
-            delivery.sentAt = Instant.now()
+            // which we capture by stamping `sentAt` to the event's `occurredAt` (the actual
+            // MX-acceptance time, not the wall-clock at webhook receipt — webhook latency can
+            // be minutes, especially for bridged Cloud Function deliveries). A future migration
+            // adds a dedicated DELIVERED enum value if ops need to surface it on the operator UI.
+            delivery.sentAt = occurredAt
             deliveryRepository.save(delivery)
         }
     }
@@ -276,8 +278,15 @@ class PostboxWebhookEventDispatcher(
 
         // `body.subscription.contactList` (when populated by Postbox) is informational here —
         // the authoritative category mapping comes from our own delivery row.
+        // `requireNotNull` over `!!` per project Kotlin coding-style: a persisted
+        // NotificationDelivery always has a non-null `user.id` (JPA-generated post-persist),
+        // but a partially-constructed entity reaching this path (test fixture, future
+        // refactor) would benefit from the named diagnostic over an opaque NPE.
+        val userId = requireNotNull(delivery.user.id) {
+            "NotificationDelivery.user.id must be non-null for persisted entity (providerMessageId=$providerMessageId)"
+        }
         val applied = unsubscribeService.applyOptOut(
-            userId = delivery.user.id!!,
+            userId = userId,
             category = category,
             source = "postbox-webhook",
         )

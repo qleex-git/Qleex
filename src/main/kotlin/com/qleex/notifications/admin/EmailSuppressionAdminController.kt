@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 /**
@@ -45,6 +46,7 @@ import java.time.Instant
 class EmailSuppressionAdminController(
     private val suppressionService: EmailSuppressionService,
     private val auditService: AuditService,
+    private val objectMapper: ObjectMapper,
 ) {
     @GetMapping
     fun list(
@@ -73,12 +75,25 @@ class EmailSuppressionAdminController(
         // HARD_BOUNCE address" as a higher-risk action than reactivating a COMPLAINT (which
         // can be a false positive). Metadata is intentionally short — the row itself is gone
         // after the service call, so this is the only forensic trace left.
+        //
+        // Serialise via ObjectMapper rather than hand-rolled JSON: bounceSubtype and
+        // sourceMessageId originate from Postbox (un-trusted) and have no character
+        // restrictions in the DB schema (V45 stores them as plain VARCHAR). A double-quote
+        // in either would break naive interpolation and corrupt the audit payload.
+        val metadata = objectMapper.writeValueAsString(
+            mapOf(
+                "reason" to row.reason.name,
+                "bounceSubtype" to row.bounceSubtype,
+                "sourceMessageId" to row.sourceMessageId,
+                "originallySuppressedAt" to row.createdAt.toString(),
+            ),
+        )
         auditService.log(
             action = "EMAIL_SUPPRESSION_REACTIVATED",
             actorId = actor.id,
             entityType = "EMAIL_SUPPRESSION",
             entityId = row.email,
-            metadata = """{"reason":"${row.reason.name}","bounceSubtype":${row.bounceSubtype?.let { "\"$it\"" } ?: "null"},"sourceMessageId":${row.sourceMessageId?.let { "\"$it\"" } ?: "null"},"originallySuppressedAt":"${row.createdAt}"}""",
+            metadata = metadata,
             reason = "Admin reactivation via /admin/email-suppressions",
         )
         return ResponseEntity.ok(ApiResponse.success(Unit))

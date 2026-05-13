@@ -48,6 +48,8 @@ class EmailSuppressionAdminControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    // tools.jackson.databind.ObjectMapper auto-wired by Spring Boot 4 — no need to mock.
+
     private val adminId = UUID.fromString("00000000-0000-0000-0000-0000000000a0")
 
     private fun sample(
@@ -131,6 +133,47 @@ class EmailSuppressionAdminControllerTest {
             entityType = eq("EMAIL_SUPPRESSION"),
             entityId = eq(normalised),
             metadata = argThat<String> { contains("\"reason\":\"HARD_BOUNCE\"") && contains("\"bounceSubtype\":\"Undetermined\"") },
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `DELETE reactivate — bounceSubtype with quote does NOT corrupt audit JSON`() {
+        // Postbox-supplied bounceSubtype is stored verbatim (no V45 character constraint).
+        // Hand-rolled JSON interpolation would let an attacker inject arbitrary metadata
+        // fields. We use ObjectMapper to serialise — verify the quote is properly escaped
+        // and the resulting JSON is parseable + has the original value intact.
+        val email = "quote-bounce@example.com"
+        val poisoned = """Undetermined" , "injected":"true"""
+        val row = sample(email, EmailSuppression.Reason.HARD_BOUNCE).let {
+            EmailSuppression(
+                email = it.email, reason = it.reason,
+                bounceSubtype = poisoned,
+                sourceMessageId = it.sourceMessageId, createdAt = it.createdAt,
+            )
+        }
+        whenever(suppressionService.reactivate(email)).thenReturn(row)
+
+        mockMvc.perform(
+            delete("/api/v1/admin/email-suppressions/{email}", email)
+                .with(mockUser(role = Role.ADMIN, userId = adminId)),
+        ).andExpect(status().isOk)
+
+        verify(auditService).log(
+            action = eq("EMAIL_SUPPRESSION_REACTIVATED"),
+            actorId = eq(adminId),
+            entityType = eq("EMAIL_SUPPRESSION"),
+            entityId = eq(email),
+            metadata = argThat<String> {
+                // Must parse cleanly. If the quote escaped raw, this throws.
+                val parsed = tools.jackson.databind.json.JsonMapper.builder().build().readTree(this)
+                parsed["bounceSubtype"]?.asText() == poisoned &&
+                    parsed["injected"] == null && // must NOT have leaked into top-level
+                    parsed["reason"]?.asText() == "HARD_BOUNCE"
+            },
             ipAddress = anyOrNull(),
             userAgent = anyOrNull(),
             reason = anyOrNull(),
