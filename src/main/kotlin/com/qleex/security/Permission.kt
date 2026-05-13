@@ -34,6 +34,11 @@ enum class Permission {
     // Promo Codes
     MANAGE_PROMO_CODES,
 
+    // Email — reactivate a hard-bounced / complaint-suppressed address.
+    // Reactivation has reputational risk (re-attempting a known-bad address can poison
+    // domain sender reputation). Gated to ADMIN+ only.
+    MANAGE_EMAIL_SUPPRESSIONS,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 

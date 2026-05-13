@@ -10,6 +10,7 @@ import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
 import com.qleex.security.Permission.LOG_SECRET_ROTATION
 import com.qleex.security.Permission.MANAGE_BOOKINGS
+import com.qleex.security.Permission.MANAGE_EMAIL_SUPPRESSIONS
 import com.qleex.security.Permission.MANAGE_PROMO_CODES
 import com.qleex.security.Permission.MANAGE_SALONS
 import com.qleex.security.Permission.MANAGE_SERVICE_CATEGORIES
@@ -67,7 +68,7 @@ object RolePermissions {
             VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
             MODERATE_REVIEWS,
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
-            MANAGE_PROMO_CODES,
+            MANAGE_PROMO_CODES, MANAGE_EMAIL_SUPPRESSIONS,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
@@ -80,7 +81,7 @@ object RolePermissions {
             VIEW_TICKETS, REPLY_TICKET, CHANGE_TICKET_STATUS,
             MODERATE_REVIEWS,
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
-            VIEW_ACTUATOR, MANAGE_PROMO_CODES,
+            VIEW_ACTUATOR, MANAGE_PROMO_CODES, MANAGE_EMAIL_SUPPRESSIONS,
             LOG_SECRET_ROTATION,
         ),
     )

@@ -3,7 +3,11 @@ package com.qleex.notifications.transport.postbox
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
+import jakarta.persistence.PostLoad
+import jakarta.persistence.PostPersist
 import jakarta.persistence.Table
+import jakarta.persistence.Transient
+import org.springframework.data.domain.Persistable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -22,7 +26,17 @@ import java.time.Instant
  * `notification_email_engagement` row). A duplicate event hits the PK constraint and the
  * transaction rolls back: caller turns that into a 204 No Content with no work done.
  *
- * Cleanup runs on a 30-min cadence and deletes rows where `cleanup_after < now()`.
+ * Why [Persistable] with a `@Transient var isNewEntity`: the `@Id` is supplied by the
+ * caller (not auto-generated), so Spring Data JPA's default `isNew()` check (id == null)
+ * returns false on every save(). That would route through `EntityManager.merge()`, which
+ * is UPDATE-or-INSERT — defeating the dedup invariant (duplicate events silently UPDATE
+ * the existing row instead of throwing). With this override `save()` always routes through
+ * `persist()`, which throws `DataIntegrityViolationException` on PK conflict — the failure
+ * mode the controller relies on for HTTP 204 on replay. Caught by
+ * `PostboxWebhookIdempotencyTest` against the real Postgres unique constraint.
+ *
+ * Cleanup runs daily at 05:00 via [PostboxWebhookDedupCleanupScheduler] and deletes rows
+ * where `cleanup_after < now()`.
  */
 @Entity
 @Table(name = "notification_email_webhook_dedup")
@@ -45,7 +59,21 @@ class NotificationEmailWebhookDedup(
 
     @Column(name = "cleanup_after", nullable = false)
     val cleanupAfter: Instant,
-)
+) : Persistable<String> {
+
+    @Transient
+    private var isNewEntity: Boolean = true
+
+    override fun getId(): String = eventKey
+
+    override fun isNew(): Boolean = isNewEntity
+
+    @PostLoad
+    @PostPersist
+    fun markPersisted() {
+        isNewEntity = false
+    }
+}
 
 @Repository
 interface NotificationEmailWebhookDedupRepository :

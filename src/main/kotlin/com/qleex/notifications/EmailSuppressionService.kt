@@ -78,6 +78,30 @@ class EmailSuppressionService(
         }
     }
 
+    /**
+     * Paginated read for admin ops UI. Newest-first, see [EmailSuppressionAdminController].
+     */
+    fun list(pageable: org.springframework.data.domain.Pageable): List<EmailSuppression> =
+        repository.findAll(pageable).content
+
+    /**
+     * Reactivate a suppressed address. Returns the previously-suppressed entity so the
+     * caller can audit the original suppression reason after the row is gone, or `null`
+     * if the address wasn't on the list. Idempotent — second call returns null without
+     * side effects.
+     */
+    @Transactional
+    fun reactivate(email: String): EmailSuppression? {
+        val key = canonical(email)
+        val row = repository.findById(key).orElse(null) ?: return null
+        repository.delete(row)
+        meterRegistry.counter(
+            "notification.email.suppression.reactivated",
+            "reason", row.reason.name,
+        ).increment()
+        return row
+    }
+
     companion object {
         internal fun canonical(email: String): String = email.trim().lowercase()
     }

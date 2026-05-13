@@ -7,7 +7,10 @@ import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.unsubscribe.UnsubscribeService
+import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.testUser
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,6 +22,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.time.Instant
@@ -38,6 +42,8 @@ class PostboxWebhookEventDispatcherTest {
     private val dedupRepository: NotificationEmailWebhookDedupRepository = mock()
     private val engagementService: EmailEngagementService = mock()
     private val suppressionService: EmailSuppressionService = mock()
+    private val unsubscribeService: UnsubscribeService = mock()
+    private val meterRegistry = SimpleMeterRegistry()
 
     private lateinit var dispatcher: PostboxWebhookEventDispatcher
 
@@ -45,16 +51,21 @@ class PostboxWebhookEventDispatcherTest {
     fun setUp() {
         dispatcher = PostboxWebhookEventDispatcher(
             deliveryRepository, dedupRepository, engagementService, suppressionService,
+            unsubscribeService, meterRegistry,
         )
     }
 
-    private fun delivery(messageId: String): NotificationDelivery {
-        val user = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000001"))
+    private fun delivery(
+        messageId: String,
+        eventType: String = "BOOKING_CREATED",
+        userId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001"),
+    ): NotificationDelivery {
+        val user = testUser(id = userId)
         return NotificationDelivery(
             outboxEventId = UUID.randomUUID(),
             user = user,
             channel = NotificationChannel.EMAIL,
-            eventType = "BOOKING_CREATED",
+            eventType = eventType,
             recipient = "user@example.com",
             id = UUID.randomUUID(),
         ).also { it.providerMessageId = messageId }
@@ -285,6 +296,171 @@ class PostboxWebhookEventDispatcherTest {
 
         verify(deliveryRepository, org.mockito.kotlin.never()).save(any())
         verify(suppressionService).recordHardBounce(eq("orphan@example.com"), any(), eq(messageId))
+    }
+
+    // ── Unsubscribe / DeliveryDelay / Send — added 2026-05-13 after Yandex Postbox API audit.
+    //
+    // Yandex docs (yandex.cloud/en/docs/postbox/concepts/notification) confirm Postbox emits
+    // these eventTypes. Prior code stubbed `subscription`/`subscriptionchange` (which are NOT
+    // real Yandex eventTypes) and ignored the real `unsubscribe` event.
+
+    @Test
+    fun `Unsubscribe on marketing-stream delivery row applies opt-out`() {
+        val messageId = "postbox-msg-005"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        val userId = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        val row = delivery(messageId, eventType = "REBOOK_REMINDER", userId = userId)
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+        whenever(unsubscribeService.applyOptOut(eq(userId), eq(SuppressionCategory.REBOOK_REMINDERS), eq("postbox-webhook"))).thenReturn(true)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Unsubscribe:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Unsubscribe",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.unsubscribe(providerMessageId = messageId, contactList = "rebook-reminders"),
+        )
+
+        verify(unsubscribeService).applyOptOut(
+            userId = eq(userId),
+            category = eq(SuppressionCategory.REBOOK_REMINDERS),
+            source = eq("postbox-webhook"),
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                "notification.email.webhook.unsubscribe",
+                "outcome", "applied",
+                "category", "REBOOK_REMINDERS",
+            ).count(),
+        )
+    }
+
+    @Test
+    fun `Unsubscribe on transactional delivery row does NOT apply opt-out`() {
+        // Postbox can emit Unsubscribe for transactional emails (every email carries
+        // List-Unsubscribe header per RFC 8058). For transactional eventTypes there is no
+        // matching SuppressionCategory — opt-out is a no-op (matches product design that
+        // booking confirmations always deliver).
+        val messageId = "postbox-msg-005t"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        val row = delivery(messageId, eventType = "BOOKING_CONFIRMED")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Unsubscribe:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Unsubscribe",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.unsubscribe(providerMessageId = messageId),
+        )
+
+        verify(unsubscribeService, never()).applyOptOut(any(), any(), any())
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                "notification.email.webhook.unsubscribe",
+                "outcome", "unmapped_category",
+                "eventType", "BOOKING_CONFIRMED",
+            ).count(),
+        )
+    }
+
+    @Test
+    fun `Unsubscribe with no delivery row records no_delivery_row metric and skips`() {
+        val messageId = "postbox-msg-005orphan"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(null)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Unsubscribe:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Unsubscribe",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.unsubscribe(providerMessageId = messageId),
+        )
+
+        verify(unsubscribeService, never()).applyOptOut(any(), any(), any())
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                "notification.email.webhook.unsubscribe",
+                "outcome", "no_delivery_row",
+            ).count(),
+        )
+    }
+
+    @Test
+    fun `DeliveryDelay increments delay metric and does NOT mutate delivery row`() {
+        val messageId = "postbox-msg-006"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        // Stub to ensure even if dispatcher tried to look up the row, no mutation happens.
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId))
+            .thenReturn(delivery(messageId).also { it.status = DeliveryStatus.SENT })
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:DeliveryDelay:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "DeliveryDelay",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.deliveryDelay(providerMessageId = messageId, delayType = "GeneralFailure"),
+        )
+
+        verify(deliveryRepository, never()).save(any())
+        assertEquals(
+            1.0,
+            meterRegistry.counter("notification.email.webhook.delivery_delay", "delayType", "GeneralFailure").count(),
+        )
+    }
+
+    @Test
+    fun `Send is a silent skip with no row mutation and no unknown-event metric`() {
+        // Postbox emits Send when it has queued the message; we already track this from the
+        // SDK call's return value. Webhook is redundant. The branch exists to avoid logging
+        // it as an unknown eventType.
+        val messageId = "postbox-msg-007"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Send:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Send",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.send(providerMessageId = messageId),
+        )
+
+        verify(deliveryRepository, never()).save(any())
+        verify(unsubscribeService, never()).applyOptOut(any(), any(), any())
+        // Must NOT count as unknown — Send is an expected event we deliberately ignore.
+        assertEquals(
+            0.0,
+            meterRegistry.counter("notification.email.webhook.unknown_event", "eventType", "send").count(),
+        )
+    }
+
+    @Test
+    fun `truly unknown event type increments unknown_event counter`() {
+        val messageId = "postbox-msg-???"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:NewFutureType:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "NewFutureType",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.send(providerMessageId = messageId), // payload shape doesn't matter
+        )
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("notification.email.webhook.unknown_event", "eventType", "newfuturetype").count(),
+        )
     }
 
     @Test

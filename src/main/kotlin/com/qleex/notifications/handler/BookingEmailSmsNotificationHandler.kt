@@ -6,7 +6,6 @@ import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.consent.ConsentService
-import com.qleex.consent.enums.AnalyticsConsentMode
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.content.DeepLinkBuilder
@@ -22,7 +21,7 @@ import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.preferences.NotificationPreferenceService
 import com.qleex.notifications.repository.NotificationDeliveryRepository
-import com.qleex.notifications.transport.ConfigurationSet
+import com.qleex.notifications.transport.ConfigurationSetPicker
 import com.qleex.notifications.transport.EmailFeatureFlag
 import com.qleex.notifications.transport.OutgoingEmail
 import com.qleex.notifications.transport.postbox.PostboxProperties
@@ -53,6 +52,7 @@ class BookingEmailSmsNotificationHandler(
     private val unsubscribeTokenService: UnsubscribeTokenService,
     private val emailFeatureFlag: EmailFeatureFlag,
     private val consentService: ConsentService,
+    private val configurationSetPicker: ConfigurationSetPicker,
     private val postboxProperties: PostboxProperties,
 ) : DomainEventHandler {
 
@@ -330,12 +330,10 @@ class BookingEmailSmsNotificationHandler(
             // consent is FULL. Postbox emits Open / Click events to Logging only for the
             // tracked set, so a refactor that misses this conditional cannot accidentally
             // enable tracking — the consent gate is enforced at infrastructure level
-            // (invariant 1 of the email plan).
-            val configurationSet = if (consentService.getEffectiveAnalyticsMode(userId, deviceId = null) == AnalyticsConsentMode.FULL) {
-                ConfigurationSet.TRANSACTIONAL_TRACKED
-            } else {
-                ConfigurationSet.TRANSACTIONAL_UNTRACKED
-            }
+            // (invariant 1 of the email plan). The logic itself lives in
+            // [ConfigurationSetPicker] with a dedicated test (ConsentGateAtSendTimeTest)
+            // so the invariant is discoverable, named, and reusable.
+            val configurationSet = configurationSetPicker.forSend(userId)
             emailDeliveryService.send(
                 OutgoingEmail(
                     deliveryId = deliveryId,

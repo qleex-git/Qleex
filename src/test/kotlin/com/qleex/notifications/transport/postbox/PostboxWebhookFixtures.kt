@@ -145,4 +145,80 @@ object PostboxWebhookFixtures {
         }
         """.trimIndent(),
     )
+
+    fun unsubscribe(
+        providerMessageId: String = "postbox-msg-005",
+        contactList: String = "rebook-reminders",
+        occurredAt: String = "2026-05-09T12:00:00Z",
+    ): JsonNode = mapper.readTree(
+        // language=json
+        """
+        {
+          "providerMessageId": "$providerMessageId",
+          "eventType": "Unsubscribe",
+          "occurredAt": "$occurredAt",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-unsubscribe",
+          "mail": {
+            "messageId": "$providerMessageId",
+            "identityId": "ymq.test.identity-1",
+            "timestamp": "$occurredAt"
+          },
+          "subscription": {
+            "contactList": "$contactList",
+            "timestamp": "$occurredAt",
+            "source": "UnsubscribeHeader"
+          }
+        }
+        """.trimIndent(),
+    )
+
+    fun deliveryDelay(
+        providerMessageId: String = "postbox-msg-006",
+        delayType: String = "GeneralFailure",
+        occurredAt: String = "2026-05-09T12:00:00Z",
+    ): JsonNode = mapper.readTree(
+        // language=json
+        """
+        {
+          "providerMessageId": "$providerMessageId",
+          "eventType": "DeliveryDelay",
+          "occurredAt": "$occurredAt",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-delaydelivery",
+          "mail": {
+            "messageId": "$providerMessageId",
+            "identityId": "ymq.test.identity-1",
+            "timestamp": "$occurredAt"
+          },
+          "deliveryDelay": {
+            "timestamp": "$occurredAt",
+            "delayType": "$delayType",
+            "expirationTime": "2026-05-10T12:00:00Z",
+            "delayedRecipients": [
+              { "emailAddress": "user@example.com", "status": "4.4.7",
+                "diagnosticCode": "smtp; 421 4.4.7 Greylisted, please retry" }
+            ]
+          }
+        }
+        """.trimIndent(),
+    )
+
+    fun send(
+        providerMessageId: String = "postbox-msg-007",
+        occurredAt: String = "2026-05-09T12:00:00Z",
+    ): JsonNode = mapper.readTree(
+        // language=json
+        """
+        {
+          "providerMessageId": "$providerMessageId",
+          "eventType": "Send",
+          "occurredAt": "$occurredAt",
+          "eventId": "evt-postbox-${'$'}$providerMessageId-send",
+          "mail": {
+            "messageId": "$providerMessageId",
+            "identityId": "ymq.test.identity-1",
+            "timestamp": "$occurredAt"
+          }
+        }
+        """.trimIndent(),
+    )
 }

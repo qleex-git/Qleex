@@ -40,7 +40,7 @@ abstract class AbstractIntegrationTest {
     companion object {
         @JvmStatic
         val postgres: PostgreSQLContainer<*> = PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:18-3.5").asCompatibleSubstituteFor("postgres"),
+            DockerImageName.parse("postgis/postgis:18-3.6").asCompatibleSubstituteFor("postgres"),
         )
             .withDatabaseName("qleex_test")
             .withUsername("qleex")

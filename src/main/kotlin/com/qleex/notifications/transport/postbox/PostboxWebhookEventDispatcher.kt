@@ -1,15 +1,18 @@
 package com.qleex.notifications.transport.postbox
 
-import tools.jackson.databind.JsonNode
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.engagement.EngagementAction
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.unsubscribe.UnsubscribeService
+import com.qleex.retention.enums.SuppressionCategory
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 
 /**
@@ -17,22 +20,38 @@ import java.time.Instant
  * single transaction with the dedup-row insert so a duplicate event aborts both the insert
  * and the state mutation.
  *
+ * Event-type coverage matches the eight types Yandex Postbox emits per
+ * [yandex.cloud/en/docs/postbox/concepts/notification][1]:
+ *
  *  - Bounce         → `NotificationDelivery.status = FAILED`, `failureClass = PERMANENT`.
- *  - Complaint      → same; the visible side-effect for the user is the suppression list
- *                     entry that Postbox writes itself.
- *  - Delivery       → `status = SENT` (already SENT after the API call; this is the upgrade to
- *                     "delivered to recipient mail server"). Wired distinctly so we can tighten
- *                     to a separate column later if product wants the distinction surfaced.
+ *                     Postbox emits only `bounceType=Permanent`; transient failures arrive as
+ *                     DeliveryDelay instead.
+ *  - Complaint      → same; the visible side-effect is the row in our local
+ *                     `email_suppression` table (Postbox has no suppression API of its own).
+ *  - Delivery       → `status = SENT` (already SENT after the SDK call; this is the upgrade
+ *                     to "delivered to recipient mail server"). Wired distinctly so we can
+ *                     tighten to a separate column later if product wants the distinction.
  *  - Open / Click   → forwarded to `EmailEngagementService`, which re-checks the user's
- *                     ANALYTICS consent at webhook time and only writes a row when consent is
- *                     still on (defence in depth — config-set already gates emission).
- *  - Subscription   → mirror to `NotificationCategoryOptOut` via the unsubscribe service. The
- *                     full unsubscribe stack (controller + token service) lands in Task #8
- *                     of the plan; this dispatcher gracefully no-ops via the optional bean
- *                     until it does.
+ *                     ANALYTICS consent at webhook time and only writes a row when consent
+ *                     is still on (defence in depth — config-set already gates emission).
+ *  - Unsubscribe    → resolve the user via providerMessageId → NotificationDelivery, map the
+ *                     original `eventType` to a marketing-stream `SuppressionCategory`, and
+ *                     call `UnsubscribeService.applyOptOut`. Defense-in-depth alongside the
+ *                     URL-token path in `UnsubscribeController` — both routes converge on the
+ *                     same idempotent service call. Transactional categories (BOOKING_*) are
+ *                     intentionally NOT mapped; per RFC 8058 + product design they continue
+ *                     to deliver regardless of opt-out.
+ *  - DeliveryDelay  → metric counter only (`notification.email.webhook.delivery_delay`). No
+ *                     row mutation — the delivery is in-flight and may still resolve. The
+ *                     existing retry processor backstops actual failures.
+ *  - Send           → silent skip. Postbox emits Send when it has accepted the message for
+ *                     processing — we already capture this via the SDK call's return value.
+ *                     Re-recording here would be redundant.
  *
  * Unknown event types are recorded in the dedup table but otherwise ignored — keeps the
  * webhook pipeline safe through Postbox feature additions without an immediate code change.
+ *
+ * [1]: https://yandex.cloud/en/docs/postbox/concepts/notification
  */
 @Component
 class PostboxWebhookEventDispatcher(
@@ -40,6 +59,8 @@ class PostboxWebhookEventDispatcher(
     private val dedupRepository: NotificationEmailWebhookDedupRepository,
     private val engagementService: EmailEngagementService,
     private val suppressionService: com.qleex.notifications.EmailSuppressionService,
+    private val unsubscribeService: UnsubscribeService,
+    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
 
@@ -75,11 +96,20 @@ class PostboxWebhookEventDispatcher(
             "delivery" -> markDelivered(providerMessageId)
             "open" -> recordEngagement(providerMessageId, EngagementAction.OPEN, occurredAt, body, "open")
             "click" -> recordEngagement(providerMessageId, EngagementAction.CLICK, occurredAt, body, "click")
-            "subscription", "subscriptionchange" -> {
-                // Wired into UnsubscribeService in Task #8.
-                log.debug("Postbox webhook: subscription change for messageId={} (unsubscribe service stubbed)", providerMessageId)
+            "unsubscribe" -> applyUnsubscribe(providerMessageId, body)
+            "deliverydelay" -> recordDeliveryDelay(providerMessageId, body)
+            "send" -> {
+                // Postbox emits Send when it has accepted the message into its outbound queue.
+                // We already record this state from the SDK call's return value in
+                // YandexPostboxEmailProvider.send. No additional state mutation needed.
+                log.debug("Postbox webhook Send: messageId={} acknowledged (no-op)", providerMessageId)
             }
             else -> {
+                meterRegistry.counter(
+                    "notification.email.webhook.unknown_event",
+                    "eventType",
+                    eventType.lowercase(),
+                ).increment()
                 log.info("Postbox webhook: unknown eventType '{}' for messageId={} — recorded in dedup, no action", eventType, providerMessageId)
             }
         }
@@ -200,5 +230,86 @@ class PostboxWebhookEventDispatcher(
             delivery.sentAt = Instant.now()
             deliveryRepository.save(delivery)
         }
+    }
+
+    /**
+     * Postbox `Unsubscribe` event — user used the List-Unsubscribe mechanism (RFC 8058) on
+     * a marketing-stream email. Resolves the user via `providerMessageId → NotificationDelivery`,
+     * maps the original outbox `eventType` to a `SuppressionCategory`, and applies the opt-out
+     * idempotently.
+     *
+     * Why not just trust the URL-token path in `UnsubscribeController` (which already handles
+     * the same click)? Defense-in-depth — if our backend is briefly unreachable when the
+     * mailbox provider POSTs the URL, Postbox still emits the webhook event from its own
+     * tracking infrastructure and we recover the signal here.
+     *
+     * Mapping table — only marketing-stream `DomainEventType` values translate. Transactional
+     * categories (BOOKING_*, REVIEW_*, REMINDER_*) intentionally have no entry: per RFC 8058 +
+     * product design they continue to deliver regardless of opt-out.
+     *
+     * Mismapped or unknown source category → log + counter, no opt-out applied (the URL-token
+     * path with its proper category encoding remains the authoritative source).
+     */
+    private fun applyUnsubscribe(providerMessageId: String, body: JsonNode) {
+        val delivery = deliveryRepository.findFirstByProviderMessageId(providerMessageId)
+        if (delivery == null) {
+            log.warn("Postbox webhook Unsubscribe: no NotificationDelivery row for messageId={} — cannot resolve user", providerMessageId)
+            meterRegistry.counter("notification.email.webhook.unsubscribe", "outcome", "no_delivery_row").increment()
+            return
+        }
+
+        val category = mapEventTypeToSuppressionCategory(delivery.eventType)
+        if (category == null) {
+            // Postbox emitted Unsubscribe for a transactional email. URL-token path will reject
+            // any token tied to a non-suppressible category too. Log + counter for ops dashboard.
+            log.info(
+                "Postbox webhook Unsubscribe: eventType='{}' for messageId={} not mappable to SuppressionCategory — transactional, no opt-out applied",
+                delivery.eventType, providerMessageId,
+            )
+            meterRegistry.counter(
+                "notification.email.webhook.unsubscribe",
+                "outcome", "unmapped_category",
+                "eventType", delivery.eventType,
+            ).increment()
+            return
+        }
+
+        // `body.subscription.contactList` (when populated by Postbox) is informational here —
+        // the authoritative category mapping comes from our own delivery row.
+        val applied = unsubscribeService.applyOptOut(
+            userId = delivery.user.id!!,
+            category = category,
+            source = "postbox-webhook",
+        )
+        meterRegistry.counter(
+            "notification.email.webhook.unsubscribe",
+            "outcome", if (applied) "applied" else "already_applied",
+            "category", category.name,
+        ).increment()
+    }
+
+    private fun recordDeliveryDelay(providerMessageId: String, body: JsonNode) {
+        // Postbox emits DeliveryDelay for transient failures (greylisting, mailbox-full,
+        // recipient MX timeout). The retry processor backstops actual final-state failures —
+        // here we just surface the signal to ops dashboards. No row mutation: the delivery
+        // is in-flight and may yet land or bounce. Acting on it would race with the eventual
+        // terminal Delivery / Bounce event.
+        val reason = body.path("deliveryDelay").path("delayType").asText("")
+            .ifBlank { body.path("delayType").asText("") }
+            .ifBlank { "unspecified" }
+        meterRegistry.counter(
+            "notification.email.webhook.delivery_delay",
+            "delayType", reason,
+        ).increment()
+        log.info("Postbox webhook DeliveryDelay: messageId={}, delayType={}", providerMessageId, reason)
+    }
+
+    private fun mapEventTypeToSuppressionCategory(eventType: String): SuppressionCategory? = when (eventType) {
+        "REBOOK_REMINDER" -> SuppressionCategory.REBOOK_REMINDERS
+        "DAILY_SUMMARY" -> SuppressionCategory.DAILY_SUMMARY
+        "BIRTHDAY_GREETING" -> SuppressionCategory.BIRTHDAY_MESSAGES
+        "AFTERCARE_SENT" -> SuppressionCategory.AFTERCARE_TIPS
+        "ABANDONED_BOOKING_RECOVERY" -> SuppressionCategory.ABANDONED_BOOKING
+        else -> null
     }
 }
