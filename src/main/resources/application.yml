@@ -156,6 +156,30 @@ app:
       # in non-prod profiles; production starts at `OTP` and expands per the staged rollout
       # in docs/runbooks/email-deliverability.md.
       enabled-categories: ${EMAIL_FEATURE_ENABLED_CATEGORIES:}
+    # Email-management endpoints (add / change / revert) per docs/plans/email-system.md §1.
+    # Defaults OFF — controllers return 404 until the flag flips. PR-2 adds the
+    # configuration shell only; controllers + service ship in PR-3.
+    management:
+      enabled: ${EMAIL_MANAGEMENT_ENABLED:false}
+      change-cooldown-hours: ${EMAIL_CHANGE_COOLDOWN_HOURS:48}
+      revert-window-hours: ${EMAIL_REVERT_WINDOW_HOURS:24}
+      otp-ttl-seconds: ${EMAIL_MANAGEMENT_OTP_TTL_SECONDS:300}
+    # Booking-create email-required guard. Fractional gating: rolloutPercent narrows the
+    # cohort by stable user-id hash; allowlist/denylist further restrict. See plan §14.3.
+    required-for-booking:
+      enabled: ${EMAIL_REQUIRED_FOR_BOOKING:false}
+      rollout-percent: ${EMAIL_REQUIRED_FOR_BOOKING_PCT:0}
+      allowlist-roles: ${EMAIL_REQUIRED_FOR_BOOKING_ROLES:}
+      allowlist-cities: ${EMAIL_REQUIRED_FOR_BOOKING_CITIES:}
+      denylist-user-ids: ${EMAIL_REQUIRED_FOR_BOOKING_DENY:}
+    # Payment-create email-required guard. Separate flag so payments cutover has its own
+    # rollback knob independent of booking-create rollout.
+    required-for-payment:
+      enabled: ${EMAIL_REQUIRED_FOR_PAYMENT:false}
+      rollout-percent: ${EMAIL_REQUIRED_FOR_PAYMENT_PCT:0}
+      allowlist-roles: ${EMAIL_REQUIRED_FOR_PAYMENT_ROLES:}
+      allowlist-cities: ${EMAIL_REQUIRED_FOR_PAYMENT_CITIES:}
+      denylist-user-ids: ${EMAIL_REQUIRED_FOR_PAYMENT_DENY:}
   legal:
     # Footer-shared identity disclosure (38-ФЗ ст.18 + 152-ФЗ + 54-ФЗ). Blank values render a
     # degraded but legally-acceptable footer; populate after юрлицо registration completes.
