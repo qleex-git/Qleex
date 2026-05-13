@@ -67,7 +67,7 @@ class HmacTokenService<P : HmacTokenPayload>(
         val sigBytes = decodeBase64Url(parts[1]) ?: return HmacTokenVerifyResult.Malformed
 
         val expectedSig = hmac(payloadBytes)
-        if (!MessageDigest.isEqual(expectedSig, sigBytes)) return HmacTokenVerifyResult.Tampered
+        if (!constantTimeEquals(expectedSig, sigBytes)) return HmacTokenVerifyResult.Tampered
 
         val canonical = String(payloadBytes, Charsets.UTF_8)
         val payload = parser.parse(canonical) ?: return HmacTokenVerifyResult.Malformed
@@ -82,13 +82,30 @@ class HmacTokenService<P : HmacTokenPayload>(
         return mac.doFinal(data)
     }
 
+    /**
+     * Length-safe constant-time compare. Stripe-style: SHA-256 both inputs to a fixed
+     * 32-byte length before the constant-time compare. Plain `MessageDigest.isEqual` on
+     * different-length arrays short-circuits (post-JDK 9 semantics) and leaks the
+     * expected-signature length via timing. Hashing first eliminates the length channel —
+     * an attacker would need to find a SHA-256 collision on a 32-byte HMAC output to
+     * exploit this, which is cryptographically infeasible.
+     */
+    private fun constantTimeEquals(expected: ByteArray, submitted: ByteArray): Boolean {
+        val sha = MessageDigest.getInstance(SHA_256_ALGORITHM)
+        val a = sha.digest(expected)
+        sha.reset()
+        val b = sha.digest(submitted)
+        return MessageDigest.isEqual(a, b)
+    }
+
     companion object {
         private const val HMAC_ALGORITHM = "HmacSHA256"
+        private const val SHA_256_ALGORITHM = "SHA-256"
 
-        fun base64url(bytes: ByteArray): String =
+        internal fun base64url(bytes: ByteArray): String =
             Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-        fun decodeBase64Url(s: String): ByteArray? = try {
+        internal fun decodeBase64Url(s: String): ByteArray? = try {
             Base64.getUrlDecoder().decode(s)
         } catch (_: IllegalArgumentException) {
             null

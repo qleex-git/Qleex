@@ -47,6 +47,12 @@ class UnsubscribeTokenService(
         clock = clock,
     )
 
+    // Single seeded SecureRandom instance shared across `issue()` calls. SecureRandom is
+    // thread-safe post-JDK 8 and reseeds itself; re-constructing on every nonce read
+    // (the pre-refactor pattern) hit /dev/urandom on every call and discarded any pool
+    // state accumulated by prior reads.
+    private val rng = SecureRandom()
+
     fun issue(userId: UUID, category: SuppressionCategory): String {
         val exp = clock.instant().plus(properties.tokenTtlDays, ChronoUnit.DAYS)
         return tokenService.issue(
@@ -72,7 +78,7 @@ class UnsubscribeTokenService(
 
     private fun randomNonce(): String {
         val b = ByteArray(NONCE_LENGTH_BYTES)
-        SecureRandom().nextBytes(b)
+        rng.nextBytes(b)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 
@@ -97,6 +103,12 @@ class UnsubscribeTokenService(
  * Canonical form: `userId|categoryName|expEpochSeconds|nonce`. Matches the pre-refactor
  * byte layout — any token issued before this class existed verifies against [parse]
  * unchanged.
+ *
+ * Note: `expiresAt` carries second-resolution precision (UNIX epoch seconds round-trip
+ * through the canonical form). Callers receiving this via `VerifyResult.Valid.expiresAt`
+ * get a second-truncated `Instant` even if the original `issue()` call used a clock with
+ * nanosecond precision — consistent with the pre-refactor behaviour. Sub-second
+ * comparison is not meaningful for token-lifetime logic.
  */
 internal data class UnsubscribePayload(
     val userId: UUID,
