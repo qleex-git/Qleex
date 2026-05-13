@@ -22,6 +22,11 @@
         <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 8px 0" font-weight="600">[[${serviceName}]]</mj-text>
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 4px 0">[[#{booking.client}]]: [[${clientDisplayName}]]</mj-text>
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0">[[#{booking.when}]]: [[${startsAt}]]</mj-text>
+        <!--/* Payment-mode note — see booking-confirmed.mjml for why th:if lives on <span>. */-->
+        <mj-text font-size="13px" line-height="20px" css-class="qleex-text-secondary" padding="8px 0 0 0">
+          <span th:if="${paymentsEnabled}" style="color: #7C3AED;">[[#{booking.paymentNote.onlineMaster}]]</span>
+          <span th:unless="${paymentsEnabled}" style="color: #6B5F85;">[[#{booking.paymentNote.onsiteMaster}]]</span>
+        </mj-text>
       </mj-column>
     </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">

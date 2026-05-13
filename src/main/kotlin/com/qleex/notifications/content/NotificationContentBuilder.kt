@@ -5,6 +5,7 @@ import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentDisplayFormatter
+import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Instant
@@ -37,6 +38,7 @@ import java.util.UUID
 class NotificationContentBuilder(
     private val renderer: EmailTemplateRenderer,
     private val legal: LegalProperties,
+    private val paymentsFeatureFlag: PaymentsFeatureFlag,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -217,6 +219,12 @@ class NotificationContentBuilder(
             "intro" to intro,
             "ctaUrl" to (cta?.url ?: ""),
             "ctaLabel" to (cta?.label ?: ""),
+
+            // Booking templates branch their payment-info block on this flag. When payments
+            // are enabled the email shows "оплачено / refund-ready"; when disabled (Offline
+            // Settlement Mode v1.3.0) it shows "оплата на месте". Threaded into the model so
+            // any template can opt in via th:if without re-checking the flag in Kotlin.
+            "paymentsEnabled" to paymentsFeatureFlag.isEnabled,
 
             // Footer (rendered by `_partials/legal_footer.mjml`)
             "manageUrl" to unsubscribeUrl,

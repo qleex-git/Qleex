@@ -18,6 +18,7 @@ import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
 import com.qleex.legal.LegalRegistrationContext
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
@@ -48,6 +49,7 @@ class AuthService(
     private val otpCodeService: OtpCodeService,
     private val phoneCodeDeliveryService: PhoneCodeDeliveryService,
     private val otpEmailService: OtpEmailService,
+    private val lifecycleEmailService: LifecycleEmailService,
     private val auditService: AuditService,
     private val jwtService: JwtService,
     private val objectMapper: ObjectMapper,
@@ -281,6 +283,38 @@ class AuthService(
         user.lockedUntil = null
         userRepository.save(user)
         // Audit is handled by AdminController via adminAuditService.logDangerousAction with correct actor
+
+        // Send password-changed security alert. Best-effort — a Postbox blip must not break
+        // the password-change flow (the user already saw the success in UI; missing email is
+        // a follow-up to investigate, not a transactional failure). Run after the save so a
+        // crash here doesn't leak a credential change without the row.
+        emailForUser(user.id)?.let { email ->
+            try {
+                lifecycleEmailService.sendPasswordChanged(
+                    to = email,
+                    locale = user.preferredLanguage.toLocale(),
+                    changedAt = Instant.now(clock),
+                    requesterContext = "Admin-initiated reset", // setStaffPassword path — actor is admin, not the user
+                    recoveryUrl = "https://qleex.com/auth/recover",
+                )
+            } catch (e: Exception) {
+                // Audit-trail in logs only; no business-rule rollback for email send.
+                org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
+                    .warn("Failed to send password-changed email for userId={}: {}", user.id, e.message)
+            }
+        }
+    }
+
+    /**
+     * Look up the email address for [userId] via UserAuthIdentity (provider=EMAIL). Returns
+     * null when the user has no verified email identity (phone-OTP-only signups). Used by
+     * lifecycle-email sites to short-circuit cleanly when there's no address to send to.
+     */
+    internal fun emailForUser(userId: UUID?): String? {
+        if (userId == null) return null
+        return userAuthIdentityRepository.findAllByUserId(userId)
+            .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
+            ?.providerUserId
     }
 
     private fun verifyOtpAndIssueTokens(
@@ -479,6 +513,24 @@ class AuthService(
             docs = resolvedDocs,
             request = ctx.request,
         )
+
+        // Welcome email — only when this signup gave us an email address. Phone-OTP signups
+        // typically arrive without an email and a welcome can land later when the user adds
+        // one in settings (separate flow, not yet implemented). Skip silently if no email.
+        // Best-effort: a Postbox blip must not block account creation.
+        if (provider == AuthProvider.EMAIL && context == AccountContext.CLIENT) {
+            try {
+                lifecycleEmailService.sendWelcome(
+                    to = providerUserId,
+                    locale = user.preferredLanguage.toLocale(),
+                    userDisplayName = user.name ?: "",
+                    catalogUrl = "https://qleex.com/masters",
+                )
+            } catch (e: Exception) {
+                org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
+                    .warn("Failed to send welcome email for new userId={}: {}", user.id, e.message)
+            }
+        }
 
         return Pair(user, true)
     }

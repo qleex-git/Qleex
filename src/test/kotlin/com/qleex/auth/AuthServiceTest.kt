@@ -48,6 +48,8 @@ class AuthServiceTest {
 
     @Mock lateinit var otpEmailService: OtpEmailService
 
+    @Mock lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
+
     @Mock lateinit var auditService: AuditService
 
     @Mock lateinit var jwtService: JwtService
@@ -108,6 +110,7 @@ class AuthServiceTest {
             otpCodeService,
             phoneCodeDeliveryService,
             otpEmailService,
+            lifecycleEmailService,
             auditService,
             jwtService,
             ObjectMapper(),

@@ -34,6 +34,14 @@
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0">
           [[#{booking.when}]]: [[${startsAt}]]
         </mj-text>
+        <!--/* Payment-mode note (Offline Settlement Mode vs online payments). MJML strips
+               unknown attributes from its own tags, so the Thymeleaf gate must live on a
+               <span> inside <mj-text> — only the active branch's text renders, the wrapping
+               <div> is always present. */-->
+        <mj-text font-size="13px" line-height="20px" css-class="qleex-text-secondary" padding="8px 0 0 0">
+          <span th:if="${paymentsEnabled}" style="color: #7C3AED;">[[#{booking.paymentNote.online}]]</span>
+          <span th:unless="${paymentsEnabled}" style="color: #6B5F85;">[[#{booking.paymentNote.onsite}]]</span>
+        </mj-text>
       </mj-column>
     </mj-section>
 

@@ -7,10 +7,12 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -36,6 +38,7 @@ class AccountDeletionService(
     private val auditService: AuditService,
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
+    private val lifecycleEmailService: LifecycleEmailService,
     // F85: route every wall-clock read through Clock for testability and
     // consistency with the rest of the codebase (Batch 11 convention).
     private val clock: java.time.Clock,
@@ -142,10 +145,19 @@ class AccountDeletionService(
         // itself must be auditable — what was erased, by whom, when. The phone /
         // email values themselves are NOT recorded; only the provider type set,
         // which is sufficient for forensic continuity without re-storing PII.
-        val erasedProviders = userAuthIdentityRepository.findAllByUserId(user.id!!)
+        val identities = userAuthIdentityRepository.findAllByUserId(user.id!!)
+        val erasedProviders = identities
             .map { it.provider.name }
             .toSortedSet()
             .joinToString(",")
+
+        // Capture the verified email BEFORE deleting identities so we can send the
+        // "account-deleted" confirmation. 152-ФЗ ст.21 obligates the operator to notify
+        // the subject; without this snapshot the email row would be gone by line 150 and
+        // we'd lose the only channel.
+        val emailForFarewell = identities.firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }?.providerUserId
+        val localeForFarewell = user.preferredLanguage.toLocale()
+        val requestedAtForFarewell = user.deletionRequestedAt
 
         userAuthIdentityRepository.deleteAllByUserId(user.id!!)
 
@@ -188,6 +200,23 @@ class AccountDeletionService(
         user.status = UserStatus.DELETED
         user.deletionFinalizedAt = Instant.now(clock)
         userRepository.save(user)
+
+        // 152-ФЗ ст.21 §1 obligates the operator to notify the data subject of erasure.
+        // Fired AFTER the row is committed (the email being a follow-on of a completed
+        // deletion is the correct ordering — if email fails the user is still legitimately
+        // deleted and ops sees the warning log). Best-effort: no rollback on send failure.
+        if (emailForFarewell != null) {
+            try {
+                lifecycleEmailService.sendAccountDeleted(
+                    to = emailForFarewell,
+                    locale = localeForFarewell,
+                    requestedAt = requestedAtForFarewell ?: user.deletionFinalizedAt!!,
+                    deletedAt = user.deletionFinalizedAt!!,
+                )
+            } catch (e: Exception) {
+                log.warn("Failed to send account-deletion-confirmed email for userId={}: {}", user.id, e.message)
+            }
+        }
 
         auditService.log(
             action = "ACCOUNT_DELETION_FINALIZED",

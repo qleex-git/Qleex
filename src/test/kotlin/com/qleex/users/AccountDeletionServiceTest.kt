@@ -77,6 +77,7 @@ class AccountDeletionServiceTest {
             auditService,
             savedPaymentMethodService,
             deviceTrustService,
+            org.mockito.kotlin.mock(),
             java.time.Clock.systemUTC(),
         )
     }

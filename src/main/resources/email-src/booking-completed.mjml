@@ -21,6 +21,11 @@
       <mj-column background-color="#FBF7EE" border-radius="14px" padding="20px">
         <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 4px 0" font-weight="600">[[${serviceName}]]</mj-text>
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0">[[#{booking.master}]]: [[${masterDisplayName}]]</mj-text>
+        <!--/* Post-visit payment summary — see booking-confirmed.mjml for the <span> pattern. */-->
+        <mj-text font-size="13px" line-height="20px" css-class="qleex-text-secondary" padding="8px 0 0 0">
+          <span th:if="${paymentsEnabled}" style="color: #7C3AED;">[[#{booking.paymentReceipt.online}]]</span>
+          <span th:unless="${paymentsEnabled}" style="color: #6B5F85;">[[#{booking.paymentReceipt.onsite}]]</span>
+        </mj-text>
       </mj-column>
     </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
