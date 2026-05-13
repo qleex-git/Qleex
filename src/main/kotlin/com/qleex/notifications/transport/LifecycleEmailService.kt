@@ -42,6 +42,7 @@ class LifecycleEmailService(
     private val emailDeliveryService: EmailDeliveryService,
     private val legal: LegalProperties,
     private val postboxProperties: PostboxProperties,
+    private val meterRegistry: io.micrometer.core.instrument.MeterRegistry,
 ) {
     /**
      * [to] is the recipient email. The user's preferred [locale] drives both subject and
@@ -322,6 +323,12 @@ class LifecycleEmailService(
      * Common pipeline: render template → wrap OutgoingEmail → ship through provider. Each
      * caller method customises only the `template` + `extras` map. Configuration set is
      * always UNTRACKED for this class — see file-level KDoc.
+     *
+     * Per-template observability: `email_send_total{template,locale,result}` increments
+     * on every send for ops dashboards (PR-4). Render errors emit
+     * `email_render_error_total{template,reason}` so a broken template surfaces in
+     * Grafana before users report missing emails. `delivery_id` correlates the send
+     * through render → provider → webhook in structured logs.
      */
     private fun send(
         template: String,
@@ -351,35 +358,62 @@ class LifecycleEmailService(
         )
         baseModel.putAll(extras)
 
-        val email = renderer.render(
-            EmailTemplateRenderer.RenderInput(
-                template = template,
-                locale = locale,
-                deliveryId = deliveryId,
-                unsubscribeUrl = unsubscribeUrl,
-                model = baseModel,
-            ),
-        )
-
-        return emailDeliveryService.send(
-            OutgoingEmail(
-                deliveryId = deliveryId,
-                to = to,
-                from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
-                replyTo = postboxProperties.replyToAddress,
-                subject = email.subject,
-                htmlBody = email.htmlBody,
-                plainBody = email.plainBody,
-                headers = email.headers,
-                tags = mapOf(
-                    "template" to template,
-                    "deliveryId" to deliveryId.toString(),
-                    "eventType" to eventType,
+        val email = try {
+            renderer.render(
+                EmailTemplateRenderer.RenderInput(
+                    template = template,
+                    locale = locale,
+                    deliveryId = deliveryId,
+                    unsubscribeUrl = unsubscribeUrl,
+                    model = baseModel,
                 ),
-                configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
-            ),
-            eventType = eventType,
-        )
+            )
+        } catch (e: Exception) {
+            meterRegistry.counter(
+                "email.render.error",
+                "template", template,
+                "reason", e.javaClass.simpleName,
+            ).increment()
+            throw e
+        }
+
+        return try {
+            val result = emailDeliveryService.send(
+                OutgoingEmail(
+                    deliveryId = deliveryId,
+                    to = to,
+                    from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
+                    replyTo = postboxProperties.replyToAddress,
+                    subject = email.subject,
+                    htmlBody = email.htmlBody,
+                    plainBody = email.plainBody,
+                    headers = email.headers,
+                    tags = mapOf(
+                        "template" to template,
+                        "deliveryId" to deliveryId.toString(),
+                        "eventType" to eventType,
+                    ),
+                    configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
+                ),
+                eventType = eventType,
+            )
+            meterRegistry.counter(
+                "email.send",
+                "template", template,
+                "locale", locale.toLanguageTag(),
+                "result", "success",
+            ).increment()
+            result
+        } catch (e: Exception) {
+            meterRegistry.counter(
+                "email.send",
+                "template", template,
+                "locale", locale.toLanguageTag(),
+                "result", "failure",
+                "errorClass", e.javaClass.simpleName,
+            ).increment()
+            throw e
+        }
     }
 
     private fun formatDateTime(instant: Instant, locale: Locale): String {
