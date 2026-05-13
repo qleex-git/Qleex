@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import org.springframework.validation.annotation.Validated
 import java.time.Clock
 import java.time.Duration
 import java.util.Locale
@@ -52,6 +53,9 @@ class EmailCanaryScheduler(
         executor.execute(
             JobConfig(
                 name = "email-canary",
+                // 2-min lease vs <1s typical Postbox sync send (AWS SES SDK socket
+                // timeout is 30s) — 4× headroom prevents next-fire double-send if a
+                // single call stalls. Realistic ceiling, not a hot path.
                 lockLease = Duration.ofMinutes(2),
                 jobCategory = JobCategory.NOTIFICATION,
                 batchSize = 1,
@@ -78,7 +82,15 @@ class EmailCanaryScheduler(
                 locale = Locale.forLanguageTag("ru"),
                 code = nonce,
             )
-            meterRegistry.counter("email.canary.send", "result", "success").increment()
+            // Same tag-set (result + errorClass) on success and failure so Prometheus
+            // aggregations like `sum by (result) (rate(email_canary_send_total[5m]))`
+            // pick up both buckets cleanly. Success uses the empty-sentinel
+            // errorClass per Micrometer convention.
+            meterRegistry.counter(
+                "email.canary.send",
+                "result", "success",
+                "errorClass", "",
+            ).increment()
             log.info("email-canary: sent to={} nonce={}", recipient, nonce)
         } catch (e: Exception) {
             meterRegistry.counter(
@@ -97,12 +109,18 @@ class EmailCanaryScheduler(
  * Defaults are safe (disabled, no recipient). Operator must set both
  * `enabled=true` AND `recipient=…` in environment-overlay yaml before the
  * scheduler fires.
+ *
+ * Note: there is no `cron` field here. The `@Scheduled` annotation on
+ * `EmailCanaryScheduler.run` reads `app.email.canary.cron` directly via SpEL
+ * (resolved once at startup); a Kotlin field on this data class would be
+ * silently ignored. To change the cadence, set the env var and restart —
+ * dynamic-cron rewiring would need a `SchedulingConfigurer`, deferred until
+ * the cadence actually changes per-environment.
  */
+@Validated
 @ConfigurationProperties(prefix = "app.email.canary")
 data class EmailCanaryProperties(
     val enabled: Boolean = false,
     /** Controlled mailbox the engineering team owns. e.g. `canary@qleex.com`. */
     val recipient: String = "",
-    /** Cron for the scheduler. Default 15 min; @Scheduled value reads env directly. */
-    val cron: String = "0 */15 * * * *",
 )

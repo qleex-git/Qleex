@@ -49,8 +49,11 @@ class EmailHealthIndicator(
         val managementSecretSet = !managementProperties.enabled || unsubscribeProperties.secret.isNotBlank()
 
         val suppressionReachable = try {
-            // Trivial query against the PK index — sub-ms, safe to run on every probe.
-            suppressionRepository.count()
+            // `existsByEmail` fires `SELECT 1 ... WHERE email = ? LIMIT 1` against the PK
+            // index — sub-ms regardless of suppression-list size. `count()` here would
+            // full-scan the table on every probe (Postgres COUNT(*) does NOT short-circuit
+            // on a PK index), which adds up at >100K rows × 5s probe cadence × node count.
+            suppressionRepository.existsByEmail("__healthcheck_never_exists__")
             true
         } catch (e: Exception) {
             log.warn("EmailHealthIndicator: suppression repo unreachable: {}", e.message)

@@ -324,11 +324,16 @@ class LifecycleEmailService(
      * caller method customises only the `template` + `extras` map. Configuration set is
      * always UNTRACKED for this class — see file-level KDoc.
      *
-     * Per-template observability: `email_send_total{template,locale,result}` increments
-     * on every send for ops dashboards (PR-4). Render errors emit
-     * `email_render_error_total{template,reason}` so a broken template surfaces in
-     * Grafana before users report missing emails. `delivery_id` correlates the send
-     * through render → provider → webhook in structured logs.
+     * Per-template observability:
+     *  - **Send-status counter** is emitted ONCE in the system at the provider level
+     *    (`YandexPostboxEmailProvider.recordMetric` → `notification.email.template
+     *    {template,locale,role,status}`). It covers both lifecycle paths (this class)
+     *    AND booking paths (`BookingEmailSmsNotificationHandler`) so dashboards built
+     *    on that counter capture the full send surface. No duplicate emission here.
+     *  - **Render-error counter** is genuinely new (PR-4). Emitted here because a
+     *    render failure aborts BEFORE the provider call — the provider counter has
+     *    no chance to fire. `email_render_error_total{template,reason}` surfaces a
+     *    broken template in Grafana before users report missing emails.
      */
     private fun send(
         template: String,
@@ -377,43 +382,25 @@ class LifecycleEmailService(
             throw e
         }
 
-        return try {
-            val result = emailDeliveryService.send(
-                OutgoingEmail(
-                    deliveryId = deliveryId,
-                    to = to,
-                    from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
-                    replyTo = postboxProperties.replyToAddress,
-                    subject = email.subject,
-                    htmlBody = email.htmlBody,
-                    plainBody = email.plainBody,
-                    headers = email.headers,
-                    tags = mapOf(
-                        "template" to template,
-                        "deliveryId" to deliveryId.toString(),
-                        "eventType" to eventType,
-                    ),
-                    configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
+        return emailDeliveryService.send(
+            OutgoingEmail(
+                deliveryId = deliveryId,
+                to = to,
+                from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
+                replyTo = postboxProperties.replyToAddress,
+                subject = email.subject,
+                htmlBody = email.htmlBody,
+                plainBody = email.plainBody,
+                headers = email.headers,
+                tags = mapOf(
+                    "template" to template,
+                    "deliveryId" to deliveryId.toString(),
+                    "eventType" to eventType,
                 ),
-                eventType = eventType,
-            )
-            meterRegistry.counter(
-                "email.send",
-                "template", template,
-                "locale", locale.toLanguageTag(),
-                "result", "success",
-            ).increment()
-            result
-        } catch (e: Exception) {
-            meterRegistry.counter(
-                "email.send",
-                "template", template,
-                "locale", locale.toLanguageTag(),
-                "result", "failure",
-                "errorClass", e.javaClass.simpleName,
-            ).increment()
-            throw e
-        }
+                configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
+            ),
+            eventType = eventType,
+        )
     }
 
     private fun formatDateTime(instant: Instant, locale: Locale): String {

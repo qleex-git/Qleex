@@ -64,7 +64,12 @@ class EmailCanarySchedulerTest {
         build().run()
 
         verify(lifecycleEmail).sendEmailAddVerify(eq("canary@qleex.com"), any(), any())
-        assertEquals(1.0, meterRegistry.counter("email.canary.send", "result", "success").count())
+        // Success counter carries the same tag-set as failure (errorClass="" sentinel) so
+        // Prometheus aggregations like `sum by (result) (rate(...[5m]))` don't drop bucket.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.canary.send", "result", "success", "errorClass", "").count(),
+        )
     }
 
     @Test

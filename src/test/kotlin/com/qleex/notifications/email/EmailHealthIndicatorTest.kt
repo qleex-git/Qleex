@@ -39,7 +39,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `UP — all checks pass with management OFF`() {
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val indicator = EmailHealthIndicator(postboxOk(), suppressionRepo, unsubscribeOk(), managementOff())
 
         val h = indicator.health()
@@ -51,7 +51,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `UP — all checks pass with management ON and unsubscribe secret set`() {
-        whenever(suppressionRepo.count()).thenReturn(42)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val indicator = EmailHealthIndicator(postboxOk(), suppressionRepo, unsubscribeOk(), managementOn())
 
         assertEquals(Status.UP, indicator.health().status)
@@ -59,7 +59,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `DOWN — postbox access key missing`() {
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val brokenPostbox = postboxOk().copy(accessKey = "")
         val h = EmailHealthIndicator(brokenPostbox, suppressionRepo, unsubscribeOk(), managementOff()).health()
 
@@ -69,7 +69,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `DOWN — postbox webhook secret missing`() {
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val brokenPostbox = postboxOk().copy(webhookSecret = "")
         val h = EmailHealthIndicator(brokenPostbox, suppressionRepo, unsubscribeOk(), managementOff()).health()
 
@@ -79,7 +79,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `DOWN — fromAddress not an email`() {
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val brokenPostbox = postboxOk().copy(defaultFromAddress = "no-at-sign-here")
         val h = EmailHealthIndicator(brokenPostbox, suppressionRepo, unsubscribeOk(), managementOff()).health()
 
@@ -89,7 +89,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `DOWN — suppression repo throws`() {
-        whenever(suppressionRepo.count()).thenThrow(RuntimeException("connection refused"))
+        whenever(suppressionRepo.existsByEmail(any())).thenThrow(RuntimeException("connection refused"))
         val h = EmailHealthIndicator(postboxOk(), suppressionRepo, unsubscribeOk(), managementOff()).health()
 
         assertEquals(Status.DOWN, h.status)
@@ -98,7 +98,7 @@ class EmailHealthIndicatorTest {
 
     @Test
     fun `DOWN — management ON but unsubscribe secret blank`() {
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val brokenUnsubscribe = UnsubscribeProperties(secret = "", tokenTtlDays = 30)
         val h = EmailHealthIndicator(postboxOk(), suppressionRepo, brokenUnsubscribe, managementOn()).health()
 
@@ -110,7 +110,7 @@ class EmailHealthIndicatorTest {
     fun `UP — management OFF tolerates blank unsubscribe secret`() {
         // Dev/test profiles often have UNSUBSCRIBE_SECRET unset and management off.
         // Health must NOT flag this as DOWN — would page on-call for non-issue.
-        whenever(suppressionRepo.count()).thenReturn(0)
+        whenever(suppressionRepo.existsByEmail(any())).thenReturn(false)
         val brokenUnsubscribe = UnsubscribeProperties(secret = "", tokenTtlDays = 30)
         val h = EmailHealthIndicator(postboxOk(), suppressionRepo, brokenUnsubscribe, managementOff()).health()
 
