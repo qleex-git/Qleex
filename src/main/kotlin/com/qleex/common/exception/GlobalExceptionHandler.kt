@@ -1,5 +1,6 @@
 package com.qleex.common.exception
 
+import com.qleex.auth.ReAuthFailure
 import com.qleex.auth.oauth.OAuthProviderDisabledException
 import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
@@ -31,6 +32,21 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.UNAUTHORIZED)
             .body(ApiResponse.error(ex.message ?: "Authentication failed", ErrorCode.UNAUTHORIZED))
+
+    /**
+     * Step-up auth failures from `ReAuthService` — STALE_AUTH (token too old or
+     * malformed) or MISSING_OTP_MARKER (user did not re-OTP before the high-risk
+     * action). Always 401 so the frontend renders a uniform "please re-authenticate"
+     * prompt; the `reason` field is logged but NOT sent to the user (the message
+     * already describes the action they need to take).
+     */
+    @ExceptionHandler(ReAuthFailure::class)
+    fun handleReAuth(ex: ReAuthFailure): ResponseEntity<ApiResponse<Nothing>> {
+        log.info("Re-auth required: reason={}, message={}", ex.reason, ex.message)
+        return ResponseEntity
+            .status(HttpStatus.UNAUTHORIZED)
+            .body(ApiResponse.error(ex.message ?: "Re-authentication required", ErrorCode.UNAUTHORIZED))
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleValidationErrors(ex: MethodArgumentNotValidException): ResponseEntity<ApiResponse<Nothing>> {

@@ -1,8 +1,10 @@
 package com.qleex.notifications.email
 
 import com.qleex.users.entity.User
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 
 /**
@@ -29,6 +31,9 @@ import java.util.zip.CRC32
  */
 @Component
 class EmailRolloutGate {
+    private val log = LoggerFactory.getLogger(EmailRolloutGate::class.java)
+    private val cityFootgunWarned = AtomicBoolean(false)
+
     /**
      * @return true if `user` falls inside the cohort that must satisfy the email
      *         requirement. Caller (booking-create / payment-create) checks
@@ -70,16 +75,28 @@ class EmailRolloutGate {
         rolloutPercent: Int,
         allowlistRoles: List<com.qleex.users.enums.Role>,
         allowlistCities: List<String>,
-        denylistUserIds: List<UUID>,
+        denylistUserIds: Set<UUID>,
     ): Boolean {
         if (!enabled) return false
-        if (userId in denylistUserIds) return false
+        if (userId in denylistUserIds) return false  // O(1) — Set, not List
         if (rolloutPercent <= 0) return false
         if (rolloutPercent < FULL_ROLLOUT && bucketOf(userId) >= rolloutPercent) return false
         if (allowlistRoles.isNotEmpty() && userRole !in allowlistRoles) return false
         if (allowlistCities.isNotEmpty()) {
+            // Footgun guard — until User schema gains a city field, userCity always
+            // returns null and a non-empty allowlist excludes everyone. Warn once at
+            // first hit so the operator notices their rollout doing nothing.
+            if (cityFootgunWarned.compareAndSet(false, true)) {
+                log.warn(
+                    "EmailRolloutGate.allowlistCities is non-empty (size={}) but User entity has no city field; " +
+                        "this excludes ALL users from the cohort. Either leave allowlistCities empty or wait for the " +
+                        "User.city schema before configuring this property. See EmailRequiredForBookingProperties KDoc.",
+                    allowlistCities.size,
+                )
+            }
             val city = userCity?.lowercase() ?: return false
-            if (city !in allowlistCities.map { it.lowercase() }) return false
+            // Case-insensitive membership without per-call allocation of a normalised list.
+            if (allowlistCities.none { it.equals(city, ignoreCase = true) }) return false
         }
         return true
     }

@@ -25,7 +25,7 @@ class EmailRolloutGateTest {
         enabled: Boolean = true,
         rolloutPercent: Int = 100,
         allowlistRoles: List<Role> = emptyList(),
-        denylistUserIds: List<UUID> = emptyList(),
+        denylistUserIds: Set<UUID> = emptySet(),
     ) = EmailRequiredForBookingProperties(
         enabled = enabled,
         rolloutPercent = rolloutPercent,
@@ -43,7 +43,7 @@ class EmailRolloutGateTest {
     @Test
     fun `denylist beats everything else — VIP escape valve`() {
         val user = testUser()
-        val p = props(enabled = true, rolloutPercent = 100, denylistUserIds = listOf(user.id!!))
+        val p = props(enabled = true, rolloutPercent = 100, denylistUserIds = setOf(user.id!!))
         assertFalse(gate.isInCohort(user, p))
     }
 

@@ -88,18 +88,18 @@ class ReAuthServiceTest {
     @Test
     fun `requireStepUp passes when iat fresh AND marker present`() {
         whenever(jwtService.extractIssuedAtMs(token)).thenReturn(now.toEpochMilli())
-        whenever(valueOps.getAndDelete("reauth:user:$userId")).thenReturn("123456789")
+        whenever(valueOps.getAndDelete("local:reauth:user:$userId")).thenReturn("123456789")
 
         service.requireStepUp(token, userId)  // no throw
 
         // Marker MUST be consumed (atomic GETDEL).
-        verify(valueOps).getAndDelete("reauth:user:$userId")
+        verify(valueOps).getAndDelete("local:reauth:user:$userId")
     }
 
     @Test
     fun `requireStepUp throws MISSING_OTP_MARKER when marker absent`() {
         whenever(jwtService.extractIssuedAtMs(token)).thenReturn(now.toEpochMilli())
-        whenever(valueOps.getAndDelete("reauth:user:$userId")).thenReturn(null)
+        whenever(valueOps.getAndDelete("local:reauth:user:$userId")).thenReturn(null)
 
         val ex = assertThrows(ReAuthFailure::class.java) {
             service.requireStepUp(token, userId)
@@ -125,7 +125,7 @@ class ReAuthServiceTest {
     fun `requireStepUp single-use — second call after consume fails`() {
         whenever(jwtService.extractIssuedAtMs(token)).thenReturn(now.toEpochMilli())
         // First call: marker present and consumed.
-        whenever(valueOps.getAndDelete("reauth:user:$userId"))
+        whenever(valueOps.getAndDelete("local:reauth:user:$userId"))
             .thenReturn("123456789")
             .thenReturn(null) // simulating Redis state after the GETDEL
 
@@ -144,7 +144,7 @@ class ReAuthServiceTest {
         val issuedAt = service.markStepUpPassed(userId)
 
         verify(valueOps).set(
-            eq("reauth:user:$userId"),
+            eq("local:reauth:user:$userId"),
             eq(now.toEpochMilli().toString()),
             eq(Duration.ofMinutes(5)),
         )
@@ -156,7 +156,7 @@ class ReAuthServiceTest {
         service.markStepUpPassed(userId, Duration.ofMinutes(2))
 
         verify(valueOps).set(
-            eq("reauth:user:$userId"),
+            eq("local:reauth:user:$userId"),
             any(),
             eq(Duration.ofMinutes(2)),
         )
@@ -166,19 +166,19 @@ class ReAuthServiceTest {
 
     @Test
     fun `isStepUpAvailable returns true when key exists`() {
-        whenever(redisTemplate.hasKey("reauth:user:$userId")).thenReturn(true)
+        whenever(redisTemplate.hasKey("local:reauth:user:$userId")).thenReturn(true)
         assertTrue(service.isStepUpAvailable(userId))
     }
 
     @Test
     fun `isStepUpAvailable returns false when key absent`() {
-        whenever(redisTemplate.hasKey("reauth:user:$userId")).thenReturn(false)
+        whenever(redisTemplate.hasKey("local:reauth:user:$userId")).thenReturn(false)
         assertFalse(service.isStepUpAvailable(userId))
     }
 
     @Test
     fun `isStepUpAvailable null from redis treated as false`() {
-        whenever(redisTemplate.hasKey("reauth:user:$userId")).thenReturn(null)
+        whenever(redisTemplate.hasKey("local:reauth:user:$userId")).thenReturn(null)
         assertFalse(service.isStepUpAvailable(userId))
     }
 
@@ -188,8 +188,8 @@ class ReAuthServiceTest {
     fun `marker for one user does not satisfy step-up for another`() {
         val otherUserId = UUID.fromString("00000000-0000-0000-0000-0000000000bb")
         whenever(jwtService.extractIssuedAtMs(token)).thenReturn(now.toEpochMilli())
-        whenever(valueOps.getAndDelete("reauth:user:$userId")).thenReturn("ts")
-        whenever(valueOps.getAndDelete("reauth:user:$otherUserId")).thenReturn(null)
+        whenever(valueOps.getAndDelete("local:reauth:user:$userId")).thenReturn("ts")
+        whenever(valueOps.getAndDelete("local:reauth:user:$otherUserId")).thenReturn(null)
 
         service.requireStepUp(token, userId)  // pass
         assertThrows(ReAuthFailure::class.java) {
@@ -198,12 +198,31 @@ class ReAuthServiceTest {
     }
 
     @Test
-    fun `null returned from getAndDelete does not throw NPE`() {
+    fun `JwtException from extractIssuedAtMs translates to STALE_AUTH (not 500)`() {
+        // Token expired or malformed — JJWT throws JwtException (or one of its subclasses
+        // ExpiredJwtException, MalformedJwtException, SignatureException). Without the
+        // try/catch in requireRecentAuth, this would propagate to GlobalExceptionHandler's
+        // catch-all handleGeneral → HTTP 500. The wrap rebrands it as ReAuthFailure(STALE_AUTH)
+        // → HTTP 401 via the dedicated handler. Pin the contract here.
+        whenever(jwtService.extractIssuedAtMs(token))
+            .thenThrow(io.jsonwebtoken.ExpiredJwtException(null, null, "expired"))
+
+        val ex = assertThrows(ReAuthFailure::class.java) { service.requireRecentAuth(token) }
+        assertEquals(ReAuthFailureReason.STALE_AUTH, ex.reason)
+    }
+
+    @Test
+    fun `marker key includes environment prefix`() {
+        // Verify the env-prefixed key shape so a dev-only Redis instance can never
+        // satisfy a step-up for the same user-id in staging/prod (key namespacing).
+        val envService = ReAuthService(jwtService, redisTemplate, clock, environment = "staging")
         whenever(jwtService.extractIssuedAtMs(token)).thenReturn(now.toEpochMilli())
-        whenever(valueOps.getAndDelete("reauth:user:$userId")).thenReturn(null)
-        // Verify: no NPE, just clean ReAuthFailure with the right reason code.
-        assertNull(runCatching { service.requireStepUp(token, userId) }.exceptionOrNull()?.let {
-            it as? NullPointerException
-        })
+        whenever(valueOps.getAndDelete("staging:reauth:user:$userId")).thenReturn("ts")
+
+        envService.requireStepUp(token, userId) // pass
+
+        verify(valueOps).getAndDelete("staging:reauth:user:$userId")
+        // Sanity: would NOT match the local-default key.
+        verify(valueOps, never()).getAndDelete("local:reauth:user:$userId")
     }
 }

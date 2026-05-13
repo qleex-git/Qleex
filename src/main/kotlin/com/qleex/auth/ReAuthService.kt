@@ -1,6 +1,8 @@
 package com.qleex.auth
 
 import com.qleex.security.JwtService
+import io.jsonwebtoken.JwtException
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -39,16 +41,27 @@ class ReAuthService(
     private val jwtService: JwtService,
     private val redisTemplate: StringRedisTemplate,
     private val clock: Clock = Clock.systemUTC(),
+    @Value("\${app.environment:local}") private val environment: String = "local",
 ) {
     /**
      * Verifies the access-token was issued no more than [maxAge] ago. Use for
      * medium-risk endpoints where the user has been demonstrably active recently
      * but a fresh OTP is overkill.
      *
-     * @throws ReAuthFailure(STALE_AUTH) when iat too old.
+     * Token-parse failures (expired, malformed, wrong-sig) are translated into
+     * `ReAuthFailure(STALE_AUTH)` so the caller's response is uniform 401 instead
+     * of a 500 with a leaked stack trace. JJWT's exception hierarchy (Expired /
+     * Malformed / Signature) all extend [JwtException] — single catch is enough.
+     *
+     * @throws ReAuthFailure(STALE_AUTH) when iat too old OR when the token is
+     *         not a valid signed JWT.
      */
     fun requireRecentAuth(accessToken: String, maxAge: Duration = DEFAULT_RECENT_AUTH) {
-        val iat = jwtService.extractIssuedAtMs(accessToken)
+        val iat = try {
+            jwtService.extractIssuedAtMs(accessToken)
+        } catch (_: JwtException) {
+            throw ReAuthFailure(ReAuthFailureReason.STALE_AUTH, "Re-authenticate to perform this action")
+        }
         val ageMs = clock.millis() - iat
         if (ageMs > maxAge.toMillis()) {
             throw ReAuthFailure(ReAuthFailureReason.STALE_AUTH, "Re-authenticate to perform this action")
@@ -114,7 +127,13 @@ class ReAuthService(
         // missing-key probe must never NPE the caller.
         redisTemplate.hasKey(markerKey(userId)) == true
 
-    private fun markerKey(userId: UUID): String = "reauth:user:$userId"
+    /**
+     * `{env}:reauth:user:{uuid}` — environment prefix prevents marker leakage between
+     * dev/staging/prod if Redis is ever shared (e.g. for cost reasons in non-prod
+     * environments). `app.environment` is set via Spring profile / env var; defaults
+     * to `local`.
+     */
+    private fun markerKey(userId: UUID): String = "$environment:reauth:user:$userId"
 
     private companion object {
         val DEFAULT_RECENT_AUTH: Duration = Duration.ofMinutes(5)
