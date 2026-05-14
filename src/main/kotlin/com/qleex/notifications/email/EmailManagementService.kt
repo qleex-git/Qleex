@@ -15,6 +15,7 @@ import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Language
 import com.qleex.users.repository.UserAuthIdentityRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
@@ -71,11 +72,13 @@ class EmailManagementService(
     // PR-11 — defaulted-last so existing positional test fixtures (which
     // terminate at clock) compile unchanged. Tags `action` ∈ {add_request,
     // add_verify, change_request, change_confirm, revert_lookup,
-    // revert_execute} × `result` ∈ {success, rejected, conflict, error}.
-    // 6×4 = 24 series — bounded cardinality. Specific ErrorCode lives in the
-    // audit log + thrown exception details, NOT in the metric tag (would blow
-    // cardinality past safe ranges).
-    private val meterRegistry: io.micrometer.core.instrument.MeterRegistry? = null,
+    // revert_execute} × `result` ∈ {success, rejected, tampered, error}.
+    // 6×4 = 24 series — bounded cardinality. `tampered` distinguishes
+    // HMAC-forged / malformed revert tokens from legitimate stale clicks
+    // (Expired) so an attacker probing the surface is visible separately
+    // from normal user friction. Specific ErrorCode lives in the audit log
+    // + thrown exception details, NOT in the metric tag.
+    private val meterRegistry: MeterRegistry? = null,
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
     private val rng = SecureRandom()
@@ -361,8 +364,14 @@ class EmailManagementService(
             "revert_lookup",
             when (outcome) {
                 is RevertLookup.Renderable -> "success"
+                // Expired: legitimate user clicked a stale link past the 24h
+                // window. Normal UX friction.
                 RevertLookup.Expired -> "rejected"
-                RevertLookup.Invalid -> "rejected"
+                // Invalid: HMAC-forged or structurally-malformed token. Either
+                // an attacker probing the surface or a corrupted email-client
+                // URL transformation. Distinct tag so an alert on `tampered`
+                // can fire without false-positives from stale-link clicks.
+                RevertLookup.Invalid -> "tampered"
             },
         )
         return outcome
@@ -381,8 +390,9 @@ class EmailManagementService(
             "revert_execute",
             when (outcome) {
                 is RevertOutcome.Reverted -> "success"
+                // Same Expired vs Invalid distinction as lookupRevert above.
                 RevertOutcome.Expired -> "rejected"
-                RevertOutcome.Invalid -> "rejected"
+                RevertOutcome.Invalid -> "tampered"
             },
         )
         return outcome
@@ -433,14 +443,28 @@ class EmailManagementService(
     // ── observability helpers (PR-11) ──────────────────────────────────────────
 
     /**
-     * Wraps a service action's body so success / rejected / conflict / error
-     * outcomes flow into `email.management.action{action,result}` automatically.
+     * Wraps a service action's body so success / rejected / error outcomes
+     * flow into `email.management.action{action,result}` automatically.
      * Exceptions are rethrown unchanged — the wrapper is observability-only.
      *
      *  - `success`  → block returned normally
      *  - `rejected` → BusinessRuleException (user-facing 4xx; cooldown, taken, etc.)
-     *  - `conflict` → SERIALIZABLE-isolation race (CannotSerializeTransactionException)
      *  - `error`    → anything else (DB outage, SES blip propagating, etc.)
+     *
+     * **Limitation — SERIALIZABLE commit failures are NOT counted here.**
+     * @Transactional(SERIALIZABLE) is a Spring AOP proxy boundary. The proxy
+     * opens the tx, calls our wrapped body, receives the normal return, THEN
+     * commits. If Postgres raises SQLState 40001 on commit, the throw happens
+     * AFTER our `instrument()` already recorded `result=success`. A `catch
+     * CannotSerializeTransactionException` here would be dead code for
+     * proxy-invoked methods (which all production paths are).
+     *
+     * Side-effect of this limitation: the rare commit-time conflict
+     * over-counts as `success` by 1 AND under-counts as something with
+     * specific `result` by 1. Realistically this is sub-permille frequency in
+     * production. Cross-reference [GlobalExceptionHandler.handleSerializationConflict]
+     * logs (logged at WARN level) to count conflicts when needed for forensic
+     * audit.
      *
      * For methods that return a sealed-result (revert lookup/execute) the
      * caller emits the counter explicitly per branch — the throw-based
@@ -452,11 +476,8 @@ class EmailManagementService(
             val r = block()
             recordAction(action, "success")
             r
-        } catch (e: com.qleex.common.exception.BusinessRuleException) {
+        } catch (e: BusinessRuleException) {
             recordAction(action, "rejected")
-            throw e
-        } catch (e: org.springframework.dao.CannotSerializeTransactionException) {
-            recordAction(action, "conflict")
             throw e
         } catch (e: Exception) {
             recordAction(action, "error")

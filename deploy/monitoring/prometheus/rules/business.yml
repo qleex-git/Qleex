@@ -135,24 +135,52 @@ groups:
 
       - alert: EmailManagementRejectedSpike
         # `result=rejected` covers BusinessRuleExceptions — cooldown,
-        # taken, OTP_MAX_ATTEMPTS, etc. A spike means either real-user
-        # confusion (UX regression) or scraping (per-IP rate-limit
-        # already cuts most of it; this catches the residual). Calibrate
-        # threshold post-cutover; 1/s sustained over 10min is the
-        # placeholder that we'll tighten when traffic baseline is known.
+        # taken, OTP_MAX_ATTEMPTS, expired revert tokens, etc. Tampered
+        # token vectors are split out as `result=tampered` so this alert
+        # doesn't false-positive on attacker-probing volume.
+        # TODO(calibrate-after=phase3-cutover): 1/s sustained 10m is a
+        # placeholder. At low traffic this never fires; at high traffic
+        # with normal cooldowns may fire on legit usage. Re-baseline
+        # against actual rejected/total ratio post-cutover.
         expr: |
           sum(rate(email_management_action_total{result="rejected"}[10m])) > 1
         for: 10m
         labels:
           severity: info
           domain: email
+          calibrate_after: phase3_cutover
         annotations:
           summary: 'Email-management rejected rate > 1/s sustained 10m'
           description: |
-            Rejected-call rate elevated. Per-action breakdown:
+            Rejected-call rate elevated. Per-action breakdown (run in Grafana):
               `sum by (action) (rate(email_management_action_total{result="rejected"}[10m]))`
             Check backend audit log + EmailAbuseDetector frozen counter
-            for scraping-pattern signals.
+            for scraping-pattern signals. If the volume is dominated by
+            `revert_lookup`, see also `EmailRevertTamperingSpike` below.
+
+      - alert: EmailRevertTamperingSpike
+        # PR-11 — split out from the catch-all rejected metric: HMAC-forged
+        # / structurally-malformed revert tokens land here. Legit users with
+        # stale links produce `result=rejected` (24h window passed); this
+        # alert isolates the attacker-probing signal. A handful per day is
+        # noise (corrupted email-client URL transformations); a sustained
+        # rate is a probe.
+        expr: |
+          sum(rate(email_management_action_total{result="tampered"}[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          domain: email
+          calibrate_after: phase3_cutover
+        annotations:
+          summary: 'Revert-token tampering rate > 0.1/s sustained 10m'
+          description: |
+            Malformed / HMAC-invalid revert tokens hitting /public/email/revert
+            at >0.1/s. Likely an attacker iterating against the surface.
+            Check backend logs for source IPs:
+              `{job="qleex-backend"} |= "EmailManagementService" |= "tampered"`
+            EmailAbuseDetector + per-IP rate-limit should be cutting most of
+            this off; investigate if the rate is sustained.
 
       - alert: EmailSuppressionGrowthSpike
         # Plan §10.4 — catches reputation events BEFORE the bounce-rate
@@ -161,9 +189,13 @@ groups:
         # or complaint webhook lands. A burst means our sender reputation
         # is being damaged: investigate templates / list hygiene NOW.
         # Threshold 50/h matches plan §10.4; calibrate post-cutover.
+        # `for: 2m` filters one-shot transients (single bad scrape /
+        # retroactive TSDB backfill inflating the 1h window) — the alert
+        # fires only when the threshold is crossed across two consecutive
+        # evaluations, ~2min latency cost on a real burst is acceptable.
         expr: |
           sum(increase(notification_email_suppression_added_total[1h])) > 50
-        for: 0m
+        for: 2m
         labels:
           severity: warning
           domain: email

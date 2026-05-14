@@ -56,7 +56,11 @@ class EmailManagementServiceTest {
     private val lifecycleEmail: LifecycleEmailService = mock()
     private val auditService: AuditService = mock()
     private val emailVerificationGuard: EmailVerificationGuard = mock()
-    private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+    // Fresh registry per test (set inside @BeforeEach below) — Micrometer
+    // counters are cumulative within a single registry instance, so a class-
+    // level `val` shared across tests would let counter assertions silently
+    // accumulate from earlier tests (order-dependent failure). PR-11 review.
+    private lateinit var meterRegistry: io.micrometer.core.instrument.simple.SimpleMeterRegistry
     private val managementProps = EmailManagementProperties(
         enabled = true,
         changeCooldownHours = 48,
@@ -73,6 +77,7 @@ class EmailManagementServiceTest {
 
     @BeforeEach
     fun setUp() {
+        meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
         service = EmailManagementService(
             identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
             managementProps, unsubscribeProps, emailVerificationGuard, clock,
@@ -344,6 +349,38 @@ class EmailManagementServiceTest {
     fun `executeRevert with tampered token returns Invalid`() {
         val outcome = service.executeRevert("tampered.signature")
         assertSame(EmailManagementService.RevertOutcome.Invalid, outcome)
+    }
+
+    @Test
+    fun `PR-11 — executeRevert tampered token tags result=tampered (separate from rejected)`() {
+        // Pin the security-monitoring contract: tampered tokens MUST emit a
+        // distinct tag value so the EmailRevertTamperingSpike alert can fire
+        // without false-positives from legit-stale-link clicks (which tag as
+        // result=rejected via the Expired branch).
+        service.executeRevert("tampered.signature")
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.management.action", "action", "revert_execute", "result", "tampered").count(),
+        )
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.management.action", "action", "revert_execute", "result", "rejected").count(),
+            "Tampered tokens must NOT increment the generic rejected counter — splits would re-conflate the security signal",
+        )
+    }
+
+    @Test
+    fun `PR-11 — lookupRevert tampered token tags result=tampered`() {
+        // Mirror of the executeRevert tampered test for the GET-render path.
+        // Both endpoints share the surface and need parallel attacker-probing
+        // visibility.
+        service.lookupRevert("tampered.signature")
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.management.action", "action", "revert_lookup", "result", "tampered").count(),
+        )
     }
 
     @Test

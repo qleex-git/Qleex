@@ -155,8 +155,9 @@ the runbook below now references them as the primary signal.
 
 | Signal | What it measures | Threshold | Source |
 |---|---|---|---|
-| `email_management_action_total{action,result}` rate | Per-action success / rejected / conflict / error breakdown | `result=error` rate < 0.05/s sustained 10m → alert `EmailManagementHighErrorRate` | Prometheus (from `email.management.action` in `EmailManagementService`, PR-11) |
-| `email_management_action_total{result="rejected"}` rate | UX-friction signal (cooldowns, taken, OTP failures) | < 1/s sustained 10m → alert `EmailManagementRejectedSpike` (info) | Prometheus |
+| `email_management_action_total{action,result}` rate | Per-action success / rejected / tampered / error breakdown | `result=error` rate < 0.05/s sustained 10m → alert `EmailManagementHighErrorRate` | Prometheus (from `email.management.action` in `EmailManagementService`, PR-11) |
+| `email_management_action_total{result="rejected"}` rate | UX-friction signal (cooldowns, taken, OTP failures, expired revert) | < 1/s sustained 10m → alert `EmailManagementRejectedSpike` (info) | Prometheus |
+| `email_management_action_total{result="tampered"}` rate | HMAC-forged / malformed revert tokens — split out from rejected so attacker-probing volume is visible separately from stale-link clicks | < 0.1/s sustained 10m → alert `EmailRevertTamperingSpike` (warning) | Prometheus |
 | `notification_email_suppression_added_total` 1h increase | Suppression-list growth — reputation event canary | < 50 in any 1h window → alert `EmailSuppressionGrowthSpike` (warning, plan §10.4) | Prometheus (from `notification.email.suppression.added` in `EmailSuppressionService`) |
 | `notification_email_template_total{template="email-add-verify",status="ok"}` | Successful OTP send for add-email | matches add rate within delivery latency | Prometheus (from `notification.email.template` in `YandexPostboxEmailProvider`) |
 | `notification_email_template_total{template="email-add-verify",status="failure"}` | Failed OTP send (transport error) | < 5 % of total | Prometheus |
