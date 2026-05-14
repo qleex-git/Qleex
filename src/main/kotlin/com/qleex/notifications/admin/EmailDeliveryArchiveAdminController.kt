@@ -7,6 +7,7 @@ import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.users.entity.User
+import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -61,6 +63,7 @@ import java.util.UUID
 class EmailDeliveryArchiveAdminController(
     private val archiveService: EmailDeliveryArchiveService,
     private val auditService: AuditService,
+    private val objectMapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(EmailDeliveryArchiveAdminController::class.java)
 
@@ -71,7 +74,13 @@ class EmailDeliveryArchiveAdminController(
     ): ResponseEntity<ApiResponse<EmailDeliveryArchiveDto>> {
         val delivery = archiveService.findById(id)
         auditAccess(actor, id, "metadata")
-        return ResponseEntity.ok(ApiResponse.success(delivery.toArchiveDto()))
+        // PR-24 review-fix MED-2: Cache-Control on the JSON metadata
+        // endpoint too. Same PII surface as the preview endpoint
+        // (htmlBody / plainBody / textBody included inline) — must not
+        // be cached by the operator's browser or any HTTPS proxy.
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(ApiResponse.success(delivery.toArchiveDto()))
     }
 
     /**
@@ -90,20 +99,54 @@ class EmailDeliveryArchiveAdminController(
     fun previewHtml(
         @PathVariable id: UUID,
         @AuthenticationPrincipal actor: User,
+        servletResponse: HttpServletResponse,
     ): ResponseEntity<String> {
         val delivery = archiveService.findById(id)
         auditAccess(actor, id, "preview_html")
-        val body = delivery.htmlBody.orEmpty()
-        // Sandbox CSP — embedded scripts in the persisted body cannot
-        // execute in the operator's browser session, even if a future
-        // templating regression leaks a raw `<script>` tag.
+        // PR-24 review-fix MED-4: sensitive-template body redaction
+        // applies to the preview endpoint too — same OTP impersonation
+        // vector. Returns the redaction sentinel as the page body
+        // instead of the live OTP-bearing HTML.
+        val body = if (delivery.eventType.uppercase() in SENSITIVE_BODY_EVENT_TYPES) {
+            "<p>$SENSITIVE_BODY_REDACTION</p>"
+        } else {
+            // PR-24 review-fix MED-5: redact unsubscribe / signed-link
+            // tokens from the body before serving. Tokens are LIVE
+            // secrets — a SUPPORT user could otherwise extract a
+            // recipient's unsubscribe URL and POST it to suppress the
+            // user's mail without consent. Audit captures who looked
+            // but doesn't prevent the action.
+            redactSensitiveTokens(delivery.htmlBody.orEmpty())
+        }
+        // PR-24 review-fix HIGH-2: SecurityConfig installs a global
+        // `Content-Security-Policy: default-src 'none'; frame-ancestors
+        // 'none'` via the Spring Security headers filter. Calling
+        // `.header(...)` on ResponseEntity ADDS a second CSP header;
+        // browsers then enforce the strictest interpretation across both,
+        // and `sandbox` ends up as a non-governing policy. Using
+        // `servletResponse.setHeader` REPLACES the existing header —
+        // the preview endpoint's own CSP is the only one in the wire
+        // response.
+        //
+        // Combined directive belt-and-braces: `sandbox` sandboxes the
+        // origin in supporting browsers; `script-src 'none'` blocks all
+        // scripts even on Safari (whose top-level sandbox CSP support is
+        // historically spotty); `frame-ancestors 'none'` prevents iframe
+        // embedding (clickjacking). `style-src 'unsafe-inline'` allows
+        // the inlined-CSS that juice produces; `img-src data:` allows
+        // small data-URI images that templates may embed.
+        servletResponse.setHeader(
+            "Content-Security-Policy",
+            "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'",
+        )
         // text/html; charset=UTF-8 — Cyrillic content in body would
         // otherwise render via the operator's browser default charset
         // (often Latin-1), turning Cyrillic bytes into mojibake.
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
-            .header("Content-Security-Policy", "sandbox")
-            .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+            // PR-24 review-fix LOW-2: `private` is redundant alongside
+            // `no-store`; trim to the minimal form.
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
             // X-Content-Type-Options: nosniff prevents an operator's
             // browser from second-guessing the text/html content-type
             // and falling back to script execution.
@@ -111,13 +154,36 @@ class EmailDeliveryArchiveAdminController(
             .body(body)
     }
 
+    /**
+     * PR-24 review-fix MED-5: redact LIVE tokens from the persisted body
+     * before exposing to operator UI. Two patterns:
+     *
+     *  - `?token=...` query parameter (UnsubscribeTokenService URLs).
+     *    Replaces the value but keeps `token=` so the operator sees
+     *    "[redacted]" instead of a usable token.
+     *  - `Bearer <jwt>` headers if any template ever embeds them.
+     *
+     * Defense-in-depth — the persisted body shouldn't have headers
+     * embedded today, but the regex catches the pattern proactively.
+     */
+    private fun redactSensitiveTokens(html: String): String =
+        html.replace(Regex("([?&]token=)[^&\"'\\s<>]+"), "$1[redacted]")
+            .replace(Regex("Bearer\\s+[A-Za-z0-9._-]+"), "Bearer [redacted]")
+
     private fun auditAccess(actor: User, deliveryId: UUID, accessType: String) {
+        // PR-24 review-fix MED-1: ObjectMapper-based JSON construction
+        // matches the PostboxSimulateController pattern from PR-23. The
+        // hand-rolled `"{\"accessType\":\"$accessType\"}"` form had no
+        // injection surface today (accessType is a literal at call sites)
+        // but was the wrong house pattern — a future engineer adding a
+        // third access type or interpolating user input here would
+        // create an injection without warning.
         auditService.log(
             action = "EMAIL_DELIVERY_VIEWED",
             actorId = actor.id,
             entityType = "EMAIL_DELIVERY",
             entityId = deliveryId.toString(),
-            metadata = "{\"accessType\":\"$accessType\"}",
+            metadata = objectMapper.writeValueAsString(mapOf("accessType" to accessType)),
         )
         log.info(
             "email-delivery-archive: actor={} viewed deliveryId={} accessType={}",
@@ -127,6 +193,28 @@ class EmailDeliveryArchiveAdminController(
         )
     }
 }
+
+/**
+ * PR-24 review-fix MED-4: event types whose body contains a LIVE secret
+ * (OTP digits, magic-link tokens, password-reset codes) where exposing
+ * the body to an operator creates an impersonation vector even with
+ * audit logging in place. SUPPORT (and ADMIN) viewing these templates
+ * sees a redaction sentinel instead of the full body — the metadata
+ * (subject, recipient, status, timestamps) is preserved so support can
+ * still answer "did the OTP go out at HH:MM" questions.
+ *
+ * Adding a new sensitive template? Add the eventType here AND verify
+ * the issue-point has its own rate limiter that prevents brute-force.
+ */
+private val SENSITIVE_BODY_EVENT_TYPES: Set<String> = setOf(
+    "OTP",
+    "MAGIC_LINK",
+    "EMAIL_ADD_VERIFY",
+    "EMAIL_CHANGE_VERIFY",
+    "PASSWORD_CHANGED", // contains password-reset CTA
+)
+
+private const val SENSITIVE_BODY_REDACTION = "[redacted — sensitive template; see metadata for non-body fields]"
 
 /**
  * PR-24 — DTO for the JSON metadata endpoint. Carries every column from
@@ -157,25 +245,34 @@ data class EmailDeliveryArchiveDto(
     val textBody: String?,
 )
 
-private fun NotificationDelivery.toArchiveDto(): EmailDeliveryArchiveDto = EmailDeliveryArchiveDto(
-    id = this.id!!,
-    outboxEventId = this.outboxEventId,
-    userId = this.user.id,
-    channel = this.channel,
-    eventType = this.eventType,
-    recipient = this.recipient,
-    status = this.status,
-    failureClass = this.failureClass,
-    errorMessage = this.errorMessage,
-    providerMessageId = this.providerMessageId,
-    attempts = this.attempts,
-    maxAttempts = this.maxAttempts,
-    nextRetryAt = this.nextRetryAt,
-    createdAt = this.createdAt,
-    sentAt = this.sentAt,
-    failedAt = this.failedAt,
-    subject = this.subject,
-    htmlBody = this.htmlBody,
-    plainBody = this.plainBody,
-    textBody = this.textBody,
-)
+private fun NotificationDelivery.toArchiveDto(): EmailDeliveryArchiveDto {
+    // PR-24 review-fix MED-4: redact bodies for OTP / magic-link /
+    // verify-link templates. Operator can still see subject / recipient /
+    // status / timestamps to answer "did it go out at HH:MM" questions
+    // without exposing live OTP digits that would enable impersonation
+    // during the 5-min OTP window. Audit trail captures access either
+    // way; this is the prevention layer alongside the post-hoc detection.
+    val isSensitive = this.eventType.uppercase() in SENSITIVE_BODY_EVENT_TYPES
+    return EmailDeliveryArchiveDto(
+        id = this.id!!,
+        outboxEventId = this.outboxEventId,
+        userId = this.user.id,
+        channel = this.channel,
+        eventType = this.eventType,
+        recipient = this.recipient,
+        status = this.status,
+        failureClass = this.failureClass,
+        errorMessage = this.errorMessage,
+        providerMessageId = this.providerMessageId,
+        attempts = this.attempts,
+        maxAttempts = this.maxAttempts,
+        nextRetryAt = this.nextRetryAt,
+        createdAt = this.createdAt,
+        sentAt = this.sentAt,
+        failedAt = this.failedAt,
+        subject = this.subject,
+        htmlBody = if (isSensitive && this.htmlBody != null) SENSITIVE_BODY_REDACTION else this.htmlBody,
+        plainBody = if (isSensitive && this.plainBody != null) SENSITIVE_BODY_REDACTION else this.plainBody,
+        textBody = if (isSensitive && this.textBody != null) SENSITIVE_BODY_REDACTION else this.textBody,
+    )
+}

@@ -101,7 +101,7 @@ class EmailDeliveryArchiveAdminControllerTest {
     }
 
     @Test
-    fun `GET 200 — SUPPORT can read delivery metadata + bodies`() {
+    fun `GET 200 — SUPPORT can read delivery metadata + bodies, Cache-Control no-store, audit metadata via ObjectMapper`() {
         whenever(archiveService.findById(deliveryId)).thenReturn(fakeDelivery())
 
         mockMvc.perform(get("/api/v1/admin/email-deliveries/$deliveryId").with(mockUser(userId = supportId, role = Role.SUPPORT)))
@@ -112,8 +112,12 @@ class EmailDeliveryArchiveAdminControllerTest {
             .andExpect(jsonPath("$.data.subject").value("Запись подтверждена"))
             .andExpect(jsonPath("$.data.htmlBody").value("<p>Здравствуйте</p>"))
             .andExpect(jsonPath("$.data.status").value("SENT"))
+            // PR-24 review-fix MED-2: PII body must not be cached.
+            .andExpect(header().string("Cache-Control", "no-store"))
 
         // Audit row written — every access logged for PII-protection.
+        // PR-24 review-fix MED-1: metadata JSON serialised via
+        // ObjectMapper (matches PostboxSimulateController's pattern).
         verify(auditService).log(
             action = eq("EMAIL_DELIVERY_VIEWED"),
             actorId = eq(supportId),
@@ -128,6 +132,47 @@ class EmailDeliveryArchiveAdminControllerTest {
     }
 
     @Test
+    fun `GET 200 — sensitive-template body is REDACTED in JSON DTO (PR-24 review-fix MED-4)`() {
+        // OTP / magic-link / verify-link templates contain LIVE secrets
+        // (OTP digits, single-use tokens). A SUPPORT user with the body
+        // could impersonate the user during the OTP TTL window. Pin
+        // that the body fields return the redaction sentinel for the
+        // sensitive set, while metadata stays visible.
+        val otpDelivery = fakeDelivery(
+            htmlBody = "<p>Your code: 634892</p>",
+            plainBody = "Your code: 634892",
+        ).also { it.eventType.let { _ -> }; }
+        // Override eventType — fakeDelivery defaults to BOOKING_CONFIRMED.
+        val sensitiveDelivery = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(id = UUID.randomUUID()),
+            channel = NotificationChannel.EMAIL,
+            eventType = "OTP",
+            recipient = "user@example.com",
+            id = deliveryId,
+        ).also {
+            it.subject = "OTP code"
+            it.htmlBody = "<p>Your code: 634892</p>"
+            it.plainBody = "Your code: 634892"
+            it.status = DeliveryStatus.SENT
+        }
+        whenever(archiveService.findById(deliveryId)).thenReturn(sensitiveDelivery)
+
+        mockMvc.perform(get("/api/v1/admin/email-deliveries/$deliveryId").with(mockUser(userId = supportId, role = Role.SUPPORT)))
+            .andExpect(status().isOk)
+            // Subject + recipient + status + timestamps preserved — operator
+            // can still answer "did the OTP go out at HH:MM".
+            .andExpect(jsonPath("$.data.subject").value("OTP code"))
+            .andExpect(jsonPath("$.data.recipient").value("user@example.com"))
+            .andExpect(jsonPath("$.data.status").value("SENT"))
+            // BUT body fields are redacted — operator cannot read the OTP digits.
+            .andExpect(jsonPath("$.data.htmlBody").value(org.hamcrest.Matchers.containsString("[redacted")))
+            .andExpect(jsonPath("$.data.plainBody").value(org.hamcrest.Matchers.containsString("[redacted")))
+            // Live OTP digits MUST NOT appear anywhere in the response.
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("634892"))))
+    }
+
+    @Test
     fun `GET 404 when delivery row not found, audit does NOT fire`() {
         doThrow(NotFoundException("No notification_delivery row for id='$deliveryId'"))
             .whenever(archiveService).findById(deliveryId)
@@ -139,19 +184,23 @@ class EmailDeliveryArchiveAdminControllerTest {
     }
 
     @Test
-    fun `GET preview html — returns raw text-html with sandbox CSP and nosniff headers`() {
+    fun `GET preview html — returns raw text-html with strengthened CSP and nosniff headers`() {
         whenever(archiveService.findById(deliveryId)).thenReturn(fakeDelivery())
 
         mockMvc.perform(get("/api/v1/admin/email-deliveries/$deliveryId/preview.html").with(mockUser(userId = supportId, role = Role.SUPPORT)))
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andExpect(content().string("<p>Здравствуйте</p>"))
-            // Sandbox CSP — embedded scripts in the persisted body cannot
-            // execute in the operator's browser session, even if a future
-            // templating regression leaks a raw <script> tag.
-            .andExpect(header().string("Content-Security-Policy", "sandbox"))
+            // PR-24 review-fix HIGH-2: combined-directive CSP. `sandbox`
+            // sandboxes the origin in supporting browsers; `script-src
+            // 'none'` blocks scripts even on Safari (whose top-level
+            // sandbox CSP support is historically spotty); `frame-ancestors
+            // 'none'` prevents iframe embedding (clickjacking).
+            .andExpect(header().string("Content-Security-Policy", "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'"))
             .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-            .andExpect(header().string("Cache-Control", "private, no-store"))
+            // PR-24 review-fix LOW-2: trimmed to no-store; `private` was
+            // redundant per RFC 9111 §5.2.2.5.
+            .andExpect(header().string("Cache-Control", "no-store"))
 
         // Audit metadata distinguishes preview from JSON-metadata access.
         verify(auditService).log(
