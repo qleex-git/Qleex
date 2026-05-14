@@ -347,7 +347,13 @@ class BookingService(
      */
     @Transactional
     fun assignSalonMaster(user: User, bookingId: UUID, dto: com.qleex.bookings.dto.AssignSalonMasterDto): BookingDto {
-        val booking = bookingRepository.findByIdForUpdate(bookingId)
+        // PR-18 review-fix MED-1: use the JOIN-FETCH variant. The BOOKING_REASSIGNED
+        // event payload (populated below) needs client.id, master.displayName,
+        // master.timezone, service.name, salonMaster.displayName — all LAZY by
+        // default. Without this fetch profile, accessing them after
+        // findByIdForUpdate fires 4× extra SELECTs while holding the
+        // pessimistic-write lock.
+        val booking = bookingRepository.findByIdForUpdateWithEnrichment(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != user.id) throw NotFoundException("Запись не найдена")
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {

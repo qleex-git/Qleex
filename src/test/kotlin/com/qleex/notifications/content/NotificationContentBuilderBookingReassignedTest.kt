@@ -84,7 +84,10 @@ class NotificationContentBuilderBookingReassignedTest {
     }
 
     @Test
-    fun `only new salon-master name (initial assignment) — transition reads 'Now with Y'`() {
+    fun `only new salon-master name (initial assignment) — RU label-form to avoid declension`() {
+        // PR-18 review-fix MED-3: rephrased to "Новый мастер: Y" — label form
+        // avoids the genitive case requirement that "Теперь у Y" had
+        // (would need "у Ольги", not "у Ольга").
         val data = baseData.copy(oldSalonMasterName = null, oldSalonMasterId = null)
         val email = builder.buildBookingReassignedEmail(
             data = data,
@@ -94,13 +97,17 @@ class NotificationContentBuilderBookingReassignedTest {
             ctaUrl = "https://qleex.com/x",
         )
         assertNotNull(email)
-        assertTrue(email!!.htmlBody.contains("Теперь у Ольга Тестова"))
+        assertTrue(email!!.htmlBody.contains("Новый мастер: Ольга Тестова"))
         // No arrow notation — would otherwise render "null → Ольга".
         org.junit.jupiter.api.Assertions.assertFalse(email.htmlBody.contains("→"))
     }
 
     @Test
-    fun `only old salon-master name (unassigned) — transition reads 'Был X — мастер пока не назначен'`() {
+    fun `only old salon-master name (unassigned) — RU label-form to avoid declension and gender agreement`() {
+        // PR-18 review-fix MED-3: rephrased to "Прежний мастер: X — мастер пока
+        // не назначен" — label form avoids the masculine-gender agreement +
+        // instrumental case that "Был X" had (would need "Был мастером Мариной",
+        // wrong on multiple axes for a feminine-named stylist).
         val data = baseData.copy(newSalonMasterName = null, newSalonMasterId = null)
         val email = builder.buildBookingReassignedEmail(
             data = data,
@@ -110,7 +117,7 @@ class NotificationContentBuilderBookingReassignedTest {
             ctaUrl = "https://qleex.com/x",
         )
         assertNotNull(email)
-        assertTrue(email!!.htmlBody.contains("Был Марина Тестова — мастер пока не назначен"))
+        assertTrue(email!!.htmlBody.contains("Прежний мастер: Марина Тестова — мастер пока не назначен"))
     }
 
     @Test
@@ -121,6 +128,27 @@ class NotificationContentBuilderBookingReassignedTest {
             oldSalonMasterId = null,
             newSalonMasterId = null,
         )
+        val email = builder.buildBookingReassignedEmail(
+            data = data,
+            locale = Locale.forLanguageTag("ru"),
+            deliveryId = UUID.randomUUID(),
+            unsubscribeUrl = "https://qleex.com/u",
+            ctaUrl = "https://qleex.com/x",
+        )
+        assertNull(email)
+    }
+
+    @Test
+    fun `pre-PR-18 event (missing clientId) — null email (belt-and-braces — handler is the primary gate)`() {
+        // PR-18 review-fix MED-2: belt-and-braces. The handler at
+        // BookingEmailSmsNotificationHandler.handleBookingReassigned gates
+        // on null clientId BEFORE calling the builder
+        // (`val clientId = data.clientId ?: return`). This pin guarantees
+        // that even if a future refactor removes the handler gate, the
+        // builder won't render an email with no recipient context — null
+        // clientId means "this event came from before PR-18 enriched the
+        // payload", and we have no business rendering that.
+        val data = baseData.copy(clientId = null)
         val email = builder.buildBookingReassignedEmail(
             data = data,
             locale = Locale.forLanguageTag("ru"),

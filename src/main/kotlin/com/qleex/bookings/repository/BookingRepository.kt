@@ -23,6 +23,27 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT b FROM Booking b WHERE b.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): Optional<Booking>
 
+    /**
+     * PR-18 review-fix MED-1 — `findByIdForUpdate` variant that fetch-joins
+     * the four LAZY associations the [BookingService.assignSalonMaster] flow
+     * needs to populate the BookingReassignedEventData snapshot fields. Avoids
+     * 4× extra SELECTs (client, master, service, salonMaster) inside the
+     * pessimistic-write lock window. Locking discipline is identical to
+     * [findByIdForUpdate]; only the fetch profile differs.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+        SELECT b FROM Booking b
+        JOIN FETCH b.client
+        JOIN FETCH b.master
+        JOIN FETCH b.service
+        LEFT JOIN FETCH b.salonMaster
+        WHERE b.id = :id
+        """,
+    )
+    fun findByIdForUpdateWithEnrichment(@Param("id") id: UUID): Optional<Booking>
+
     @Query("""
         SELECT b FROM Booking b
         WHERE (:status IS NULL OR b.status = :status)

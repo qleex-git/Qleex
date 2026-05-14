@@ -657,7 +657,9 @@ class NotificationContentBuilder(
     ): EmailContent? {
         // Required fields for a coherent body. Pre-PR-18 events lack these
         // and the handler should also early-return, but defence-in-depth.
-        if (data.serviceName == null || data.masterDisplayName == null ||
+        // PR-18 review-fix MED-2: clientId in the gate so the builder is
+        // self-defending if the handler ever loses its primary gate.
+        if (data.clientId == null || data.serviceName == null || data.masterDisplayName == null ||
             data.masterTimezone == null || data.startsAt == null
         ) {
             return null
@@ -678,12 +680,25 @@ class NotificationContentBuilder(
             data.oldSalonMasterName != null && data.newSalonMasterName != null ->
                 "${data.oldSalonMasterName} → ${data.newSalonMasterName}"
             data.newSalonMasterName != null ->
-                if (isEn) "Now with ${data.newSalonMasterName}"
-                else "Теперь у ${data.newSalonMasterName}"
+                // PR-18 review-fix MED-3: rephrased to avoid the genitive case
+                // declension on the salon-master name. "Теперь у Ольга" was
+                // grammatically wrong (требует "у Ольги"). SalonMaster.displayName
+                // is a free-text field with no first/last name split, so
+                // programmatic Russian declension is not feasible — restructure
+                // to a label-form sentence that doesn't require any case at all.
+                if (isEn) "New stylist: ${data.newSalonMasterName}"
+                else "Новый мастер: ${data.newSalonMasterName}"
             data.oldSalonMasterName != null ->
-                if (isEn) "Was with ${data.oldSalonMasterName} — now unassigned"
-                else "Был ${data.oldSalonMasterName} — мастер пока не назначен"
-            else -> "" // unreachable due to early-return above
+                // PR-18 review-fix MED-3: rephrased to avoid the masculine-gender
+                // verb agreement + instrumental case on the name. "Был Марина"
+                // was doubly wrong (gender + case). Same label-form pattern.
+                if (isEn) "Previous stylist: ${data.oldSalonMasterName} — now unassigned"
+                else "Прежний мастер: ${data.oldSalonMasterName} — мастер пока не назначен"
+            // PR-18 review-fix MED-4: error() instead of "" — both-names-null
+            // is unreachable due to the guard above. If a future refactor
+            // moves the guard, a silent empty render of the transition line
+            // would ship a useless email; loud crash beats silent breakage.
+            else -> error("unreachable: both salon-master names null — should have returned null at the guard above")
         }
 
         val extras: MutableMap<String, Any?> = mutableMapOf(

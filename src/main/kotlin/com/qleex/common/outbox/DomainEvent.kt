@@ -355,19 +355,31 @@ data class AbandonedBookingRecoveryEventData(
     val serviceId: UUID,
 )
 
+/**
+ * PR-18 — enriched at publish time so the @Async email handler doesn't
+ * need to hydrate the booking aggregate at delivery time. The names
+ * captured here are the snapshot at reassignment moment — the correct
+ * value for "your appointment was moved from X to Y" copy even if the
+ * SalonMaster.displayName is later edited.
+ *
+ * All PR-18 fields default to null for backward-compat with in-flight
+ * outbox rows from before PR-18 (the email handler skips on null
+ * clientId; pre-PR-18 events stay TG-only as they always were —
+ * though there's no TG handler subscribed to BOOKING_REASSIGNED today).
+ *
+ * `@JsonIgnoreProperties(ignoreUnknown = true)` (PR-18 review-fix LOW-3)
+ * makes the forward-compat semantics explicit: a future producer that
+ * emits additional fields can deserialize through this class without
+ * throwing UnrecognizedPropertyException, regardless of which
+ * ObjectMapper bean handles the payload (Spring's autoconfigured one
+ * disables the strict default, but other ObjectMapper beans in the
+ * codebase — e.g. Redis-cache mapper in CacheConfig — do not).
+ */
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
 data class BookingReassignedEventData(
     val bookingId: UUID,
     val oldSalonMasterId: UUID?,
     val newSalonMasterId: UUID?,
-    // PR-18 — enriched at publish time so the @Async email handler doesn't
-    // need to hydrate the booking aggregate at delivery time. The names
-    // captured here are the snapshot at reassignment moment — the correct
-    // value for "your appointment was moved from X to Y" copy even if the
-    // SalonMaster.displayName is later edited.
-    //
-    // All new fields default to null for backward-compat with in-flight
-    // outbox rows from before PR-18 (the email handler skips on null
-    // clientId; pre-PR-18 events stay TG-only as they always were).
     val clientId: UUID? = null,
     val masterDisplayName: String? = null,
     val masterTimezone: String? = null,
