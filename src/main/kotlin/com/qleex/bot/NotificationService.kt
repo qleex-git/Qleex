@@ -303,13 +303,30 @@ class NotificationService(
     }
 
     fun notifyRecurringSeriesCancelled(data: RecurringSeriesEventData) {
-        val reasonText = when (data.cancellationReason) {
+        val reason = data.cancellationReason ?: return
+        // PR-14 review-fix HIGH-1 — share the suppression policy with the
+        // email channel via SeriesCancellationReason.SUPPRESSED_REASONS.
+        // Drift was previously only comment-policed (TG `else -> return` vs
+        // email `else -> null`); when a new enum value was added, both
+        // channels would silently drop it with no test signal. Now both
+        // sites consume the same Set, so adding a new value either lands in
+        // the suppressed set (one place) or gets a copy branch in both
+        // consumers — and the silent-drop case requires explicit intent.
+        if (reason in SeriesCancellationReason.SUPPRESSED_REASONS) return
+        val reasonText = when (reason) {
             SeriesCancellationReason.MASTER_REQUEST -> "Мастер ${e(data.masterDisplayName)} отменил вашу регулярную запись"
             SeriesCancellationReason.MASTER_INACTIVE -> "Мастер ${e(data.masterDisplayName)} приостановил работу"
             SeriesCancellationReason.SERVICE_INACTIVE -> "Услуга \"${e(data.serviceName)}\" больше недоступна"
             SeriesCancellationReason.NO_SHOW_POLICY -> "Серия отменена из-за частых неявок"
             SeriesCancellationReason.UNGENERATABLE -> "Не удалось создать записи — расписание мастера изменилось"
-            else -> return // CLIENT_REQUEST, NATURAL_EXPIRY — no notification needed
+            // Defensive default for future enum values: log and skip rather
+            // than silently drop. Surfaces drift between the enum + the
+            // notification sites in ops dashboards (vs the previous silent
+            // `else -> return` that produced no signal).
+            else -> {
+                log.warn("notifyRecurringSeriesCancelled: unhandled reason={}, skipping TG send", reason)
+                return
+            }
         }
         val text = """
             <b>Регулярная запись отменена</b>
@@ -318,7 +335,7 @@ class NotificationService(
             Услуга: ${e(data.serviceName)}
         """.trimIndent()
         sendToClient(data.clientChatId, text)
-        log.debug("Notified client about recurring series cancellation, reason={}", data.cancellationReason)
+        log.debug("Notified client about recurring series cancellation, reason={}", reason)
     }
 
     fun buildWaitlistDeepLink(data: WaitlistNotificationData): String =

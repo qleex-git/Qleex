@@ -41,20 +41,6 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
     }
 
     fun bookingEmailCta(eventType: DomainEventType, role: RecipientRole, bookingId: UUID): EmailCta {
-        // PR-14 — recurring-series CTAs go to the series-management surface,
-        // not the per-booking detail page. The series ID is opaque to the
-        // bookings page; routing there would 404.
-        if (eventType == DomainEventType.RECURRING_SERIES_CREATED ||
-            eventType == DomainEventType.RECURRING_SERIES_CANCELLED
-        ) {
-            val url = recurringSeriesLink(role, bookingId)
-            val label = if (eventType == DomainEventType.RECURRING_SERIES_CANCELLED) {
-                "Найти другое время"
-            } else {
-                "Открыть серию"
-            }
-            return EmailCta(label, url)
-        }
         val url = bookingNotificationLink(role, bookingId)
         val label = when (eventType) {
             DomainEventType.BOOKING_CANCELLED -> "Посмотреть записи"
@@ -65,13 +51,40 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
     }
 
     /**
+     * PR-14 — dedicated CTA builder for recurring-series emails. Split out of
+     * [bookingEmailCta] (review-fix HIGH-2) because that function's `bookingId`
+     * parameter was a copy-paste trap when the third arg was secretly a
+     * `seriesId`. The two flows have entirely different routing logic — a
+     * series ID is opaque to `/bookings?open=...` and would 404 there.
+     *
+     * Master-side variants are reachable via [internalRecurringSeriesLink]
+     * but no caller exists today (deferred per plan §4 master-side wave).
+     */
+    fun recurringSeriesEmailCta(eventType: DomainEventType, role: RecipientRole, seriesId: UUID): EmailCta {
+        require(
+            eventType == DomainEventType.RECURRING_SERIES_CREATED ||
+                eventType == DomainEventType.RECURRING_SERIES_CANCELLED,
+        ) { "recurringSeriesEmailCta only handles RECURRING_SERIES_* events; got $eventType" }
+        val url = internalRecurringSeriesLink(role, seriesId)
+        val label = if (eventType == DomainEventType.RECURRING_SERIES_CANCELLED) {
+            "Найти другое время"
+        } else {
+            "Открыть серию"
+        }
+        return EmailCta(label, url)
+    }
+
+    /**
      * PR-14 — recurring series management deep-link. The CANCELLED CTA is
      * "find a different time" semantically, so for both flavours we point at
      * the client's recurring-series tab rather than a series-detail route
      * (which doesn't exist on qleex-web today). Master-side variants are
-     * deferred per plan §4.
+     * deferred per plan §4 — the `MASTER` arm is pre-provisioned for the
+     * §4 wave and has no caller today; review-fix LOW-2 narrowed visibility
+     * to `internal` so an external caller cannot accidentally use the
+     * untested branch.
      */
-    fun recurringSeriesLink(role: RecipientRole, seriesId: UUID): String = when (role) {
+    internal fun internalRecurringSeriesLink(role: RecipientRole, seriesId: UUID): String = when (role) {
         RecipientRole.CLIENT -> urlProperties.clientUrl("/profile/recurring?series=$seriesId")
         RecipientRole.MASTER -> urlProperties.masterUrl("/master/recurring?series=$seriesId")
     }

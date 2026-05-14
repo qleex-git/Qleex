@@ -358,9 +358,11 @@ class NotificationContentBuilder(
         if (locale.language == "en") {
             return if (intervalWeeks == 1) "Weekly" else "Every $intervalWeeks weeks"
         }
-        // RU plural — "1 неделя / 2 недели / 5 недель". Simple branch covers
-        // the realistic range (1..12); deeper plural rules from MessageFormat
-        // are overkill for a single template line.
+        // RU plural — domain max is 4 (RecurringBookingService:70 enforces
+        // intervalWeeks in 1..4). The 5+ genitive branch is unreachable
+        // today but kept for safety in case the domain constraint is ever
+        // relaxed without updating this method. PR-14 review-fix MED-2:
+        // earlier "1..12" comment was inaccurate.
         val noun = when {
             intervalWeeks == 1 -> "неделя"
             intervalWeeks in 2..4 -> "недели"
@@ -381,6 +383,13 @@ class NotificationContentBuilder(
         data: RecurringSeriesEventData,
         locale: Locale,
     ): String? {
+        // PR-14 review-fix HIGH-1 — share the suppression policy with the TG
+        // channel (NotificationService.notifyRecurringSeriesCancelled) via
+        // SeriesCancellationReason.SUPPRESSED_REASONS. The set is the single
+        // source of truth: adding a new "no notification" reason lands in one
+        // place and both channels honour it; adding a new "should notify"
+        // reason requires copy branches in both consumers explicitly.
+        if (reason in SeriesCancellationReason.SUPPRESSED_REASONS) return null
         val isEn = locale.language == "en"
         return when (reason) {
             SeriesCancellationReason.MASTER_REQUEST ->
@@ -398,12 +407,15 @@ class NotificationContentBuilder(
             SeriesCancellationReason.UNGENERATABLE ->
                 if (isEn) "The master's schedule changed and we could not keep generating bookings."
                 else "Не удалось создать записи — расписание мастера изменилось."
-            // CLIENT_REQUEST / NATURAL_EXPIRY / SCHEDULE_CHANGED: no email.
-            // Match the TG handler's early-return contract so client-initiated
-            // and naturally-expired cancellations don't ping the user with a
-            // redundant "your action was processed" mail. SCHEDULE_CHANGED
-            // is reserved for future per-booking reschedule plumbing.
-            else -> null
+            // PR-14 review-fix MED-1: the SUPPRESSED set check above
+            // guarantees we only reach here for reasons NOT in the explicit
+            // when-branches. That is a developer error (new enum value with
+            // no copy branch). Surface it via WARN log rather than silently
+            // dropping the email.
+            else -> {
+                log.warn("formatCancellationReason: unhandled reason={}, skipping email render", reason)
+                null
+            }
         }
     }
 

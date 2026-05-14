@@ -185,16 +185,24 @@ class BookingEmailSmsNotificationHandler(
      */
     private fun handleRecurringSeries(type: DomainEventType, payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
-        val cta = deepLinkBuilder.bookingEmailCta(type, RecipientRole.CLIENT, data.seriesId)
+        // PR-14 review-fix MED-3: CTA is built lazily inside the renderFn so
+        // the early-exit paths in processDelivery / deliverChannel (no email
+        // contact, preference disabled, feature flag off) don't pay the cost.
+        // Matches the inner-loop CTA pattern in handleReschedule.
+        // PR-14 review-fix HIGH-2: uses the dedicated recurringSeriesEmailCta
+        // overload so the seriesId argument carries the correct semantic name.
         processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, type.name) { channel, deliveryId, locale, unsubscribeUrl ->
             when (channel) {
-                NotificationChannel.EMAIL -> when (type) {
-                    DomainEventType.RECURRING_SERIES_CREATED ->
-                        RenderedContent.Email(contentBuilder.buildRecurringSeriesCreatedEmail(data, locale, deliveryId, unsubscribeUrl, cta))
-                    DomainEventType.RECURRING_SERIES_CANCELLED ->
-                        contentBuilder.buildRecurringSeriesCancelledEmail(data, locale, deliveryId, unsubscribeUrl, cta)
-                            ?.let { RenderedContent.Email(it) }
-                    else -> null
+                NotificationChannel.EMAIL -> {
+                    val cta = deepLinkBuilder.recurringSeriesEmailCta(type, RecipientRole.CLIENT, data.seriesId)
+                    when (type) {
+                        DomainEventType.RECURRING_SERIES_CREATED ->
+                            RenderedContent.Email(contentBuilder.buildRecurringSeriesCreatedEmail(data, locale, deliveryId, unsubscribeUrl, cta))
+                        DomainEventType.RECURRING_SERIES_CANCELLED ->
+                            contentBuilder.buildRecurringSeriesCancelledEmail(data, locale, deliveryId, unsubscribeUrl, cta)
+                                ?.let { RenderedContent.Email(it) }
+                        else -> null
+                    }
                 }
                 else -> null
             }
