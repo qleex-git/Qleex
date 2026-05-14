@@ -18,6 +18,7 @@ import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
 import com.qleex.legal.LegalRegistrationContext
+import com.qleex.notifications.email.NewDeviceLoginNotifier
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.notifications.transport.OtpEmailService
 import com.qleex.security.JwtService
@@ -67,6 +68,12 @@ class AuthService(
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
+    // Optional + defaulted-last so existing test fixtures (which pass positional
+    // args terminating at refreshTokenExpiration) don't have to learn about a
+    // new dep. In production Spring autowires the @Service bean and the
+    // new-device security email lands; in tests it stays null and the call site
+    // no-ops via `?.notifyIfFirstLogin`. Plan §2 / PR-10.
+    private val newDeviceLoginNotifier: NewDeviceLoginNotifier? = null,
 ) {
     companion object {
         val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
@@ -341,11 +348,46 @@ class AuthService(
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, deviceId)
 
+        // PR-10 — fire the new-device security email (async). Captures IP / UA /
+        // geoname header from the current request via Spring's RequestContextHolder
+        // so background callers (none today, but defensive against future cron-
+        // initiated logins) get nulls and the notifier degrades gracefully.
+        // Notifier itself does the count check + skip-fast for users without a
+        // verified email; here we just hand it the context.
+        notifyNewDeviceLoginIfApplicable(user, deviceId)
+
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )
+    }
+
+    /**
+     * Captures request context (IP, User-Agent, geoname header) on the current
+     * request thread and hands off to the @Async notifier. Wrapped in try/catch
+     * so a missing RequestAttributes (off-thread caller, never happens in prod
+     * today but possible from a future scheduled-login flow) doesn't abort the
+     * auth response.
+     */
+    private fun notifyNewDeviceLoginIfApplicable(user: User, deviceId: String?) {
+        val notifier = newDeviceLoginNotifier ?: return
+        try {
+            val attrs = org.springframework.web.context.request.RequestContextHolder
+                .getRequestAttributes() as?
+                org.springframework.web.context.request.ServletRequestAttributes
+            val request = attrs?.request
+            val clientIp = request?.remoteAddr
+            val userAgent = request?.getHeader("User-Agent")
+            val geonameHeader = request?.getHeader("X-Geo-City-GeonameId")?.toLongOrNull()
+            notifier.notifyIfFirstLogin(user, deviceId, clientIp, userAgent, geonameHeader)
+        } catch (e: Exception) {
+            // Belt-and-braces — never let a notifier wiring issue break the auth response.
+            // Notifier's own internal try/catch handles SES errors; this catches the
+            // capture-context phase only.
+            org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
+                .warn("notifyNewDeviceLoginIfApplicable: dispatch failed; auth response unaffected. cause={}", e.message)
+        }
     }
 
     @Transactional(noRollbackFor = [BadCredentialsException::class])

@@ -13,6 +13,16 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     fun deleteAllByUserId(userId: UUID)
 
     /**
+     * PR-10 — feeds [com.qleex.notifications.email.NewDeviceLoginNotifier] which
+     * fires the security alert exactly when the freshly-saved RT for `deviceId`
+     * is the only one we've ever stored for this (user, deviceId) pair.
+     * Called AFTER `saveRefreshToken` so the just-inserted row is included in
+     * the count: count == 1 → first time on this device → notify; count >= 2 →
+     * recurring login on a known device → silent.
+     */
+    fun countByUserIdAndDeviceId(userId: UUID, deviceId: String): Long
+
+    /**
      * Удаляет refresh-токены с истёкшим [expiresAt] раньше [now].
      * Запускается DataRetentionScheduler — expired RT нельзя восстановить, хранить нет смысла.
      */
