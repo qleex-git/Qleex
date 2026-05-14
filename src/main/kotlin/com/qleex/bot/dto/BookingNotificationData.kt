@@ -11,7 +11,23 @@ import java.time.Instant
  * Immutable снимок данных брони для асинхронных уведомлений.
  * Используется вместо JPA-entity, чтобы избежать LazyInitializationException
  * при обращении из async-потока (вне транзакции).
+ *
+ * `@JsonIgnoreProperties(ignoreUnknown = true)` (PR-19 review-fix MED-2,
+ * matching the pattern PR-18 introduced on BookingReassignedEventData):
+ * makes the forward-compat semantics explicit so a future producer that
+ * adds new fields can deserialize through this class without throwing
+ * `UnrecognizedPropertyException`, regardless of which ObjectMapper bean
+ * handles the payload. Spring's autoconfigured ObjectMapper disables
+ * `FAIL_ON_UNKNOWN_PROPERTIES` by default, but other ObjectMapper beans
+ * in the codebase (e.g. Redis-cache mapper in `CacheConfig`) do not
+ * inherit those defaults — the explicit annotation is the durable guard.
+ *
+ * This is the highest-volume deserialization target in the codebase
+ * (default payload type for BOOKING_CONFIRMED / CREATED / CANCELLED /
+ * COMPLETED / REMINDER_24H / REMINDER_1H / REVIEW_CREATED / etc), so
+ * the implicit reliance is largest here.
  */
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
 data class BookingNotificationData(
     val masterChatId: Long?,
     val clientChatId: Long?,

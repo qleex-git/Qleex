@@ -61,10 +61,19 @@ class IcsCalendarBuilder {
      * @param organizerEmail organizer's email — typically a no-reply address.
      * @param organizerName display name shown to recipients.
      * @param attendeeEmail recipient's email — appears in the ATTENDEE line
-     *  so calendar clients link the invite to the right account.
+     *  so calendar clients link the invite to the right account and render
+     *  the inline RSVP / "Add to Calendar" UI. When null the ATTENDEE line
+     *  is omitted entirely; a wrong sentinel value is strictly worse than
+     *  no ATTENDEE because every major client matches ATTENDEE against
+     *  the recipient's authenticated inbox to decide whether to show the
+     *  RSVP CTA. PR-19 review-fix HIGH-2.
      * @param sequence event version. 0 for initial REQUEST. Bump when the
      *  same UID is re-sent to update the existing entry (e.g. reschedule).
-     * @return iCalendar text bytes ready to attach as `application/text/calendar`.
+     * @return iCalendar text bytes ready to attach with
+     *  `Content-Type: text/calendar; charset=UTF-8; method=REQUEST`. The
+     *  `text/calendar` MIME type is the IANA-registered form (RFC 5545
+     *  Appendix C); `application/text/calendar` (an earlier KDoc typo) is
+     *  not a registered type and recipient clients ignore it.
      */
     @Suppress("LongParameterList")
     fun buildBookingInvite(
@@ -77,11 +86,24 @@ class IcsCalendarBuilder {
         location: String?,
         organizerEmail: String,
         organizerName: String,
-        attendeeEmail: String,
+        attendeeEmail: String?,
         sequence: Int = 0,
     ): ByteArray {
         require(dtEnd.isAfter(dtStart)) { "DTEND must be after DTSTART" }
         require(sequence >= 0) { "sequence must be non-negative" }
+        // PR-19 review-fix LOW-1: defence-in-depth header injection guard
+        // matching the OutgoingEmail.init{} pattern. organizerEmail comes
+        // from operator-controlled PostboxProperties today (low risk),
+        // attendeeEmail flows from the recipient address which is a real
+        // user-derived value (higher risk if misconfigured upstream).
+        require(!organizerEmail.contains('\r') && !organizerEmail.contains('\n')) {
+            "organizerEmail contains CRLF — potential iCal property injection"
+        }
+        if (attendeeEmail != null) {
+            require(!attendeeEmail.contains('\r') && !attendeeEmail.contains('\n')) {
+                "attendeeEmail contains CRLF — potential iCal property injection"
+            }
+        }
 
         val lines = buildList {
             add("BEGIN:VCALENDAR")
@@ -103,7 +125,14 @@ class IcsCalendarBuilder {
                 add(foldLine("LOCATION:${escapeText(location)}"))
             }
             add(foldLine("ORGANIZER;CN=${escapeText(organizerName)}:mailto:$organizerEmail"))
-            add(foldLine("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:$attendeeEmail"))
+            // PR-19 review-fix HIGH-2: emit ATTENDEE only when we have the
+            // recipient's actual email. A wrong sentinel breaks the inline
+            // RSVP / "Add to Calendar" CTA on every major client; omitting
+            // ATTENDEE entirely lets METHOD:REQUEST + STATUS:CONFIRMED
+            // still drive the CTA on most clients.
+            if (attendeeEmail != null) {
+                add(foldLine("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:$attendeeEmail"))
+            }
             // STATUS:CONFIRMED — the booking is confirmed at send time
             // (handler subscribes to BOOKING_CONFIRMED only). Distinguish
             // from TENTATIVE (uncommitted) and CANCELLED (removed).
@@ -134,25 +163,41 @@ class IcsCalendarBuilder {
             .replace("\r", "\\n")
 
     /**
-     * RFC 5545 §3.1 line folding: lines longer than 75 octets MUST be
-     * folded by inserting CRLF + a single whitespace character, splitting
-     * at any octet boundary. We split at 75 chars (Kotlin Char ≈ Java
-     * 16-bit code unit; for the ASCII-heavy lines this matches octets and
-     * is the simplest correct-enough split for free-text fields without
-     * dragging in a UTF-8-aware splitter).
+     * RFC 5545 §3.1 line folding: lines longer than 75 OCTETS (not chars)
+     * MUST be folded by inserting CRLF + a single whitespace character.
+     * The recipient parser unfolds by removing the CRLF + leading space,
+     * restoring the original logical line.
      *
-     * Unfolding (per RFC 5545) drops the CRLF + whitespace, restoring the
-     * original logical line. Recipient parsers handle this transparently.
+     * PR-19 review-fix HIGH-1 — fold at UTF-8 BYTE boundaries, not String
+     * char boundaries. Cyrillic chars are 2 bytes each in UTF-8; at the
+     * char-boundary fold a 75-char Cyrillic line emits up to 150 bytes on
+     * the wire — double the RFC limit. Outlook's strict iCalendar parser
+     * and some Android calendar apps reject or truncate properties that
+     * exceed 75 octets per line. The fold MUST count octets to be
+     * production-correct for our Cyrillic-heavy SUMMARY / DESCRIPTION
+     * fields ("Кератиновое выпрямление волос — Александра Петровна" is
+     * 67 chars but 121 UTF-8 bytes).
+     *
+     * Splitting on UTF-8 byte boundaries requires backing up off
+     * continuation bytes (top bits 10xxxxxx) so we don't break a
+     * multi-byte codepoint mid-sequence and emit invalid UTF-8.
      */
     private fun foldLine(line: String): String {
-        if (line.length <= MAX_LINE_LENGTH) return line
-        val out = StringBuilder(line.length + (line.length / MAX_LINE_LENGTH) * 3)
-        var i = 0
-        while (i < line.length) {
-            val end = minOf(i + MAX_LINE_LENGTH, line.length)
-            if (i > 0) out.append("\r\n ")
-            out.append(line, i, end)
-            i = end
+        val bytes = line.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= MAX_LINE_OCTETS) return line
+        val out = StringBuilder()
+        var offset = 0
+        while (offset < bytes.size) {
+            var end = minOf(offset + MAX_LINE_OCTETS, bytes.size)
+            // If we landed inside a multi-byte UTF-8 sequence (continuation
+            // bytes have top bits 10xxxxxx = 0x80..0xBF), back up to the
+            // last lead byte to avoid emitting an invalid sequence.
+            while (end > offset && end < bytes.size && (bytes[end].toInt() and 0xC0) == 0x80) {
+                end--
+            }
+            if (offset > 0) out.append("\r\n ")
+            out.append(String(bytes, offset, end - offset, Charsets.UTF_8))
+            offset = end
         }
         return out.toString()
     }
@@ -161,7 +206,8 @@ class IcsCalendarBuilder {
         UTC_FORMATTER.format(instant)
 
     companion object {
-        private const val MAX_LINE_LENGTH = 75
+        // RFC 5545 §3.1: 75 OCTETS per line (not chars). See foldLine().
+        private const val MAX_LINE_OCTETS = 75
 
         // RFC 5545 §3.3.5 form 2 (UTC datetime): YYYYMMDDTHHMMSSZ.
         private val UTC_FORMATTER: DateTimeFormatter = DateTimeFormatter

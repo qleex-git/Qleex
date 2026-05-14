@@ -37,7 +37,7 @@ class IcsCalendarBuilderTest {
         location: String? = null,
         organizerEmail: String = "noreply@qleex.com",
         organizerName: String = "Qleex",
-        attendeeEmail: String = "client@example.com",
+        attendeeEmail: String? = "client@example.com",
         sequence: Int = 0,
     ): String = String(
         builder.buildBookingInvite(
@@ -124,6 +124,65 @@ newline""")
         val summaryLineLogical = ics.substringAfter("SUMMARY:").substringBefore("\r\n")
         assertFalse(summaryLineLogical.contains('\n'), "Bare LF in SUMMARY value — value would span multiple lines")
         assertFalse(summaryLineLogical.contains('\r'), "Bare CR in SUMMARY value — value would span multiple lines")
+    }
+
+    @Test
+    fun `TEXT escape — Cyrillic name with semicolons and commas correctly escaped`() {
+        // PR-19 review-fix MED-3: real-world fixture matching production
+        // master display names (Cyrillic + RFC 5545 TEXT special chars).
+        // The escape logic operates on String chars, so Cyrillic itself
+        // doesn't affect escaping — but a mixed fixture pins both
+        // correctness AND surfaces UTF-8 byte-folding interaction
+        // (HIGH-1) when the escaped value crosses 75 octets.
+        val ics = build(summary = "Стрижка; укладка, мастер\\путь")
+        val unfolded = ics.replace("\r\n ", "")
+        assertTrue(
+            unfolded.contains("Стрижка\\; укладка\\, мастер\\\\путь"),
+            "Cyrillic-plus-special-chars TEXT escape did not round-trip",
+        )
+    }
+
+    @Test
+    fun `Cyrillic SUMMARY exceeding 75 octets is folded at UTF-8 byte boundaries (RFC 5545 §3-1, PR-19 HIGH-1)`() {
+        // PR-19 review-fix HIGH-1: the original char-boundary fold left
+        // long Cyrillic SUMMARY values un-folded because String.length
+        // counts chars (1 per Cyrillic letter) not bytes (2 per Cyrillic
+        // letter in UTF-8). A 50-char Cyrillic SUMMARY = 100 UTF-8 bytes
+        // — past 75, must fold. Pin the byte-aware fold here so a
+        // regression to char-based folding fails.
+        val cyrillicSummary = "Кератиновое выпрямление волос — Александра Петровна Иванова"
+        val ics = build(summary = cyrillicSummary)
+        // Verify each physical line stays under 76 octets (75 + the
+        // single leading-space continuation char on folded lines).
+        ics.split("\r\n").forEach { physicalLine ->
+            val octets = physicalLine.toByteArray(Charsets.UTF_8).size
+            assertTrue(
+                octets <= 76,
+                "Physical line is $octets octets (max 76 with continuation space): '$physicalLine'",
+            )
+        }
+        // Round-trip: unfolded value must reconstitute to the original.
+        val unfolded = ics.replace("\r\n ", "")
+        assertTrue(unfolded.contains(cyrillicSummary), "Unfolded SUMMARY does not contain the original Cyrillic value")
+    }
+
+    @Test
+    fun `attendeeEmail null — ATTENDEE line entirely omitted (PR-19 review-fix HIGH-2)`() {
+        // PR-19 review-fix HIGH-2: when the recipient address isn't
+        // available (test fixtures, legacy callers), skip ATTENDEE
+        // entirely rather than emit a sentinel that breaks the inline
+        // RSVP CTA on every client. Pin that omission is what happens
+        // and that the rest of the body (METHOD:REQUEST, STATUS:CONFIRMED)
+        // still render — clients can still show "Add to Calendar" CTA on
+        // METHOD:REQUEST events without ATTENDEE.
+        val ics = build(attendeeEmail = null)
+        org.junit.jupiter.api.Assertions.assertFalse(
+            ics.contains("ATTENDEE"),
+            "ATTENDEE line must be omitted when attendeeEmail is null",
+        )
+        // The rest of the invite contract is still intact.
+        assertTrue(ics.contains("METHOD:REQUEST"))
+        assertTrue(ics.contains("STATUS:CONFIRMED"))
     }
 
     @Test

@@ -83,6 +83,14 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
+        // PR-19 review-fix HIGH-2: recipient email threaded through so the
+        // .ics ATTENDEE line carries the actual address that the
+        // recipient's calendar client matches against to render the
+        // RSVP / "Add to Calendar" UI. With a sentinel value the inline
+        // CTA is broken on every client. Optional for backward-compat
+        // (test fixtures, legacy callers); when null the .ics is built
+        // without an ATTENDEE line — still better than a wrong sentinel.
+        recipientEmail: String? = null,
     ): EmailContent? {
         val tz = data.masterTimezone
         val time = formatDateTime(data.startsAt, tz)
@@ -202,7 +210,7 @@ class NotificationContentBuilder(
             type == DomainEventType.BOOKING_CONFIRMED &&
             role == RecipientRole.CLIENT
         ) {
-            buildBookingIcsAttachment(data, locale)
+            buildBookingIcsAttachment(data, locale, recipientEmail)
         } else {
             emptyList()
         }
@@ -233,7 +241,11 @@ class NotificationContentBuilder(
      * email still goes out without the attachment, which degrades UX
      * gracefully (no calendar entry) rather than failing the whole send.
      */
-    private fun buildBookingIcsAttachment(data: BookingNotificationData, locale: Locale): List<EmailAttachment> {
+    private fun buildBookingIcsAttachment(
+        data: BookingNotificationData,
+        locale: Locale,
+        recipientEmail: String?,
+    ): List<EmailAttachment> {
         val ics = icsCalendarBuilder ?: return emptyList()
         val props = postboxProperties ?: return emptyList()
         val clk = clock ?: java.time.Clock.systemUTC()
@@ -265,11 +277,14 @@ class NotificationContentBuilder(
                 location = null,
                 organizerEmail = props.defaultFromAddress,
                 organizerName = props.defaultFromName,
-                attendeeEmail = "noreply-attendee@qleex.com", // recipient address is in `to`; ATTENDEE
-                // line is informational and we don't
-                // expose the recipient's email back to
-                // the .ics body (privacy: the ics is
-                // a download, not server-stored).
+                // PR-19 review-fix HIGH-2: pass the actual recipient
+                // address so calendar clients can match ATTENDEE against
+                // the recipient's authenticated inbox and render the
+                // inline RSVP / "Add to Calendar" UI. Null-safe — the
+                // builder skips the ATTENDEE line when null, which is
+                // strictly better than the prior sentinel that silently
+                // broke the inline CTA on every client.
+                attendeeEmail = recipientEmail,
                 sequence = 0,
             )
             // .ics filename — keep ASCII-only for cross-client compat.

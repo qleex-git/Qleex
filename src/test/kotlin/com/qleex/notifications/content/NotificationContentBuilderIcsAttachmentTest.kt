@@ -67,7 +67,7 @@ class NotificationContentBuilderIcsAttachmentTest {
     )
 
     @Test
-    fun `BOOKING_CONFIRMED + CLIENT — email has exactly one ics attachment`() {
+    fun `BOOKING_CONFIRMED + CLIENT — email has exactly one ics attachment with recipient ATTENDEE`() {
         val email = builder.buildEmail(
             type = DomainEventType.BOOKING_CONFIRMED,
             data = baseData,
@@ -75,6 +75,7 @@ class NotificationContentBuilderIcsAttachmentTest {
             locale = Locale.forLanguageTag("ru"),
             deliveryId = UUID.randomUUID(),
             unsubscribeUrl = "https://qleex.com/u",
+            recipientEmail = "client@example.com",
         )
         assertNotNull(email)
         assertEquals(1, email!!.attachments.size, "Expected exactly one .ics attachment")
@@ -90,6 +91,43 @@ class NotificationContentBuilderIcsAttachmentTest {
         // SUMMARY uses RU "service — master" form.
         assertTrue(body.contains("Стрижка + укладка"))
         assertTrue(body.contains("Анна Тестова"))
+        // PR-19 review-fix HIGH-2: ATTENDEE line carries the actual recipient
+        // email (not a sentinel). Calendar clients match this against the
+        // recipient inbox to render the inline RSVP / "Add to Calendar"
+        // CTA. With a wrong sentinel, every client would fall back to a
+        // plain file download. Note: ATTENDEE line is folded (>75 octets)
+        // so unfold first per RFC 5545 §3.1.
+        val unfolded = body.replace("\r\n ", "")
+        assertTrue(
+            unfolded.contains("ATTENDEE") && unfolded.contains("mailto:client@example.com"),
+            "ATTENDEE line missing or wrong recipient — RSVP CTA will not appear in clients",
+        )
+    }
+
+    @Test
+    fun `BOOKING_CONFIRMED + CLIENT but recipientEmail null — ics still attached, ATTENDEE line omitted`() {
+        // PR-19 review-fix HIGH-2: when caller doesn't thread the recipient
+        // email through (test fixtures, legacy callers), skip ATTENDEE
+        // entirely rather than emit a sentinel that breaks the CTA.
+        val email = builder.buildEmail(
+            type = DomainEventType.BOOKING_CONFIRMED,
+            data = baseData,
+            role = NotificationContentBuilder.RecipientRole.CLIENT,
+            locale = Locale.forLanguageTag("ru"),
+            deliveryId = UUID.randomUUID(),
+            unsubscribeUrl = "https://qleex.com/u",
+            recipientEmail = null,
+        )
+        assertNotNull(email)
+        assertEquals(1, email!!.attachments.size)
+        val body = String(email.attachments.first().bytes, Charsets.UTF_8)
+        // The rest of the invite still renders; only ATTENDEE is omitted.
+        assertTrue(body.contains("METHOD:REQUEST"))
+        assertTrue(body.contains("STATUS:CONFIRMED"))
+        org.junit.jupiter.api.Assertions.assertFalse(
+            body.contains("ATTENDEE"),
+            "ATTENDEE line should be omitted when recipientEmail is null",
+        )
     }
 
     @Test

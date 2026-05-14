@@ -160,10 +160,16 @@ class BookingEmailSmsNotificationHandler(
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
                 val cta = deepLinkBuilder.bookingEmailCta(type, role, aggregateId)
-                processDelivery(aggregateId, userId, role, type.name) { channel, deliveryId, locale, unsubscribeUrl ->
+                processDelivery(aggregateId, userId, role, type.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
                     when (channel) {
                         NotificationChannel.EMAIL ->
-                            contentBuilder.buildEmail(type, data, role, locale, deliveryId, unsubscribeUrl, cta)
+                            // PR-19 review-fix HIGH-2: pass recipientEmail
+                            // through so the .ics ATTENDEE line on
+                            // booking-confirmed carries the actual recipient
+                            // address — calendar clients match it against
+                            // the recipient inbox to render the inline
+                            // RSVP / "Add to Calendar" CTA.
+                            contentBuilder.buildEmail(type, data, role, locale, deliveryId, unsubscribeUrl, cta, recipientEmail)
                                 ?.let { RenderedContent.Email(it) }
                         NotificationChannel.SMS ->
                             contentBuilder.buildSms(type, data, role)?.let { c -> RenderedContent.Sms(c.text) }
@@ -185,7 +191,7 @@ class BookingEmailSmsNotificationHandler(
     private fun handleAftercare(payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, AftercareEventData::class.java)
         val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.AFTERCARE_SENT, RecipientRole.CLIENT, data.bookingId)
-        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.AFTERCARE_SENT.name) { channel, deliveryId, locale, unsubscribeUrl ->
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.AFTERCARE_SENT.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
             when (channel) {
                 NotificationChannel.EMAIL ->
                     RenderedContent.Email(contentBuilder.buildAftercareEmail(data, locale, deliveryId, unsubscribeUrl, cta))
@@ -231,7 +237,7 @@ class BookingEmailSmsNotificationHandler(
         // the List-Unsubscribe token in the footer creates the right opt-out
         // row. The default REBOOK_REMINDERS would silently set the wrong
         // category and DailySummaryScheduler.kt:90 would keep publishing.
-        processDelivery(aggregateId, data.masterId, RecipientRole.MASTER, DomainEventType.DAILY_SUMMARY.name, SuppressionCategory.DAILY_SUMMARY) { channel, deliveryId, locale, unsubscribeUrl ->
+        processDelivery(aggregateId, data.masterId, RecipientRole.MASTER, DomainEventType.DAILY_SUMMARY.name, SuppressionCategory.DAILY_SUMMARY) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
             when (channel) {
                 NotificationChannel.EMAIL -> {
                     val ctaUrl = deepLinkBuilder.masterBookingsForDay(data.date)
@@ -282,7 +288,7 @@ class BookingEmailSmsNotificationHandler(
     private fun handleBookingReassigned(payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, BookingReassignedEventData::class.java)
         val clientId = data.clientId ?: return // pre-PR-18 event, skip email leg
-        processDelivery(aggregateId, clientId, RecipientRole.CLIENT, DomainEventType.BOOKING_REASSIGNED.name) { channel, deliveryId, locale, unsubscribeUrl ->
+        processDelivery(aggregateId, clientId, RecipientRole.CLIENT, DomainEventType.BOOKING_REASSIGNED.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
             when (channel) {
                 NotificationChannel.EMAIL -> {
                     // Reuse bookingEmailCta (the third arg is genuinely a
@@ -318,7 +324,7 @@ class BookingEmailSmsNotificationHandler(
             ZoneId.of("Europe/Moscow")
         }
         val desiredDate = data.desiredStart.atZone(zone).toLocalDate()
-        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.ABANDONED_BOOKING_RECOVERY.name, SuppressionCategory.ABANDONED_BOOKING) { channel, deliveryId, locale, unsubscribeUrl ->
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.ABANDONED_BOOKING_RECOVERY.name, SuppressionCategory.ABANDONED_BOOKING) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
             when (channel) {
                 NotificationChannel.EMAIL -> {
                     val ctaUrl = deepLinkBuilder.abandonedBookingRecoveryLink(
@@ -348,7 +354,7 @@ class BookingEmailSmsNotificationHandler(
         // Matches the inner-loop CTA pattern in handleReschedule.
         // PR-14 review-fix HIGH-2: uses the dedicated recurringSeriesEmailCta
         // overload so the seriesId argument carries the correct semantic name.
-        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, type.name) { channel, deliveryId, locale, unsubscribeUrl ->
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, type.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
             when (channel) {
                 NotificationChannel.EMAIL -> {
                     val cta = deepLinkBuilder.recurringSeriesEmailCta(type, RecipientRole.CLIENT, data.seriesId)
@@ -374,7 +380,7 @@ class BookingEmailSmsNotificationHandler(
         )
         for ((userId, role) in recipients) {
             val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.BOOKING_RESCHEDULED, role, data.newBookingId)
-            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel, deliveryId, locale, unsubscribeUrl ->
+            processDelivery(aggregateId, userId, role, DomainEventType.BOOKING_RESCHEDULED.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
                 when (channel) {
                     NotificationChannel.EMAIL ->
                         RenderedContent.Email(contentBuilder.buildRescheduleEmail(data, role, locale, deliveryId, unsubscribeUrl, cta))
@@ -406,7 +412,14 @@ class BookingEmailSmsNotificationHandler(
         role: RecipientRole,
         eventType: String,
         suppressionCategory: SuppressionCategory = SuppressionCategory.REBOOK_REMINDERS,
-        renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
+        // PR-19 review-fix HIGH-2: 5th arg = recipient email (the email
+        // that the OutgoingEmail will go to). Threaded through so renderers
+        // can use it for in-message personalisation that needs the
+        // verified address — currently the .ics ATTENDEE line on
+        // booking-confirmed (calendar clients match this against the
+        // recipient inbox to render the inline RSVP UI). For SMS channel,
+        // this is the verified phone number; the renderFn ignores it.
+        renderFn: (NotificationChannel, UUID, Locale, String, String) -> RenderedContent?,
     ) {
         val contacts = contactResolver.resolveVerifiedContacts(userId)
         val user = userRepository.findById(userId).orElse(null) ?: return
@@ -453,7 +466,14 @@ class BookingEmailSmsNotificationHandler(
         enabled: Boolean,
         maxAttempts: Int,
         suppressionCategory: SuppressionCategory,
-        renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
+        // PR-19 review-fix HIGH-2: 5th arg = recipient email (the email
+        // that the OutgoingEmail will go to). Threaded through so renderers
+        // can use it for in-message personalisation that needs the
+        // verified address — currently the .ics ATTENDEE line on
+        // booking-confirmed (calendar clients match this against the
+        // recipient inbox to render the inline RSVP UI). For SMS channel,
+        // this is the verified phone number; the renderFn ignores it.
+        renderFn: (NotificationChannel, UUID, Locale, String, String) -> RenderedContent?,
     ) {
         val userId = user.id!!
 
@@ -526,7 +546,7 @@ class BookingEmailSmsNotificationHandler(
         // alongside the send result. A transient failure here leaves both
         // status=PENDING and the rendered body on the row, which the retry
         // processor uses to re-dispatch the same content.
-        val content = renderFn(channel, deliveryId, locale, unsubscribeUrl) ?: return
+        val content = renderFn(channel, deliveryId, locale, unsubscribeUrl, recipient) ?: return
 
         val delivery = NotificationDelivery(
             outboxEventId = aggregateId,
