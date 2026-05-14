@@ -1,0 +1,21 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${bookingCountText}]]
+[[${firstBookingHint}]]
+
+[# th:each="b : ${bookings}"]
+[[${b.time}]] · [[${b.bookingNumber}]]
+[[${b.serviceName}]]
+[[${b.clientLine}]]
+[/]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

@@ -4,6 +4,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -35,6 +36,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
@@ -56,6 +58,10 @@ class BookingEmailSmsNotificationHandler(
     private val consentService: ConsentService,
     private val configurationSetPicker: ConfigurationSetPicker,
     private val postboxProperties: PostboxProperties,
+    // PR-15 — used by handleDailySummary to compute "first booking in N min".
+    // Injected (not Instant.now()) so tests can fix the wall-clock for
+    // deterministic assertions.
+    private val clock: Clock,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -76,6 +82,8 @@ class BookingEmailSmsNotificationHandler(
         // PR-14 — recurring series (client-only email leg).
         DomainEventType.RECURRING_SERIES_CREATED,
         DomainEventType.RECURRING_SERIES_CANCELLED,
+        // PR-15 — daily summary (master-only morning digest).
+        DomainEventType.DAILY_SUMMARY,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -126,6 +134,10 @@ class BookingEmailSmsNotificationHandler(
                 type == DomainEventType.RECURRING_SERIES_CANCELLED
             ) {
                 handleRecurringSeries(type, payload, aggregateId)
+                return
+            }
+            if (type == DomainEventType.DAILY_SUMMARY) {
+                handleDailySummary(payload, aggregateId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
@@ -183,6 +195,41 @@ class BookingEmailSmsNotificationHandler(
      * delivery row is never created. SMS variant deferred until master
      * demand surfaces.
      */
+    /**
+     * Daily-summary email — single recipient (master). Plan §3 / PR-15.
+     *
+     * `data.masterId` IS the User.id (per DailySummaryScheduler:121 —
+     * `master.user.id`), not the MasterProfile.id, so it can flow directly
+     * into [processDelivery] which expects a User.id. This is fortunate —
+     * the same isn't true of every master-keyed event in the codebase.
+     *
+     * Pre-empty-bookings filter happens at the scheduler (DailySummaryScheduler:100),
+     * but [NotificationContentBuilder.buildDailySummaryEmail] also returns
+     * null on empty as defence-in-depth — the renderFn null-shorts via
+     * `?.let { RenderedContent.Email(it) }` so no delivery row is created
+     * if the list ever arrives empty.
+     */
+    private fun handleDailySummary(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
+        // PR-15 review-fix HIGH-2: pass SuppressionCategory.DAILY_SUMMARY so
+        // the List-Unsubscribe token in the footer creates the right opt-out
+        // row. The default REBOOK_REMINDERS would silently set the wrong
+        // category and DailySummaryScheduler.kt:90 would keep publishing.
+        processDelivery(aggregateId, data.masterId, RecipientRole.MASTER, DomainEventType.DAILY_SUMMARY.name, SuppressionCategory.DAILY_SUMMARY) { channel, deliveryId, locale, unsubscribeUrl ->
+            when (channel) {
+                NotificationChannel.EMAIL -> {
+                    val ctaUrl = deepLinkBuilder.masterBookingsForDay(data.date)
+                    contentBuilder.buildDailySummaryEmail(data, locale, deliveryId, unsubscribeUrl, ctaUrl, Instant.now(clock))
+                        ?.let { RenderedContent.Email(it) }
+                }
+                // SMS daily-summary deferred — copy budget too tight to fit a
+                // useful schedule into 70-160 chars without truncation that
+                // hides bookings. Master-side push handles urgent surfaces.
+                else -> null
+            }
+        }
+    }
+
     private fun handleRecurringSeries(type: DomainEventType, payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
         // PR-14 review-fix MED-3: CTA is built lazily inside the renderFn so
@@ -233,12 +280,22 @@ class BookingEmailSmsNotificationHandler(
      * Per-recipient orchestration: resolves contacts + preference + per-channel routing.
      * The [renderFn] signature carries the channel + per-send context (deliveryId, locale,
      * unsubscribeUrl) so the email path can build the renderer's full input bundle.
+     *
+     * [suppressionCategory] is the [SuppressionCategory] the `List-Unsubscribe` token will
+     * suppress when clicked. Default `REBOOK_REMINDERS` is the placeholder used for
+     * booking-family transactional emails (see the [deliverChannel] inline comment).
+     * PR-15 review-fix HIGH-2: callers handling events with a dedicated
+     * [SuppressionCategory] (e.g. `DAILY_SUMMARY`) MUST pass it explicitly so the
+     * one-click unsubscribe sets the correct opt-out — otherwise the scheduler keeps
+     * publishing because it checks a different category and the user never escapes the
+     * email despite clicking unsubscribe (RFC 8058 violation).
      */
     private fun processDelivery(
         aggregateId: UUID,
         userId: UUID,
         role: RecipientRole,
         eventType: String,
+        suppressionCategory: SuppressionCategory = SuppressionCategory.REBOOK_REMINDERS,
         renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
     ) {
         val contacts = contactResolver.resolveVerifiedContacts(userId)
@@ -255,6 +312,7 @@ class BookingEmailSmsNotificationHandler(
                 recipient = contacts.email,
                 enabled = enabled,
                 maxAttempts = 5,
+                suppressionCategory = suppressionCategory,
                 renderFn = renderFn,
             )
         }
@@ -270,6 +328,7 @@ class BookingEmailSmsNotificationHandler(
                 recipient = contacts.phone,
                 enabled = enabled,
                 maxAttempts = 3,
+                suppressionCategory = suppressionCategory,
                 renderFn = renderFn,
             )
         }
@@ -283,6 +342,7 @@ class BookingEmailSmsNotificationHandler(
         recipient: String,
         enabled: Boolean,
         maxAttempts: Int,
+        suppressionCategory: SuppressionCategory,
         renderFn: (NotificationChannel, UUID, Locale, String) -> RenderedContent?,
     ) {
         val userId = user.id!!
@@ -335,16 +395,19 @@ class BookingEmailSmsNotificationHandler(
         // deterministic Message-ID + Postbox metadata tag. Persisted on save below.
         val deliveryId = UUID.randomUUID()
         val locale = user.preferredLanguage.toLocale()
-        // Unsubscribe URL — REBOOK_REMINDERS is a placeholder category for booking-family
-        // transactional emails (see SuppressionCategory enum — none of its current values
-        // map cleanly to "transactional booking", but we still want the List-Unsubscribe
-        // header for Gmail / Yandex Mail's inbox button + RFC 8058 compliance). A future
-        // migration adds a TRANSACTIONAL_BOOKING category and the suppression action there
-        // becomes a real opt-out from these emails.
+        // Unsubscribe URL — caller-supplied [suppressionCategory] (default
+        // REBOOK_REMINDERS for booking-family transactional emails — none of the
+        // current SuppressionCategory values map cleanly to "transactional booking",
+        // but we still want the List-Unsubscribe header for Gmail / Yandex Mail's
+        // inbox button + RFC 8058 compliance; a future migration adds
+        // TRANSACTIONAL_BOOKING). PR-15 review-fix HIGH-2: events with a
+        // dedicated category (DAILY_SUMMARY) pass it explicitly via
+        // processDelivery's parameter so the one-click unsubscribe actually
+        // suppresses the email the user clicked.
         val unsubscribeUrl = if (channel == NotificationChannel.EMAIL) {
             "${postboxProperties.replyToAddress.substringAfter('@').let { "https://qleex.com" }}" +
                 "/api/v1/public/notifications/unsubscribe?token=" +
-                unsubscribeTokenService.issue(userId, SuppressionCategory.REBOOK_REMINDERS)
+                unsubscribeTokenService.issue(userId, suppressionCategory)
         } else {
             ""
         }

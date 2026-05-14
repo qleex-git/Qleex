@@ -5,6 +5,7 @@ import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentDisplayFormatter
@@ -13,6 +14,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -416,6 +418,156 @@ class NotificationContentBuilder(
                 log.warn("formatCancellationReason: unhandled reason={}, skipping email render", reason)
                 null
             }
+        }
+    }
+
+    /**
+     * Daily-summary email — single recipient (master). Plan §3 / PR-15.
+     *
+     * Lists today's bookings with time + service + client. Time is formatted
+     * in the master's own timezone (passed via DailySummaryEventData.masterTimezone)
+     * so a master in Vladivostok sees their morning schedule in local hours,
+     * not Moscow. The "first booking in N hr/min" hint is computed against
+     * the injected `now` instant — both are wall-clock instants so the math
+     * is timezone-independent.
+     *
+     * Render-mode policy (subtle — PR-15 review-fix MED-1 documents
+     * explicitly to prevent maintenance drift):
+     *
+     *  - `heading`, `intro`, `bookingCountText`, `firstBookingHint` are
+     *    inserted RAW into the model; the MJML template uses `[[${...}]]`
+     *    (Thymeleaf text-node escape) for these, so any HTML special chars
+     *    are encoded by the template. DO NOT pre-escape these here — would
+     *    double-encode (`&amp;lt;` instead of `&lt;`).
+     *
+     *  - Per-row `bookings` map entries (serviceName, bookingNumber,
+     *    clientLine) ARE pre-escaped here via `HtmlUtils.htmlEscape`
+     *    because the template uses `[(${...})]` (Thymeleaf RAW) for those
+     *    rows. The aftercare-instructions template follows the same
+     *    server-escape + template-raw pattern.
+     *
+     * Adding a new template field? Pick ONE policy and document it. Mixing
+     * raw + escaped in the same model produces silent XSS sinks (raw field
+     * with no server escape) or visible double-encoding bugs.
+     *
+     * Returns null on empty bookings list (defence — the scheduler already
+     * early-returns in this case, so this is belt-and-braces).
+     */
+    fun buildDailySummaryEmail(
+        data: DailySummaryEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        ctaUrl: String,
+        // PR-15 — `now` injected so the snapshot test can fix it. The handler
+        // passes Instant.now(clock); the production clock is the JVM clock.
+        // Without this the "first booking in N hr/min" hint would be a
+        // moving target and snapshot tests would flap on every CI run.
+        now: Instant,
+    ): EmailContent? {
+        if (data.bookings.isEmpty()) return null
+        val isEn = locale.language == "en"
+        // PR-15 review-fix MED-2: log on invalid timezone so an operator sees
+        // the corrupted master profile via grep instead of silently rendering
+        // every digest in Moscow time. The DailySummaryScheduler already
+        // filters bad timezones at line 78, so this branch should be
+        // unreachable in production — the warn flags a real data bug.
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrElse {
+            log.warn(
+                "daily_summary: invalid timezone '{}' for master {}, falling back to Europe/Moscow",
+                data.masterTimezone,
+                data.masterId,
+            )
+            ZoneId.of("Europe/Moscow")
+        }
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+
+        val bookingItems: List<Map<String, Any>> = data.bookings.map { b ->
+            val time = timeFormatter.format(b.startsAt)
+            val client = b.clientName?.takeIf { it.isNotBlank() }?.let { HtmlUtils.htmlEscape(it) }
+                ?: if (isEn) "Client" else "Клиент"
+            val request = b.clientRequest?.takeIf { it.isNotBlank() }?.let { HtmlUtils.htmlEscape(it) }
+            val clientLine = if (request != null) "$client · $request" else client
+            mapOf(
+                "time" to time,
+                "bookingNumber" to HtmlUtils.htmlEscape(b.bookingNumber),
+                "serviceName" to HtmlUtils.htmlEscape(b.serviceName),
+                "clientLine" to clientLine,
+            )
+        }
+
+        // PR-15 review-fix MED-3: derive count from the iterated collection,
+        // not the DTO's bookingCount field. Defends against payload drift
+        // where bookings.size != bookingCount (e.g. test fixture bug, future
+        // partial-serialization, schema migration).
+        val count = data.bookings.size
+        val bookingCountText = if (isEn) {
+            val noun = if (count == 1) "booking" else "bookings"
+            "Today: $count $noun"
+        } else {
+            "Сегодня $count ${ruBookingsNoun(count)}"
+        }
+
+        val firstBookingHint = data.firstBookingStartsAt?.let { first ->
+            val totalMinutes = Duration.between(now, first).toMinutes()
+            // Past first booking (scheduler runs at 07:00 local; bookings
+            // before 07:00 wouldn't be in the list, but defensively suppress
+            // the hint if it would render a negative duration).
+            if (totalMinutes < 0) return@let null
+            if (isEn) {
+                when {
+                    totalMinutes < 60 -> "First booking in $totalMinutes min"
+                    else -> "First booking in ${totalMinutes / 60}h ${totalMinutes % 60}min"
+                }
+            } else {
+                when {
+                    totalMinutes < 60 -> "Первая запись через $totalMinutes мин"
+                    else -> "Первая запись через ${totalMinutes / 60}ч ${totalMinutes % 60}мин"
+                }
+            }
+        }
+
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "bookingCountText" to bookingCountText,
+            "firstBookingHint" to firstBookingHint,
+            "bookings" to bookingItems,
+        )
+
+        // heading uses the raw masterName because the template renders it
+        // via `[[${heading}]]` (Thymeleaf text-node escape). The per-row
+        // bookings map is the only model branch that uses raw render
+        // `[(${...})]`, and ONLY those fields are escaped server-side. Mixing
+        // the two would double-encode (e.g. `&amp;lt;` instead of `&lt;`).
+        return renderTransactional(
+            template = "daily-summary",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = if (isEn) "Good morning, ${data.masterName}!" else "Доброе утро, ${data.masterName}!",
+            intro = if (isEn) {
+                "Here is your schedule for today."
+            } else {
+                "Вот расписание на сегодня."
+            },
+            cta = DeepLinkBuilder.EmailCta(
+                label = if (isEn) "Open today" else "Открыть сегодня",
+                url = ctaUrl,
+            ),
+            extras = extras,
+        )
+    }
+
+    private fun ruBookingsNoun(count: Int): String {
+        // Standard RU plural for "запись/записи/записей". Covers the realistic
+        // 1..50 daily-summary range — anything higher is unlikely (a single
+        // master rarely has 50 bookings/day) and would still produce a
+        // grammatically-acceptable form via the genitive plural fallback.
+        val mod100 = count % 100
+        if (mod100 in 11..14) return "записей"
+        return when (count % 10) {
+            1 -> "запись"
+            2, 3, 4 -> "записи"
+            else -> "записей"
         }
     }
 

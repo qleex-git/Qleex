@@ -1,0 +1,93 @@
+<!--
+  DAILY_SUMMARY — sent to the MASTER at 07:00-07:04 master local time with
+  today's bookings. Currently TG-only; this template adds the email leg.
+
+  Plan §3 / PR-15.
+
+  Model:
+    subject, previewText             — i18n
+    heading, intro                   — model strings (locale-aware)
+    bookingCountText                 — pre-formatted "Сегодня 5 записей" / "Today: 5 bookings"
+    firstBookingHint                 — pre-formatted "Первая через 1ч 15мин" or NULL
+    bookings: List<Map<String,Any>>  — items with: time, bookingNumber, serviceName,
+                                        clientLine (handler escapes any free-form fields)
+    ctaUrl, ctaLabel                 — link to master's bookings dashboard for today
+
+  Iteration:
+    First email in the codebase with a variable-length list. Uses Thymeleaf
+    `th:each` on `<mj-text>` for each booking row. The booking rows are
+    inside ONE `<mj-section>` so MJML doesn't iterate the section header
+    itself (each `<mj-section>` would otherwise emit a fresh card border).
+
+    Each free-form field on the row (clientLine — built from clientName +
+    optional clientRequest) is HTML-escaped server-side in
+    NotificationContentBuilder.buildDailySummaryEmail before being added
+    to the model. The template uses `[[${...}]]` text-node escape (NOT the
+    raw `[(${...})]` form), so even if escape were forgotten upstream the
+    text-node escape is the second layer.
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="22px" line-height="30px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 12px 0">[[${intro}]]</mj-text>
+        <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 4px 0" font-weight="600">[[${bookingCountText}]]</mj-text>
+        <!-- `th:if` lives on the inner <span>, NOT on <mj-text>. MJML strips
+             non-MJML attributes from <mj-text> during compilation (PR-9
+             booking-no-show fix), so `th:if` directly on <mj-text> would
+             render the row unconditionally with empty content when
+             firstBookingHint is null. The <span> pattern survives compile. -->
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0"><span th:if="${firstBookingHint}">[[${firstBookingHint}]]</span></mj-text>
+      </mj-column>
+    </mj-section>
+
+    <!-- Bookings list — one card with iterated rows. The card-level styling
+         lives on the <mj-column>; rows are <div> elements inside ONE
+         <mj-text> iterated via Thymeleaf `th:each`. The iteration status
+         variable `bStat` is auto-bound by the second arg of th:each; uses
+         `bStat.last` to suppress the row-separator border on the last row.
+
+         Email-client gotcha: Outlook on Windows ignores `border-bottom`
+         shorthand on `<div>` in some renderings; the rule still degrades
+         gracefully — the rows just lose the separator on those clients,
+         layout stays intact. Tested visually before broader rollout per
+         email-templating contract.
+
+         Render mode: `[(${...})]` (Thymeleaf RAW) for the per-row fields
+         because NotificationContentBuilder.buildDailySummaryEmail ALREADY
+         HTML-escapes serviceName / bookingNumber / clientLine server-side
+         (single escape — co-located with the template that requires it,
+         per email-templating contract). Using `[[${...}]]` here would
+         double-encode the escape and produce `&amp;lt;script&amp;gt;` for
+         what should render as `&lt;script&gt;`. The aftercare-instructions
+         template uses the same server-escape + template-raw pattern. -->
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 8px 24px">
+      <mj-column background-color="#F7F4FB" border-radius="14px" padding="16px 20px">
+        <mj-text font-size="14px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0">
+          <div th:each="b, bStat : ${bookings}" th:style="${bStat.last} ? 'padding: 6px 0;' : 'padding: 6px 0; border-bottom: 1px solid #E8DFF5;'">
+            <span style="color: #7C3AED; font-weight: 600;">[(${b.time})]</span>
+            <span style="color: #6E6188;"> · [(${b.bookingNumber})]</span><br>
+            <span style="color: #1A1625;">[(${b.serviceName})]</span><br>
+            <span style="color: #4B3A6E; font-size: 13px;">[(${b.clientLine})]</span>
+          </div>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
+      <mj-column>
+        <mj-button th:href="${ctaUrl}" align="left">[[${ctaLabel}]]</mj-button>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

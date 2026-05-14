@@ -333,6 +333,19 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
                 base["ctaLabel"] = if (locale.language == "en") "Find another time" else "Найти другое время"
             }
+            "daily-summary" -> {
+                base["heading"] = if (locale.language == "en") "Good morning, Анна Тестова!" else "Доброе утро, Анна Тестова!"
+                base["intro"] = if (locale.language == "en") "Here is your schedule for today." else "Вот расписание на сегодня."
+                base["bookingCountText"] = if (locale.language == "en") "Today: 3 bookings" else "Сегодня 3 записи"
+                base["firstBookingHint"] = if (locale.language == "en") "First booking in 1h 30min" else "Первая запись через 1ч 30мин"
+                base["bookings"] = listOf(
+                    mapOf("time" to "10:00", "bookingNumber" to "B-2031", "serviceName" to "Маникюр классический", "clientLine" to "Иван Тестов · нужен бесцветный лак"),
+                    mapOf("time" to "12:30", "bookingNumber" to "B-2032", "serviceName" to "Окрашивание корней", "clientLine" to "Мария Тестова"),
+                    mapOf("time" to "16:00", "bookingNumber" to "B-2033", "serviceName" to "Стрижка + укладка", "clientLine" to "Ольга Тестова · опаздываю на 5 минут"),
+                )
+                base["ctaUrl"] = "https://master.qleex.com/master/bookings?date=2026-05-15"
+                base["ctaLabel"] = if (locale.language == "en") "Open today" else "Открыть сегодня"
+            }
             else -> error("Unknown template '$template' — add a fixture in EmailPreviewFixtures or update the template list.")
         }
         return base.toMap()
@@ -372,5 +385,7 @@ object EmailPreviewFixtures {
         // Recurring series wired in PR-14 of email-system plan §3:
         "recurring-series-created",
         "recurring-series-cancelled",
+        // Daily summary (master) wired in PR-15 of email-system plan §3:
+        "daily-summary",
     )
 }

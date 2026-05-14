@@ -4,6 +4,7 @@ import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import org.springframework.stereotype.Component
+import java.time.LocalDate
 import java.util.UUID
 
 @Component
@@ -30,7 +31,7 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         return urlProperties.clientUrl("$path?$params")
     }
 
-    fun waitlistBookingLink(masterProfileId: UUID, slug: String?, date: java.time.LocalDate, serviceId: UUID): String {
+    fun waitlistBookingLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String {
         val path = if (slug != null) "/masters/$slug" else "/masters/$masterProfileId"
         return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=waitlist")
     }
@@ -88,4 +89,12 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         RecipientRole.CLIENT -> urlProperties.clientUrl("/profile/recurring?series=$seriesId")
         RecipientRole.MASTER -> urlProperties.masterUrl("/master/recurring?series=$seriesId")
     }
+
+    /**
+     * PR-15 — master's "today's bookings" view. Used by the daily-summary
+     * email CTA. The `?date=...` param lets the master bookings page open
+     * directly to the digest day instead of the default landing.
+     */
+    fun masterBookingsForDay(date: LocalDate): String =
+        urlProperties.masterUrl("/master/bookings?date=$date")
 }
