@@ -333,6 +333,17 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
                 base["ctaLabel"] = if (locale.language == "en") "Find another time" else "Найти другое время"
             }
+            "abandoned-booking-recovery" -> {
+                base["heading"] = if (locale.language == "en") "Your slot is still open" else "Слот ещё свободен"
+                base["intro"] = if (locale.language == "en")
+                    "You started booking Маникюр + покрытие with Анна Тестова but didn't finish. The slot is still available — finish to lock it in."
+                else "Вы начали запись на «Маникюр + покрытие» к мастеру Анна Тестова, но не завершили её. Слот пока свободен — завершите запись, чтобы закрепить его."
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["desiredStartDisplay"] = fmt(FIXED_INSTANT.plusSeconds(2 * 3600))
+                base["ctaUrl"] = "https://qleex.com/masters/anna-testova?date=2026-05-15&service=preview&source=recovery"
+                base["ctaLabel"] = if (locale.language == "en") "Finish booking" else "Завершить запись"
+            }
             "daily-summary" -> {
                 base["heading"] = if (locale.language == "en") "Good morning, Анна Тестова!" else "Доброе утро, Анна Тестова!"
                 base["intro"] = if (locale.language == "en") "Here is your schedule for today." else "Вот расписание на сегодня."
@@ -387,5 +398,7 @@ object EmailPreviewFixtures {
         "recurring-series-cancelled",
         // Daily summary (master) wired in PR-15 of email-system plan §3:
         "daily-summary",
+        // Abandoned booking recovery wired in PR-16 of email-system plan §3:
+        "abandoned-booking-recovery",
     )
 }

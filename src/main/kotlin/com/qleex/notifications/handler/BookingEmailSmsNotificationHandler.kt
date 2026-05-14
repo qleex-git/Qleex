@@ -3,6 +3,7 @@ package com.qleex.notifications.handler
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventHandler
@@ -38,6 +39,7 @@ import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 
@@ -84,6 +86,8 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.RECURRING_SERIES_CANCELLED,
         // PR-15 — daily summary (master-only morning digest).
         DomainEventType.DAILY_SUMMARY,
+        // PR-16 — abandoned booking recovery (client-only retention email).
+        DomainEventType.ABANDONED_BOOKING_RECOVERY,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -138,6 +142,10 @@ class BookingEmailSmsNotificationHandler(
             }
             if (type == DomainEventType.DAILY_SUMMARY) {
                 handleDailySummary(payload, aggregateId)
+                return
+            }
+            if (type == DomainEventType.ABANDONED_BOOKING_RECOVERY) {
+                handleAbandonedBookingRecovery(payload, aggregateId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
@@ -225,6 +233,52 @@ class BookingEmailSmsNotificationHandler(
                 // SMS daily-summary deferred — copy budget too tight to fit a
                 // useful schedule into 70-160 chars without truncation that
                 // hides bookings. Master-side push handles urgent surfaces.
+                else -> null
+            }
+        }
+    }
+
+    /**
+     * Abandoned-booking-recovery email — single recipient (client). Plan §3 / PR-16.
+     *
+     * `data.clientId` IS User.id (per AbandonedBookingScheduler.kt:90 —
+     * `intent.client.id`), so it can flow directly into [processDelivery]
+     * which expects a User.id.
+     *
+     * Suppression category passed explicitly per PR-15 review-fix HIGH-2:
+     * SuppressionCategory.ABANDONED_BOOKING is the dedicated category for
+     * this email family (the scheduler also checks it at
+     * AbandonedBookingScheduler.kt:63). Without the explicit pass-through
+     * the unsubscribe footer would create a REBOOK_REMINDERS opt-out and
+     * the user would keep getting recovery emails despite clicking
+     * unsubscribe (RFC 8058 violation).
+     *
+     * The CTA carries `?source=recovery` so analytics can attribute the
+     * landing → booking conversion to the recovery email vs the
+     * waitlist-slot-available email vs organic discovery.
+     */
+    private fun handleAbandonedBookingRecovery(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }
+            .getOrDefault(ZoneId.of("Europe/Moscow"))
+        val desiredDate = data.desiredStart.atZone(zone).toLocalDate()
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.ABANDONED_BOOKING_RECOVERY.name, SuppressionCategory.ABANDONED_BOOKING) { channel, deliveryId, locale, unsubscribeUrl ->
+            when (channel) {
+                NotificationChannel.EMAIL -> {
+                    val ctaUrl = deepLinkBuilder.abandonedBookingRecoveryLink(
+                        masterProfileId = data.masterId,
+                        slug = data.masterSlug,
+                        date = desiredDate,
+                        serviceId = data.serviceId,
+                    )
+                    RenderedContent.Email(
+                        contentBuilder.buildAbandonedBookingRecoveryEmail(data, locale, deliveryId, unsubscribeUrl, ctaUrl),
+                    )
+                }
+                // SMS recovery deferred — TG already covers the urgent
+                // "complete your booking" nudge for users with chats; SMS
+                // adds copy budget pressure (~70 chars usable after the
+                // sender prefix and unsubscribe footer).
                 else -> null
             }
         }

@@ -4,6 +4,7 @@ import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventType
@@ -551,6 +552,67 @@ class NotificationContentBuilder(
             },
             cta = DeepLinkBuilder.EmailCta(
                 label = if (isEn) "Open today" else "Открыть сегодня",
+                url = ctaUrl,
+            ),
+            extras = extras,
+        )
+    }
+
+    /**
+     * Abandoned-booking-recovery email — single recipient (client). Plan §3 / PR-16.
+     *
+     * Time-sensitive retention email — sent ~30 minutes after the client
+     * abandoned the booking flow (BookingIntent.status=ACTIVE past cutoff).
+     * The slot is still available at send time per the scheduler's
+     * lightweight overlap check, but may not be by the time the user reads.
+     *
+     * Recipient is the client (data.clientId IS User.id per
+     * AbandonedBookingScheduler.kt:90). Daily cap (3 per local date) is
+     * enforced by the scheduler — this builder neither caps nor de-dupes.
+     *
+     * The free-form fields (serviceName, masterDisplayName) come from the
+     * master's own profile data — operator-controlled at edit time, but
+     * we still text-node-escape via the template (`[[${...}]]`) as
+     * defence-in-depth. No raw render in this template, so server-side
+     * escape is unnecessary.
+     */
+    fun buildAbandonedBookingRecoveryEmail(
+        data: AbandonedBookingRecoveryEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        ctaUrl: String,
+    ): EmailContent {
+        val isEn = locale.language == "en"
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrElse {
+            log.warn(
+                "abandoned_booking_recovery: invalid timezone '{}' for master {}, falling back to Europe/Moscow",
+                data.masterTimezone,
+                data.masterId,
+            )
+            ZoneId.of("Europe/Moscow")
+        }
+        val displayFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
+        val desiredStartDisplay = displayFormatter.format(data.desiredStart)
+
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "serviceName" to data.serviceName,
+            "masterDisplayName" to data.masterName,
+            "desiredStartDisplay" to desiredStartDisplay,
+        )
+        return renderTransactional(
+            template = "abandoned-booking-recovery",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = if (isEn) "Your slot is still open" else "Слот ещё свободен",
+            intro = if (isEn) {
+                "You started booking ${data.serviceName} with ${data.masterName} but didn't finish. The slot is still available — finish to lock it in."
+            } else {
+                "Вы начали запись на «${data.serviceName}» к мастеру ${data.masterName}, но не завершили её. Слот пока свободен — завершите запись, чтобы закрепить его."
+            },
+            cta = DeepLinkBuilder.EmailCta(
+                label = if (isEn) "Finish booking" else "Завершить запись",
                 url = ctaUrl,
             ),
             extras = extras,

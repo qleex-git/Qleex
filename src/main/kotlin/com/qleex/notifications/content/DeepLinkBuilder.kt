@@ -36,6 +36,17 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=waitlist")
     }
 
+    /**
+     * PR-16 — abandoned-booking recovery deep-link. Mirrors [waitlistBookingLink]
+     * but tags the source as `recovery` so analytics can attribute the
+     * landing → booking conversion to the recovery email vs the
+     * waitlist-slot-available email vs organic discovery.
+     */
+    fun abandonedBookingRecoveryLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String {
+        val path = if (slug != null) "/masters/$slug" else "/masters/$masterProfileId"
+        return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=recovery")
+    }
+
     fun masterProfileUrl(masterId: UUID, slug: String?): String {
         val path = if (slug != null) "/masters/$slug" else "/masters/$masterId"
         return urlProperties.clientUrl(path)
