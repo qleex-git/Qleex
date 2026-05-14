@@ -150,14 +150,14 @@ After rollback:
 
 ## Monitoring after flip
 
-Watch for ≥24 h. Note: management-endpoint-specific counters
-(`email_management_action_total{action,result}`) are planned but not yet
-emitted by the service — for now use the generic HTTP + provider counters
-below.
+Watch for ≥24 h. PR-11 added per-action counters and dedicated alerts —
+the runbook below now references them as the primary signal.
 
 | Signal | What it measures | Threshold | Source |
 |---|---|---|---|
-| `http_server_requests_seconds_count{uri="/api/v1/app/me/email/add"}` rate | Add-email traffic — should rise above zero post-Phase 1 | non-zero by Phase 1, no 5xx spikes | Spring Boot Actuator / Prometheus |
+| `email_management_action_total{action,result}` rate | Per-action success / rejected / conflict / error breakdown | `result=error` rate < 0.05/s sustained 10m → alert `EmailManagementHighErrorRate` | Prometheus (from `email.management.action` in `EmailManagementService`, PR-11) |
+| `email_management_action_total{result="rejected"}` rate | UX-friction signal (cooldowns, taken, OTP failures) | < 1/s sustained 10m → alert `EmailManagementRejectedSpike` (info) | Prometheus |
+| `notification_email_suppression_added_total` 1h increase | Suppression-list growth — reputation event canary | < 50 in any 1h window → alert `EmailSuppressionGrowthSpike` (warning, plan §10.4) | Prometheus (from `notification.email.suppression.added` in `EmailSuppressionService`) |
 | `notification_email_template_total{template="email-add-verify",status="ok"}` | Successful OTP send for add-email | matches add rate within delivery latency | Prometheus (from `notification.email.template` in `YandexPostboxEmailProvider`) |
 | `notification_email_template_total{template="email-add-verify",status="failure"}` | Failed OTP send (transport error) | < 5 % of total | Prometheus |
 | `email_render_error_total{template="email-add-verify"}` rate | Rendering pipeline broken (i18n key gap, MJML re-compile drift) | = 0 | Prometheus (from `email.render.error` in `LifecycleEmailService`) |
@@ -165,5 +165,9 @@ below.
 | `email_canary_send_total{result="failure"}` | Synthetic end-to-end signal stays green | = 0 | Prometheus (from `email.canary.send` in `EmailCanaryScheduler`) |
 | Active `pending_email_changes` row count | In-flight changes — sanity check; absurd growth = abuse or bug | `SELECT COUNT(*) FROM pending_email_changes WHERE finalized_at IS NULL AND reverted_at IS NULL AND revoked_at IS NULL;` < 100 in first 24 h | Postgres |
 | `delivery_id` log correlation | render → send → webhook trace closes cleanly | no orphan render-without-send entries | Loki |
+
+Alert rules are defined in
+`deploy/monitoring/prometheus/rules/business.yml` under the
+`business-email-management` group.
 
 If any of the above breaches, follow the rollback above and open an incident.

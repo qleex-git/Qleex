@@ -68,6 +68,14 @@ class EmailManagementService(
     private val unsubscribeProperties: UnsubscribeProperties,
     private val emailVerificationGuard: EmailVerificationGuard,
     private val clock: Clock = Clock.systemUTC(),
+    // PR-11 — defaulted-last so existing positional test fixtures (which
+    // terminate at clock) compile unchanged. Tags `action` ∈ {add_request,
+    // add_verify, change_request, change_confirm, revert_lookup,
+    // revert_execute} × `result` ∈ {success, rejected, conflict, error}.
+    // 6×4 = 24 series — bounded cardinality. Specific ErrorCode lives in the
+    // audit log + thrown exception details, NOT in the metric tag (would blow
+    // cardinality past safe ranges).
+    private val meterRegistry: io.micrometer.core.instrument.MeterRegistry? = null,
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
     private val rng = SecureRandom()
@@ -103,7 +111,7 @@ class EmailManagementService(
 
     // ── add (first-time email attach) ──────────────────────────────────────────
 
-    fun requestAdd(user: User, rawEmail: String) {
+    fun requestAdd(user: User, rawEmail: String) = instrument("add_request") {
         val email = EmailNormalizer.normalize(rawEmail)
 
         // User already has an email identity → use change flow instead.
@@ -129,7 +137,7 @@ class EmailManagementService(
         )
     }
 
-    fun verifyAdd(user: User, rawEmail: String, code: String) {
+    fun verifyAdd(user: User, rawEmail: String, code: String) = instrument("add_verify") {
         val email = EmailNormalizer.normalize(rawEmail)
 
         if (findVerifiedEmail(user.id!!) != null) {
@@ -172,7 +180,7 @@ class EmailManagementService(
 
     // ── change (swap existing verified email) ──────────────────────────────────
 
-    fun requestChange(user: User, rawNewEmail: String) {
+    fun requestChange(user: User, rawNewEmail: String) = instrument("change_request") {
         val newEmail = EmailNormalizer.normalize(rawNewEmail)
         val current = findVerifiedEmail(user.id!!)
             ?: throw BusinessRuleException(
@@ -242,7 +250,7 @@ class EmailManagementService(
      * landed too.
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    fun confirmChange(user: User, rawNewEmail: String, code: String): ChangeOutcome {
+    fun confirmChange(user: User, rawNewEmail: String, code: String): ChangeOutcome = instrument("change_confirm") {
         val newEmail = EmailNormalizer.normalize(rawNewEmail)
         val identity = findVerifiedEmail(user.id!!)
             ?: throw BusinessRuleException(
@@ -313,7 +321,11 @@ class EmailManagementService(
         // gets the SUPPRESSED branch immediately rather than 60 s late).
         emailVerificationGuard.invalidate(user.id!!)
 
-        return ChangeOutcome(
+        // Drop the `return` keyword: the lambda's last expression IS the
+        // returned value. A non-local `return` inside an inline lambda would
+        // skip the instrument()'s post-block recordAction("success") line —
+        // success counter would never increment for confirmChange. PR-11.
+        ChangeOutcome(
             oldEmail = oldEmail,
             newEmail = newEmail,
             revertToken = tokenString,
@@ -329,7 +341,10 @@ class EmailManagementService(
      * /revert?token=... to render the confirm page.
      */
     fun lookupRevert(token: String): RevertLookup {
-        return when (val r = revertTokenService.verify(token)) {
+        // Per-branch counter — sealed-result methods can't use the throw-based
+        // `instrument` helper because the unhappy paths return values rather
+        // than throw. Result tags map onto RevertLookup variants 1:1.
+        val outcome = when (val r = revertTokenService.verify(token)) {
             is HmacTokenVerifyResult.Valid -> {
                 val tokenHash = sha256(token)
                 val pending = pendingChangeRepository.findActiveRevertable(tokenHash, clock.instant())
@@ -342,6 +357,15 @@ class EmailManagementService(
             HmacTokenVerifyResult.Expired -> RevertLookup.Expired
             HmacTokenVerifyResult.Tampered, HmacTokenVerifyResult.Malformed -> RevertLookup.Invalid
         }
+        recordAction(
+            "revert_lookup",
+            when (outcome) {
+                is RevertLookup.Renderable -> "success"
+                RevertLookup.Expired -> "rejected"
+                RevertLookup.Invalid -> "rejected"
+            },
+        )
+        return outcome
     }
 
     /**
@@ -351,6 +375,20 @@ class EmailManagementService(
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
     fun executeRevert(token: String): RevertOutcome {
+        val outcome = doExecuteRevert(token)
+        // Per-branch counter (sealed result, see lookupRevert KDoc above).
+        recordAction(
+            "revert_execute",
+            when (outcome) {
+                is RevertOutcome.Reverted -> "success"
+                RevertOutcome.Expired -> "rejected"
+                RevertOutcome.Invalid -> "rejected"
+            },
+        )
+        return outcome
+    }
+
+    private fun doExecuteRevert(token: String): RevertOutcome {
         val verifyResult = revertTokenService.verify(token)
         if (verifyResult !is HmacTokenVerifyResult.Valid) {
             return when (verifyResult) {
@@ -390,6 +428,44 @@ class EmailManagementService(
             newEmail = pending.newEmail,
             userLocale = pending.user.preferredLanguage,
         )
+    }
+
+    // ── observability helpers (PR-11) ──────────────────────────────────────────
+
+    /**
+     * Wraps a service action's body so success / rejected / conflict / error
+     * outcomes flow into `email.management.action{action,result}` automatically.
+     * Exceptions are rethrown unchanged — the wrapper is observability-only.
+     *
+     *  - `success`  → block returned normally
+     *  - `rejected` → BusinessRuleException (user-facing 4xx; cooldown, taken, etc.)
+     *  - `conflict` → SERIALIZABLE-isolation race (CannotSerializeTransactionException)
+     *  - `error`    → anything else (DB outage, SES blip propagating, etc.)
+     *
+     * For methods that return a sealed-result (revert lookup/execute) the
+     * caller emits the counter explicitly per branch — the throw-based
+     * tagging here would always read "success" because the unhappy paths
+     * are non-throwing return values.
+     */
+    private inline fun <T> instrument(action: String, block: () -> T): T {
+        return try {
+            val r = block()
+            recordAction(action, "success")
+            r
+        } catch (e: com.qleex.common.exception.BusinessRuleException) {
+            recordAction(action, "rejected")
+            throw e
+        } catch (e: org.springframework.dao.CannotSerializeTransactionException) {
+            recordAction(action, "conflict")
+            throw e
+        } catch (e: Exception) {
+            recordAction(action, "error")
+            throw e
+        }
+    }
+
+    private fun recordAction(action: String, result: String) {
+        meterRegistry?.counter("email.management.action", "action", action, "result", result)?.increment()
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────

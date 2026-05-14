@@ -106,3 +106,77 @@ groups:
             Primary OTP delivery is failing — fallback rate sustained
             >0.5/s. Verify SMSC.ru / mobile aggregator status; users
             authing via fallback see longer delays.
+
+  - name: business-email-management
+    # PR-11 of email-system plan §10.2 + §10.4 — observability for the
+    # email-add / change / revert surface that gates Phase 3 rollout.
+    interval: 1m
+    rules:
+      - alert: EmailManagementHighErrorRate
+        # `email.management.action{action,result}` is emitted by
+        # EmailManagementService at every public-method exit. result=error
+        # is the catch-all for unexpected failures (DB outage, SES blip
+        # propagating through). A sustained 10-min rate above 0.05/s means
+        # ~30 internal-error 5xx per 10min — page on-call.
+        expr: |
+          sum(rate(email_management_action_total{result="error"}[10m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          domain: email
+        annotations:
+          summary: 'Email-management surface error rate > 0.05/s sustained 10m'
+          description: |
+            EmailManagementService is throwing non-business-rule
+            exceptions at >0.05/s for 10m. Check backend logs for stack
+            traces (Postbox SDK, Hibernate, HMAC errors). Per-action
+            breakdown:
+              `sum by (action) (rate(email_management_action_total{result="error"}[10m]))`
+
+      - alert: EmailManagementRejectedSpike
+        # `result=rejected` covers BusinessRuleExceptions — cooldown,
+        # taken, OTP_MAX_ATTEMPTS, etc. A spike means either real-user
+        # confusion (UX regression) or scraping (per-IP rate-limit
+        # already cuts most of it; this catches the residual). Calibrate
+        # threshold post-cutover; 1/s sustained over 10min is the
+        # placeholder that we'll tighten when traffic baseline is known.
+        expr: |
+          sum(rate(email_management_action_total{result="rejected"}[10m])) > 1
+        for: 10m
+        labels:
+          severity: info
+          domain: email
+        annotations:
+          summary: 'Email-management rejected rate > 1/s sustained 10m'
+          description: |
+            Rejected-call rate elevated. Per-action breakdown:
+              `sum by (action) (rate(email_management_action_total{result="rejected"}[10m]))`
+            Check backend audit log + EmailAbuseDetector frozen counter
+            for scraping-pattern signals.
+
+      - alert: EmailSuppressionGrowthSpike
+        # Plan §10.4 — catches reputation events BEFORE the bounce-rate
+        # dashboard pages. `notification.email.suppression.added{reason}`
+        # is incremented by EmailSuppressionService whenever a hard-bounce
+        # or complaint webhook lands. A burst means our sender reputation
+        # is being damaged: investigate templates / list hygiene NOW.
+        # Threshold 50/h matches plan §10.4; calibrate post-cutover.
+        expr: |
+          sum(increase(notification_email_suppression_added_total[1h])) > 50
+        for: 0m
+        labels:
+          severity: warning
+          domain: email
+        annotations:
+          summary: 'Email suppression list grew by >50 entries in last 1h'
+          description: |
+            Hard-bounce / complaint webhooks added >50 addresses to the
+            suppression list in 1h. Likely causes:
+              - bad address scraped into a campaign (verify
+                EmailFeatureFlag.enabled-categories scope)
+              - DKIM/SPF regression flipped messages into spam folder →
+                user "report spam" cascade
+              - new template rendering broken in a major mailbox provider
+            Per-reason breakdown:
+              `sum by (reason) (increase(notification_email_suppression_added_total[1h]))`
+            Runbook: `docs/runbooks/email-deliverability.md`.

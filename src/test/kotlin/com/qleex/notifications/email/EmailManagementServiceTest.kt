@@ -56,6 +56,7 @@ class EmailManagementServiceTest {
     private val lifecycleEmail: LifecycleEmailService = mock()
     private val auditService: AuditService = mock()
     private val emailVerificationGuard: EmailVerificationGuard = mock()
+    private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
     private val managementProps = EmailManagementProperties(
         enabled = true,
         changeCooldownHours = 48,
@@ -75,6 +76,7 @@ class EmailManagementServiceTest {
         service = EmailManagementService(
             identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
             managementProps, unsubscribeProps, emailVerificationGuard, clock,
+            meterRegistry = meterRegistry,
         )
     }
 
@@ -98,6 +100,29 @@ class EmailManagementServiceTest {
         service.requestAdd(user, "new@example.com")
 
         verify(lifecycleEmail).sendEmailAddVerify(eq("new@example.com"), any(), eq("123456"))
+        // PR-11 — pin the success counter at the same exit point. A regression that
+        // moves the recordAction call OUT of the instrument wrapper would silently
+        // stop emitting the metric the rollout dashboards depend on.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.management.action", "action", "add_request", "result", "success").count(),
+        )
+    }
+
+    @Test
+    fun `PR-11 — requestAdd rejected path increments result=rejected counter`() {
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+
+        assertThrows(BusinessRuleException::class.java) { service.requestAdd(user, "new@example.com") }
+
+        // The instrument() helper maps BusinessRuleException → result=rejected
+        // automatically. If the wrapper is removed and the throw path bypasses
+        // the counter, this assertion fails.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.management.action", "action", "add_request", "result", "rejected").count(),
+        )
     }
 
     @Test
