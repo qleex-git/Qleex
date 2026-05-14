@@ -183,6 +183,176 @@ class PostboxWebhookEventDispatcherTest {
     }
 
     @Test
+    fun `Delivery for canary recipient — records email_canary_lag Timer + email_canary_delivered Counter`() {
+        // PR-20 §10.6 — webhook-side canary signal closes the loop: send-side
+        // counter (email.canary.send) catches Postbox-API failures; this catches
+        // DKIM/DNS/recipient-MX failures end-to-end. Pin: a Delivery event
+        // whose row.recipient matches the configured canary mailbox emits both
+        // metrics so Loki / Grafana can alert on either "no send in 5 min"
+        // OR "no delivery event in 5 min".
+        val canaryRecipient = "canary@qleex.com"
+        val canaryDispatcher = PostboxWebhookEventDispatcher(
+            deliveryRepository, dedupRepository, engagementService, suppressionService,
+            unsubscribeService, meterRegistry,
+            canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(
+                enabled = true,
+                recipient = canaryRecipient,
+            ),
+        )
+        val messageId = "postbox-canary-001"
+        val sendInstant = Instant.parse("2026-05-09T12:00:00Z")
+        val occurredAt = Instant.parse("2026-05-09T12:00:08Z") // 8s lag
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099")),
+            channel = NotificationChannel.EMAIL,
+            eventType = "EMAIL_ADD_VERIFY",
+            recipient = canaryRecipient,
+            id = UUID.randomUUID(),
+            createdAt = sendInstant,
+        ).also {
+            it.providerMessageId = messageId
+            it.status = DeliveryStatus.SENT
+        }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        canaryDispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        val timer = meterRegistry.find("email.canary.lag").timer()
+        assertNotNull(timer, "Expected email.canary.lag Timer to be registered after canary Delivery")
+        assertEquals(1L, timer!!.count(), "Expected exactly one canary lag sample")
+        // 8s = 8000 ms. Allow ±100ms slack against Timer's internal precision.
+        val recordedMs = timer.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertTrue(
+            recordedMs in 7900.0..8100.0,
+            "Expected ~8000ms lag, got $recordedMs",
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.canary.delivered").count(),
+            "Expected email.canary.delivered counter incremented once",
+        )
+    }
+
+    @Test
+    fun `Delivery for non-canary recipient — does NOT record email_canary_lag`() {
+        // Defence: the canary lag signal is for the ONE configured mailbox.
+        // Production user emails should never inflate the canary distribution.
+        val canaryDispatcher = PostboxWebhookEventDispatcher(
+            deliveryRepository, dedupRepository, engagementService, suppressionService,
+            unsubscribeService, meterRegistry,
+            canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(
+                enabled = true,
+                recipient = "canary@qleex.com",
+            ),
+        )
+        val messageId = "postbox-real-001"
+        val occurredAt = Instant.parse("2026-05-09T12:00:08Z")
+        val row = delivery(messageId).also { it.status = DeliveryStatus.SENT } // recipient = "user@example.com"
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        canaryDispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        assertEquals(
+            null,
+            meterRegistry.find("email.canary.lag").timer(),
+            "email.canary.lag Timer must not be registered for non-canary recipients",
+        )
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.canary.delivered").count(),
+            "email.canary.delivered must stay zero for non-canary recipients",
+        )
+    }
+
+    @Test
+    fun `Delivery without canary configured — no canary metrics emitted (canaryProperties null)`() {
+        // Production-equivalent path: in environments where the canary is
+        // OFF (default), the EmailCanaryScheduler bean isn't even created
+        // (@ConditionalOnProperty), and the dispatcher receives null. Pin
+        // that the null path is a clean no-op — no NPE, no spurious
+        // metrics from any Delivery event.
+        val messageId = "postbox-msg-no-canary"
+        val occurredAt = Instant.parse("2026-05-09T12:00:00Z")
+        val row = delivery(messageId, eventType = "BOOKING_CONFIRMED").also { it.status = DeliveryStatus.SENT }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        // Use the default `dispatcher` from setUp — it has no canaryProperties.
+        dispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        // No canary-named metric should appear.
+        assertEquals(null, meterRegistry.find("email.canary.lag").timer())
+        assertEquals(0.0, meterRegistry.counter("email.canary.delivered").count())
+    }
+
+    @Test
+    fun `Delivery for canary with negative duration (clock skew) — clamps to zero`() {
+        // Defence: row.createdAt > occurredAt by 1-2s is plausible from API
+        // server vs Postbox event-source clock drift. Don't pollute the
+        // distribution with negative values that would skew p95.
+        val canaryRecipient = "canary@qleex.com"
+        val canaryDispatcher = PostboxWebhookEventDispatcher(
+            deliveryRepository, dedupRepository, engagementService, suppressionService,
+            unsubscribeService, meterRegistry,
+            canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(
+                enabled = true,
+                recipient = canaryRecipient,
+            ),
+        )
+        val messageId = "postbox-canary-skew"
+        val sendInstant = Instant.parse("2026-05-09T12:00:10Z")
+        val occurredAt = Instant.parse("2026-05-09T12:00:08Z") // 2s BEFORE send (skew)
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099")),
+            channel = NotificationChannel.EMAIL,
+            eventType = "EMAIL_ADD_VERIFY",
+            recipient = canaryRecipient,
+            id = UUID.randomUUID(),
+            createdAt = sendInstant,
+        ).also {
+            it.providerMessageId = messageId
+            it.status = DeliveryStatus.SENT
+        }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        canaryDispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        val timer = meterRegistry.find("email.canary.lag").timer()
+        assertNotNull(timer)
+        // Should clamp to 0 ms, not record -2000 ms.
+        assertEquals(0.0, timer!!.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS))
+    }
+
+    @Test
     fun `Delivery on PENDING row is a no-op (no save)`() {
         // Late Delivery on a row that didn't reach SENT means we never saw the original
         // SES SendEmail success — refusing to flip avoids overwriting failed/retry state.

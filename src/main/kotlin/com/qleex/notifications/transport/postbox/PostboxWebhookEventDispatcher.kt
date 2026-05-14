@@ -1,5 +1,6 @@
 package com.qleex.notifications.transport.postbox
 
+import com.qleex.notifications.email.EmailCanaryProperties
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.engagement.EngagementAction
 import com.qleex.notifications.enums.DeliveryStatus
@@ -8,12 +9,15 @@ import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.notifications.unsubscribe.UnsubscribeService
 import com.qleex.retention.enums.SuppressionCategory
 import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.JsonNode
+import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /**
  * Dispatches a verified, non-duplicate Postbox webhook event to the right handler. Runs in a
@@ -61,6 +65,11 @@ class PostboxWebhookEventDispatcher(
     private val suppressionService: com.qleex.notifications.EmailSuppressionService,
     private val unsubscribeService: UnsubscribeService,
     private val meterRegistry: MeterRegistry,
+    // PR-20 — synthetic canary lag tracking. Optional dep so the
+    // ConditionalOnProperty-gated EmailCanaryScheduler bean's absence
+    // doesn't break webhook dispatch in environments where the canary
+    // is off (default — local, dev, e2e).
+    private val canaryProperties: EmailCanaryProperties? = null,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
 
@@ -232,6 +241,62 @@ class PostboxWebhookEventDispatcher(
             delivery.sentAt = occurredAt
             deliveryRepository.save(delivery)
         }
+        // PR-20 plan §10.6 — synthetic email canary delivery-event lag.
+        // The send-side signal (EmailCanaryScheduler.send → email.canary.send
+        // counter) catches Postbox-API-side breakage immediately. This is
+        // the END-TO-END signal: from canary send to recipient-MX-accept
+        // Delivery webhook event. A regression in DKIM, DNS, recipient-side
+        // throttling, or webhook bridge breakage shows up as missing or
+        // stale `email.canary.lag` samples — Loki / Grafana alert if no
+        // sample within 5 min.
+        recordCanaryLagIfApplicable(delivery, occurredAt)
+    }
+
+    /**
+     * PR-20 §10.6 — record the canary delivery-event lag when this Delivery
+     * event is for the configured canary recipient. Recipient match is the
+     * identifier — the canary scheduler always sends to a single dedicated
+     * mailbox (`app.email.canary.recipient`, e.g. `canary@qleex.com`), so a
+     * Delivery event whose row's `recipient` field equals that address can
+     * only be from a canary fire. No-op when the canary is disabled
+     * (`canaryProperties == null` because `@ConditionalOnProperty` skipped
+     * the bean) or the recipient is blank (config gap).
+     *
+     * Records both:
+     *   - `email.canary.lag` (Timer) — distribution of send→delivered lag
+     *     for percentile alerts (`p95(email_canary_lag) < 60s`)
+     *   - `email.canary.delivered` (Counter) — heartbeat for "no delivery
+     *     event in 5 min" detection (alert on `rate() == 0`)
+     */
+    private fun recordCanaryLagIfApplicable(
+        delivery: com.qleex.notifications.entity.NotificationDelivery,
+        occurredAt: Instant,
+    ) {
+        val canaryRecipient = canaryProperties?.recipient?.takeIf { it.isNotBlank() } ?: return
+        if (delivery.recipient != canaryRecipient) return
+        // delivery.createdAt is the send-side wall-clock (row insert time,
+        // ~ms after the SDK call returns). occurredAt is the MX-accept
+        // wall-clock from the Postbox event payload. Their delta is the
+        // end-to-end lag — typically 1-30s for healthy paths, 60s+ when
+        // recipient-side queueing or bridge backpressure kicks in.
+        val lag = Duration.between(delivery.createdAt, occurredAt)
+        // Cap at 0 to defend against clock skew between the API server and
+        // the Postbox event source (the row's createdAt should always be
+        // before the MX-accept event, but a 1-2s clock drift would
+        // produce a negative duration that pollutes the distribution).
+        val lagPositive = if (lag.isNegative) Duration.ZERO else lag
+        Timer.builder("email.canary.lag")
+            .description("Lag from canary send to recipient-MX-accept Delivery webhook event")
+            .publishPercentiles(0.5, 0.95, 0.99)
+            .register(meterRegistry)
+            .record(lagPositive.toMillis(), TimeUnit.MILLISECONDS)
+        meterRegistry.counter("email.canary.delivered").increment()
+        log.info(
+            "email-canary: delivery-event lag={}s (recipient={}, providerMessageId={})",
+            lagPositive.toSeconds(),
+            canaryRecipient,
+            delivery.providerMessageId,
+        )
     }
 
     /**
