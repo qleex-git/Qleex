@@ -19,6 +19,7 @@ import org.mockito.kotlin.whenever
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ZSetOperations
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -144,5 +145,35 @@ class EmailAbuseDetectorTest {
 
         val expectedCutoff = (now.toEpochMilli() - 3_600_000).toDouble()
         verify(zsetOps).removeRangeByScore(eq("test:abuse:email:targets:$userId"), eq(0.0), eq(expectedCutoff))
+    }
+
+    @Test
+    fun `expire — TTL set to 1h on every fire so eventually-empty keys do not leak`() {
+        whenever(zsetOps.zCard(any())).thenReturn(1L)
+
+        detector.recordAndCheck(userId, "first@example.com")
+
+        // Pin both the key namespacing AND the exact TTL — a regression on either
+        // (env prefix typo, accidental Duration.ofMinutes() etc.) flips a silent
+        // memory-leak bug that ops only sees in Redis-INFO weeks later.
+        verify(redisTemplate).expire(eq("test:abuse:email:targets:$userId"), eq(Duration.ofHours(1)))
+    }
+
+    @Test
+    fun `plus-addressing — alice+1 and alice+2 hash to the same key (anti-bypass)`() {
+        // The abuse threshold is 3 unique destination inboxes. Without sub-address
+        // stripping, an attacker enumerates `alice+1@gmail.com`, `alice+2@gmail.com`,
+        // `alice+3@gmail.com`, each hashing differently → tripping the threshold on
+        // attempt 3 INSTEAD OF stopping enumeration of a single inbox immediately.
+        // Pin the contract: same canonical inbox produces the same Redis member.
+        whenever(zsetOps.zCard(any())).thenReturn(1L)
+
+        detector.recordAndCheck(userId, "alice+tag1@gmail.com")
+        detector.recordAndCheck(userId, "alice+tag2@gmail.com")
+
+        // Capture the two add() calls' member arg and assert identical.
+        val memberCap = argumentCaptor<String>()
+        verify(zsetOps, org.mockito.kotlin.times(2)).add(any(), memberCap.capture(), any())
+        assertEquals(memberCap.firstValue, memberCap.secondValue)
     }
 }

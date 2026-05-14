@@ -108,7 +108,8 @@ class EmailManagementController(
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_ADD_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
-        emailAbuseDetector.recordAndCheck(user.id!!, dto.email)
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        emailAbuseDetector.recordAndCheck(userId, dto.email)
         service.requestAdd(user, dto.email)
         return ResponseEntity.ok(
             ApiResponse.success(EmailRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),
@@ -141,10 +142,11 @@ class EmailManagementController(
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_CHANGE_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
-        emailAbuseDetector.recordAndCheck(user.id!!, dto.email)
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        emailAbuseDetector.recordAndCheck(userId, dto.email)
         // Step-up auth: recent JWT iat AND a fresh-OTP Redis marker (consumed atomically).
         val token = requireBearerToken(request)
-        reAuthService.requireStepUp(token, user.id!!)
+        reAuthService.requireStepUp(token, userId)
         service.requestChange(user, dto.email)
         return ResponseEntity.ok(
             ApiResponse.success(EmailRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),

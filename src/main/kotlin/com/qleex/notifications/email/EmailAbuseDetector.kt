@@ -64,7 +64,13 @@ class EmailAbuseDetector(
      */
     fun recordAndCheck(userId: UUID, rawEmail: String) {
         val key = "$environment:abuse:email:targets:$userId"
-        val emailHash = sha256Url(rawEmail.trim().lowercase())
+        // Plus-addressing normalisation. `alice+1@gmail.com` and `alice+2@gmail.com`
+        // both deliver to alice@gmail.com on every major provider that supports
+        // sub-addressing — without stripping the suffix an attacker scrapes the
+        // EMAIL_ALREADY_TAKEN side-channel by enumerating tags and never trips
+        // the threshold. Disposable-domain blocking is deferred (no blocklist
+        // data) but this is a one-line defence with no external dependency.
+        val emailHash = sha256Url(canonicalForAbuse(rawEmail))
         val now = clock.instant().toEpochMilli()
         val cutoff = now - WINDOW_MS
 
@@ -116,6 +122,24 @@ class EmailAbuseDetector(
     private fun sha256Url(s: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    /**
+     * Lowercase + trim + strip RFC 5233 sub-address (`local+tag@domain` → `local@domain`).
+     * Applied for the abuse-detector keying ONLY — the actual stored
+     * `provider_user_id` keeps the user-supplied form because some niche providers
+     * treat `+` as a literal local-part character. The detector cares about
+     * "would these deliver to the same inbox", not "is this byte-identical".
+     */
+    private fun canonicalForAbuse(rawEmail: String): String {
+        val normalized = rawEmail.trim().lowercase()
+        val at = normalized.indexOf('@')
+        if (at < 0) return normalized
+        val local = normalized.substring(0, at)
+        val domain = normalized.substring(at + 1)
+        val plusIdx = local.indexOf('+')
+        val canonicalLocal = if (plusIdx >= 0) local.substring(0, plusIdx) else local
+        return "$canonicalLocal@$domain"
     }
 
     companion object {

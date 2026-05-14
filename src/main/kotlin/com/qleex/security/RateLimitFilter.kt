@@ -94,7 +94,13 @@ class RateLimitFilter(
     private data class CategoryLimit(val maxRequests: Long, val window: Duration)
 
     companion object {
-        private val SECURITY_CRITICAL_CATEGORIES = setOf("otp", "verify", "staff_login", "card_bind", "webhook")
+        // PR-8 of email-system plan: email_mgmt_request gates a change-identity
+        // surface; fail-OPEN during a Redis blip would leave only Turnstile
+        // (toggleable via TURNSTILE_ENABLED=false in emergencies) standing
+        // between an attacker and the OTP-issuing endpoint. Fail-CLOSED
+        // matches the otp/verify/staff_login policy.
+        private val SECURITY_CRITICAL_CATEGORIES =
+            setOf("otp", "verify", "staff_login", "card_bind", "webhook", "email_mgmt_request")
 
         /**
          * Internal-only header carrying the real client IP for /cities/detect
@@ -124,6 +130,11 @@ class RateLimitFilter(
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
         path.startsWith("/api/v1/auth/staff/") -> "staff_login"
+        // /me/email/change-confirm doesn't contain "/verify" so it would
+        // otherwise fall into "default" (100/min). Map to "verify" so per-IP
+        // protection on identity-swap matches what /me/email/verify-add gets.
+        // Fail-CLOSED on Redis down via SECURITY_CRITICAL_CATEGORIES membership.
+        path == "/api/v1/app/me/email/change-confirm" -> "verify"
         path.contains("/verify") -> "verify"
         path.startsWith("/api/v1/auth/") -> "auth"
         path.startsWith("/api/v1/webhooks/") -> "webhook"

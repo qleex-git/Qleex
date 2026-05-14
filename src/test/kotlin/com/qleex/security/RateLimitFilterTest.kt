@@ -280,6 +280,31 @@ class RateLimitFilterTest {
         assertEquals(429, res.status, "6th booking create should be rate-limited")
     }
 
+    // PR-8 — email-management OTP-issuing endpoints.
+    @Test
+    fun `email mgmt add resolves to email_mgmt_request category`() {
+        assertEquals("email_mgmt_request", filter.resolveCategory("/api/v1/app/me/email/add", "POST"))
+    }
+
+    @Test
+    fun `email mgmt change-request resolves to email_mgmt_request category`() {
+        assertEquals(
+            "email_mgmt_request",
+            filter.resolveCategory("/api/v1/app/me/email/change-request", "POST"),
+        )
+    }
+
+    @Test
+    fun `email mgmt change-confirm resolves to verify category (identity-swap protection)`() {
+        // Pre-PR-8 this fell into "default" (100/min) — change-confirm executes the
+        // actual identity swap, so per-IP protection should match what the OTP
+        // confirm path on /verify-add gets.
+        assertEquals(
+            "verify",
+            filter.resolveCategory("/api/v1/app/me/email/change-confirm", "POST"),
+        )
+    }
+
     @Test
     fun `csv export endpoint uses csv_export category with 1 per hour`() {
         val req1 = MockHttpServletRequest("GET", "/api/v1/admin/audit/export")

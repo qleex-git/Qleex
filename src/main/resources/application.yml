@@ -133,6 +133,14 @@ sentry:
   send-default-pii: false
 
 app:
+  # Logical environment label used as a key prefix for shared Redis structures
+  # (EmailAbuseDetector at `{env}:abuse:email:targets:*`, ReAuthService at
+  # `{env}:reauth:user:*`, etc.). Mirrors how `sentry.environment` is bound —
+  # SPRING_PROFILES_ACTIVE is the canonical env signal already set by Docker /
+  # systemd / test harnesses, so no operator action needed per environment.
+  # Without this binding the two services silently namespace under "local:" in
+  # production, defeating the prod/staging/local key isolation.
+  environment: ${SPRING_PROFILES_ACTIVE:local}
   commission:
     # Length of the per-master 0%-fee promo window granted at signup.
     # Tuneable without DB migration — existing masters keep their own deadline.
