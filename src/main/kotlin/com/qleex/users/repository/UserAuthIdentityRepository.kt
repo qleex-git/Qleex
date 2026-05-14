@@ -17,4 +17,10 @@ interface UserAuthIdentityRepository : JpaRepository<UserAuthIdentity, UUID> {
     fun findAllByUserIdIn(userIds: Collection<UUID>): List<UserAuthIdentity>
     fun findTop200ByProviderUserIdContainingIgnoreCaseOrderByCreatedAtDesc(q: String): List<UserAuthIdentity>
     fun existsByUserIdAndProviderAndAccountContext(userId: UUID, provider: AuthProvider, accountContext: AccountContext): Boolean
+
+    // Booking-create email-required guard hot path (PR-6). Single SQL hit instead of
+    // findAllByUserId(...).firstOrNull { provider == EMAIL && verified } — avoids
+    // dragging every PHONE / TELEGRAM / GOOGLE identity into memory on every cache
+    // miss for users with multiple bound providers.
+    fun findFirstByUserIdAndProviderAndVerifiedTrue(userId: UUID, provider: AuthProvider): UserAuthIdentity?
 }

@@ -180,7 +180,9 @@ class BookingServicePromoTest {
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = pfp, paymentsFlag = pff,
             slotAvailabilityService, bookingIntentService, bookingReadEnrichmentService,
-            salonMasterRepository = mock(), meterRegistry, fixedClock,
+            salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
+            meterRegistry, fixedClock,
         )
         bookingLifecycleCommandService = BookingLifecycleCommandService(
             bookingRepository, paymentService, paymentQueryService, outboxService, auditService,

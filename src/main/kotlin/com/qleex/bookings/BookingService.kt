@@ -20,6 +20,7 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.notifications.email.EmailVerificationGuard
 import com.qleex.payments.DepositOptions
 import com.qleex.payments.InitiateDepositResult
 import com.qleex.payments.PaymentCreationService
@@ -60,6 +61,7 @@ class BookingService(
     private val bookingIntentService: BookingIntentService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val salonMasterRepository: SalonMasterRepository,
+    private val emailVerificationGuard: EmailVerificationGuard,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
@@ -95,6 +97,14 @@ class BookingService(
     @Transactional
     fun createBooking(client: User, dto: CreateBookingDto, clientIp: String? = null, userAgent: String? = null): BookingDto {
         val clientId = requireNotNull(client.id) { "User must be persisted before creating a booking" }
+
+        // Email-required guard (PR-6). No-op when app.email.required-for-booking.enabled=false
+        // (PR-6 ship default) — pays one cohort-gate hash check on cohort=0 cases.
+        // When in-cohort and email missing or suppressed, throws BusinessRuleException with
+        // EMAIL_REQUIRED_FOR_BOOKING + CTA payload — short-circuits before any of the expensive
+        // late-cancel / no-show / master / slot lookups below.
+        emailVerificationGuard.requireForBooking(client)
+
         val since = Instant.now(clock).minus(LATE_CANCELLATION_WINDOW_DAYS, ChronoUnit.DAYS)
         val count = bookingRepository.countLateCancellationsByClientSince(clientId, since)
         if (count >= MAX_LATE_CANCELLATIONS) {

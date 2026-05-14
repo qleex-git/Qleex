@@ -182,7 +182,12 @@ class BookingServiceTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
-            bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
+            bookingReadEnrichmentService, salonMasterRepository = mock(),
+            // Default-OFF guard: rolloutPercent=0 keeps everyone OUT of the cohort, so
+            // requireForBooking() returns immediately. Tests that exercise the in-cohort
+            // path construct their own service instance with a stubbed guard.
+            emailVerificationGuard = mock(),
+            meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,

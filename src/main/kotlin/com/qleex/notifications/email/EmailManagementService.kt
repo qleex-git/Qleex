@@ -66,6 +66,7 @@ class EmailManagementService(
     private val auditService: AuditService,
     private val managementProperties: EmailManagementProperties,
     private val unsubscribeProperties: UnsubscribeProperties,
+    private val emailVerificationGuard: EmailVerificationGuard,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
@@ -163,6 +164,10 @@ class EmailManagementService(
             entityType = "EMAIL",
             entityId = maskEmail(email),
         )
+
+        // Drop the booking-guard cache so the user can book in the same session
+        // without waiting up to 60s for TTL expiry.
+        emailVerificationGuard.invalidate(user.id!!)
     }
 
     // ── change (swap existing verified email) ──────────────────────────────────
@@ -303,6 +308,11 @@ class EmailManagementService(
             entityId = maskEmail(oldEmail) + " → " + maskEmail(newEmail),
         )
 
+        // Drop the booking-guard cache so the user's next booking sees the new
+        // address (the OLD address may now be on the suppression list — caller
+        // gets the SUPPRESSED branch immediately rather than 60 s late).
+        emailVerificationGuard.invalidate(user.id!!)
+
         return ChangeOutcome(
             oldEmail = oldEmail,
             newEmail = newEmail,
@@ -370,6 +380,10 @@ class EmailManagementService(
             entityType = "EMAIL",
             entityId = maskEmail(pending.newEmail) + " → " + maskEmail(pending.oldEmail),
         )
+
+        // Drop the booking-guard cache so subsequent bookings see the rolled-back
+        // address (likely the original verified one, no longer suppressed).
+        emailVerificationGuard.invalidate(pending.user.id!!)
 
         return RevertOutcome.Reverted(
             oldEmail = pending.oldEmail,

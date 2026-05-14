@@ -172,7 +172,9 @@ class ServiceVariantTest {
             paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService = mock(),
             bookingIntentService = mock(),
             BookingReadEnrichmentService(reviewRepository, mock(), mock(), mock(), mock(), chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
-            salonMasterRepository = mock(), SimpleMeterRegistry(), fixedClock,
+            salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
+            SimpleMeterRegistry(), fixedClock,
         )
 
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))

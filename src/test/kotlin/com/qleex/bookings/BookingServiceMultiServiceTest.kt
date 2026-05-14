@@ -182,7 +182,9 @@ class BookingServiceMultiServiceTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
-            bookingReadEnrichmentService, salonMasterRepository = mock(), meterRegistry, fixedClock,
+            bookingReadEnrichmentService, salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
+            meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,

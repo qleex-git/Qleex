@@ -169,7 +169,9 @@ class BookingServiceScheduleExceptionTest {
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
             BookingReadEnrichmentService(reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler, chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository, bookingRepository, fixedClock),
-            salonMasterRepository = mock(), meterRegistry, fixedClock,
+            salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
+            meterRegistry, fixedClock,
         )
         lenient().whenever(bookingFundingResolver.resolve(any(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(BookingFunding.StandardPayment(200_000))

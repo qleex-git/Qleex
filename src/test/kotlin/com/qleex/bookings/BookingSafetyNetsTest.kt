@@ -212,6 +212,7 @@ class BookingSafetyNetsTest {
             bookingIntentService,
             bookingReadEnrichmentService,
             salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
             meterRegistry,
             fixedClock,
         )

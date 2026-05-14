@@ -55,6 +55,7 @@ class EmailManagementServiceTest {
     private val otpService: OtpCodeService = mock()
     private val lifecycleEmail: LifecycleEmailService = mock()
     private val auditService: AuditService = mock()
+    private val emailVerificationGuard: EmailVerificationGuard = mock()
     private val managementProps = EmailManagementProperties(
         enabled = true,
         changeCooldownHours = 48,
@@ -73,7 +74,7 @@ class EmailManagementServiceTest {
     fun setUp() {
         service = EmailManagementService(
             identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
-            managementProps, unsubscribeProps, clock,
+            managementProps, unsubscribeProps, emailVerificationGuard, clock,
         )
     }
 

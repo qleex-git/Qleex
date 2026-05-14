@@ -140,7 +140,9 @@ class BookingServiceExtendedTest {
             waitlistService, bookingFundingResolver,
             giftCardService, giftCardUsageRepository, packageService,
             pfp, pff, slotAvailabilityService, bookingIntentService,
-            enrichment, salonMasterRepository = mock(), meterRegistry, fixedClock,
+            enrichment, salonMasterRepository = mock(),
+            emailVerificationGuard = mock(),
+            meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
             bookingRepository, bookingServiceItemRepository, paymentCreationService,
