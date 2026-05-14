@@ -555,6 +555,11 @@ class NotificationContentBuilder(
                 url = ctaUrl,
             ),
             extras = extras,
+            // PR-16 review-fix HIGH-1 (also fixes PR-15 daily-summary which
+            // shipped with the same wrong header value): cron-fired at 07:00
+            // master-local with no live request thread. RFC 3834 §5 →
+            // auto-generated.
+            autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
         )
     }
 
@@ -584,14 +589,12 @@ class NotificationContentBuilder(
         ctaUrl: String,
     ): EmailContent {
         val isEn = locale.language == "en"
-        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrElse {
-            log.warn(
-                "abandoned_booking_recovery: invalid timezone '{}' for master {}, falling back to Europe/Moscow",
-                data.masterTimezone,
-                data.masterId,
-            )
-            ZoneId.of("Europe/Moscow")
-        }
+        // PR-16 review-fix HIGH-2: bad-timezone WARN lives in the handler
+        // (handleAbandonedBookingRecovery) — that's the structural call that
+        // also computes the CTA `?date=` param. The builder is the display-
+        // only path; logging here would double the operator's signal per
+        // bad event. The fallback to Europe/Moscow is silent here on purpose.
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrDefault(ZoneId.of("Europe/Moscow"))
         val displayFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
         val desiredStartDisplay = displayFormatter.format(data.desiredStart)
 
@@ -616,6 +619,11 @@ class NotificationContentBuilder(
                 url = ctaUrl,
             ),
             extras = extras,
+            // PR-16 review-fix HIGH-1: scheduler-fired (sent ~30 min after the
+            // user abandoned, no live request thread). RFC 3834 §5 mandates
+            // auto-generated for cron-like mail; auto-replied is reserved for
+            // direct response to a user action.
+            autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
         )
     }
 
@@ -641,6 +649,16 @@ class NotificationContentBuilder(
      *
      * The "transactional" name distinguishes this from a future `renderMarketing` overload
      * that would supply the prominent unsubscribe block + Postbox `broadcast` config-set.
+     *
+     * [autoSubmittedKind] threads through to the `Auto-Submitted` header per RFC 3834. PR-16
+     * review-fix HIGH-1: scheduler-fired emails (daily-summary, abandoned-booking-recovery,
+     * future rebook-reminder) MUST pass `AUTO_GENERATED`. Default `AUTO_REPLIED` is correct
+     * only for emails sent in direct response to a user action (booking confirm, OTP, etc.).
+     * Misclassifying scheduler mail as `auto-replied` risks reputation damage and downstream
+     * RFC-3834 loop-prevention rejecting the sending domain. Earlier versions of this helper
+     * had no parameter and hardcoded `AUTO_REPLIED` via the renderer default — silently
+     * mislabelling daily-summary (PR-15) and abandoned-booking-recovery (PR-16) until this
+     * fix. New scheduler-driven builders MUST opt into AUTO_GENERATED at this seam.
      */
     private fun renderTransactional(
         template: String,
@@ -651,6 +669,7 @@ class NotificationContentBuilder(
         intro: String,
         cta: DeepLinkBuilder.EmailCta?,
         extras: Map<String, Any?>,
+        autoSubmittedKind: EmailTemplateRenderer.AutoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_REPLIED,
     ): EmailContent {
         val model: MutableMap<String, Any?> = mutableMapOf(
             "heading" to heading,
@@ -685,6 +704,7 @@ class NotificationContentBuilder(
                 deliveryId = deliveryId,
                 unsubscribeUrl = unsubscribeUrl,
                 model = model,
+                autoSubmittedKind = autoSubmittedKind,
             ),
         )
     }

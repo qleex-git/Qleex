@@ -31,20 +31,35 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         return urlProperties.clientUrl("$path?$params")
     }
 
-    fun waitlistBookingLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String {
-        val path = if (slug != null) "/masters/$slug" else "/masters/$masterProfileId"
-        return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=waitlist")
-    }
+    fun waitlistBookingLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String =
+        bookingPickupLink(masterProfileId, slug, date, serviceId, source = "waitlist")
 
     /**
-     * PR-16 — abandoned-booking recovery deep-link. Mirrors [waitlistBookingLink]
-     * but tags the source as `recovery` so analytics can attribute the
-     * landing → booking conversion to the recovery email vs the
-     * waitlist-slot-available email vs organic discovery.
+     * PR-16 — abandoned-booking recovery deep-link. Same shape as
+     * [waitlistBookingLink] but tags the source as `recovery` so analytics
+     * can attribute the landing → booking conversion to the recovery email
+     * vs the waitlist-slot-available email vs organic discovery.
      */
-    fun abandonedBookingRecoveryLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String {
+    fun abandonedBookingRecoveryLink(masterProfileId: UUID, slug: String?, date: LocalDate, serviceId: UUID): String =
+        bookingPickupLink(masterProfileId, slug, date, serviceId, source = "recovery")
+
+    /**
+     * PR-16 review-fix MED-2: shared helper for the booking-pickup deep-link
+     * shape consumed by both waitlist and abandoned-booking-recovery emails.
+     * Centralises the URL construction so a future change to the slug/path
+     * layout (e.g. adding a `&utm_medium=email` suffix) lands in one place.
+     * Kept private; callers go through the named public methods so the
+     * `source` value stays explicit at the call site.
+     */
+    private fun bookingPickupLink(
+        masterProfileId: UUID,
+        slug: String?,
+        date: LocalDate,
+        serviceId: UUID,
+        source: String,
+    ): String {
         val path = if (slug != null) "/masters/$slug" else "/masters/$masterProfileId"
-        return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=recovery")
+        return urlProperties.clientUrl("$path?date=$date&service=$serviceId&source=$source")
     }
 
     fun masterProfileUrl(masterId: UUID, slug: String?): String {

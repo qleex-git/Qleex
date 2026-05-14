@@ -259,8 +259,22 @@ class BookingEmailSmsNotificationHandler(
      */
     private fun handleAbandonedBookingRecovery(payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
-        val zone = runCatching { ZoneId.of(data.masterTimezone) }
-            .getOrDefault(ZoneId.of("Europe/Moscow"))
+        // PR-16 review-fix HIGH-2: log on bad timezone HERE (not in the builder)
+        // because this is the structurally-important parse — `desiredDate`
+        // drives the CTA `?date=` param, which in turn pre-selects the slot
+        // on the qleex-web booking page. A wrong fallback date silently lands
+        // the user on an empty picker for the wrong day. The downstream
+        // builder (which formats `desiredStartDisplay` for visual display
+        // only) gets the same fallback ZoneId without re-parsing — single
+        // log line per bad event, no duplication, single source of truth.
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrElse {
+            log.warn(
+                "abandoned_booking_recovery: invalid timezone '{}' for master {}, falling back to Europe/Moscow (?date= param + body display affected)",
+                data.masterTimezone,
+                data.masterId,
+            )
+            ZoneId.of("Europe/Moscow")
+        }
         val desiredDate = data.desiredStart.atZone(zone).toLocalDate()
         processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.ABANDONED_BOOKING_RECOVERY.name, SuppressionCategory.ABANDONED_BOOKING) { channel, deliveryId, locale, unsubscribeUrl ->
             when (channel) {

@@ -51,7 +51,7 @@ class NotificationContentBuilderAbandonedBookingTest {
     )
 
     @Test
-    fun `RU — heading, master name, service name, time in Moscow timezone all render`() {
+    fun `RU — heading, master name, service name, time in Moscow timezone, source=recovery CTA all render`() {
         val email = builder.buildAbandonedBookingRecoveryEmail(
             data = baseData,
             locale = Locale.forLanguageTag("ru"),
@@ -65,6 +65,35 @@ class NotificationContentBuilderAbandonedBookingTest {
         // 11:00 UTC + Moscow (+3) = 14:00 local on 30.05.2026
         assertTrue(email.htmlBody.contains("30.05.2026 14:00"), "Expected Moscow-local time formatting")
         assertTrue(email.htmlBody.contains("Завершить запись"))
+        // PR-16 review-fix MED-3: pin that the source=recovery analytics tag
+        // round-trips through the render — guards against a future refactor
+        // of abandonedBookingRecoveryLink that drops or changes the source
+        // param. Plain-text body uses [[${ctaUrl}]] unconditionally, so the
+        // assertion is reliable across template-mode changes.
+        assertTrue(email.plainBody.contains("source=recovery"), "CTA URL with source=recovery did not appear in plain-text body")
+    }
+
+    @Test
+    fun `Auto-Submitted header is auto-generated (RFC 3834 — scheduler-fired, not user-action-triggered)`() {
+        // PR-16 review-fix HIGH-1: this email is sent ~30 min after the user
+        // abandoned the booking flow — no live request thread, no direct
+        // response to a user action. RFC 3834 §5 reserves `auto-replied` for
+        // direct responses; cron-like mail must use `auto-generated`. The
+        // `Auto-Submitted: auto-replied` value emitted before this fix
+        // would risk RFC-3834 loop-prevention rejecting the sending domain
+        // and downgrading deliverability across all qleex emails.
+        val email = builder.buildAbandonedBookingRecoveryEmail(
+            data = baseData,
+            locale = Locale.forLanguageTag("ru"),
+            deliveryId = UUID.randomUUID(),
+            unsubscribeUrl = "https://qleex.com/u",
+            ctaUrl = "https://qleex.com/x",
+        )
+        org.junit.jupiter.api.Assertions.assertEquals(
+            "auto-generated",
+            email.headers["Auto-Submitted"],
+            "Scheduler-fired email must carry Auto-Submitted: auto-generated per RFC 3834 §5",
+        )
     }
 
     @Test
@@ -137,10 +166,13 @@ class NotificationContentBuilderAbandonedBookingTest {
     }
 
     @Test
-    fun `XSS — script tag in masterName appears HTML-escaped via template text-node escape`() {
-        // The template uses `[[${masterDisplayName}]]` (text-node escape) — the
-        // builder does NOT pre-escape. Template handles it. Verify a malicious
-        // master name does NOT produce a live <script> tag.
+    fun `XSS — script tag in masterName appears HTML-escaped in BOTH slot card AND intro paragraph`() {
+        // The template uses `[[${masterDisplayName}]]` and `[[${intro}]]` —
+        // both text-node escape mode. The builder does NOT pre-escape.
+        // PR-16 review-fix MED-1: previously this test only covered the
+        // slot-card slot; if a future template edit switched `[[${intro}]]`
+        // to `[(${intro})]` (raw), the slot-card escape would still pass
+        // the test while the intro path opened an XSS sink. Pin both.
         val data = baseData.copy(masterName = "<script>alert(1)</script>")
         val email = builder.buildAbandonedBookingRecoveryEmail(
             data = data,
@@ -149,20 +181,24 @@ class NotificationContentBuilderAbandonedBookingTest {
             unsubscribeUrl = "https://qleex.com/u",
             ctaUrl = "https://qleex.com/x",
         )
-        // The literal opening tag would only appear in the body if the template
-        // disabled escaping on this field. Pin that it doesn't.
-        // Note: a `<script>` literal CAN appear in CSS comments or other
-        // template chrome — match more precisely against the master-name slot
-        // by looking for "Мастер: <script>" which would only render if the
-        // attack succeeded (the «От: ...» style).
+        // Slot-card slot: would render as "Мастер: <script>" if escape failed.
         org.junit.jupiter.api.Assertions.assertFalse(
             email.htmlBody.contains(": <script>"),
-            "Raw <script> in master-name slot — text-node escape not applied",
+            "Raw <script> in master-name slot card — text-node escape not applied",
         )
-        // Positive complement: escaped form is present in the slot.
+        // Intro paragraph: would render as "к мастеру <script>" if intro escape failed.
+        org.junit.jupiter.api.Assertions.assertFalse(
+            email.htmlBody.contains("к мастеру <script>"),
+            "Raw <script> in intro paragraph — text-node escape on intro not applied",
+        )
+        // Positive complement: escaped forms appear (proves both slots are reaching the template).
         assertTrue(
             email.htmlBody.contains("&lt;script&gt;"),
-            "Escaped form not present — masterName may not be reaching the template",
+            "Escaped form not present — masterName may not be reaching the template at all",
+        )
+        assertTrue(
+            email.htmlBody.contains("к мастеру &lt;script&gt;"),
+            "Escaped intro form not present — intro paragraph may not be reaching the template",
         )
     }
 
