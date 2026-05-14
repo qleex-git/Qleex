@@ -160,6 +160,14 @@ class YandexPostboxEmailProvider(
     }
 
     private fun recordMetric(email: OutgoingEmail, status: SendStatus) {
+        // PR-13 review-fix HIGH: shadow-send mirrors carry tags["shadow"]="true";
+        // skip them in the per-template counter so dashboards / alert rules
+        // built on `notification.email.template{...}` are not silently doubled
+        // when ops shadow-opts a template in for staging validation. The
+        // shadow's delivery is tracked separately via
+        // `notification.email.shadow_send` (emitted from
+        // EmailDeliveryService.maybeShadowSend).
+        if (email.tags["shadow"] == "true") return
         meterRegistry.counter(
             "notification.email.template",
             "template", email.tags["template"] ?: "unknown",

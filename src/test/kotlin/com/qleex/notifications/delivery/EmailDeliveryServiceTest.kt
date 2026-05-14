@@ -164,7 +164,7 @@ class EmailDeliveryServiceTest {
     }
 
     @Test
-    fun `shadow on + template opted-in — mirror fires with sink recipient and X-Qleex-Shadow header`() {
+    fun `shadow on + template opted-in — mirror fires with sink recipient, X-Qleex-Shadow header, fresh Message-ID, and shadow tag`() {
         val shadow = EmailShadowSendProperties().apply {
             enabled = true
             sinkRecipient = "shadow@qleex.com"
@@ -182,6 +182,20 @@ class EmailDeliveryServiceTest {
         assertEquals("alice@example.com", real.to)
         assertEquals("shadow@qleex.com", shadowCopy.to)
         assertEquals("1", shadowCopy.headers["X-Qleex-Shadow"])
+        // PR-13 review-fix HIGH: Message-ID must NOT be reused on the
+        // mirror — RFC 5321 mandates globally-unique values; identical
+        // Message-IDs across two distinct messages risk dedup at the sink.
+        assertTrue(
+            real.headers["Message-ID"] != shadowCopy.headers["Message-ID"],
+            "mirror must have a distinct Message-ID",
+        )
+        assertTrue(
+            shadowCopy.headers["Message-ID"]?.startsWith("<shadow-") == true,
+            "mirror Message-ID must be the shadow-prefixed form",
+        )
+        // PR-13 review-fix HIGH: shadow tag is what suppresses the
+        // per-template counter doubling in YandexPostboxEmailProvider.
+        assertEquals("true", shadowCopy.tags["shadow"])
         // Mirror gets a fresh deliveryId so Postbox dedup doesn't reject it
         // as a duplicate of the original.
         assertTrue(real.deliveryId != shadowCopy.deliveryId, "mirror must use a fresh deliveryId")
@@ -189,6 +203,56 @@ class EmailDeliveryServiceTest {
             1.0,
             meterRegistry.counter("notification.email.shadow_send", "template", "booking-confirmed", "result", "sent").count(),
         )
+    }
+
+    @Test
+    fun `shadow on + template opted-in — REJECTED_SUPPRESSED real result does NOT mirror (PR-13 review-fix BLOCKER)`() {
+        // Real send returned REJECTED_SUPPRESSED → recipient is on our
+        // suppression list. The shadow MUST NOT fire — sending the rendered
+        // body containing recipient PII to the ops sink is a secondary
+        // disclosure under 152-ФЗ with no separate legal basis. Pin this so
+        // a future refactor that moves the shadow above the result-status
+        // gate surfaces immediately.
+        val shadow = EmailShadowSendProperties().apply {
+            enabled = true
+            sinkRecipient = "shadow@qleex.com"
+            templates = mapOf("booking-confirmed" to true)
+        }
+        val service = build(shadow = shadow)
+        whenever(emailProvider.send(any())).thenReturn(
+            EmailSendResult(SendStatus.REJECTED_SUPPRESSED, null, "Suppressed", "recipient on suppression list"),
+        )
+
+        service.send(email(template = "booking-confirmed"), eventType = "BOOKING_CONFIRMED")
+
+        // ONE send only: the real one. No mirror.
+        verify(emailProvider, times(1)).send(any())
+        // No shadow_send counter at all — gated before the metric.
+        assertEquals(
+            0.0,
+            meterRegistry.counter("notification.email.shadow_send", "template", "booking-confirmed", "result", "sent").count(),
+        )
+    }
+
+    @Test
+    fun `shadow on + template opted-in — TRANSIENT real result does NOT mirror (will be retried)`() {
+        // TRANSIENT means the outbox retry processor will re-queue the send.
+        // The retried call will produce its own shadow if it succeeds;
+        // mirroring on the failed initial attempt would multi-count the
+        // shadow per real delivery in the dashboards.
+        val shadow = EmailShadowSendProperties().apply {
+            enabled = true
+            sinkRecipient = "shadow@qleex.com"
+            templates = mapOf("booking-confirmed" to true)
+        }
+        val service = build(shadow = shadow)
+        whenever(emailProvider.send(any())).thenReturn(
+            EmailSendResult(SendStatus.TRANSIENT, null, "5xx", "transient"),
+        )
+
+        service.send(email(template = "booking-confirmed"), eventType = "BOOKING_CONFIRMED")
+
+        verify(emailProvider, times(1)).send(any())
     }
 
     @Test

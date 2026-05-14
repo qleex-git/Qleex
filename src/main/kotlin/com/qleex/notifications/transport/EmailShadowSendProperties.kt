@@ -1,5 +1,7 @@
 package com.qleex.notifications.transport
 
+import jakarta.annotation.PostConstruct
+import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
@@ -36,6 +38,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  */
 @ConfigurationProperties(prefix = "app.email.shadow")
 class EmailShadowSendProperties {
+    private val log = LoggerFactory.getLogger(EmailShadowSendProperties::class.java)
+
     /**
      * Master switch. When false, no shadow sends fire regardless of
      * per-template config. Default false.
@@ -66,5 +70,34 @@ class EmailShadowSendProperties {
         if (sinkRecipient.isBlank()) return false
         if (template == null) return false
         return templates[template] == true
+    }
+
+    /**
+     * PR-13 review-fix MED: surface misconfiguration at boot rather than at
+     * first shadow send. When `enabled=true` but `sinkRecipient` is blank or
+     * doesn't look like an address, every shadow send would fail at the
+     * provider with `REJECTED_VALIDATION` and be silently swallowed by the
+     * best-effort catch in `EmailDeliveryService.maybeShadowSend`. The WARN
+     * log gives ops a single boot-time signal for the typo. We don't fail
+     * boot — `shouldShadow` returns false on blank, so the misconfig is
+     * benign at runtime; the warn just prevents silent drift.
+     */
+    @PostConstruct
+    fun validate() {
+        if (!enabled) return
+        if (sinkRecipient.isBlank()) {
+            log.warn(
+                "app.email.shadow.enabled=true but sinkRecipient is blank — shadow-send is OFF. " +
+                    "Set app.email.shadow.sink-recipient to an operator-owned mailbox.",
+            )
+            return
+        }
+        if (!sinkRecipient.contains('@')) {
+            log.warn(
+                "app.email.shadow.sink-recipient='{}' is missing '@' — shadow sends will be rejected " +
+                    "by the provider. Verify the address.",
+                sinkRecipient,
+            )
+        }
     }
 }

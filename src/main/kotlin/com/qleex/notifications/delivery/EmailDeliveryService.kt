@@ -52,6 +52,16 @@ class EmailDeliveryService(
         // Default-true means absent config = enabled (new templates work
         // without a config flip). Returns PERMANENT — a kill-switched
         // template's send isn't worth retrying.
+        //
+        // Ordering note: kill-switch deliberately wins over the suppression
+        // check below. When BOTH would block, the metric records
+        // `template_killed` not `suppressed_local`. Acceptable trade-off:
+        // operator who flipped the kill-switch already knows the template is
+        // off; for the dual-block case the suppression state of an
+        // individual recipient is less interesting than the global stop.
+        // Don't reorder — restore-from-suppression after a kill-switch lift
+        // is rare; turning shadow-mirror PII off when a template is killed
+        // is more important.
         if (templateKillSwitch?.isTemplateEnabled(template) == false) {
             log.info("Email kill-switched at template level: template={}, eventType={}", template, eventType)
             meterRegistry.counter(
@@ -80,12 +90,18 @@ class EmailDeliveryService(
         val result = emailProvider.send(email)
 
         // PR-13 plan §13.8 — shadow-send. Mirror the rendered email to the
-        // operator-owned sink mailbox AFTER the real send returns. Best-effort:
-        // a failed mirror NEVER affects the production result. Mirror runs
-        // post-real-send so a kill-switched / suppressed / rate-limited path
-        // never produces a phantom shadow that ops could mistake for a live
-        // send pattern.
-        maybeShadowSend(email, eventType, template)
+        // operator-owned sink mailbox ONLY when the real send succeeded.
+        // PR-13 review-fix BLOCKER: gating on SENT prevents the mirror from
+        // routing PII to the ops sink for paths the production send already
+        // told us NOT to deliver — REJECTED_SUPPRESSED (recipient on our
+        // suppression list — secondary disclosure under 152-ФЗ with no
+        // separate legal basis), REJECTED_VALIDATION (MIME malformed —
+        // nothing to QA), PERMANENT_PROVIDER (config drift), RATE_LIMITED /
+        // TRANSIENT (a retry will re-trigger the gate when it succeeds).
+        // Best-effort: a failed mirror NEVER affects the production result.
+        if (result.status == SendStatus.SENT) {
+            maybeShadowSend(email, eventType, template)
+        }
 
         // Audit-2026-05-09 follow-up: recipient address is PII (152-ФЗ); plain
         // logging at warn/error level pushes it into Sentry events + log
@@ -141,12 +157,23 @@ class EmailDeliveryService(
         try {
             // Copy via data class so we don't mutate the caller's email; new
             // deliveryId so the shadow has its own dedup identity (Postbox
-            // would otherwise reject the second send as duplicate). Add a
-            // marker header so Yandex Mail / Slack-forward can filter on it.
+            // would otherwise reject the second send as duplicate); fresh
+            // Message-ID so RFC 5321 globally-unique invariant holds and the
+            // sink mailbox doesn't dedup the mirror against the original
+            // (PR-13 review-fix HIGH); X-Qleex-Shadow=1 marker header lets a
+            // Yandex Mail filter route the mirror to a Slack channel; a
+            // tags["shadow"]=true tag lets the provider's per-template
+            // counter skip the mirror so dashboards/alerts don't count
+            // shadow sends as production traffic (PR-13 review-fix HIGH).
+            val shadowDeliveryId = UUID.randomUUID()
             val shadow = original.copy(
-                deliveryId = UUID.randomUUID(),
+                deliveryId = shadowDeliveryId,
                 to = props.sinkRecipient,
-                headers = original.headers + mapOf("X-Qleex-Shadow" to "1"),
+                headers = original.headers + mapOf(
+                    "X-Qleex-Shadow" to "1",
+                    "Message-ID" to "<shadow-$shadowDeliveryId@qleex.com>",
+                ),
+                tags = original.tags + mapOf("shadow" to "true"),
             )
             emailProvider.send(shadow)
             meterRegistry.counter(
