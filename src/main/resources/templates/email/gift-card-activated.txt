@@ -1,0 +1,17 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[#{giftCard.codeLabel}]]: [[${code}]]
+[[#{giftCard.amount}]]: [[${amountDisplay}]]
+[[${serviceContextLine}]]
+[[#{giftCard.validUntil}]]: [[${expiresAt}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

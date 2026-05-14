@@ -1,0 +1,53 @@
+<!--
+  WAITLIST_SLOT_AVAILABLE — sent to a client when a slot they queued for opens up.
+  Time-sensitive: the slot is first-come-first-served and the email competes with
+  push + Telegram notifications fired by WaitlistNotificationHandler. Email leg
+  exists for users who don't have push enabled and aren't linked to Telegram (the
+  email-only cohort that only PR-7 onboarding will surface as significant).
+
+  Plan §3 / PR-12.
+
+  Model:
+    subject, previewText            — i18n
+    heading, intro                  — model strings
+    masterDisplayName               — pre-formatted "Анна Тестова" or salon name
+    serviceName                     — pre-formatted service title
+    desiredDate                     — formatted "30.05.2026" — the date the user opted in for
+    ctaUrl, ctaLabel                — deep link to the master's slot picker (notificationService.buildWaitlistDeepLink)
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-display qleex-text" font-size="22px" line-height="30px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
+        <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="22px" padding="0 0 16px 0">[[${intro}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <!-- Booking-card style mirroring the existing reminder-1h / booking-confirmed
+         cards — keeps visual continuity for the "act on a slot" UX. -->
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 8px 24px">
+      <mj-column background-color="#F7F4FB" border-radius="14px" padding="20px">
+        <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 4px 0" font-weight="600">[[${serviceName}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 4px 0">[[#{booking.master}]]: [[${masterDisplayName}]]</mj-text>
+        <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0">[[#{waitlist.dateLabel}]]: [[${desiredDate}]]</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
+      <mj-column>
+        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0 0 12px 0">[[#{waitlist.urgencyHint}]]</mj-text>
+        <mj-button th:href="${ctaUrl}" align="left">[[${ctaLabel}]]</mj-button>
+      </mj-column>
+    </mj-section>
+
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

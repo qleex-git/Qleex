@@ -4,6 +4,7 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
@@ -16,6 +17,7 @@ import com.qleex.notifications.push.PushDeliveryOrchestrator
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.content.PushContentBuilder
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.repository.UserRepository
 import com.qleex.waitlist.dto.WaitlistNotificationData
 import io.micrometer.core.instrument.MeterRegistry
@@ -24,6 +26,8 @@ import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 @Component
@@ -39,6 +43,12 @@ class WaitlistNotificationHandler(
     private val pushProperties: WebPushProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    // PR-12 — defaulted-last for test-fixture compatibility (existing tests
+    // construct this handler positionally without the email leg deps). When
+    // null the email branch silently skips and the existing inbox/Telegram/
+    // push paths run unchanged.
+    private val contactResolver: UserContactResolver? = null,
+    private val lifecycleEmailService: LifecycleEmailService? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -55,6 +65,7 @@ class WaitlistNotificationHandler(
             handleInbox(data, aggregateId)
             handleTelegram(data)
             handlePush(data, aggregateId)
+            handleEmail(data, aggregateId)
         } catch (e: Exception) {
             log.error("Failed to handle waitlist notification {}: {}", aggregateId, e.message)
         }
@@ -135,5 +146,89 @@ class WaitlistNotificationHandler(
         meterRegistry.counter("notification.delivery", "channel", "PUSH",
             "eventType", DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
             "status", delivery.status.name).increment()
+    }
+
+    /**
+     * PR-12 — email leg for users in the email-only cohort (no push consent,
+     * no Telegram link). Mirrors the push leg's dedup-via-NotificationDelivery
+     * + preference-gate shape. Silently skips when:
+     *  - email-leg deps not wired (handler constructed without them — test path)
+     *  - user has no verified email identity
+     *  - user disabled the EMAIL channel
+     *  - delivery row already exists for this (event, channel, user) — replay
+     *
+     * Time-sensitive event: send is synchronous via LifecycleEmailService
+     * (matching the security-alert latency reasoning — slots are first-come).
+     */
+    private fun handleEmail(data: WaitlistNotificationData, aggregateId: UUID) {
+        val resolver = contactResolver ?: return
+        val sender = lifecycleEmailService ?: return
+
+        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
+                aggregateId, NotificationChannel.EMAIL, data.clientId)) return
+
+        val contacts = resolver.resolveVerifiedContacts(data.clientId)
+        val email = contacts.email ?: return
+        val user = userRepository.findById(data.clientId).orElse(null) ?: return
+
+        val enabled = preferenceService.isChannelEnabled(data.clientId, NotificationChannel.EMAIL)
+        val delivery = NotificationDelivery(
+            outboxEventId = aggregateId,
+            user = user,
+            channel = NotificationChannel.EMAIL,
+            eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
+            recipient = email,
+            maxAttempts = 3,
+        )
+        if (!enabled) {
+            delivery.status = DeliveryStatus.SKIPPED
+            deliveryRepository.save(delivery)
+            return
+        }
+        delivery.attempts = 1
+
+        try {
+            val result = sender.sendWaitlistSlotAvailable(
+                to = email,
+                locale = user.preferredLanguage.toLocale(),
+                masterDisplayName = data.masterDisplayName,
+                serviceName = data.serviceName,
+                desiredDateDisplay = data.desiredDate.format(DATE_FORMATTER),
+                slotPickerUrl = notificationService.buildWaitlistDeepLink(data),
+            )
+            when (result) {
+                is DeliveryResult.Sent -> {
+                    delivery.status = DeliveryStatus.SENT
+                    delivery.providerMessageId = result.providerMessageId
+                    delivery.sentAt = Instant.now(clock)
+                }
+                is DeliveryResult.Failed -> {
+                    delivery.failureClass = result.failureClass
+                    delivery.errorMessage = result.message
+                    delivery.status = if (result.failureClass == FailureClass.PERMANENT ||
+                        result.failureClass == FailureClass.INVALID_RECIPIENT
+                    ) {
+                        delivery.failedAt = Instant.now(clock)
+                        DeliveryStatus.FAILED
+                    } else {
+                        DeliveryStatus.PENDING
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            log.warn("Waitlist email send FAILED for user={} event={}: {}", data.clientId, aggregateId, e.message)
+            delivery.status = DeliveryStatus.PENDING
+            delivery.errorMessage = e.message
+        }
+        deliveryRepository.save(delivery)
+        meterRegistry.counter("notification.delivery", "channel", "EMAIL",
+            "eventType", DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
+            "status", delivery.status.name).increment()
+    }
+
+    companion object {
+        // dd.MM.yyyy — matches the date format used elsewhere in email
+        // templates (NotificationContentBuilder.DATE_TIME_FORMATTER prefix).
+        private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.forLanguageTag("ru"))
     }
 }

@@ -285,6 +285,27 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
                 base["ctaLabel"] = "Открыть запись"
             }
+            "gift-card-activated" -> {
+                base["heading"] = "Вам подарили сертификат"
+                base["intro"] = "Сертификат активирован. Используйте код при бронировании любой процедуры на Qleex."
+                base["purchaserName"] = "Анна Тестова"
+                base["serviceContextLine"] = "Доступно у любого мастера"
+                base["amountDisplay"] = "5 000 ₽"
+                base["code"] = "QLX-PREVIEW-DEMO"
+                base["expiresAt"] = "31.12.2026"
+                base["personalMessage"] = "С днём рождения! Балуй себя.<br>— Анна"
+                base["ctaUrl"] = "https://qleex.com/catalog"
+                base["ctaLabel"] = "Выбрать мастера"
+            }
+            "waitlist-slot-available" -> {
+                base["heading"] = "Появился свободный слот"
+                base["intro"] = "Слот по вашему листу ожидания открылся. Откройте Qleex и выберите время — слот достанется первому, кто запишется."
+                base["serviceName"] = "Окрашивание волос"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["desiredDate"] = "30.05.2026"
+                base["ctaUrl"] = "https://qleex.com/m/anna-testova/slots?date=2026-05-30"
+                base["ctaLabel"] = "Записаться"
+            }
             else -> error("Unknown template '$template' — add a fixture in EmailPreviewFixtures or update the template list.")
         }
         return base.toMap()
@@ -318,5 +339,8 @@ object EmailPreviewFixtures {
         "account-deletion-confirmed",
         "aftercare-instructions",
         "booking-no-show",
+        // Orphan-event templates wired in PR-12 of email-system plan §3:
+        "gift-card-activated",
+        "waitlist-slot-available",
     )
 }

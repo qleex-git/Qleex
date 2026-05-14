@@ -1,0 +1,18 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${serviceName}]]
+[[#{booking.master}]]: [[${masterDisplayName}]]
+[[#{waitlist.dateLabel}]]: [[${desiredDate}]]
+
+[[#{waitlist.urgencyHint}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

@@ -185,6 +185,83 @@ class LifecycleEmailService(
         )
     }
 
+    // ── Orphan-event templates (PR-12 of email-system plan §3) ────────────────
+
+    /**
+     * Email leg for `GIFT_CARD_ACTIVATED`. Sent to the gift-card RECIPIENT
+     * (buyer already saw payment-receipt). `personalMessage` is HTML-escaped
+     * + newline-promoted to <br> at the caller (see NotificationContentBuilder
+     * pattern from PR-9 aftercare); pass null when the buyer left no note.
+     */
+    fun sendGiftCardActivated(
+        to: String,
+        locale: Locale,
+        purchaserName: String?,
+        masterContextLine: String,
+        amountDisplay: String,
+        code: String,
+        expiresAtDisplay: String,
+        personalMessageHtml: String?,
+        catalogUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "gift-card-activated",
+            to = to,
+            locale = locale,
+            eventType = "GIFT_CARD_ACTIVATED",
+            extras = mapOf(
+                "heading" to (if (isRu) "Вам подарили сертификат" else "You received a gift card"),
+                "intro" to (if (isRu)
+                    "Сертификат активирован. Используйте код при бронировании любой процедуры на Qleex."
+                else
+                    "The gift card is activated. Use the code at checkout for any procedure on Qleex."),
+                "purchaserName" to purchaserName,
+                "serviceContextLine" to masterContextLine,
+                "amountDisplay" to amountDisplay,
+                "code" to code,
+                "expiresAt" to expiresAtDisplay,
+                "personalMessage" to personalMessageHtml,
+                "ctaUrl" to catalogUrl,
+                "ctaLabel" to (if (isRu) "Выбрать мастера" else "Find a master"),
+            ),
+        )
+    }
+
+    /**
+     * Email leg for `WAITLIST_SLOT_AVAILABLE`. Time-sensitive — competes with
+     * push + Telegram notifications fired by the same handler. Targets the
+     * email-only cohort (no push consent, no Telegram link).
+     */
+    fun sendWaitlistSlotAvailable(
+        to: String,
+        locale: Locale,
+        masterDisplayName: String,
+        serviceName: String,
+        desiredDateDisplay: String,
+        slotPickerUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "waitlist-slot-available",
+            to = to,
+            locale = locale,
+            eventType = "WAITLIST_SLOT_AVAILABLE",
+            extras = mapOf(
+                "heading" to (if (isRu) "Появился свободный слот" else "A waitlisted slot just opened"),
+                "intro" to (if (isRu)
+                    "Слот по вашему листу ожидания открылся. Откройте Qleex и выберите время — слот достанется первому, кто запишется."
+                else
+                    "A slot from your waitlist just opened. Open Qleex to pick a time — first to book wins the slot."),
+                "masterDisplayName" to masterDisplayName,
+                "serviceName" to serviceName,
+                "desiredDate" to desiredDateDisplay,
+                "ctaUrl" to slotPickerUrl,
+                "ctaLabel" to (if (isRu) "Записаться" else "Book now"),
+            ),
+        )
+    }
+
     // ── Email management flow (PR-3 of email-system plan) ─────────────────────
 
     /** OTP code email for first-time email attach. Direct-send (latency-critical). */
