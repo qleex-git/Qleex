@@ -17,4 +17,12 @@ data class LegalProperties(
     val entityOgrn: String = "",
     val entityAddress: String = "",
     val supportEmail: String = "support@qleex.com",
+    /**
+     * E.164 phone number for the customer-support hotline. Blank by default
+     * (pre-юрлицо, pre-call-center). Surfaces in the CTA payload of
+     * [com.qleex.notifications.email.EmailVerificationGuard] so the frontend
+     * can offer "позвонить в поддержку" alongside the add-email link, AND in
+     * the email footer once we add the corresponding partial.
+     */
+    val supportPhone: String = "",
 )

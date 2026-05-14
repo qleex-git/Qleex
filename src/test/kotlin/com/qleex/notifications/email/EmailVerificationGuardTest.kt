@@ -198,17 +198,21 @@ class EmailVerificationGuardTest {
             .findFirstByUserIdAndProviderAndVerifiedTrue(eq(user.id!!), eq(AuthProvider.EMAIL))
     }
 
-    // ── unsaved-user defence ────────────────────────────────────────────────
+    // ── null user-id contract ──────────────────────────────────────────────
 
     @Test
-    fun `IN cohort + null user-id — throws MISSING (does not silently allow)`() {
-        // Construct a fresh User without going through testUser() so id stays null.
+    fun `null user-id — gate short-circuits, no throw, no DB hit`() {
+        // EmailRolloutGate.isInCohort returns false on null id (gate-level defence).
+        // Guard relies on this contract — `BookingService.createBooking` separately
+        // calls requireNotNull(client.id) immediately AFTER the guard, so an unsaved
+        // user is rejected by BookingService one statement later. The guard itself
+        // is intentionally a no-op here: violating the gate's contract would fail
+        // the checkNotNull in requireForBooking, signalling the gate semantics
+        // changed and the wiring needs re-thinking.
         val fresh = com.qleex.users.entity.User(role = Role.CLIENT)
 
-        // EmailRolloutGate.isInCohort returns false on null id (defensive — caller errors first).
-        // Guard short-circuits there. So this case is OFF-cohort behaviour, no throw.
         guard().requireForBooking(fresh)
-        // Sanity: the gate did NOT call repo (null id branch in rollout gate returns false).
+
         verify(identityRepo, never()).findFirstByUserIdAndProviderAndVerifiedTrue(any(), any())
     }
 

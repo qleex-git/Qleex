@@ -40,6 +40,7 @@ class AdminBootstrapService(
     private val identityRepository: UserAuthIdentityRepository,
     private val auditRepository: AuditRepository,
     private val objectMapper: ObjectMapper,
+    private val emailVerificationGuard: com.qleex.notifications.email.EmailVerificationGuard,
 ) {
 
     @Transactional
@@ -210,6 +211,13 @@ class AdminBootstrapService(
 
         // Ensure all identities verified (Invariant 4)
         ensureVerified(state.phoneIdentity, state.emailIdentity)
+
+        // Drop the booking-guard cache for this user — bootstrap may have just
+        // attached or verified an EMAIL identity, and the guard's 60s cache
+        // would otherwise reject the user's first booking attempt with a stale
+        // "no email" verdict. user.id is non-null at this point (we just
+        // upserted via userRepository above and assigned outcome).
+        user.id?.let { emailVerificationGuard.invalidate(it) }
 
         // Synchronous audit in same transaction (Invariant 3)
         return writeAuditAndReturn(outcome, user.id, input.phone, input.email)

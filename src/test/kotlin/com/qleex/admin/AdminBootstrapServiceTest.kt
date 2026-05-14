@@ -34,7 +34,10 @@ class AdminBootstrapServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = AdminBootstrapService(userRepository, identityRepository, auditRepository, objectMapper)
+        service = AdminBootstrapService(
+            userRepository, identityRepository, auditRepository, objectMapper,
+            emailVerificationGuard = org.mockito.kotlin.mock(),
+        )
     }
 
     private fun userWith(role: Role, status: UserStatus = UserStatus.ACTIVE, id: UUID = userId): User {

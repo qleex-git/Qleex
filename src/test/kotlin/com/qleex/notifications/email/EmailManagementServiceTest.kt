@@ -90,7 +90,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestAdd happy — generates OTP and sends verify email`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         whenever(otpService.generate("new@example.com", OtpType.EMAIL_ADD))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
@@ -102,7 +102,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestAdd refuses when user already has verified email — must use change flow`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(verifiedEmail("old@example.com"))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.requestAdd(user, "new@example.com")
@@ -113,7 +113,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestAdd refuses when email already taken by another verified user`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
         // Another user owns this address.
         val otherIdentity = UserAuthIdentity(
             user = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000bb")),
@@ -132,7 +132,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `verifyAdd happy — saves new EMAIL identity`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
         whenever(otpService.verify("new@example.com", OtpType.EMAIL_ADD, "123456")).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
 
@@ -147,7 +147,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `verifyAdd refuses when OTP wrong`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
         whenever(otpService.verify(any(), any(), any())).thenReturn(false)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
@@ -159,7 +159,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `verifyAdd handles parallel-save race via DataIntegrityViolation → EMAIL_ALREADY_TAKEN`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
         whenever(otpService.verify(any(), any(), any())).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(any(), any())).thenReturn(null)
         whenever(identityRepo.save(any<UserAuthIdentity>()))
@@ -175,7 +175,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestChange refuses without current email`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(emptyList())
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(null)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.requestChange(user, "new@example.com")
@@ -185,7 +185,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestChange refuses inside 48h cooldown`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(verifiedEmail("old@example.com"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         // Last change was 24h ago → still inside 48h cooldown.
         val recentChange = PendingEmailChange(
@@ -208,7 +208,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `requestChange refuses when active pending change exists`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(verifiedEmail("old@example.com"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
         whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(
@@ -231,7 +231,7 @@ class EmailManagementServiceTest {
     @Test
     fun `confirmChange happy — swaps identity and persists pending row with revert token`() {
         val identity = verifiedEmail("old@example.com")
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(identity)
         whenever(otpService.verify("new@example.com", OtpType.EMAIL_CHANGE, "123456")).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
 
@@ -261,7 +261,7 @@ class EmailManagementServiceTest {
     fun `executeRevert atomically consumes single-use token → identity rolled back`() {
         // Build a token via service to get the right HMAC signature.
         val identity = verifiedEmail("old@example.com")
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(identity)
         whenever(otpService.verify(any(), any(), any())).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         val token = service.confirmChange(user, "new@example.com", "123456").revertToken
@@ -278,7 +278,7 @@ class EmailManagementServiceTest {
         whenever(pendingRepo.findActiveRevertable(any(), any())).thenReturn(pending)
         whenever(pendingRepo.consumeRevertAtomic(any(), any())).thenReturn(1) // first call wins
         // Identity lookup for rollback returns the same identity (now mutated to new@).
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(identity))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(identity)
 
         val outcome = service.executeRevert(token)
         assertTrue(outcome is EmailManagementService.RevertOutcome.Reverted, "expected Reverted, got $outcome")
@@ -290,7 +290,7 @@ class EmailManagementServiceTest {
     @Test
     fun `executeRevert second call returns Expired — single-use guarantee`() {
         // Fresh service for clean state.
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(verifiedEmail("old@example.com"))
         whenever(otpService.verify(any(), any(), any())).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         val token = service.confirmChange(user, "new@example.com", "123456").revertToken
@@ -305,7 +305,8 @@ class EmailManagementServiceTest {
             ),
         )
         whenever(pendingRepo.consumeRevertAtomic(any(), any())).thenReturn(1).thenReturn(0)
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("new@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("new@example.com"))
 
         val first = service.executeRevert(token)
         val second = service.executeRevert(token)
@@ -322,7 +323,7 @@ class EmailManagementServiceTest {
 
     @Test
     fun `lookupRevert valid — returns Renderable with masked new email`() {
-        whenever(identityRepo.findAllByUserId(user.id!!)).thenReturn(listOf(verifiedEmail("old@example.com")))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(verifiedEmail("old@example.com"))
         whenever(otpService.verify(any(), any(), any())).thenReturn(true)
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
         val token = service.confirmChange(user, "new@example.com", "123456").revertToken

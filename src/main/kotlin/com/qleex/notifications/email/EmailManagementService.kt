@@ -395,8 +395,10 @@ class EmailManagementService(
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private fun findVerifiedEmail(userId: UUID): UserAuthIdentity? =
-        userAuthIdentityRepository.findAllByUserId(userId)
-            .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
+        userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(
+            userId = userId,
+            provider = AuthProvider.EMAIL,
+        )
 
     private fun isEmailTakenByAnotherUser(email: String, excludingUserId: UUID): Boolean {
         val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, email)

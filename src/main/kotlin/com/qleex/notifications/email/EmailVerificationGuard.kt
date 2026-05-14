@@ -11,7 +11,7 @@ import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
 import io.micrometer.core.instrument.MeterRegistry
-import org.slf4j.LoggerFactory
+import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.util.Optional
@@ -31,8 +31,18 @@ import java.util.UUID
  * webhook moving an address onto the suppression list must reflect on the next
  * booking-create attempt without waiting for TTL expiry. Cache invalidation
  * entry points are called from [EmailManagementService] after each identity
- * mutation (verifyAdd, confirmChange, executeRevert) so a user's first booking
- * after adding an email succeeds immediately.
+ * mutation (verifyAdd, confirmChange, executeRevert) and from
+ * [com.qleex.admin.AdminBootstrapService] after admin-bootstrapped EMAIL
+ * identity creation, so the user's first booking after adding an email
+ * succeeds immediately.
+ *
+ * **Deviation from plan §1.9 item 4 (suppression-write invalidation)**: the
+ * plan specified a webhook-side reverse-lookup (`email → user_id`) to invalidate
+ * the cache after a hard-bounce/complaint write. We achieve the same outcome
+ * without the reverse lookup by leaving suppression OUT of the cache: every
+ * `requireForBooking` re-runs `EmailSuppressionService.isSuppressed(email)`
+ * live. Net effect — fresh suppression takes effect on the very next booking
+ * call, no 60 s TTL window where a hard-bounced address could still book.
  *
  * Throws [BusinessRuleException] with [ErrorCode.EMAIL_REQUIRED_FOR_BOOKING] +
  * `details` carrying the CTA payload. The frontend reads
@@ -55,8 +65,6 @@ class EmailVerificationGuard(
     private val legalProperties: LegalProperties,
     private val meterRegistry: MeterRegistry,
 ) {
-    private val log = LoggerFactory.getLogger(EmailVerificationGuard::class.java)
-
     /**
      * userId → Optional<verifiedEmail>. `Optional.empty()` is a real cached value
      * meaning "we looked, no verified EMAIL identity exists" — distinct from a
@@ -74,6 +82,14 @@ class EmailVerificationGuard(
         .recordStats()
         .build()
 
+    init {
+        // Bind Caffeine internal stats (hit/miss/eviction/load latency) to Micrometer
+        // so cache hit-rate is observable in Grafana during fractional rollout.
+        // `recordStats()` above is necessary but not sufficient — without this binding
+        // the stats live only inside the Cache object, invisible to Prometheus.
+        CaffeineCacheMetrics.monitor(meterRegistry, cache, "email_guard_cache")
+    }
+
     /**
      * Booking-create entry point. Short-circuits when the user is not in the
      * fractional-rollout cohort (most cases until PR-9 flips the flag wider).
@@ -85,18 +101,11 @@ class EmailVerificationGuard(
         if (!emailRolloutGate.isInCohort(user, requiredForBookingProperties)) {
             return
         }
-        // unsaved-user defence — caller guards against this earlier, but the gate
-        // returning false on a null id would silently skip the requirement, which
-        // is unsafe. Treat as MISSING so the user lands in the add-email flow.
-        val userId = user.id
-        if (userId == null) {
-            recordOutcome("missing")
-            throw BusinessRuleException(
-                "Для подтверждения брони и чека добавьте email",
-                ErrorCode.EMAIL_REQUIRED_FOR_BOOKING,
-                details = ctaPayload(reason = "MISSING"),
-            )
-        }
+        // EmailRolloutGate.isInCohort returns false on user.id == null, so by here
+        // user.id is guaranteed non-null. checkNotNull asserts the gate's contract;
+        // a violation means EmailRolloutGate semantics changed and the wiring needs
+        // re-thinking, not a silent NPE here.
+        val userId = checkNotNull(user.id) { "EmailRolloutGate must short-circuit on null user.id" }
         val verifiedEmail = getVerifiedEmail(userId)
         if (verifiedEmail == null) {
             recordOutcome("missing")
@@ -139,12 +148,20 @@ class EmailVerificationGuard(
         cache.invalidate(userId)
     }
 
-    private fun ctaPayload(reason: String): Map<String, String> = mapOf(
-        "action" to "ADD_EMAIL",
-        "reason" to reason,
-        "addEmailUrl" to appUrlProperties.clientUrl(ADD_EMAIL_PATH),
-        "supportEmail" to legalProperties.supportEmail,
-    )
+    private fun ctaPayload(reason: String): Map<String, String> = buildMap {
+        put("action", "ADD_EMAIL")
+        // Plan §1.2 ships `action` + `addEmailUrl` + `supportPhone` + `supportEmail`. We
+        // additionally surface `reason` so the frontend can pick MISSING vs SUPPRESSED
+        // copy without parsing the human message. supportPhone is omitted from the map
+        // when blank (pre-юрлицо state) so frontend can render `details.supportPhone ??
+        // fallback` cleanly without checking against an empty string.
+        put("reason", reason)
+        put("addEmailUrl", appUrlProperties.clientUrl(ADD_EMAIL_PATH))
+        put("supportEmail", legalProperties.supportEmail)
+        if (legalProperties.supportPhone.isNotBlank()) {
+            put("supportPhone", legalProperties.supportPhone)
+        }
+    }
 
     private fun recordOutcome(outcome: String) {
         meterRegistry.counter(

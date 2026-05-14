@@ -111,6 +111,7 @@ class BookingServiceTest {
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
     private lateinit var bookingService: BookingService
+    private lateinit var emailVerificationGuard: com.qleex.notifications.email.EmailVerificationGuard
     private lateinit var rescheduleCommandService: RescheduleCommandService
     private lateinit var bookingLifecycleCommandService: BookingLifecycleCommandService
     private lateinit var bookingQueryService: BookingQueryService
@@ -175,6 +176,7 @@ class BookingServiceTest {
         )
         val pfp = PaymentFlowProperties(enabled = true)
         val pff = com.qleex.payments.PaymentsFeatureFlag(pfp)
+        emailVerificationGuard = mock()
         bookingService = BookingService(
             bookingRepository, masterProfileRepository, masterServiceRepository,
             outboxService, paymentCreationService, promoCodeService,
@@ -183,10 +185,11 @@ class BookingServiceTest {
             giftCardService, giftCardUsageRepository, packageService,
             paymentFlowProperties = pfp, paymentsFlag = pff, slotAvailabilityService, bookingIntentService,
             bookingReadEnrichmentService, salonMasterRepository = mock(),
-            // Default-OFF guard: rolloutPercent=0 keeps everyone OUT of the cohort, so
-            // requireForBooking() returns immediately. Tests that exercise the in-cohort
-            // path construct their own service instance with a stubbed guard.
-            emailVerificationGuard = mock(),
+            // Default-stubbed guard: requireForBooking returns Unit (Mockito default),
+            // matching the PR-6 ship state where app.email.required-for-booking is OFF.
+            // The dedicated `emailVerificationGuard rejection propagates from createBooking`
+            // test below stubs the guard to throw and asserts BookingService surfaces it.
+            emailVerificationGuard,
             meterRegistry, fixedClock,
         )
         rescheduleCommandService = RescheduleCommandService(
@@ -292,6 +295,38 @@ class BookingServiceTest {
         assertEquals(BookingStatus.PENDING, result.status)
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.BookingCreated })
         assertEquals(1.0, meterRegistry.counter("bookings.created").count())
+    }
+
+    @Test
+    fun `emailVerificationGuard rejection propagates from createBooking — repo never touched`() {
+        // PR-6 wire-up assertion. With app.email.required-for-booking ON in production
+        // (PR-9 rollout), the guard throws EMAIL_REQUIRED_FOR_BOOKING for in-cohort
+        // users without a verified email. BookingService must surface that throw, NOT
+        // swallow it and proceed to fetch the master / save the booking. Without this
+        // test, a future maintainer could delete the guard call at BookingService line
+        // ~106 and every other test still passes.
+        val cta = mapOf("action" to "ADD_EMAIL", "reason" to "MISSING")
+        whenever(emailVerificationGuard.requireForBooking(eq(clientUser))).thenThrow(
+            com.qleex.common.exception.BusinessRuleException(
+                "Для подтверждения брони и чека добавьте email",
+                com.qleex.common.response.ErrorCode.EMAIL_REQUIRED_FOR_BOOKING,
+                details = cta,
+            ),
+        )
+        val dto = CreateBookingDto(
+            masterId = masterId, serviceId = serviceId,
+            startsAt = Instant.parse("2025-06-02T10:00:00Z"),
+        )
+
+        val ex = assertThrows(com.qleex.common.exception.BusinessRuleException::class.java) {
+            bookingService.createBooking(clientUser, dto)
+        }
+        assertEquals(com.qleex.common.response.ErrorCode.EMAIL_REQUIRED_FOR_BOOKING, ex.errorCode)
+        assertEquals("MISSING", ex.details?.get("reason"))
+        // Crucial: the guard fires BEFORE master lookup, late-cancel count, slot check
+        // — none of those repositories should be touched.
+        verify(masterProfileRepository, never()).findById(any())
+        verify(bookingRepository, never()).save(any<Booking>())
     }
 
     @Test
