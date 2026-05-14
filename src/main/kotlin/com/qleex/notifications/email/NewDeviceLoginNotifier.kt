@@ -11,8 +11,29 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Clock
 import java.time.Instant
+
+/**
+ * Spring application event published by [com.qleex.auth.AuthService] from
+ * within the auth `@Transactional` boundary. Consumed by
+ * [NewDeviceLoginNotifier.handle] AFTER the transaction commits — so the
+ * `count(refresh_tokens)` query the listener runs sees the freshly-saved
+ * RT row, AND a rolled-back login produces no ghost alert.
+ *
+ * Carries primitive values only — the publisher's request thread already
+ * extracted everything from `HttpServletRequest` because the request
+ * lifecycle ends before the async listener fires.
+ */
+data class NewDeviceLoginEvent(
+    val user: User,
+    val deviceId: String?,
+    val clientIp: String?,
+    val userAgent: String?,
+    val geonameHeader: Long?,
+)
 
 /**
  * Sends the `new-device-login` security email when the freshly-saved refresh
@@ -56,17 +77,37 @@ class NewDeviceLoginNotifier(
     private val log = LoggerFactory.getLogger(NewDeviceLoginNotifier::class.java)
 
     /**
-     * Fire-and-forget security notify. Returns immediately (Spring
-     * `@Async` dispatches to the configured task executor); the caller
-     * MUST NOT depend on completion before responding to the auth request.
+     * Spring event entry point. Composed annotations:
+     *  - `@TransactionalEventListener(AFTER_COMMIT)` — only fires once the
+     *    publishing transaction commits, so the `count(refresh_tokens)` query
+     *    below sees the just-saved RT row. A rollback silently drops the
+     *    event (no ghost security alert for a login that didn't happen).
+     *  - `@Async("auditExecutor")` — bounded pool (4/8/1000, CALLER_RUNS)
+     *    keeps Hikari connections from being exhausted on a login storm; an
+     *    unbounded virtual-thread default would let dozens of concurrent
+     *    notify tasks each hold a connection while the count query queues.
      *
-     * @param userId          ID of the just-authenticated user.
-     * @param deviceId        Client-presented device identifier; null disables the check.
-     * @param clientIp        Resolved client IP (for future SypexGeo upgrade — see KDoc).
-     * @param userAgent       Raw `User-Agent` header; null degrades to "Неизвестное устройство".
-     * @param geonameHeader   Long parsed from `X-Geo-City-GeonameId` (nginx-injected); null degrades.
+     * Direct unit tests hit [notifyIfFirstLogin] directly — this method is
+     * a thin adapter so the event-driven shape doesn't bloat test setup.
      */
-    @Async
+    @Async("auditExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun handle(event: NewDeviceLoginEvent) {
+        notifyIfFirstLogin(event.user, event.deviceId, event.clientIp, event.userAgent, event.geonameHeader)
+    }
+
+    /**
+     * Synchronous notify — visible for direct unit tests. Production callers
+     * should publish [NewDeviceLoginEvent] instead so the AFTER_COMMIT +
+     * bounded-executor wrapping applies.
+     *
+     * Known gap: two concurrent first-time logins on the same (userId,
+     * deviceId) — e.g. user submits OTP in two browser tabs racing — both
+     * insert RT rows, both listeners observe count == 2, both go silent. The
+     * "exactly one" detection contract trades a missed alert for a
+     * never-spam guarantee. Acceptable for v1; revisit if real users report
+     * missing first-device emails.
+     */
     fun notifyIfFirstLogin(
         user: User,
         deviceId: String?,

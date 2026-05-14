@@ -23,7 +23,11 @@ import java.util.UUID
  * Why sync over outbox:
  *  - **Security alerts** (password change, new-device login) — user must see the alert
  *    within seconds so they can react to a compromise; an outbox lag of even minutes
- *    defeats the purpose.
+ *    defeats the purpose. Note: `sendNewDeviceLogin` is invoked from the
+ *    `@TransactionalEventListener(AFTER_COMMIT) @Async("auditExecutor")`
+ *    listener inside [com.qleex.notifications.email.NewDeviceLoginNotifier] —
+ *    "within seconds" applies to the SES round-trip, not the dispatch lag,
+ *    which is bounded by the auditExecutor queue depth (typically <100ms).
  *  - **Compliance signals** (account-deletion-confirmed, data-export-ready) — 152-ФЗ
  *    requires user acknowledgement at the moment of action; queue-then-eventually doesn't
  *    satisfy the regulation cleanly.

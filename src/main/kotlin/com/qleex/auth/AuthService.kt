@@ -12,15 +12,17 @@ import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.cities.sypexgeo.GeoIpResolver
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
 import com.qleex.legal.LegalRegistrationContext
-import com.qleex.notifications.email.NewDeviceLoginNotifier
+import com.qleex.notifications.email.NewDeviceLoginEvent
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.notifications.transport.OtpEmailService
+import com.qleex.security.ClientIpResolver
 import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
@@ -32,10 +34,13 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -68,13 +73,14 @@ class AuthService(
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
-    // Optional + defaulted-last so existing test fixtures (which pass positional
-    // args terminating at refreshTokenExpiration) don't have to learn about a
-    // new dep. In production Spring autowires the @Service bean and the
-    // new-device security email lands; in tests it stays null and the call site
-    // no-ops via `?.notifyIfFirstLogin`. Plan §2 / PR-10.
-    private val newDeviceLoginNotifier: NewDeviceLoginNotifier? = null,
+    // Defaulted-last so existing positional test fixtures stay compatible. PR-10.
+    // Direct injection over @Service-bean-via-autowire because we need them at
+    // exactly one call site (notifyNewDeviceLoginIfApplicable) and explicit deps
+    // are easier to mock + swap than a hidden context lookup.
+    private val applicationEventPublisher: ApplicationEventPublisher? = null,
+    private val clientIpResolver: ClientIpResolver? = null,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
         val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
         private val COMMON_WEAK_PASSWORDS = setOf(
@@ -306,8 +312,7 @@ class AuthService(
                 )
             } catch (e: Exception) {
                 // Audit-trail in logs only; no business-rule rollback for email send.
-                org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
-                    .warn("Failed to send password-changed email for userId={}: {}", user.id, e.message)
+                log.warn("Failed to send password-changed email for userId={}: {}", user.id, e.message)
             }
         }
     }
@@ -364,29 +369,33 @@ class AuthService(
     }
 
     /**
-     * Captures request context (IP, User-Agent, geoname header) on the current
-     * request thread and hands off to the @Async notifier. Wrapped in try/catch
-     * so a missing RequestAttributes (off-thread caller, never happens in prod
-     * today but possible from a future scheduled-login flow) doesn't abort the
-     * auth response.
+     * Publishes [NewDeviceLoginEvent]; the listener is annotated
+     * `@TransactionalEventListener(AFTER_COMMIT)` so:
+     *  - the count(refresh_tokens) query inside the listener sees the
+     *    just-saved RT row (running it inside the open tx would race against
+     *    READ_COMMITTED visibility and the query would return 0 → silent miss),
+     *  - a rolled-back tx silently drops the event (no ghost security alert
+     *    for a login that didn't actually commit).
+     *
+     * Request-context capture (IP / UA / geoname header) happens HERE on the
+     * request thread because the request lifecycle ends before the AFTER_COMMIT
+     * listener fires. ClientIpResolver is used (NOT request.remoteAddr) so
+     * X-Forwarded-For from nginx is honoured — without it every prod email
+     * would show "IP: 127.0.0.1".
      */
     private fun notifyNewDeviceLoginIfApplicable(user: User, deviceId: String?) {
-        val notifier = newDeviceLoginNotifier ?: return
+        val publisher = applicationEventPublisher ?: return
         try {
-            val attrs = org.springframework.web.context.request.RequestContextHolder
-                .getRequestAttributes() as?
-                org.springframework.web.context.request.ServletRequestAttributes
+            val attrs = RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes
             val request = attrs?.request
-            val clientIp = request?.remoteAddr
+            val clientIp = request?.let { clientIpResolver?.resolve(it) }
             val userAgent = request?.getHeader("User-Agent")
-            val geonameHeader = request?.getHeader("X-Geo-City-GeonameId")?.toLongOrNull()
-            notifier.notifyIfFirstLogin(user, deviceId, clientIp, userAgent, geonameHeader)
+            val geonameHeader = request?.getHeader(GeoIpResolver.GEONAME_HEADER)?.toLongOrNull()
+            publisher.publishEvent(NewDeviceLoginEvent(user, deviceId, clientIp, userAgent, geonameHeader))
         } catch (e: Exception) {
-            // Belt-and-braces — never let a notifier wiring issue break the auth response.
-            // Notifier's own internal try/catch handles SES errors; this catches the
-            // capture-context phase only.
-            org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
-                .warn("notifyNewDeviceLoginIfApplicable: dispatch failed; auth response unaffected. cause={}", e.message)
+            // Belt-and-braces — capture phase mustn't break the auth response.
+            // Listener's own try/catch handles SES errors.
+            log.warn("notifyNewDeviceLoginIfApplicable: dispatch failed; auth response unaffected. cause={}", e.message)
         }
     }
 

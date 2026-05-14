@@ -146,6 +146,32 @@ class NewDeviceLoginNotifierTest {
     }
 
     @Test
+    fun `send — geoname header resolves to city name in location label`() {
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(1L)
+
+        val moscowGeonameId = 524901L // CityRegistry: "moscow" → 524901L (verified at fixture seed time)
+        notifier.notifyIfFirstLogin(
+            user = user,
+            deviceId = "dev-1",
+            clientIp = "203.0.113.5",
+            userAgent = "Mozilla/5.0 (Windows NT 10.0) Chrome/120.0",
+            geonameHeader = moscowGeonameId,
+        )
+
+        verify(lifecycleEmailService).sendNewDeviceLogin(
+            to = eq("alice@example.com"),
+            locale = any(),
+            deviceLabel = any(),
+            // Pin the format string — a regression that drops either the city name
+            // or the IP suffix would surface immediately. The IP-only fallback
+            // (no geoname header) is exercised by the prior happy-path test.
+            locationLabel = eq("Москва (IP: 203.0.113.5)"),
+            signInAt = any(),
+            recoveryUrl = any(),
+        )
+    }
+
+    @Test
     fun `parseUserAgentLabel — common platforms and browsers`() {
         // Order matters in the parser (Edge contains Chrome, Chrome contains Safari) — pin
         // the precedence here so a future refactor that flips order surfaces immediately.

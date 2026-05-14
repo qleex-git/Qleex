@@ -159,6 +159,55 @@ class AuthServiceTest {
         assertEquals(DeliveryChannel.SMS, result.deliveryChannel)
     }
 
+    /**
+     * PR-10 wire-up assertion. Pin that verifyPhoneOtp publishes the
+     * NewDeviceLoginEvent — a future refactor that drops the
+     * `notifyNewDeviceLoginIfApplicable(user, deviceId)` call would otherwise
+     * leave the new-device security email silently dead while every other
+     * test in the suite stays green.
+     *
+     * Uses a captured mock ApplicationEventPublisher injected via a fresh
+     * AuthService instance (the @BeforeEach setUp uses positional construction
+     * that defaults the publisher to null).
+     */
+    @Test
+    fun `verifyPhoneOtp publishes NewDeviceLoginEvent — security wire-up regression guard`() {
+        val publisher: org.springframework.context.ApplicationEventPublisher = org.mockito.kotlin.mock()
+        val ipResolver: com.qleex.security.ClientIpResolver = org.mockito.kotlin.mock()
+        val notifierWiredAuthService = AuthService(
+            consentService, otpCodeService, phoneCodeDeliveryService, otpEmailService,
+            lifecycleEmailService, auditService, jwtService, ObjectMapper(),
+            userRepository, userAuthIdentityRepository, refreshTokenRepository,
+            refreshTokenReuseService, accessTokenBlocklistService, passwordEncoder,
+            staffAuthProperties, meterRegistry, java.time.Clock.systemUTC(),
+            legalGateService, legalDocumentService,
+            refreshTokenExpiration,
+            otpCooldownSeconds = 60, otpTtlSeconds = 300,
+            applicationEventPublisher = publisher,
+            clientIpResolver = ipResolver,
+        )
+
+        val user = testUser()
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79991234567", verified = true)
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", deviceId = "device-1")
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        notifierWiredAuthService.verifyPhoneOtp(dto)
+
+        // Capture the event so the test pins the deviceId pass-through too.
+        // Without RequestContextHolder set up in test, clientIp/userAgent/geonameHeader
+        // will be null — that's the correct off-thread behaviour the notifier
+        // gracefully handles.
+        val captor = org.mockito.kotlin.argumentCaptor<com.qleex.notifications.email.NewDeviceLoginEvent>()
+        verify(publisher).publishEvent(captor.capture())
+        assertEquals("device-1", captor.firstValue.deviceId)
+        assertEquals(user, captor.firstValue.user)
+    }
+
     @Test
     fun `verifyPhoneOtp returns tokens for existing user`() {
         val user = testUser()
