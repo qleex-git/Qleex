@@ -8,6 +8,7 @@ import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
 import jakarta.mail.internet.MimeMultipart
 import jakarta.mail.util.ByteArrayDataSource
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.io.ByteArrayOutputStream
 import java.util.Properties
@@ -39,11 +40,27 @@ import java.util.Properties
  */
 @Component
 class PostboxRawMessageBuilder {
+    private val log = LoggerFactory.getLogger(PostboxRawMessageBuilder::class.java)
 
     companion object {
         // Postbox limit per `concepts/limits`. Counts bytes after MIME-encoding (i.e. AFTER
         // base64 / quoted-printable expansion of HTML + plain bodies + headers + boundaries).
         private const val POSTBOX_RAW_MESSAGE_MAX_BYTES = 10 * 1024 * 1024
+
+        // PR-22 review-fix HIGH-1 — Gmail's "[Message clipped]" threshold.
+        // Messages whose RFC 5322 body exceeds this size get clipped in the
+        // recipient's view; the legal footer (List-Unsubscribe, юрлицо
+        // details, privacy/terms) lives at the bottom of every template, so
+        // clipping HIDES the unsubscribe link — RFC 8058 + Gmail bulk-sender
+        // violation under the Feb 2024 / Nov 2025 permanent requirements.
+        //
+        // Authoritative enforcement point: this builder runs AFTER MIME
+        // wrapping + base64 + headers — the bytes here are what the
+        // recipient client actually sees. The build-script check
+        // (scripts/build-email-templates.js, GMAIL_BUILD_WARN_BYTES = 80 KB)
+        // is an early-warning signal at the HTML-body level only and
+        // does NOT account for attachments (PR-19 .ics) or wire overhead.
+        private const val GMAIL_CLIP_BYTES = 102 * 1024
     }
 
     fun build(email: OutgoingEmail): ByteArray {
@@ -123,6 +140,30 @@ class PostboxRawMessageBuilder {
                 "Outgoing email exceeds Postbox 10 MB raw-message limit: ${bytes.size} bytes " +
                     "(template=${email.tags["template"]}, deliveryId=${email.deliveryId}). " +
                     "Trim the body or move the attachment to S3 + signed link."
+            }
+            // PR-22 review-fix HIGH-1 — authoritative Gmail clip check. Runs
+            // on the actual wire bytes (multipart wrapping + headers +
+            // base64 attachments included), so the 102 KB threshold matches
+            // Gmail's measurement. Build-script check at 80 KB HTML body is
+            // the early-warning trip-wire; this is the enforcement point.
+            //
+            // WARN-not-fail because clipping is a deliverability degradation,
+            // not a hard send failure — the email still reaches the
+            // recipient, just with the legal footer behind a "[Message
+            // clipped]" link. Failing the send here would be more disruptive
+            // than the actual user-visible damage. Operators alert on the
+            // counter to investigate before the next regression repeats.
+            if (bytes.size > GMAIL_CLIP_BYTES) {
+                log.warn(
+                    "Outgoing email exceeds Gmail 102 KB clip threshold: {} bytes " +
+                        "(template={}, deliveryId={}). Recipient's Gmail view will hide the legal " +
+                        "footer + List-Unsubscribe link behind a [Message clipped] link — " +
+                        "RFC 8058 + Gmail bulk-sender concern. Trim the rendered HTML or move " +
+                        "attachments to a CDN-hosted URL.",
+                    bytes.size,
+                    email.tags["template"],
+                    email.deliveryId,
+                )
             }
             bytes
         }

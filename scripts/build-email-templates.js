@@ -127,22 +127,38 @@ async function validateMarkup(html, name, htmlValidate) {
 // — a Gmail bulk-sender violation under the Feb 2024 / Nov 2025 requirements.
 // Catch the regression at build time before it ships.
 //
-// 102_400 bytes = 100 KB; Gmail's documented threshold is ~102 KB. The
-// 100 KB cap leaves a 2 KB safety margin against measurement-method drift
-// (Gmail counts the full RFC 5322 message including headers + base64
-// expansion of attachments; we measure the rendered HTML body alone, so
-// the on-the-wire message will be larger than this number).
-const GMAIL_CLIP_BYTES = 100 * 1024;
+// PR-22 review-fix HIGH-1: this build check measures only the rendered HTML
+// body — NOT the full RFC 5322 wire message. The on-the-wire message
+// (multipart/alternative wrapper + 8 compliance headers + plain-text part
+// + base64-encoded attachments via PR-19) is materially larger than this
+// number. The build cap is now positioned as an EARLY-WARNING signal at
+// 80 KB; the authoritative enforcement lives in PostboxRawMessageBuilder
+// where the actual wire bytes are known and the 102 KB Gmail limit + the
+// 10 MB Postbox limit can both be checked accurately.
+//
+// 80 KB cap absorbs:
+//  - ~2 KB compliance headers + Message-ID + From/To/Subject
+//  - 0.5-2 KB plain-text companion
+//  - ~67 KB of additional headroom for an embedded image, RRULE-heavy
+//    .ics attachment, or multipart wrapping overhead — anything over
+//    80 KB HTML body is a strong signal worth investigating before
+//    the wire-side check fires.
+const GMAIL_BUILD_WARN_BYTES = 80 * 1024;
 
 function checkSize(html, name) {
   // Bytes, not chars — UTF-8 expansion of Cyrillic doubles the byte count
   // vs the String length and Gmail measures bytes.
   const bytes = Buffer.byteLength(html, 'utf8');
-  if (bytes > GMAIL_CLIP_BYTES) {
+  if (bytes > GMAIL_BUILD_WARN_BYTES) {
     process.stderr.write(
-      `size cap ${name}: ${bytes} bytes > ${GMAIL_CLIP_BYTES} bytes (Gmail clip threshold). ` +
-        `Trim the rendered HTML — the legal footer would be hidden behind a "[Message clipped]" link, ` +
-        `breaking RFC 8058 List-Unsubscribe accessibility (Gmail bulk-sender violation).\n`,
+      `size cap ${name}: ${bytes} bytes > ${GMAIL_BUILD_WARN_BYTES} bytes (early-warning ` +
+        `threshold; Gmail clips full wire message at ~102 KB and the runtime check in ` +
+        `PostboxRawMessageBuilder enforces that). At 80 KB HTML body the wire message is ` +
+        `already approaching the Gmail clip threshold once headers + plain-text part + ` +
+        `attachments are added. Common causes: a base64-inlined image in <mj-image src="data:..."> ` +
+        `(move to a CDN-hosted URL), a marketing template with very long Cyrillic copy ` +
+        `(consider a "view in browser" link). Clipped messages hide the legal footer + ` +
+        `List-Unsubscribe link — RFC 8058 + Gmail bulk-sender violation.\n`,
     );
     return false;
   }
@@ -159,10 +175,12 @@ function checkPlainTextCompanion(name) {
   const base = name.replace(/\.html$/, '');
   const txtPath = path.join(OUT_DIR, `${base}.txt`);
   if (!fs.existsSync(txtPath)) {
+    // PR-22 review-fix LOW-3: use txtPath directly so the message stays
+    // accurate if OUT_DIR ever moves (e.g. a multi-module refactor).
     process.stderr.write(
       `missing companion ${name}: expected ${txtPath} to exist. Every compiled template needs a ` +
-        `hand-written plain-text body for the multipart/alternative fallback. Add ` +
-        `src/main/resources/templates/email/${base}.txt and re-run.\n`,
+        `hand-written plain-text body for the multipart/alternative fallback (text-only mail ` +
+        `clients fall back to this body). Add ${txtPath} and re-run.\n`,
     );
     return false;
   }
@@ -204,29 +222,22 @@ async function main() {
     const outPath = path.join(OUT_DIR, name);
     try {
       const html = compileOne(src);
-      // Run all gates; tally ALL failures per template before bailing so the
-      // operator sees every problem in one build run, not one-at-a-time.
+      // Run all gates BEFORE writing the .html. PR-22 review-fix BLOCKER-1:
+      // writing the .html and THEN failing on missing .txt left an orphan
+      // partial-state .html in the source tree — a `git commit -a` between
+      // run-1 (write+fail) and run-2 (companion-add+pass) would land a
+      // template-without-companion in source control. Pre-write check
+      // means the .html is only written when ALL gates pass.
       const checks = [
         await validateMarkup(html, name, htmlValidate),
         checkSize(html, name),
-        // PR-22: plain-text companion check. Run AFTER the HTML write so the
-        // operator's first build of a new template still surfaces the
-        // missing-.txt error (we can't write the .html and pretend the
-        // .txt isn't missing).
+        checkPlainTextCompanion(name),
       ];
       if (!checks.every(Boolean)) {
         failCount++;
         continue;
       }
       fs.writeFileSync(outPath, html, 'utf8');
-      // Companion-presence check fires AFTER the .html write so a re-build
-      // of an existing template surfaces the missing .txt (vs the first-
-      // ever build of a new template where the .txt physically can't be
-      // there until the developer adds it).
-      if (!checkPlainTextCompanion(name)) {
-        failCount++;
-        continue;
-      }
       process.stdout.write(`  ✓ ${name}\n`);
       okCount++;
     } catch (e) {

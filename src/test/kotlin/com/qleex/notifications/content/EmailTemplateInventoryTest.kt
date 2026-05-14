@@ -1,5 +1,6 @@
 package com.qleex.notifications.content
 
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
@@ -31,20 +32,28 @@ class EmailTemplateInventoryTest {
     private val mjmlDir = File("src/main/resources/email-src")
     private val compiledDir = File("src/main/resources/templates/email")
 
-    @TestFactory
-    fun `every MJML source has a compiled HTML, a plain-text companion, and an EmailPreviewFixtures entry`(): List<DynamicTest> {
-        val mjmlNames = mjmlDir
+    /**
+     * PR-22 review-fix HIGH-2: shared lazy field so the forward + reverse
+     * @TestFactory methods consume the SAME filtered set. Extracting prevents
+     * filter drift — a future addition like `!f.name.endsWith(".mjml.disabled")`
+     * lands in one place and both factories see it.
+     */
+    private val mjmlNames: Set<String> by lazy {
+        val found = mjmlDir
             .listFiles { f -> f.isFile && f.name.endsWith(".mjml") && !f.name.startsWith("_") }
             ?.map { it.nameWithoutExtension }
-            ?.sorted()
+            ?.toSet()
             .orEmpty()
-
-        require(mjmlNames.isNotEmpty()) {
+        check(found.isNotEmpty()) {
             "EmailTemplateInventoryTest: no MJML sources found at ${mjmlDir.absolutePath} — " +
                 "is the working directory set correctly?"
         }
+        found
+    }
 
-        return mjmlNames.flatMap { name ->
+    @TestFactory
+    fun `every MJML source has a compiled HTML, a plain-text companion, and an EmailPreviewFixtures entry`(): List<DynamicTest> {
+        return mjmlNames.sorted().flatMap { name ->
             listOf(
                 DynamicTest.dynamicTest("$name — compiled .html exists at templates/email/") {
                     val html = File(compiledDir, "$name.html")
@@ -75,16 +84,21 @@ class EmailTemplateInventoryTest {
                     // a separate map. A template can be in ALL_TEMPLATES
                     // (intent) yet missing from the seedModel `when`
                     // branches (forgotten implementation). Pin both.
-                    val model = runCatching {
-                        EmailPreviewFixtures.seedModel(
-                            template = name,
-                            locale = java.util.Locale.forLanguageTag("ru"),
-                            role = "CLIENT",
-                        )
-                    }
-                    assertTrue(
-                        model.isSuccess,
-                        "EmailPreviewFixtures.seedModel('$name') threw: ${model.exceptionOrNull()?.message}",
+                    //
+                    // PR-22 review-fix MED-2: assertDoesNotThrow surfaces the
+                    // full exception type + stack trace in the failure
+                    // output, vs runCatching which loses everything except
+                    // the message string.
+                    assertDoesNotThrow(
+                        {
+                            EmailPreviewFixtures.seedModel(
+                                template = name,
+                                locale = java.util.Locale.forLanguageTag("ru"),
+                                role = "CLIENT",
+                            )
+                        },
+                        "EmailPreviewFixtures.seedModel('$name') threw — likely missing from the " +
+                            "when branches in EmailPreviewFixtures.kt",
                     )
                 },
             )
@@ -97,12 +111,9 @@ class EmailTemplateInventoryTest {
         // MJML file but forgot to remove the ALL_TEMPLATES entry. Keeps
         // the operator preview from offering "this template" links that
         // 404 at render time.
-        val mjmlNames = mjmlDir
-            .listFiles { f -> f.isFile && f.name.endsWith(".mjml") && !f.name.startsWith("_") }
-            ?.map { it.nameWithoutExtension }
-            ?.toSet()
-            .orEmpty()
-
+        //
+        // PR-22 review-fix HIGH-2: shares the `mjmlNames` lazy field with
+        // the forward factory so the filter predicate lives in one place.
         return EmailPreviewFixtures.ALL_TEMPLATES.map { listed ->
             DynamicTest.dynamicTest("$listed — present in EmailPreviewFixtures.ALL_TEMPLATES has a real MJML file") {
                 assertTrue(
