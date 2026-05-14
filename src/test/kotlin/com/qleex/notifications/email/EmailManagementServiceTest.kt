@@ -381,6 +381,14 @@ class EmailManagementServiceTest {
             1.0,
             meterRegistry.counter("email.management.action", "action", "revert_lookup", "result", "tampered").count(),
         )
+        // Negative assertion (parity with executeRevert tampered test) — a
+        // regression that emits BOTH tags on a single tampered call would
+        // re-conflate the security signal that MED-1 split.
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.management.action", "action", "revert_lookup", "result", "rejected").count(),
+            "Tampered tokens must NOT also increment the generic rejected counter",
+        )
     }
 
     @Test

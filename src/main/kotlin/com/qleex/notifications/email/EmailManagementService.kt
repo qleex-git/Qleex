@@ -399,12 +399,15 @@ class EmailManagementService(
     }
 
     private fun doExecuteRevert(token: String): RevertOutcome {
+        // Exhaustive `when` (matches lookupRevert) — a new HmacTokenVerifyResult
+        // variant added later will fail-compile here instead of silently mapping
+        // to RevertOutcome.Invalid via an `else` arm. Catches sealed-interface
+        // drift at the call site rather than hiding it behind a default.
         val verifyResult = revertTokenService.verify(token)
-        if (verifyResult !is HmacTokenVerifyResult.Valid) {
-            return when (verifyResult) {
-                HmacTokenVerifyResult.Expired -> RevertOutcome.Expired
-                else -> RevertOutcome.Invalid
-            }
+        when (verifyResult) {
+            is HmacTokenVerifyResult.Valid -> { /* fall through to consume */ }
+            HmacTokenVerifyResult.Expired -> return RevertOutcome.Expired
+            HmacTokenVerifyResult.Tampered, HmacTokenVerifyResult.Malformed -> return RevertOutcome.Invalid
         }
         val tokenHash = sha256(token)
 
