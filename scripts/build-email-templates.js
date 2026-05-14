@@ -75,9 +75,28 @@ function compileOne(srcPath) {
   // never see the `#` because the email body they receive is post-
   // Thymeleaf-render.
   const withThHref = result.html.replace(
-    /href="THYMELEAF:([A-Za-z][A-Za-z0-9]*)"/g,
+    // PR-17 review-fix MED-1: include `_` so snake_case model vars also
+    // match. None today, but a future template adding href="THYMELEAF:cta_url"
+    // would silently no-op without this — and the resulting non-clickable
+    // CTA would only surface at test time (or worse, on a user complaint).
+    /href="THYMELEAF:([A-Za-z][A-Za-z0-9_]*)"/g,
     (_, varName) => `href="#" th:href="\${${varName}}"`,
   );
+  // PR-17 review-fix MED-1 + MED-3: fail the build if any THYMELEAF:
+  // marker survives the post-process. Catches regex no-ops from a future
+  // change to MJML's HTML serialiser (e.g. single-quoted attributes), an
+  // unsupported variable-name shape, or a developer who copy-pasted the
+  // marker without checking that the regex matches. Loud build failure
+  // is strictly better than a silent CTA regression that the runtime
+  // test would only catch for templates with fixtures.
+  if (withThHref.includes('href="THYMELEAF:') || withThHref.includes("href='THYMELEAF:")) {
+    throw new Error(
+      `Post-process failed in ${path.basename(srcPath)}: 'THYMELEAF:' placeholder survived. ` +
+        `Likely cause: variable name shape not matched by /THYMELEAF:([A-Za-z][A-Za-z0-9_]*)/, ` +
+        `or MJML emitted single-quoted attributes (extend the regex), or the marker was copy-` +
+        `pasted into a context the post-process doesn't visit.`,
+    );
+  }
   // Inline <style> blocks. Gmail and many other clients strip <head> styles —
   // juice rewrites every selector into an inline style="" attribute. Preserves
   // @media (prefers-color-scheme) blocks (no element matches), so dark-mode

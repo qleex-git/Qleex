@@ -36,7 +36,7 @@
          itself, separate from the booking back-pointer below. -->
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 8px 24px">
       <mj-column>
-        <mj-button href="THYMELEAF:fiscalReceiptUrl" align="left">[[#{paymentReceipt.fiscalLink}]]</mj-button>
+        <mj-button href="THYMELEAF:fiscalReceiptUrl" align="left" rel="noopener noreferrer">[[#{paymentReceipt.fiscalLink}]]</mj-button>
       </mj-column>
     </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">

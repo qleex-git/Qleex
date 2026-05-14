@@ -45,15 +45,29 @@ class EmailCtaButtonTest {
     @TestFactory
     fun `every template's CTA renders as a clickable anchor with the resolved URL`(): List<DynamicTest> {
         return EmailPreviewFixtures.ALL_TEMPLATES.flatMap { template ->
+            // PR-17 review-fix MED-2: use the explicit primary-CTA var
+            // mapping rather than a fallback chain. The fallback chain
+            // resolved payment-receipt to its secondary text-link `ctaUrl`
+            // and missed the actual button (`fiscalReceiptUrl`), so the
+            // test passed even if the fiscal-receipt button regressed.
+            val ctaVar = EmailPreviewFixtures.primaryCtaVar(template)
+                ?: return@flatMap emptyList<DynamicTest>()
             val model = EmailPreviewFixtures.seedModel(template, Locale.forLanguageTag("ru"), "CLIENT")
-            val ctaUrl = (model["ctaUrl"] ?: model["downloadUrl"] ?: model["fiscalReceiptUrl"] ?: model["loginUrl"]) as? String
+            val ctaUrl = model[ctaVar] as? String
             if (ctaUrl.isNullOrBlank()) {
-                // No CTA in this template (e.g. otp-login, account-deletion-confirmed
-                // which is a pure status email with no action). Skip.
-                return@flatMap emptyList<DynamicTest>()
+                // primaryCtaVar said this template has a CTA but the fixture
+                // doesn't populate the var. Fail loudly — this is a fixture
+                // bug, not a "skip silently" case.
+                return@flatMap listOf(
+                    DynamicTest.dynamicTest("$template — fixture missing required '$ctaVar'") {
+                        org.junit.jupiter.api.Assertions.fail<Unit>(
+                            "$template — primaryCtaVar()=$ctaVar but fixture has no value; CTA test cannot run",
+                        )
+                    },
+                )
             }
             listOf(
-                DynamicTest.dynamicTest("$template — CTA URL appears in a clickable <a href>") {
+                DynamicTest.dynamicTest("$template — CTA URL appears in a clickable <a href> with rel=noopener") {
                     val rendered = renderer.render(
                         EmailTemplateRenderer.RenderInput(
                             template = template,
@@ -68,6 +82,9 @@ class EmailCtaButtonTest {
                     // build-email-templates.js's THYMELEAF: post-process regex
                     // ever fails to match (e.g. someone adds a new model var
                     // without updating the regex), this surfaces immediately.
+                    // The build script also hard-fails at compile time on this
+                    // (PR-17 review-fix MED-1) — runtime check is defence in
+                    // depth.
                     assertFalse(
                         rendered.htmlBody.contains("THYMELEAF:"),
                         "$template — leftover THYMELEAF: placeholder in rendered output, post-process regex didn't match",
@@ -89,8 +106,22 @@ class EmailCtaButtonTest {
                     assertTrue(
                         rendered.htmlBody.contains("<a href=\"$htmlEscapedUrl\"") ||
                             rendered.htmlBody.contains("<a href='$htmlEscapedUrl'"),
-                        "$template — CTA URL '$ctaUrl' did not appear inside an <a href> tag. " +
+                        "$template — CTA URL '$ctaUrl' (from model var '$ctaVar') did not appear inside an <a href> tag. " +
                             "The button likely rendered as a non-clickable <p> (mj-button th:href bug).",
+                    )
+
+                    // PR-17 review-fix HIGH: tabnabbing guard. target="_blank"
+                    // without rel="noopener noreferrer" lets the destination
+                    // page rewrite window.opener.location on email clients
+                    // that don't strip target attributes (some Outlook
+                    // versions, Apple Mail, ProtonMail). MJML doesn't add rel
+                    // by default — every CTA must declare it. Pin the
+                    // contract here so a future template author who forgets
+                    // the rel attribute fails the test.
+                    assertTrue(
+                        rendered.htmlBody.contains("rel=\"noopener noreferrer\""),
+                        "$template — CTA anchor missing rel=\"noopener noreferrer\". " +
+                            "MJML doesn't add it by default — declare rel=\"noopener noreferrer\" on the <mj-button>.",
                     )
                 },
             )

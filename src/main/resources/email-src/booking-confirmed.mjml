@@ -47,7 +47,7 @@
 
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
       <mj-column>
-        <mj-button href="THYMELEAF:ctaUrl" align="left">[[${ctaLabel}]]</mj-button>
+        <mj-button href="THYMELEAF:ctaUrl" align="left" rel="noopener noreferrer">[[${ctaLabel}]]</mj-button>
       </mj-column>
     </mj-section>
 

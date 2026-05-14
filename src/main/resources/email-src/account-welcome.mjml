@@ -15,7 +15,7 @@
       <mj-column>
         <mj-text css-class="qleex-display qleex-text" font-size="26px" line-height="34px" color="#1A1625" padding="0 0 8px 0" font-weight="600">[[${heading}]]</mj-text>
         <mj-text css-class="qleex-text-secondary" color="#6B5F85" font-size="15px" line-height="24px" padding="0 0 24px 0">[[${intro}]]</mj-text>
-        <mj-button href="THYMELEAF:ctaUrl" align="left">[[${ctaLabel}]]</mj-button>
+        <mj-button href="THYMELEAF:ctaUrl" align="left" rel="noopener noreferrer">[[${ctaLabel}]]</mj-button>
       </mj-column>
     </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="0 24px 32px 24px">

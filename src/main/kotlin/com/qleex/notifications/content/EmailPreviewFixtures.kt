@@ -362,6 +362,35 @@ object EmailPreviewFixtures {
         return base.toMap()
     }
 
+    /**
+     * PR-17 review-fix MED-2: declares which model var holds the URL of
+     * the PRIMARY CTA button per template, vs secondary text-link URLs in
+     * the body. Returns null for templates with no CTA at all (status-only
+     * emails like otp-login or account-deletion-confirmed).
+     *
+     * Why this exists: `payment-receipt` has both `ctaUrl` (a secondary
+     * text link to the booking page) and `fiscalReceiptUrl` (the actual
+     * `<mj-button>` target). A naive `model["ctaUrl"] ?? ...` fallback
+     * resolves to `ctaUrl` and the test ends up asserting on the wrong
+     * URL — passing the test even if the fiscal-receipt button regressed.
+     * The explicit map removes the ambiguity.
+     */
+    fun primaryCtaVar(template: String): String? = when (template) {
+        // Pure code/status emails — no CTA button.
+        "otp-login", "account-deletion-confirmed",
+        "email-add-verify", "email-change-verify",
+        "email-changed-confirmed", "email-reverted",
+        -> null
+        // Fiscal-receipt button is the primary CTA on the receipt family.
+        "payment-receipt", "refund-receipt", "tip-receipt" -> "fiscalReceiptUrl"
+        // Async export ready → download URL.
+        "data-export-ready" -> "downloadUrl"
+        // Magic-link login → loginUrl.
+        "magic-link-login" -> "loginUrl"
+        // Default for the booking / lifecycle / retention family.
+        else -> "ctaUrl"
+    }
+
     val ALL_TEMPLATES: List<String> = listOf(
         "otp-login",
         "booking-created",
