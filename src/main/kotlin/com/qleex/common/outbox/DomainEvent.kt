@@ -359,4 +359,20 @@ data class BookingReassignedEventData(
     val bookingId: UUID,
     val oldSalonMasterId: UUID?,
     val newSalonMasterId: UUID?,
+    // PR-18 — enriched at publish time so the @Async email handler doesn't
+    // need to hydrate the booking aggregate at delivery time. The names
+    // captured here are the snapshot at reassignment moment — the correct
+    // value for "your appointment was moved from X to Y" copy even if the
+    // SalonMaster.displayName is later edited.
+    //
+    // All new fields default to null for backward-compat with in-flight
+    // outbox rows from before PR-18 (the email handler skips on null
+    // clientId; pre-PR-18 events stay TG-only as they always were).
+    val clientId: UUID? = null,
+    val masterDisplayName: String? = null,
+    val masterTimezone: String? = null,
+    val serviceName: String? = null,
+    val startsAt: Instant? = null,
+    val oldSalonMasterName: String? = null,
+    val newSalonMasterName: String? = null,
 )

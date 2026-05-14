@@ -355,6 +355,12 @@ class BookingService(
         }
 
         val oldSalonMasterId = booking.salonMaster?.id
+        // PR-18 — snapshot the OLD salon-master display name before the
+        // reassignment overwrites the field. The email handler uses this
+        // value verbatim — capturing it here means the user-facing "moved
+        // from X to Y" copy reflects the actual reassignment moment, even
+        // if the SalonMaster.displayName is later edited.
+        val oldSalonMasterName = booking.salonMaster?.displayName
 
         if (dto.salonMasterId != null) {
             val salonMaster = salonMasterRepository.findById(dto.salonMasterId)
@@ -378,6 +384,17 @@ class BookingService(
                     bookingId = booking.id!!,
                     oldSalonMasterId = oldSalonMasterId,
                     newSalonMasterId = dto.salonMasterId,
+                    // PR-18 enriched fields for the email handler. Without
+                    // these the @Async handler would need to re-load the
+                    // booking aggregate post-commit, paying lazy-init pain
+                    // for a slim payload.
+                    clientId = booking.client.id,
+                    masterDisplayName = booking.master.displayName,
+                    masterTimezone = booking.master.timezone,
+                    serviceName = booking.service.name,
+                    startsAt = booking.startsAt,
+                    oldSalonMasterName = oldSalonMasterName,
+                    newSalonMasterName = booking.salonMaster?.displayName,
                 ),
             ),
         )

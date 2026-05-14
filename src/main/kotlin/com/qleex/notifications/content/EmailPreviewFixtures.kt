@@ -333,6 +333,18 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
                 base["ctaLabel"] = if (locale.language == "en") "Find another time" else "Найти другое время"
             }
+            "booking-reassigned" -> {
+                base["heading"] = if (locale.language == "en") "Booking reassigned" else "Запись переназначена"
+                base["intro"] = if (locale.language == "en")
+                    "Beauty Studio swapped your stylist. Your time and service are unchanged."
+                else "Салон Beauty Studio переназначил мастера на вашей записи. Время и услуга остались прежними."
+                base["serviceName"] = "Окрашивание волос"
+                base["masterDisplayName"] = "Beauty Studio"
+                base["startsAtDisplay"] = fmt(FIXED_INSTANT.plusSeconds(86_400))
+                base["transitionLine"] = "Марина Тестова → Ольга Тестова"
+                base["ctaUrl"] = "https://qleex.com/bookings?open=preview"
+                base["ctaLabel"] = if (locale.language == "en") "View booking" else "Посмотреть запись"
+            }
             "abandoned-booking-recovery" -> {
                 base["heading"] = if (locale.language == "en") "Your slot is still open" else "Слот ещё свободен"
                 base["intro"] = if (locale.language == "en")
@@ -429,5 +441,7 @@ object EmailPreviewFixtures {
         "daily-summary",
         // Abandoned booking recovery wired in PR-16 of email-system plan §3:
         "abandoned-booking-recovery",
+        // Booking reassigned wired in PR-18 of email-system plan §3:
+        "booking-reassigned",
     )
 }

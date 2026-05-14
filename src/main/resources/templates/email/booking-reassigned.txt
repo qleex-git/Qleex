@@ -1,0 +1,17 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${serviceName}]]
+[[${masterDisplayName}]]
+[[${startsAtDisplay}]]
+[[${transitionLine}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

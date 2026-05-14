@@ -6,6 +6,7 @@ import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.BookingReassignedEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -624,6 +625,93 @@ class NotificationContentBuilder(
             // auto-generated for cron-like mail; auto-replied is reserved for
             // direct response to a user action.
             autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
+        )
+    }
+
+    /**
+     * Booking-reassigned email — single recipient (client). Plan §3 / PR-18.
+     *
+     * Distinguish from buildRescheduleEmail (TIME change for the same
+     * stylist) — REASSIGNED is a STYLIST change at the same time slot in
+     * the same salon. Booking.master (salon owner) and time stay the same;
+     * only the named SalonMaster within the salon swaps.
+     *
+     * Returns null when the payload is from a pre-PR-18 publisher
+     * (clientId / serviceName / startsAt absent — we can't render a
+     * useful body) or when both old and new salon-master names are null
+     * (a no-op reassign that the publisher shouldn't have produced — but
+     * defence-in-depth so we don't ship an empty card).
+     *
+     * Render-mode policy: all model fields rendered via [[${...}]]
+     * text-node escape — no raw render in this template, no server-side
+     * pre-escape needed. The transitionLine ("Marina → Olga") is built
+     * in Kotlin from operator-controlled SalonMaster.displayName values
+     * which the template's text-node escape covers.
+     */
+    fun buildBookingReassignedEmail(
+        data: BookingReassignedEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        ctaUrl: String,
+    ): EmailContent? {
+        // Required fields for a coherent body. Pre-PR-18 events lack these
+        // and the handler should also early-return, but defence-in-depth.
+        if (data.serviceName == null || data.masterDisplayName == null ||
+            data.masterTimezone == null || data.startsAt == null
+        ) {
+            return null
+        }
+        // Both names null = no transition to render. Shouldn't happen
+        // (publisher gates on dto.salonMasterId having changed), but a
+        // belt-and-braces null email here keeps the inbox clean if it does.
+        if (data.oldSalonMasterName == null && data.newSalonMasterName == null) {
+            return null
+        }
+
+        val isEn = locale.language == "en"
+        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrDefault(ZoneId.of("Europe/Moscow"))
+        val displayFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
+        val startsAtDisplay = displayFormatter.format(data.startsAt)
+
+        val transitionLine = when {
+            data.oldSalonMasterName != null && data.newSalonMasterName != null ->
+                "${data.oldSalonMasterName} → ${data.newSalonMasterName}"
+            data.newSalonMasterName != null ->
+                if (isEn) "Now with ${data.newSalonMasterName}"
+                else "Теперь у ${data.newSalonMasterName}"
+            data.oldSalonMasterName != null ->
+                if (isEn) "Was with ${data.oldSalonMasterName} — now unassigned"
+                else "Был ${data.oldSalonMasterName} — мастер пока не назначен"
+            else -> "" // unreachable due to early-return above
+        }
+
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "serviceName" to data.serviceName,
+            "masterDisplayName" to data.masterDisplayName,
+            "startsAtDisplay" to startsAtDisplay,
+            "transitionLine" to transitionLine,
+        )
+        return renderTransactional(
+            template = "booking-reassigned",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = if (isEn) "Booking reassigned" else "Запись переназначена",
+            intro = if (isEn) {
+                "${data.masterDisplayName} swapped your stylist. Your time and service are unchanged."
+            } else {
+                "Салон ${data.masterDisplayName} переназначил мастера на вашей записи. Время и услуга остались прежними."
+            },
+            cta = DeepLinkBuilder.EmailCta(
+                label = if (isEn) "View booking" else "Посмотреть запись",
+                url = ctaUrl,
+            ),
+            extras = extras,
+            // BOOKING_REASSIGNED is fired in direct response to a salon
+            // owner's action in the master UI — matches the standard
+            // user-action-triggered pattern of every other booking-family
+            // email. Default AUTO_REPLIED is correct.
         )
     }
 

@@ -5,6 +5,7 @@ import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
+import com.qleex.common.outbox.BookingReassignedEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
@@ -88,6 +89,9 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.DAILY_SUMMARY,
         // PR-16 — abandoned booking recovery (client-only retention email).
         DomainEventType.ABANDONED_BOOKING_RECOVERY,
+        // PR-18 — booking reassigned (client-only — salon owner who initiated
+        // the action already knows; master-side variant deferred per plan §4).
+        DomainEventType.BOOKING_REASSIGNED,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -146,6 +150,10 @@ class BookingEmailSmsNotificationHandler(
             }
             if (type == DomainEventType.ABANDONED_BOOKING_RECOVERY) {
                 handleAbandonedBookingRecovery(payload, aggregateId)
+                return
+            }
+            if (type == DomainEventType.BOOKING_REASSIGNED) {
+                handleBookingReassigned(payload, aggregateId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
@@ -257,6 +265,40 @@ class BookingEmailSmsNotificationHandler(
      * landing → booking conversion to the recovery email vs the
      * waitlist-slot-available email vs organic discovery.
      */
+    /**
+     * Booking-reassigned email — single recipient (client). Plan §3 / PR-18.
+     *
+     * Pre-PR-18 events lack the enriched payload fields and the content
+     * builder returns null on missing clientId / serviceName / startsAt.
+     * The renderFn null-shorts via `?.let` so no delivery row is created
+     * for those legacy events — they stay TG-only as they always were.
+     *
+     * Default suppression category (REBOOK_REMINDERS placeholder) — same
+     * as the rest of the booking-family transactional emails. There's no
+     * dedicated `BOOKING_REASSIGNED` SuppressionCategory; reassign is rare
+     * enough that lumping with the other booking-lifecycle suppression
+     * is acceptable v1.
+     */
+    private fun handleBookingReassigned(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, BookingReassignedEventData::class.java)
+        val clientId = data.clientId ?: return // pre-PR-18 event, skip email leg
+        processDelivery(aggregateId, clientId, RecipientRole.CLIENT, DomainEventType.BOOKING_REASSIGNED.name) { channel, deliveryId, locale, unsubscribeUrl ->
+            when (channel) {
+                NotificationChannel.EMAIL -> {
+                    // Reuse bookingEmailCta (the third arg is genuinely a
+                    // bookingId here — not a seriesId-trap like PR-14
+                    // surfaced for the recurring-series path).
+                    val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.BOOKING_REASSIGNED, RecipientRole.CLIENT, data.bookingId)
+                    contentBuilder.buildBookingReassignedEmail(data, locale, deliveryId, unsubscribeUrl, cta.url)
+                        ?.let { RenderedContent.Email(it) }
+                }
+                // SMS reassign deferred — copy budget too tight to convey
+                // the stylist swap without ambiguity vs a reschedule.
+                else -> null
+            }
+        }
+    }
+
     private fun handleAbandonedBookingRecovery(payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
         // PR-16 review-fix HIGH-2: log on bad timezone HERE (not in the builder)
