@@ -29,6 +29,12 @@ class EmailDeliveryService(
     private val postboxProperties: PostboxProperties,
     private val suppressionService: com.qleex.notifications.EmailSuppressionService,
     private val meterRegistry: MeterRegistry,
+    // PR-13 — defaulted-last for test-fixture compatibility (existing tests
+    // construct this service positionally without the kill-switch / shadow
+    // deps). When null both gates default to "always pass" so existing
+    // behaviour is unchanged.
+    private val templateKillSwitch: com.qleex.notifications.transport.EmailTemplateKillSwitch? = null,
+    private val shadowSendProperties: com.qleex.notifications.transport.EmailShadowSendProperties? = null,
 ) {
     private val log = LoggerFactory.getLogger(EmailDeliveryService::class.java)
 
@@ -38,6 +44,24 @@ class EmailDeliveryService(
      * `requireCompleteHeaders` runtime guard fails-fast if any are missing.
      */
     fun send(email: OutgoingEmail, eventType: String): DeliveryResult {
+        val template = email.tags["template"]
+
+        // PR-13 plan §13.9 — per-template kill-switch. Cheaper than the
+        // suppression PK lookup so it runs first; flagged-off templates
+        // short-circuit even when the recipient is non-suppressed.
+        // Default-true means absent config = enabled (new templates work
+        // without a config flip). Returns PERMANENT — a kill-switched
+        // template's send isn't worth retrying.
+        if (templateKillSwitch?.isTemplateEnabled(template) == false) {
+            log.info("Email kill-switched at template level: template={}, eventType={}", template, eventType)
+            meterRegistry.counter(
+                "notification.email.template_killed",
+                "template", template ?: "unknown",
+                "eventType", eventType,
+            ).increment()
+            return DeliveryResult.Failed(FailureClass.PERMANENT, "template kill-switched")
+        }
+
         // Audit-2026-05-09 Phase 7 part 2: account-level suppression check —
         // Postbox does not maintain its own suppression list (verified per
         // `yandex.cloud/ru/docs/postbox/operations/`). Without this gate, a hard
@@ -54,6 +78,15 @@ class EmailDeliveryService(
         }
 
         val result = emailProvider.send(email)
+
+        // PR-13 plan §13.8 — shadow-send. Mirror the rendered email to the
+        // operator-owned sink mailbox AFTER the real send returns. Best-effort:
+        // a failed mirror NEVER affects the production result. Mirror runs
+        // post-real-send so a kill-switched / suppressed / rate-limited path
+        // never produces a phantom shadow that ops could mistake for a live
+        // send pattern.
+        maybeShadowSend(email, eventType, template)
+
         // Audit-2026-05-09 follow-up: recipient address is PII (152-ФЗ); plain
         // logging at warn/error level pushes it into Sentry events + log
         // aggregator. PiiMasker.maskEmail keeps debug value (first letter +
@@ -90,6 +123,44 @@ class EmailDeliveryService(
                 meterRegistry.counter("notification.email", "eventType", eventType, "status", "failed").increment()
                 DeliveryResult.Failed(FailureClass.TRANSIENT, result.errorMessage ?: "transient")
             }
+        }
+    }
+
+    /**
+     * PR-13 plan §13.8 — fire a mirrored copy to the operator-owned sink
+     * mailbox when shadow-send is on for this template. Best-effort: any
+     * exception is swallowed + counted; the production result returned by
+     * [send] is unaffected. The mirror reuses the same rendered MIME so
+     * what ops sees is byte-identical to what the real recipient got
+     * (modulo `to` + the `X-Qleex-Shadow` marker header that lets a
+     * Yandex Mail filter route the mirror to the right Slack channel).
+     */
+    private fun maybeShadowSend(original: OutgoingEmail, eventType: String, template: String?) {
+        val props = shadowSendProperties ?: return
+        if (!props.shouldShadow(template)) return
+        try {
+            // Copy via data class so we don't mutate the caller's email; new
+            // deliveryId so the shadow has its own dedup identity (Postbox
+            // would otherwise reject the second send as duplicate). Add a
+            // marker header so Yandex Mail / Slack-forward can filter on it.
+            val shadow = original.copy(
+                deliveryId = UUID.randomUUID(),
+                to = props.sinkRecipient,
+                headers = original.headers + mapOf("X-Qleex-Shadow" to "1"),
+            )
+            emailProvider.send(shadow)
+            meterRegistry.counter(
+                "notification.email.shadow_send",
+                "template", template ?: "unknown",
+                "result", "sent",
+            ).increment()
+        } catch (e: Exception) {
+            log.warn("Shadow-send failed for template={} eventType={}: {}", template, eventType, e.message)
+            meterRegistry.counter(
+                "notification.email.shadow_send",
+                "template", template ?: "unknown",
+                "result", "error",
+            ).increment()
         }
     }
 

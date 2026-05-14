@@ -164,6 +164,28 @@ app:
       # in non-prod profiles; production starts at `OTP` and expands per the staged rollout
       # in docs/runbooks/email-deliverability.md.
       enabled-categories: ${EMAIL_FEATURE_ENABLED_CATEGORIES:}
+    # PR-13 plan §13.9 — per-template kill-switch. Map of template-name (kebab-case
+    # matching the MJML filename) → enabled boolean. Templates ABSENT from the map
+    # are enabled by default — flipping a switch is opt-OUT, not opt-IN, so a new
+    # template starts working without a config change. Wired into
+    # EmailDeliveryService.send BEFORE the suppression check; flagged-off templates
+    # short-circuit even on non-suppressed recipients.
+    templates:
+      enabled: {}
+        # Example — disable a template that's tanking reputation:
+        # booking-no-show: false
+    # PR-13 plan §13.8 — shadow-send. When `enabled=true` AND a template is opted-in
+    # via `templates`, EmailDeliveryService mirrors the rendered email to
+    # `sink-recipient` AFTER the real send. Operator-owned mailbox forwards to a Slack
+    # channel for visual QA on a new template. Best-effort — failed mirror never
+    # affects production result. v1 is 100% mirror per opted-in template; fractional
+    # sample deferred until ops needs it.
+    shadow:
+      enabled: ${EMAIL_SHADOW_ENABLED:false}
+      sink-recipient: ${EMAIL_SHADOW_SINK_RECIPIENT:}
+      templates: {}
+        # Example — turn on shadow for a template before flipping it to GA:
+        # waitlist-slot-available: true
     # Email-management endpoints (add / change / revert) per docs/plans/email-system.md §1.
     # Defaults OFF — controllers return 404 until the flag flips. PR-2 adds the
     # configuration shell only; controllers + service ship in PR-3.
