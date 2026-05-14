@@ -44,7 +44,7 @@
     <!-- Revert CTA — gold-outlined to read as defensive action, not promotional. -->
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 8px 24px">
       <mj-column>
-        <mj-button th:href="${ctaUrl}" align="left" background-color="#7C3AED">[[${ctaLabel}]]</mj-button>
+        <mj-button href="THYMELEAF:ctaUrl" align="left" background-color="#7C3AED">[[${ctaLabel}]]</mj-button>
       </mj-column>
     </mj-section>
 

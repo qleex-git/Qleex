@@ -49,11 +49,40 @@ function compileOne(srcPath) {
       .join('\n');
     throw new Error(`MJML compile error in ${path.basename(srcPath)}:\n${formatted || '(no html emitted)'}`);
   }
+  // PR-17 — restore Thymeleaf URL substitution on CTA buttons.
+  // Background: <mj-button th:href="..."> compiles to a styled <p> with NO
+  // <a> wrapper because MJML doesn't recognise th:href as the trigger for
+  // anchor generation. Result: every CTA across all 25 email templates
+  // rendered as non-clickable text in production. Verified pre-fix on
+  // booking-confirmed-ru.html (only 4 <a> tags total — all from the
+  // legal footer).
+  //
+  // Fix: MJML templates now use the literal placeholder href:
+  //   <mj-button href="THYMELEAF:ctaUrl" align="left">[[${ctaLabel}]]</mj-button>
+  // MJML happily generates <a href="THYMELEAF:ctaUrl"> (anchor created
+  // because href is non-empty). Post-process here swaps that placeholder
+  // for a parallel Thymeleaf attribute that the runtime renderer
+  // evaluates and overrides the placeholder href:
+  //   href="THYMELEAF:ctaUrl"  →  href="#" th:href="${ctaUrl}"
+  // Variable name is the part after the colon, supporting all the URL
+  // model vars in use: ctaUrl, downloadUrl, fiscalReceiptUrl, loginUrl.
+  //
+  // Why both attributes: html-validate refuses target="_blank" without an
+  // href present (correctly — anchors with target but no href are
+  // navigation traps in some assistive tech). The `#` placeholder
+  // satisfies the static validator; Thymeleaf's th:href takes precedence
+  // at render time and rewrites the attribute to the real URL. Recipients
+  // never see the `#` because the email body they receive is post-
+  // Thymeleaf-render.
+  const withThHref = result.html.replace(
+    /href="THYMELEAF:([A-Za-z][A-Za-z0-9]*)"/g,
+    (_, varName) => `href="#" th:href="\${${varName}}"`,
+  );
   // Inline <style> blocks. Gmail and many other clients strip <head> styles —
   // juice rewrites every selector into an inline style="" attribute. Preserves
   // @media (prefers-color-scheme) blocks (no element matches), so dark-mode
   // overrides survive.
-  const inlined = juice(result.html, {
+  const inlined = juice(withThHref, {
     preserveMediaQueries: true,
     preserveFontFaces: true,
     preserveImportant: true,

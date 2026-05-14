@@ -26,7 +26,7 @@
     </mj-section>
     <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="16px 24px 32px 24px">
       <mj-column>
-        <mj-button th:href="${ctaUrl}" align="left">[[${ctaLabel}]]</mj-button>
+        <mj-button href="THYMELEAF:ctaUrl" align="left">[[${ctaLabel}]]</mj-button>
       </mj-column>
     </mj-section>
     <mj-include path="./_partials/legal_footer.mjml" />
