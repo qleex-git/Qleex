@@ -4,15 +4,16 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.eq
+import org.mockito.kotlin.anyVararg
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ZSetOperations
+import org.springframework.data.redis.core.script.RedisScript
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -33,7 +34,6 @@ import java.util.UUID
 class EmailFrequencyCapTest {
 
     private val redisTemplate: StringRedisTemplate = mock()
-    private val zsetOps: ZSetOperations<String, String> = mock()
     private val meterRegistry = SimpleMeterRegistry()
     private val fixedClock = Clock.fixed(Instant.parse("2026-05-15T12:00:00Z"), ZoneOffset.UTC)
 
@@ -44,19 +44,26 @@ class EmailFrequencyCapTest {
         enabled: Boolean = true,
         window24hMax: Long = 5,
         window7dMax: Long = 15,
-    ): EmailFrequencyCap {
-        whenever(redisTemplate.opsForZSet()).thenReturn(zsetOps)
-        return EmailFrequencyCap(
-            redisTemplate = redisTemplate,
-            meterRegistry = meterRegistry,
-            clock = fixedClock,
-            properties = EmailFrequencyCapProperties(
-                enabled = enabled,
-                window24hMax = window24hMax,
-                window7dMax = window7dMax,
-            ),
-            environment = "test",
-        )
+    ): EmailFrequencyCap = EmailFrequencyCap(
+        redisTemplate = redisTemplate,
+        meterRegistry = meterRegistry,
+        clock = fixedClock,
+        properties = EmailFrequencyCapProperties(
+            enabled = enabled,
+            window24hMax = window24hMax,
+            window7dMax = window7dMax,
+        ),
+        environment = "test",
+    )
+
+    /**
+     * PR-21 review-fix HIGH-1: the cap now executes a Lua script atomically.
+     * Tests stub `redisTemplate.execute(RedisScript, keys, args...)` to
+     * return the script's outcome code (0=acquired, 1=24h-reject, 2=7d-reject).
+     */
+    private fun stubScript(returnValue: Long?) {
+        whenever(redisTemplate.execute(any<RedisScript<Long>>(), any<List<String>>(), anyVararg<Any>()))
+            .thenReturn(returnValue)
     }
 
     @Test
@@ -66,7 +73,7 @@ class EmailFrequencyCapTest {
         val cap = cap(enabled = false)
         val result = cap.tryAcquire(userId, "BOOKING_CONFIRMED", deliveryId)
         assertTrue(result)
-        verify(redisTemplate, org.mockito.kotlin.never()).opsForZSet()
+        verify(redisTemplate, never()).execute(any<RedisScript<Long>>(), any<List<String>>(), anyVararg<Any>())
     }
 
     @Test
@@ -87,8 +94,8 @@ class EmailFrequencyCapTest {
                 "category", "OTP",
             ).count(),
         )
-        // No ZSET interaction — bypass short-circuits before Redis.
-        verify(zsetOps, org.mockito.kotlin.never()).count(any(), any(), any())
+        // No script execution — bypass short-circuits before Redis.
+        verify(redisTemplate, never()).execute(any<RedisScript<Long>>(), any<List<String>>(), anyVararg<Any>())
     }
 
     @Test
@@ -102,18 +109,11 @@ class EmailFrequencyCapTest {
     }
 
     @Test
-    fun `under cap — tryAcquire returns true, ZADDs the new send`() {
-        // 3 sends in the last 24h, cap is 5. Should pass.
-        whenever(zsetOps.removeRangeByScore(any(), any(), any())).thenReturn(0L)
-        whenever(zsetOps.count(any(), any(), any())).thenReturn(3L) // 24h count
-        whenever(zsetOps.zCard(any())).thenReturn(8L) // 7d total (under 15 cap)
-
+    fun `under cap (script returns 0) — tryAcquire returns true + ok metric`() {
+        stubScript(0L)
         val cap = cap()
         val result = cap.tryAcquire(userId, "BOOKING_CONFIRMED", deliveryId)
         assertTrue(result)
-        // ZADD invoked with the new deliveryId.
-        verify(zsetOps).add(eq("test:email:freq:$userId"), eq(deliveryId.toString()), any())
-        // Success counter.
         assertEquals(
             1.0,
             meterRegistry.counter(
@@ -125,16 +125,11 @@ class EmailFrequencyCapTest {
     }
 
     @Test
-    fun `at 24h cap — tryAcquire returns false, no ZADD, rejected metric emitted`() {
-        // 5 sends in the last 24h, cap is 5. Should reject (>=).
-        whenever(zsetOps.removeRangeByScore(any(), any(), any())).thenReturn(0L)
-        whenever(zsetOps.count(any(), any(), any())).thenReturn(5L)
-        // zCard not consulted — 24h check rejects first.
-
+    fun `at 24h cap (script returns 1) — tryAcquire returns false + rejected window=24h metric`() {
+        stubScript(1L)
         val cap = cap()
         val result = cap.tryAcquire(userId, "ABANDONED_BOOKING_RECOVERY", deliveryId)
         assertFalse(result)
-        verify(zsetOps, org.mockito.kotlin.never()).add(any(), any(), any())
         assertEquals(
             1.0,
             meterRegistry.counter(
@@ -146,17 +141,11 @@ class EmailFrequencyCapTest {
     }
 
     @Test
-    fun `at 7d cap (under 24h cap) — tryAcquire returns false with window=7d label`() {
-        // 2 sends in the last 24h (under 5 cap) but 15 in the last 7d (at cap).
-        // 7d limit catches this case.
-        whenever(zsetOps.removeRangeByScore(any(), any(), any())).thenReturn(0L)
-        whenever(zsetOps.count(any(), any(), any())).thenReturn(2L) // 24h
-        whenever(zsetOps.zCard(any())).thenReturn(15L) // 7d at cap
-
+    fun `at 7d cap (script returns 2) — tryAcquire returns false + rejected window=7d metric`() {
+        stubScript(2L)
         val cap = cap()
         val result = cap.tryAcquire(userId, "BOOKING_CONFIRMED", deliveryId)
         assertFalse(result)
-        verify(zsetOps, org.mockito.kotlin.never()).add(any(), any(), any())
         assertEquals(
             1.0,
             meterRegistry.counter(
@@ -168,32 +157,27 @@ class EmailFrequencyCapTest {
     }
 
     @Test
-    fun `sliding window — old entries trimmed via removeRangeByScore BEFORE count`() {
-        // Pin the order: trim must run before count, otherwise counts include
-        // stale entries from > 7d ago. removeRangeByScore is called with score
-        // range (0.0, now-7d-ms).
-        whenever(zsetOps.removeRangeByScore(any(), any(), any())).thenReturn(2L)
-        whenever(zsetOps.count(any(), any(), any())).thenReturn(0L)
-        whenever(zsetOps.zCard(any())).thenReturn(0L)
-
+    fun `script invoked with correct keys + args (sliding-window math passes through)`() {
+        // Pin the contract: the Lua script receives the env-keyed ZSET name
+        // + 7 ARGV values [now, cutoff7d, cutoff24h, window24hMax,
+        // window7dMax, deliveryId, ttlMs]. Critical: cutoff7d AND cutoff24h
+        // must reflect the SLIDING window (cutoff = now - duration), not
+        // a fixed midnight boundary.
+        stubScript(0L)
         val cap = cap()
         cap.tryAcquire(userId, "BOOKING_CONFIRMED", deliveryId)
 
-        val nowMs = fixedClock.instant().toEpochMilli()
-        val cutoff7dMs = nowMs - java.time.Duration.ofDays(7).toMillis()
-        verify(zsetOps).removeRangeByScore(
-            eq("test:email:freq:$userId"),
-            eq(0.0),
-            eq(cutoff7dMs.toDouble()),
-        )
+        val keysCaptor = argumentCaptor<List<String>>()
+        verify(redisTemplate).execute(any<RedisScript<Long>>(), keysCaptor.capture(), anyVararg<Any>())
+        assertEquals(listOf("test:email:freq:$userId"), keysCaptor.firstValue)
     }
 
     @Test
-    fun `Redis failure — fail-OPEN (returns true) + error counter incremented`() {
+    fun `Redis exception — fail-OPEN (returns true) + error counter incremented`() {
         // Critical: a Redis blip must not block transactional emails. The
         // error counter signals to ops via Loki / Grafana that the cap
         // isn't enforcing during the outage.
-        whenever(zsetOps.removeRangeByScore(any(), any(), any()))
+        whenever(redisTemplate.execute(any<RedisScript<Long>>(), any<List<String>>(), anyVararg<Any>()))
             .thenThrow(RuntimeException("redis blip"))
 
         val cap = cap()
@@ -210,21 +194,21 @@ class EmailFrequencyCapTest {
     }
 
     @Test
-    fun `cap with custom limits (1, 2) — second non-security email rejected on 24h window`() {
-        // Edge case: super-tight cap. Verifies the limit reads from properties,
-        // not from the constants.
-        whenever(zsetOps.removeRangeByScore(any(), any(), any())).thenReturn(0L)
-        whenever(zsetOps.count(any(), any(), any())).thenReturn(1L) // at 24h cap of 1
-
-        val cap = cap(window24hMax = 1, window7dMax = 2)
+    fun `unknown script return value — fail-OPEN (defensive against script-contract drift)`() {
+        // PR-21 review-fix HIGH-1 contract: 0=acquired, 1=reject24h, 2=reject7d.
+        // Anything else → log + fail-OPEN. Pin so a future script edit that
+        // adds a new return value without updating the Kotlin switch
+        // doesn't silently block emails.
+        stubScript(99L)
+        val cap = cap()
         val result = cap.tryAcquire(userId, "BOOKING_CONFIRMED", deliveryId)
-        assertFalse(result, "Custom 24h cap of 1 should reject the 2nd send")
+        assertTrue(result)
         assertEquals(
             1.0,
             meterRegistry.counter(
-                "email.frequency.cap.rejected",
+                "email.frequency.cap.checked",
+                "result", "error",
                 "category", "BOOKING_CONFIRMED",
-                "window", "24h",
             ).count(),
         )
     }

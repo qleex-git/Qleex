@@ -552,7 +552,14 @@ class BookingEmailSmsNotificationHandler(
                     recipient = recipient,
                     status = DeliveryStatus.SKIPPED,
                     maxAttempts = maxAttempts,
-                ),
+                ).also {
+                    // PR-21 review-fix LOW-3: stamp the skip reason on the
+                    // row so a support engineer querying
+                    // `notification_deliveries WHERE status = 'SKIPPED'`
+                    // can disambiguate from feature-flag and preference
+                    // skips without cross-referencing metrics by timestamp.
+                    it.errorMessage = "frequency_cap"
+                },
             )
             meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", "SKIPPED_FREQUENCY_CAP").increment()
             return
