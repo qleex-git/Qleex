@@ -120,6 +120,55 @@ async function validateMarkup(html, name, htmlValidate) {
   return true;
 }
 
+// PR-22 plan §13.4 — Gmail clips messages whose body exceeds ~102 KB into a
+// "[Message clipped] View entire message" link. The legal footer
+// (List-Unsubscribe, юрлицо details, privacy/terms links) lives at the BOTTOM
+// of every template, so a clipped message ALSO drops the unsubscribe link
+// — a Gmail bulk-sender violation under the Feb 2024 / Nov 2025 requirements.
+// Catch the regression at build time before it ships.
+//
+// 102_400 bytes = 100 KB; Gmail's documented threshold is ~102 KB. The
+// 100 KB cap leaves a 2 KB safety margin against measurement-method drift
+// (Gmail counts the full RFC 5322 message including headers + base64
+// expansion of attachments; we measure the rendered HTML body alone, so
+// the on-the-wire message will be larger than this number).
+const GMAIL_CLIP_BYTES = 100 * 1024;
+
+function checkSize(html, name) {
+  // Bytes, not chars — UTF-8 expansion of Cyrillic doubles the byte count
+  // vs the String length and Gmail measures bytes.
+  const bytes = Buffer.byteLength(html, 'utf8');
+  if (bytes > GMAIL_CLIP_BYTES) {
+    process.stderr.write(
+      `size cap ${name}: ${bytes} bytes > ${GMAIL_CLIP_BYTES} bytes (Gmail clip threshold). ` +
+        `Trim the rendered HTML — the legal footer would be hidden behind a "[Message clipped]" link, ` +
+        `breaking RFC 8058 List-Unsubscribe accessibility (Gmail bulk-sender violation).\n`,
+    );
+    return false;
+  }
+  return true;
+}
+
+// PR-22 plan §13.4 — every compiled HTML template MUST have a sibling .txt
+// file under templates/email/. The plain-text part is delivered alongside
+// HTML via multipart/alternative; mail clients without HTML rendering
+// (text-only readers, some accessibility tools, some legacy desktop clients)
+// fall back to the .txt body. A missing .txt produces a blank message body
+// for those users — a silent UX regression not caught by html-validate.
+function checkPlainTextCompanion(name) {
+  const base = name.replace(/\.html$/, '');
+  const txtPath = path.join(OUT_DIR, `${base}.txt`);
+  if (!fs.existsSync(txtPath)) {
+    process.stderr.write(
+      `missing companion ${name}: expected ${txtPath} to exist. Every compiled template needs a ` +
+        `hand-written plain-text body for the multipart/alternative fallback. Add ` +
+        `src/main/resources/templates/email/${base}.txt and re-run.\n`,
+    );
+    return false;
+  }
+  return true;
+}
+
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -155,12 +204,29 @@ async function main() {
     const outPath = path.join(OUT_DIR, name);
     try {
       const html = compileOne(src);
-      const valid = await validateMarkup(html, name, htmlValidate);
-      if (!valid) {
+      // Run all gates; tally ALL failures per template before bailing so the
+      // operator sees every problem in one build run, not one-at-a-time.
+      const checks = [
+        await validateMarkup(html, name, htmlValidate),
+        checkSize(html, name),
+        // PR-22: plain-text companion check. Run AFTER the HTML write so the
+        // operator's first build of a new template still surfaces the
+        // missing-.txt error (we can't write the .html and pretend the
+        // .txt isn't missing).
+      ];
+      if (!checks.every(Boolean)) {
         failCount++;
         continue;
       }
       fs.writeFileSync(outPath, html, 'utf8');
+      // Companion-presence check fires AFTER the .html write so a re-build
+      // of an existing template surfaces the missing .txt (vs the first-
+      // ever build of a new template where the .txt physically can't be
+      // there until the developer adds it).
+      if (!checkPlainTextCompanion(name)) {
+        failCount++;
+        continue;
+      }
       process.stdout.write(`  ✓ ${name}\n`);
       okCount++;
     } catch (e) {
