@@ -617,6 +617,11 @@ class BookingEmailSmsNotificationHandler(
                         "deliveryId" to deliveryId.toString(),
                     ),
                     configurationSet = configurationSet,
+                    // PR-19 — propagate the EmailContent.attachments
+                    // (e.g. booking-confirmed gets a .ics calendar invite)
+                    // through to the OutgoingEmail; PostboxRawMessageBuilder
+                    // wraps them in multipart/mixed when present.
+                    attachments = email.attachments,
                 ),
                 eventType,
             )

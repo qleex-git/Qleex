@@ -89,6 +89,20 @@ data class OutgoingEmail(
     val headers: Map<String, String>,
     val tags: Map<String, String>,
     val configurationSet: ConfigurationSet,
+    /**
+     * PR-19 — optional file attachments (e.g. .ics calendar invites for
+     * booking-confirmed emails per plan §8.7). Empty by default so existing
+     * call sites that don't construct attachments stay binary-compatible.
+     * The [PostboxRawMessageBuilder] switches the MIME body wrapping to
+     * `multipart/mixed { multipart/alternative {plain, html}, attachments... }`
+     * when this list is non-empty; falls back to the single-tier
+     * `multipart/alternative` when empty.
+     *
+     * Attachments count against the Postbox 10 MB raw-message cap. The
+     * raw-message builder enforces the cap; callers should keep individual
+     * attachments small (a typical .ics is < 1 KB).
+     */
+    val attachments: List<EmailAttachment> = emptyList(),
 ) {
     init {
         // RFC 5322 header injection guard. JavaMail's setRecipients() doesn't
@@ -114,6 +128,47 @@ data class OutgoingEmail(
             "OutgoingEmail (deliveryId=$deliveryId, template=${tags["template"]}) is missing required compliance headers: $missing"
         }
     }
+}
+
+/**
+ * PR-19 — file attachment for [OutgoingEmail]. Used today for `.ics` calendar
+ * invites on booking-confirmed emails (plan §8.7); generalisable to any
+ * binary attachment under the Postbox 10 MB raw-message cap.
+ *
+ *  - `filename` — what the recipient's mail client displays. Avoid spaces
+ *    and non-ASCII for cross-client compatibility (RFC 2231 encoding works
+ *    on modern clients but legacy Outlook can mangle).
+ *  - `contentType` — full MIME type with parameters as needed
+ *    (`text/calendar; charset=UTF-8; method=REQUEST` for .ics; the `method`
+ *    parameter signals to the recipient client that this is an invite to
+ *    accept, not a generic calendar file).
+ *  - `bytes` — raw payload. Will be base64-encoded by the MIME builder.
+ *  - `inline` — false for download attachments (default); true for
+ *    Content-Disposition: inline (e.g. embedded image referenced via cid:).
+ *    Only relevant when callers add inline-rendered media; .ics is always
+ *    a download attachment.
+ */
+data class EmailAttachment(
+    val filename: String,
+    val contentType: String,
+    val bytes: ByteArray,
+    val inline: Boolean = false,
+) {
+    init {
+        require(filename.isNotBlank()) { "EmailAttachment.filename must not be blank" }
+        require(!filename.contains('\r') && !filename.contains('\n')) {
+            "EmailAttachment.filename contains CRLF — potential header injection"
+        }
+        require(contentType.isNotBlank()) { "EmailAttachment.contentType must not be blank" }
+        require(bytes.isNotEmpty()) { "EmailAttachment.bytes must not be empty" }
+    }
+
+    // Generated equals/hashCode would require array-aware logic; we don't
+    // compare these and the JVM-default identity check is fine. Same
+    // pattern as EmailTemplateRenderer.RenderInput.
+    @Suppress("ArrayInDataClass")
+    override fun equals(other: Any?): Boolean = this === other
+    override fun hashCode(): Int = System.identityHashCode(this)
 }
 
 /**

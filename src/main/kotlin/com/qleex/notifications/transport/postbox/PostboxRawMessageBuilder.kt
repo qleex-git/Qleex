@@ -1,11 +1,13 @@
 package com.qleex.notifications.transport.postbox
 
 import com.qleex.notifications.transport.OutgoingEmail
+import jakarta.activation.DataHandler
 import jakarta.mail.Session
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
 import jakarta.mail.internet.MimeMultipart
+import jakarta.mail.util.ByteArrayDataSource
 import org.springframework.stereotype.Component
 import java.io.ByteArrayOutputStream
 import java.util.Properties
@@ -57,20 +59,54 @@ class PostboxRawMessageBuilder {
         // must appear exactly once.
         email.headers.forEach { (name, value) -> message.setHeader(name, value) }
 
-        // Body — multipart/alternative {plain, html}.
-        val multipart = MimeMultipart("alternative")
-
+        // Body assembly. Two shapes:
+        //  - No attachments: multipart/alternative {plain, html} — original PR-9 path.
+        //  - With attachments (PR-19, e.g. .ics calendar invite): wrap the
+        //    alternative body inside multipart/mixed and add each
+        //    EmailAttachment as a sibling part. Order matters: alternative
+        //    body MUST be the first child of mixed so non-MIME-conformant
+        //    clients (text-only mail readers) splice the alternative as
+        //    the message body and treat attachments as separate files.
+        val alternativeBody = MimeMultipart("alternative")
         val plainPart = MimeBodyPart()
         plainPart.setText(email.plainBody, "UTF-8")
         plainPart.setHeader("Content-Transfer-Encoding", "quoted-printable")
-        multipart.addBodyPart(plainPart)
+        alternativeBody.addBodyPart(plainPart)
 
         val htmlPart = MimeBodyPart()
         htmlPart.setContent(email.htmlBody, "text/html; charset=UTF-8")
         htmlPart.setHeader("Content-Transfer-Encoding", "quoted-printable")
-        multipart.addBodyPart(htmlPart)
+        alternativeBody.addBodyPart(htmlPart)
 
-        message.setContent(multipart)
+        if (email.attachments.isEmpty()) {
+            message.setContent(alternativeBody)
+        } else {
+            val mixedBody = MimeMultipart("mixed")
+            // First part: the alternative body, wrapped in a MimeBodyPart
+            // because MimeMultipart can only contain MimeBodyPart children.
+            val alternativeWrapper = MimeBodyPart()
+            alternativeWrapper.setContent(alternativeBody)
+            mixedBody.addBodyPart(alternativeWrapper)
+            // Subsequent parts: one BodyPart per attachment.
+            for (attachment in email.attachments) {
+                val part = MimeBodyPart()
+                val dataSource = ByteArrayDataSource(attachment.bytes, attachment.contentType)
+                dataSource.name = attachment.filename
+                part.dataHandler = DataHandler(dataSource)
+                part.fileName = attachment.filename
+                // Content-Disposition selects how the recipient client renders
+                // this part. inline = render in body (cid: refs); attachment =
+                // download. .ics is always attachment — the recipient's
+                // calendar app picks it up via the file association.
+                part.disposition = if (attachment.inline) "inline" else "attachment"
+                // base64 because attachments are binary; quoted-printable
+                // would corrupt non-ASCII bytes in calendar SUMMARY/DESCRIPTION
+                // fields after a UTF-8 round-trip.
+                part.setHeader("Content-Transfer-Encoding", "base64")
+                mixedBody.addBodyPart(part)
+            }
+            message.setContent(mixedBody)
+        }
         // saveChanges() generates MIME-Version + finalises content-type boundaries. It ALSO
         // regenerates Message-ID to a JavaMail-flavoured `<timestamp.counter@hostname>`
         // — our deterministic `<{deliveryId}@qleex.com>` set above gets clobbered. Re-apply

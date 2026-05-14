@@ -24,4 +24,13 @@ data class EmailContent(
     val plainBody: String,
     val previewText: String,
     val headers: Map<String, String>,
+    /**
+     * PR-19 — optional binary attachments (e.g. .ics calendar invites for
+     * booking-confirmed emails per plan §8.7). Empty by default for
+     * backward-compat with every existing builder. Flows through
+     * [BookingEmailSmsNotificationHandler.deliverChannel] into
+     * [com.qleex.notifications.transport.OutgoingEmail.attachments] which
+     * the raw-message builder turns into multipart/mixed body parts.
+     */
+    val attachments: List<com.qleex.notifications.transport.EmailAttachment> = emptyList(),
 )

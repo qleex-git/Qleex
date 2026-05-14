@@ -36,6 +36,15 @@ data class BookingNotificationData(
     val lastVisitNotes: String? = null,
     val bookingNumber: String? = null,
     val clientRequest: String? = null,
+    /**
+     * PR-19 — visit end time. Optional for backward-compat with in-flight
+     * outbox events from before PR-19 (those events deserialize with
+     * endsAt = null; the .ics calendar attachment in
+     * [com.qleex.notifications.content.NotificationContentBuilder.buildEmail]
+     * for BOOKING_CONFIRMED is skipped on null endsAt or null bookingId
+     * so legacy events stay attachment-free).
+     */
+    val endsAt: Instant? = null,
 )
 
 /**
@@ -72,5 +81,8 @@ fun Booking.toNotificationData(): BookingNotificationData {
         bookingId          = id,
         bookingNumber      = BookingNumberFormatter.format(bookingNumber),
         clientRequest      = clientRequest,
+        // PR-19 — feed Booking.endsAt forward so the email handler can
+        // attach a .ics calendar invite to booking-confirmed.
+        endsAt             = endsAt,
     )
 }
