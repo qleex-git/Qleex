@@ -130,6 +130,13 @@ class RateLimitFilter(
         path.startsWith("/api/v1/app/cards/bind") -> "card_bind"
         path.startsWith("/api/v1/app/cards") -> "card_ops"
         path == "/api/v1/app/bookings" && method == "POST" -> "booking_create"
+        // Email-management OTP-issuing endpoints (PR-8 of email-system plan §9.1).
+        // Per-IP cap orthogonal to per-user limits already enforced by OtpCodeService.
+        // Caps a compromised single user account from generating cross-account spam,
+        // and caps a single attacker IP from probing existence of N email addresses
+        // by spraying /me/email/add with target addresses.
+        path == "/api/v1/app/me/email/add" ||
+            path == "/api/v1/app/me/email/change-request" -> "email_mgmt_request"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
         // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
@@ -152,6 +159,10 @@ class RateLimitFilter(
         "card_bind" -> CategoryLimit(5, Duration.ofHours(1))
         "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
+        // 10/hr matches the plan §9.1 cap. Legitimate "I'm just adding my email"
+        // is one request per user per session — the per-IP cap exists to block
+        // an attacker spraying targets, not to throttle the honest path.
+        "email_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
         "data_export" -> CategoryLimit(3, Duration.ofMinutes(1))

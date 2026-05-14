@@ -38,5 +38,7 @@ enum class ErrorCode {
     EMAIL_REVERT_INVALID_TOKEN,    // token tampered/malformed/already-consumed
     EMAIL_CHANGE_CONFLICT,         // SERIALIZABLE race — two parallel confirm/revert; client retries
     EMAIL_REQUIRED_FOR_BOOKING,    // booking-create without verified email (PR-6)
+    EMAIL_ABUSE_FROZEN,            // EmailAbuseDetector — 3+ unique target addresses in 1h (PR-8)
+    EMAIL_TURNSTILE_FAILED,        // CAPTCHA failed on add/change-request (PR-8)
     EMAIL_REQUIRED_FOR_PAYMENT,    // payment-create without verified email (post-cutover)
 }

@@ -21,4 +21,11 @@ object TurnstileActions {
     const val STAFF_LOGIN = "staff_login"
     const val STAFF_EMAIL_OTP_REQUEST = "staff_email_otp_request"
     const val STAFF_EMAIL_OTP_VERIFY = "staff_email_otp_verify"
+
+    // Email-management surface (PR-8 of email-system plan §9.6). Bound to the
+    // OTP-issuing endpoints only (add, change-request) — verify endpoints are
+    // already protected by the 5-attempt cap on a code that's <2 min fresh, so
+    // adding Turnstile there would be friction without security gain.
+    const val EMAIL_ADD_REQUEST = "email_add_request"
+    const val EMAIL_CHANGE_REQUEST = "email_change_request"
 }

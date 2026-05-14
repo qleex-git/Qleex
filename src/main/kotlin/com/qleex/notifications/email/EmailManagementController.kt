@@ -2,8 +2,13 @@ package com.qleex.notifications.email
 
 import com.qleex.auth.ReAuthService
 import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
+import com.qleex.common.response.ErrorCode
 import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.security.ClientIpResolver
+import com.qleex.security.TurnstileActions
+import com.qleex.security.TurnstileService
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -20,6 +25,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -71,6 +77,9 @@ class EmailManagementController(
     private val lifecycleEmailService: LifecycleEmailService,
     private val managementProperties: EmailManagementProperties,
     private val appUrlProperties: AppUrlProperties,
+    private val turnstileService: TurnstileService,
+    private val emailAbuseDetector: EmailAbuseDetector,
+    private val clientIpResolver: ClientIpResolver,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementController::class.java)
@@ -81,7 +90,25 @@ class EmailManagementController(
     fun add(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: EmailAddRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
+        // Anti-abuse layered defence (PR-8 of plan §9.6 + §9.3):
+        //  1. Turnstile token bound to EMAIL_ADD_REQUEST action — Cloudflare's
+        //     siteverify plus our backend action-binding rejects tokens issued
+        //     for other forms even if widget keys leak.
+        //  2. EmailAbuseDetector — per-user 3-unique-targets-in-1h freeze,
+        //     orthogonal to per-IP rate-limit (which kicks in earlier in the
+        //     filter chain at 10/h per IP via RateLimitFilter category
+        //     `email_mgmt_request`).
+        //
+        // Order: Turnstile FIRST so a bot solving CAPTCHA still feeds the
+        // detector, but a bot failing CAPTCHA never touches Redis or the
+        // OTP-issue path.
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_ADD_REQUEST)) {
+            throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
+        }
+        emailAbuseDetector.recordAndCheck(user.id!!, dto.email)
         service.requestAdd(user, dto.email)
         return ResponseEntity.ok(
             ApiResponse.success(EmailRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),
@@ -103,8 +130,18 @@ class EmailManagementController(
     fun changeRequest(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: EmailAddRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
+        // Anti-abuse layered defence — same shape as /add (PR-8 of plan §9.6 + §9.3).
+        // Turnstile bound to EMAIL_CHANGE_REQUEST so a token issued for /add cannot
+        // be replayed against /change-request. Detector + rate-limit applied in the
+        // same order. Step-up auth still required AFTER anti-abuse so a frozen
+        // attacker can't probe the step-up surface.
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_CHANGE_REQUEST)) {
+            throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
+        }
+        emailAbuseDetector.recordAndCheck(user.id!!, dto.email)
         // Step-up auth: recent JWT iat AND a fresh-OTP Redis marker (consumed atomically).
         val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, user.id!!)
