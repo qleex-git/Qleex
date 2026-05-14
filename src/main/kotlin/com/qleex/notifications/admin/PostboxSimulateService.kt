@@ -2,13 +2,14 @@ package com.qleex.notifications.admin
 
 import com.qleex.common.exception.NotFoundException
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.transport.postbox.PostboxWebhookController
 import com.qleex.notifications.transport.postbox.PostboxWebhookEventDispatcher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import tools.jackson.databind.JsonNode
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * PR-23 §13.6 — service layer for the admin Postbox event simulator.
@@ -54,8 +55,13 @@ class PostboxSimulateService(
 
         val now = Instant.now(clock)
         val occurredAt = occurredAtOverride ?: now
-        // 7-day dedup retention — matches PostboxWebhookController's setting.
-        val cleanupAfter = now.plus(Duration.ofDays(7))
+        // PR-23 review-fix HIGH-1: anchor cleanupAfter on occurredAt
+        // (NOT on `now`) to match PostboxWebhookController's formula
+        // exactly. With now-anchoring, a far-future occurredAt would have
+        // a dedup row that expires before the event timestamp; with
+        // past-occurredAt the dedup window would be longer than the real
+        // controller's. Single source of truth via the published constant.
+        val cleanupAfter = occurredAt.plus(PostboxWebhookController.DEDUP_TTL_DAYS, ChronoUnit.DAYS)
         val eventKey = "$providerMessageId:$eventType:${occurredAt.toEpochMilli()}"
         val body = bodyBuilder(delivery.recipient, occurredAt)
 

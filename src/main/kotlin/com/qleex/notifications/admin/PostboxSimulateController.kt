@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -39,10 +41,26 @@ import java.time.Instant
  * real Postbox webhook downstream of the dispatcher. Therefore:
  *
  *  - PERM_SIMULATE_POSTBOX_EVENT (ADMIN+ only).
- *  - Marked DANGEROUS_WRITE in Permission so the dangerous-write
- *    audit logger captures every call with caller identity.
+ *  - Listed in `Permission.DANGEROUS_PERMISSIONS` so
+ *    `StaffEndpointSecurityTest` enforces a `reason` field on the
+ *    request DTO at PR time — operator must justify the mutation.
+ *    PR-23 review-fix MED-3: there's no runtime "dangerous-write
+ *    logger" framework — audit logging is the controller's explicit
+ *    `auditService.log(...)` call below, not framework-applied.
  *  - Every successful simulation logs a structured AuditEvent with
- *    the actor, target messageId, and event type — forensic trail.
+ *    the actor, target messageId, event type, and operator reason —
+ *    forensic trail.
+ *
+ * Open / Click consent gating (PR-23 review-fix HIGH-3): simulating
+ * Open or Click for a recipient whose ANALYTICS consent is NOT FULL
+ * routes through the same gate as a real webhook
+ * (`EmailEngagementService.recordIfConsented`) and silently drops the
+ * engagement row — Invariant 1 of email-templating.md. The simulation
+ * returns 200 + `dedupHit=false` REGARDLESS, which can mislead an
+ * operator into believing the engagement row was written. To verify
+ * an Open/Click handler change end-to-end, simulate against a
+ * delivery row whose user has FULL analytics consent (or check
+ * `email_engagement_events` directly after simulation).
  *  - Idempotency via the existing dedup table (eventKey =
  *    `messageId:eventType:occurredAtMs`); a re-simulation with the
  *    same key returns 204 silently because the dedup row insert
@@ -62,6 +80,7 @@ class PostboxSimulateController(
     private val simulateService: PostboxSimulateService,
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(PostboxSimulateController::class.java)
 
@@ -70,9 +89,32 @@ class PostboxSimulateController(
         @Valid @RequestBody request: SimulateEventRequest,
         @AuthenticationPrincipal actor: User,
     ): ResponseEntity<ApiResponse<Unit>> {
-        val normalised = request.eventType.trim()
-        require(normalised in SUPPORTED_EVENT_TYPES) {
-            "Unsupported eventType '$normalised'. Allowed: ${SUPPORTED_EVENT_TYPES.joinToString(", ")}"
+        // PR-23 review-fix MED-2: case-insensitive whitelist match. The
+        // downstream dispatcher uses eventType.lowercase() in its when
+        // arms, so a `bounce` from the operator would have routed correctly
+        // — failing them at the controller's case-sensitive check is
+        // ergonomic friction with no security or correctness benefit.
+        // Normalise to canonical PascalCase form for the dispatcher call.
+        val operatorInput = request.eventType.trim()
+        val normalised = SUPPORTED_EVENT_TYPES.find { it.equals(operatorInput, ignoreCase = true) }
+            ?: throw BusinessRuleException(
+                "Unsupported eventType '$operatorInput'. Allowed: ${SUPPORTED_EVENT_TYPES.joinToString(", ")}",
+            )
+
+        // PR-23 review-fix HIGH-2: bound occurredAt to ±7d of now. A
+        // far-future timestamp would (a) stamp delivery.sentAt with a
+        // year-2099 instant that pollutes the canary lag histogram with
+        // 73-year buckets, and (b) survive in the dedup table well past
+        // any sane retention window. The 7d bound matches the dedup TTL
+        // (PostboxWebhookController.DEDUP_TTL_DAYS) so any allowed
+        // occurredAt is also a valid eventKey lifetime anchor.
+        if (request.occurredAt != null) {
+            val skew = Duration.between(clock.instant(), request.occurredAt).abs()
+            if (skew > Duration.ofDays(7)) {
+                throw BusinessRuleException(
+                    "occurredAt must be within ±7 days of now (got skew of ${skew.toDays()}d)",
+                )
+            }
         }
 
         val result = simulateService.simulate(
@@ -101,6 +143,10 @@ class PostboxSimulateController(
                     "dedupHit" to result.dedupHit,
                 ),
             ),
+            // PR-23 review-fix BLOCKER: capture operator-supplied reason
+            // on the audit row so post-incident "why was this done"
+            // queries can answer.
+            reason = request.reason,
         )
 
         log.warn(
@@ -204,7 +250,13 @@ class PostboxSimulateController(
                 "occurredAt": "$ts",
                 "mail": { "messageId": "$providerMessageId", "timestamp": "$ts" }
             }"""
-            else -> throw BusinessRuleException("Unsupported eventType: $eventType")
+            // PR-23 review-fix LOW-1: dead branch — `simulate()` filters
+            // through SUPPORTED_EVENT_TYPES (case-insensitive) before
+            // reaching this synthesis call, and the `when` arms above
+            // cover every entry. error() flags reaching this as a
+            // programming-invariant violation rather than a business
+            // constraint (which BusinessRuleException would imply).
+            else -> error("unreachable: eventType=$eventType not in SUPPORTED_EVENT_TYPES — caller failed to filter")
         }
         return objectMapper.readTree(json)
     }
@@ -239,4 +291,15 @@ data class SimulateEventRequest(
     @field:NotBlank
     val eventType: String,
     val occurredAt: Instant? = null,
+    /**
+     * PR-23 review-fix BLOCKER: every DANGEROUS_PERMISSIONS endpoint MUST
+     * accept an operator-supplied `reason` so the audit row carries
+     * justification for the mutation. `StaffEndpointSecurityTest` enforces
+     * the contract reflectively across all controllers gated on a permission
+     * in `Permission.DANGEROUS_PERMISSIONS`. A simulated Bounce that adds a
+     * real user to the suppression list with no operator reason in the
+     * audit trail leaves "why was this done" unanswerable post-incident.
+     */
+    @field:jakarta.validation.constraints.Size(max = 500)
+    val reason: String? = null,
 )

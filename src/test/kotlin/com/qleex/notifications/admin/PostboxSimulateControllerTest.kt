@@ -8,6 +8,8 @@ import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import com.qleex.users.enums.Role
+import java.time.Clock
+import java.time.ZoneOffset
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -57,11 +59,30 @@ class PostboxSimulateControllerTest {
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean lateinit var clock: Clock
+
     private val adminId = UUID.fromString("00000000-0000-0000-0000-0000000000a0")
     private val fixedNow = Instant.parse("2026-05-15T12:00:00Z")
 
-    private fun simulateBody(messageId: String = "postbox-msg-007", eventType: String = "Bounce") =
-        """{"providerMessageId":"$messageId","eventType":"$eventType"}"""
+    private fun stubClockNow() {
+        whenever(clock.instant()).thenReturn(fixedNow)
+        whenever(clock.zone).thenReturn(ZoneOffset.UTC)
+    }
+
+    private fun simulateBody(
+        messageId: String = "postbox-msg-007",
+        eventType: String = "Bounce",
+        reason: String = "smoke-test the suppression flow",
+        occurredAt: String? = null,
+    ): String {
+        val parts = mutableListOf(
+            "\"providerMessageId\":\"$messageId\"",
+            "\"eventType\":\"$eventType\"",
+            "\"reason\":\"$reason\"",
+        )
+        if (occurredAt != null) parts.add("\"occurredAt\":\"$occurredAt\"")
+        return "{${parts.joinToString(",")}}"
+    }
 
     @Test
     fun `POST requires PERM_SIMULATE_POSTBOX_EVENT — CLIENT denied`() {
@@ -87,17 +108,68 @@ class PostboxSimulateControllerTest {
 
     @Test
     fun `POST 400 when eventType not in whitelist`() {
+        stubClockNow()
         mockMvc.perform(
             post("/api/v1/admin/postbox/simulate-event")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(simulateBody(eventType = "Reanimate")) // not a real Postbox event
                 .with(mockUser(userId = adminId, role = Role.ADMIN)),
-        ).andExpect(status().is4xxClientError)
+        ).andExpect(status().isConflict)
+        verify(simulateService, never()).simulate(any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `POST 200 — case-insensitive eventType is normalised to canonical form (PR-23 review-fix MED-2)`() {
+        stubClockNow()
+        whenever(simulateService.simulate(any(), eq("Bounce"), anyOrNull(), any()))
+            .thenReturn(PostboxSimulateService.SimulateResult("user@example.com", fixedNow, dedupHit = false))
+
+        mockMvc.perform(
+            post("/api/v1/admin/postbox/simulate-event")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(simulateBody(eventType = "bounce")) // lowercase
+                .with(mockUser(userId = adminId, role = Role.ADMIN)),
+        ).andExpect(status().isOk)
+        // Service receives the normalised PascalCase form, NOT the lowercase
+        // operator input — keeps the dispatcher's `when` arms aligned with
+        // the production wire form.
+        verify(simulateService).simulate(any(), eq("Bounce"), anyOrNull(), any())
+    }
+
+    @Test
+    fun `POST 400 when occurredAt is more than 7 days in the future (PR-23 review-fix HIGH-2)`() {
+        stubClockNow()
+        // 30 days in the future — far past the dedup TTL window.
+        val farFuture = fixedNow.plus(java.time.Duration.ofDays(30)).toString()
+
+        mockMvc.perform(
+            post("/api/v1/admin/postbox/simulate-event")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(simulateBody(occurredAt = farFuture))
+                .with(mockUser(userId = adminId, role = Role.ADMIN)),
+        ).andExpect(status().isConflict)
+        // Service must NOT be called — the bound check fires before
+        // dispatch, so a far-future canary lag doesn't pollute metrics.
+        verify(simulateService, never()).simulate(any(), any(), anyOrNull(), any())
+    }
+
+    @Test
+    fun `POST 400 when occurredAt is more than 7 days in the past`() {
+        stubClockNow()
+        val farPast = fixedNow.minus(java.time.Duration.ofDays(30)).toString()
+
+        mockMvc.perform(
+            post("/api/v1/admin/postbox/simulate-event")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(simulateBody(occurredAt = farPast))
+                .with(mockUser(userId = adminId, role = Role.ADMIN)),
+        ).andExpect(status().isConflict)
         verify(simulateService, never()).simulate(any(), any(), anyOrNull(), any())
     }
 
     @Test
     fun `POST 404 when providerMessageId has no notification_delivery row`() {
+        stubClockNow()
         // PR-23 service contract: throws NotFoundException → controller's
         // GlobalExceptionHandler returns 404.
         doThrow(NotFoundException("No notification_delivery row for providerMessageId='ghost-msg'."))
@@ -115,7 +187,8 @@ class PostboxSimulateControllerTest {
     }
 
     @Test
-    fun `POST 200 — Bounce simulation calls service + writes audit row`() {
+    fun `POST 200 — Bounce simulation calls service + writes audit row with reason`() {
+        stubClockNow()
         val messageId = "postbox-msg-007"
         val recipient = "client@example.com"
         whenever(simulateService.simulate(eq(messageId), eq("Bounce"), anyOrNull(), any()))
@@ -129,8 +202,10 @@ class PostboxSimulateControllerTest {
         ).andExpect(status().isOk)
 
         verify(simulateService).simulate(eq(messageId), eq("Bounce"), anyOrNull(), any())
-        // Audit row written with the actor, target, and recipient.
+        // Audit row written with the actor, target, recipient, AND the
+        // operator-supplied reason (PR-23 review-fix BLOCKER).
         val metadataCap = argumentCaptor<String>()
+        val reasonCap = argumentCaptor<String>()
         verify(auditService).log(
             action = eq("POSTBOX_EVENT_SIMULATED"),
             actorId = eq(adminId),
@@ -139,7 +214,7 @@ class PostboxSimulateControllerTest {
             metadata = metadataCap.capture(),
             ipAddress = anyOrNull(),
             userAgent = anyOrNull(),
-            reason = anyOrNull(),
+            reason = reasonCap.capture(),
             requestId = anyOrNull(),
         )
         // Audit metadata JSON carries the eventType + recipient + dedupHit
@@ -149,10 +224,17 @@ class PostboxSimulateControllerTest {
         assertContains(metadata, "\"eventType\":\"Bounce\"")
         assertContains(metadata, "\"recipient\":\"$recipient\"")
         assertContains(metadata, "\"dedupHit\":false")
+        // Operator-supplied reason captured (the simulateBody helper
+        // defaults to "smoke-test the suppression flow").
+        org.junit.jupiter.api.Assertions.assertEquals(
+            "smoke-test the suppression flow",
+            reasonCap.firstValue,
+        )
     }
 
     @Test
     fun `POST 200 — Delivery simulation also routes through the service`() {
+        stubClockNow()
         val messageId = "postbox-msg-008"
         whenever(simulateService.simulate(eq(messageId), eq("Delivery"), anyOrNull(), any()))
             .thenReturn(PostboxSimulateService.SimulateResult("user@example.com", fixedNow, dedupHit = false))
@@ -169,6 +251,7 @@ class PostboxSimulateControllerTest {
 
     @Test
     fun `POST 200 — duplicate eventKey returns success silently with dedupHit=true in audit`() {
+        stubClockNow()
         val messageId = "postbox-msg-009"
         // Service swallows the DataIntegrityViolationException internally
         // and returns dedupHit=true. Controller's audit metadata

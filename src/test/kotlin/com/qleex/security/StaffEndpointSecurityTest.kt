@@ -18,6 +18,11 @@ class StaffEndpointSecurityTest {
         "com.qleex.payments.payout",
         "com.qleex.analytics",
         "com.qleex.support",
+        // PR-23 review-fix MED-4: notifications.admin houses
+        // EmailSuppressionAdminController + PostboxSimulateController.
+        // Closing the coverage gap that previously bypassed
+        // @PreAuthorize + DANGEROUS_PERMISSIONS reason-field checks.
+        "com.qleex.notifications.admin",
     )
 
     private val mappingAnnotations = setOf(
@@ -42,7 +47,14 @@ class StaffEndpointSecurityTest {
         mappingAnnotations.any { method.isAnnotationPresent(it) }
 
     private fun hasPreAuthorize(method: Method): Boolean =
-        method.isAnnotationPresent(PreAuthorize::class.java)
+        // PR-23 review-fix: also accept class-level @PreAuthorize as
+        // valid coverage for the method. EmailSuppressionAdminController
+        // and PostboxSimulateController both gate the entire class with
+        // a single class-level annotation — a Spring-supported pattern
+        // that the previous method-only check missed (the controllers
+        // were excluded from the scan before, so the gap was hidden).
+        method.isAnnotationPresent(PreAuthorize::class.java) ||
+            method.declaringClass.isAnnotationPresent(PreAuthorize::class.java)
 
     private fun findStaffControllers(): List<Class<*>> {
         val classLoader = Thread.currentThread().contextClassLoader
