@@ -20,6 +20,7 @@ import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.delivery.SmsDeliveryService
+import com.qleex.notifications.email.EmailFrequencyCap
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
@@ -65,6 +66,10 @@ class BookingEmailSmsNotificationHandler(
     // Injected (not Instant.now()) so tests can fix the wall-clock for
     // deterministic assertions.
     private val clock: Clock,
+    // PR-21 — sliding-window per-user email frequency cap (plan §5.2).
+    // Default-OFF via app.email.frequency-cap.enabled; security-class
+    // events bypass the cap (see EmailFrequencyCap.SECURITY_EVENT_TYPES).
+    private val emailFrequencyCap: EmailFrequencyCap,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -524,6 +529,35 @@ class BookingEmailSmsNotificationHandler(
         // Pre-generate the delivery row's UUID so the renderer can use it for the
         // deterministic Message-ID + Postbox metadata tag. Persisted on save below.
         val deliveryId = UUID.randomUUID()
+
+        // PR-21 plan §5.2 — sliding-window per-user email frequency cap.
+        // Runs AFTER the feature-flag + preference checks (no point capping
+        // a send we wouldn't make anyway) but BEFORE rendering (avoid
+        // wasted render work on a capped send). Email channel only — SMS
+        // has its own per-user throttle in SmsDeliveryService.
+        // Security-class events (OTP, magic-link, password-changed,
+        // new-device-login, etc.) bypass the cap inside tryAcquire — the
+        // user MUST receive integrity-critical mails regardless of
+        // bulk-volume state.
+        if (channel == NotificationChannel.EMAIL &&
+            !emailFrequencyCap.tryAcquire(userId, eventType, deliveryId)
+        ) {
+            log.info("Email frequency cap rejected: eventType={} userId={}", eventType, userId)
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = channel,
+                    eventType = eventType,
+                    recipient = recipient,
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = maxAttempts,
+                ),
+            )
+            meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", "SKIPPED_FREQUENCY_CAP").increment()
+            return
+        }
+
         val locale = user.preferredLanguage.toLocale()
         // Unsubscribe URL — caller-supplied [suppressionCategory] (default
         // REBOOK_REMINDERS for booking-family transactional emails — none of the
