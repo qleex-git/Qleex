@@ -166,8 +166,11 @@ class NotificationContentBuilder(
                 // shared booking-card partial; client recipient → counterparty=master.
                 extras["counterpartyLabel"] = "Мастер"
                 extras["counterpartyDisplayName"] = data.masterDisplayName
-                // {feeText} is template-optional (th:if) — left empty here because
-                // late-cancellation fee policy is per-master + not in the event payload.
+                // Fee-text row was removed from booking-no-show.mjml in the PR-9
+                // review fix — MJML strips `th:if` from <mj-text> so the empty-row
+                // case rendered an unconditional empty <div>. Re-add the row using
+                // a wrapping <span th:if> pattern (see booking-confirmed.mjml:42)
+                // when late-cancellation fee policy lands, and populate via extras.
             }
             else -> return null
         }
@@ -216,7 +219,10 @@ class NotificationContentBuilder(
             intro = intro,
             cta = cta,
             extras = extras,
-        )!!
+        )
+        // (Stale `!!` removed in PR-9 review: renderTransactional returns
+        // non-nullable EmailContent; the bang was vestigial from an earlier
+        // nullable-return signature.)
     }
 
     /**
@@ -368,11 +374,12 @@ class NotificationContentBuilder(
         return instant.atZone(zone).format(DATE_TIME_FORMATTER)
     }
 
-    fun escapeHtml(text: String): String = text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
+    // Removed in PR-9 review: a homegrown `fun escapeHtml(text: String)` lived
+    // here with zero callers AND missed the single-quote escape (`'` → `&#39;`).
+    // Use Spring's `org.springframework.web.util.HtmlUtils.htmlEscape(...)` —
+    // it covers `<`, `>`, `&`, `"`, AND `'` per RFC entity tables. Coexisting
+    // weak helpers create a trap where the next user-content sink reaches for
+    // the wrong one.
 
     companion object {
         private val DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")

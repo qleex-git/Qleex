@@ -69,6 +69,60 @@ class NotificationContentBuilderAftercareTest {
     }
 
     @Test
+    fun `buildAftercareEmail — img onerror vector is escaped (not just script-tag)`() {
+        // The script-tag test catches the most-cited XSS payload, but the realistic
+        // inputs are unquoted attribute injections that don't need any literal
+        // `<script>` characters. Pin the broader contract here so a regression to a
+        // weaker escaper (e.g. one that only handles angle-brackets) fails loudly.
+        // Use a recognisable marker in the payload so we can pin assertions
+        // against the master-content slot specifically — the email shell has
+        // legitimate <img> tags (e.g. brand banner) that would false-positive
+        // a bare `<img` substring search.
+        val attrXss = baseData.copy(aftercareContent = "<img src=qleex-pr9-xss-marker onerror=alert(1)>")
+
+        val email = builder.buildAftercareEmail(
+            data = attrXss,
+            locale = Locale.forLanguageTag("ru"),
+            deliveryId = UUID.randomUUID(),
+            unsubscribeUrl = "https://qleex.com/email/unsubscribe?token=stub",
+        )
+
+        // Critical: the unescaped payload (with the marker) must NOT appear as a
+        // live tag. If it did, the recipient's mail client would fetch the
+        // attacker-controlled URL on render (firing onerror).
+        assertFalse(
+            email.htmlBody.contains("<img src=qleex-pr9-xss-marker"),
+            "Raw <img> attack payload survived escape — XSS sink open",
+        )
+        // Positive complement: the escaped form IS present (proves master content
+        // is reaching the template, not just being silently dropped).
+        assertTrue(
+            email.htmlBody.contains("&lt;img src=qleex-pr9-xss-marker"),
+            "Escaped form not present — master content may not be reaching the template",
+        )
+    }
+
+    @Test
+    fun `buildAftercareEmail — single-quote in master content is escaped (event-handler attr vector)`() {
+        // HtmlUtils.htmlEscape maps `'` → `&#39;`. Pinning this protects against the
+        // `<a href='...' onclick='steal()'>` vector if the template ever wraps content
+        // in single-quoted attributes.
+        val singleQuote = baseData.copy(aftercareContent = "'; onclick='alert(1)")
+
+        val email = builder.buildAftercareEmail(
+            data = singleQuote,
+            locale = Locale.forLanguageTag("ru"),
+            deliveryId = UUID.randomUUID(),
+            unsubscribeUrl = "https://qleex.com/email/unsubscribe?token=stub",
+        )
+
+        assertTrue(
+            email.htmlBody.contains("&#39;") || email.htmlBody.contains("&apos;"),
+            "Single-quote was not HTML-encoded — Spring's HtmlUtils contract changed",
+        )
+    }
+
+    @Test
     fun `buildAftercareEmail — newlines are converted to br so paragraph breaks survive`() {
         val multiline = baseData.copy(
             aftercareContent = "First 48h:\n- No washing\n- No heat",

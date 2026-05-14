@@ -93,15 +93,27 @@ class BookingEmailSmsNotificationHandler(
         data class Sms(val text: String) : RenderedContent
     }
 
+    /**
+     * Dispatch contract: events whose payload is NOT [BookingNotificationData] MUST
+     * be special-cased above the generic deserialise below. Adding a new event type
+     * with a custom payload to [supportedTypes] without an early-return branch here
+     * causes a runtime Jackson MismatchedInputException — caught by the outer
+     * try/catch and silently logged, so the email never sends with no test signal.
+     *
+     * Current special-case payloads:
+     *  - BOOKING_RESCHEDULED → RescheduleEventData
+     *  - AFTERCARE_SENT      → AftercareEventData
+     *
+     * Future events (BOOKING_REASSIGNED with BookingReassignedEventData, etc.)
+     * extend this if-chain; a `when (type)` dispatch table would also work but is
+     * a separate refactor.
+     */
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
         try {
             if (type == DomainEventType.BOOKING_RESCHEDULED) {
                 handleReschedule(payload, aggregateId)
                 return
             }
-            // AFTERCARE_SENT carries a different payload (AftercareEventData) than the
-            // booking-lifecycle events handled below — special-cased ahead of the
-            // BookingNotificationData deserialise to avoid a Jackson MismatchedInput.
             if (type == DomainEventType.AFTERCARE_SENT) {
                 handleAftercare(payload, aggregateId)
                 return
@@ -403,11 +415,14 @@ class BookingEmailSmsNotificationHandler(
         }
         DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
             listOf(data.clientId to RecipientRole.CLIENT)
-        // No-show (master-marked or system-auto). Client-only recipient: the master
-        // already knows (BOOKING_NO_SHOW originated from their action; AUTO_NO_SHOW
-        // is a system follow-up they'll see in the Telegram daily summary). Email to
-        // the client documents the late-cancellation impact + cooldown rules so a
-        // pattern of no-shows isn't a surprise.
+        // No-show (master-marked or system-auto). Client-only recipient.
+        //  - BOOKING_NO_SHOW: master triggered the action — they already know. Skip.
+        //  - AUTO_NO_SHOW: system follow-up; master sees it in the Telegram daily
+        //    summary IF they have telegramMasterChatId set. Masters who authed via
+        //    Phone/Email and never linked the bot get NO master-side notification —
+        //    intentional gap, surfaces only after we have a master-pov template
+        //    variant (plan §4 master-side variants). Email-only masters see the
+        //    auto-close in their bookings list when they next open the app.
         DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW ->
             listOf(data.clientId to RecipientRole.CLIENT)
         DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)

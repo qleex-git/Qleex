@@ -26,7 +26,12 @@
         <mj-text font-size="15px" line-height="22px" color="#1A1625" css-class="qleex-text" padding="0 0 4px 0" font-weight="600">[[${serviceName}]]</mj-text>
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 4px 0">[[${counterpartyLabel}]]: [[${counterpartyDisplayName}]]</mj-text>
         <mj-text font-size="14px" line-height="20px" color="#4B3A6E" css-class="qleex-text-secondary" padding="0 0 8px 0">[[#{booking.when}]]: [[${startsAt}]]</mj-text>
-        <mj-text font-size="13px" line-height="20px" color="#6E6188" css-class="qleex-mute" padding="0" th:if="${feeText}">[[${feeText}]]</mj-text>
+        <!--/* fee-text row removed in PR-9 review fix: MJML compiler strips th:if
+              from <mj-text> elements (only survives on raw HTML <span>), and the
+              Kotlin producer never populates `feeText`. The row was rendering as an
+              unconditional empty <div> in every no-show email. Re-add via a wrapping
+              <span th:if> pattern (see booking-confirmed.mjml line 42 for the
+              survives-compilation shape) when fee policy is actually wired. */-->
       </mj-column>
     </mj-section>
 
