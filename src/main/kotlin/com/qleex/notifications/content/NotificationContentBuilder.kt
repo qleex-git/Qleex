@@ -1,6 +1,8 @@
 package com.qleex.notifications.content
 
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
+import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEventType
@@ -10,9 +12,11 @@ import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
 
@@ -267,6 +271,140 @@ class NotificationContentBuilder(
             cta = cta,
             extras = extras,
         )
+    }
+
+    /**
+     * Recurring-series-created email — single recipient (client). Plan §3 / PR-14.
+     *
+     * `intervalLabel` and `dayOfWeekLabel` are formatted server-side so the
+     * MJML template stays a thin presentation layer. RU/EN copy mirrors the
+     * inline TG strings used by `NotificationService` for consistency.
+     */
+    fun buildRecurringSeriesCreatedEmail(
+        data: RecurringSeriesEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        cta: DeepLinkBuilder.EmailCta? = null,
+    ): EmailContent {
+        val isEn = locale.language == "en"
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "serviceName" to data.serviceName,
+            "masterDisplayName" to data.masterDisplayName,
+            "intervalLabel" to formatIntervalLabel(data.intervalWeeks, locale),
+            "dayOfWeekLabel" to formatDayOfWeekLabel(data.dayOfWeek, locale),
+            "preferredTime" to data.preferredTime,
+        )
+        return renderTransactional(
+            template = "recurring-series-created",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = if (isEn) "Recurring booking is set up" else "Регулярная запись создана",
+            intro = if (isEn) {
+                "Your recurring booking series with ${data.masterDisplayName} is confirmed."
+            } else {
+                "Серия повторяющихся записей у мастера ${data.masterDisplayName} подтверждена."
+            },
+            cta = cta,
+            extras = extras,
+        )
+    }
+
+    /**
+     * Recurring-series-cancelled email — single recipient (client). Plan §3 / PR-14.
+     *
+     * Returns null on cancellation reasons that are NOT user-facing
+     * (CLIENT_REQUEST: the client just did this themselves; NATURAL_EXPIRY:
+     * the series finished as designed; SCHEDULE_CHANGED: handled separately
+     * via per-booking reschedule flow). Mirrors the early-return policy in
+     * `NotificationService.notifyRecurringSeriesCancelled` so the email leg
+     * and the TG leg stay in sync — adding a new reason here without also
+     * updating the TG handler will produce an unintended split.
+     */
+    fun buildRecurringSeriesCancelledEmail(
+        data: RecurringSeriesEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        cta: DeepLinkBuilder.EmailCta? = null,
+    ): EmailContent? {
+        val reason = data.cancellationReason ?: return null
+        val reasonText = formatCancellationReason(reason, data, locale) ?: return null
+
+        val isEn = locale.language == "en"
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "serviceName" to data.serviceName,
+            "masterDisplayName" to data.masterDisplayName,
+            "reasonText" to reasonText,
+        )
+        return renderTransactional(
+            template = "recurring-series-cancelled",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = if (isEn) "Recurring booking cancelled" else "Регулярная запись отменена",
+            intro = if (isEn) {
+                "Your recurring booking series is no longer active."
+            } else {
+                "Серия повторяющихся записей больше не активна."
+            },
+            cta = cta,
+            extras = extras,
+        )
+    }
+
+    private fun formatIntervalLabel(intervalWeeks: Int, locale: Locale): String {
+        if (locale.language == "en") {
+            return if (intervalWeeks == 1) "Weekly" else "Every $intervalWeeks weeks"
+        }
+        // RU plural — "1 неделя / 2 недели / 5 недель". Simple branch covers
+        // the realistic range (1..12); deeper plural rules from MessageFormat
+        // are overkill for a single template line.
+        val noun = when {
+            intervalWeeks == 1 -> "неделя"
+            intervalWeeks in 2..4 -> "недели"
+            else -> "недель"
+        }
+        return if (intervalWeeks == 1) "Каждую неделю" else "Каждые $intervalWeeks $noun"
+    }
+
+    private fun formatDayOfWeekLabel(dayOfWeekRaw: String, locale: Locale): String {
+        val dow = runCatching { DayOfWeek.valueOf(dayOfWeekRaw.uppercase()) }.getOrNull()
+            ?: return dayOfWeekRaw
+        return dow.getDisplayName(TextStyle.FULL_STANDALONE, locale)
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    }
+
+    private fun formatCancellationReason(
+        reason: SeriesCancellationReason,
+        data: RecurringSeriesEventData,
+        locale: Locale,
+    ): String? {
+        val isEn = locale.language == "en"
+        return when (reason) {
+            SeriesCancellationReason.MASTER_REQUEST ->
+                if (isEn) "${data.masterDisplayName} cancelled the series."
+                else "Мастер ${data.masterDisplayName} отменил вашу регулярную запись."
+            SeriesCancellationReason.MASTER_INACTIVE ->
+                if (isEn) "${data.masterDisplayName} paused work — the series is on hold."
+                else "Мастер ${data.masterDisplayName} приостановил работу."
+            SeriesCancellationReason.SERVICE_INACTIVE ->
+                if (isEn) "The service \"${data.serviceName}\" is no longer offered."
+                else "Услуга «${data.serviceName}» больше недоступна."
+            SeriesCancellationReason.NO_SHOW_POLICY ->
+                if (isEn) "The series was cancelled due to repeated no-shows."
+                else "Серия отменена из-за частых неявок."
+            SeriesCancellationReason.UNGENERATABLE ->
+                if (isEn) "The master's schedule changed and we could not keep generating bookings."
+                else "Не удалось создать записи — расписание мастера изменилось."
+            // CLIENT_REQUEST / NATURAL_EXPIRY / SCHEDULE_CHANGED: no email.
+            // Match the TG handler's early-return contract so client-initiated
+            // and naturally-expired cancellations don't ping the user with a
+            // redundant "your action was processed" mail. SCHEDULE_CHANGED
+            // is reserved for future per-booking reschedule plumbing.
+            else -> null
+        }
     }
 
     /**

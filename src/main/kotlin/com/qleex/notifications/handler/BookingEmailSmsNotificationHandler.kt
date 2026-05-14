@@ -1,6 +1,7 @@
 package com.qleex.notifications.handler
 
 import com.qleex.bookings.enums.CancelledBy
+import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEventHandler
@@ -72,6 +73,9 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
+        // PR-14 — recurring series (client-only email leg).
+        DomainEventType.RECURRING_SERIES_CREATED,
+        DomainEventType.RECURRING_SERIES_CANCELLED,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -118,6 +122,12 @@ class BookingEmailSmsNotificationHandler(
                 handleAftercare(payload, aggregateId)
                 return
             }
+            if (type == DomainEventType.RECURRING_SERIES_CREATED ||
+                type == DomainEventType.RECURRING_SERIES_CANCELLED
+            ) {
+                handleRecurringSeries(type, payload, aggregateId)
+                return
+            }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
@@ -153,6 +163,39 @@ class BookingEmailSmsNotificationHandler(
                     RenderedContent.Email(contentBuilder.buildAftercareEmail(data, locale, deliveryId, unsubscribeUrl, cta))
                 // SMS aftercare would need careful copy-truncation of the master's free-form
                 // content — out of scope for PR-9, defer until master demand surfaces.
+                else -> null
+            }
+        }
+    }
+
+    /**
+     * Recurring-series email — single recipient (client). Plan §3 / PR-14.
+     *
+     * Both CREATED and CANCELLED route here — they share the
+     * [RecurringSeriesEventData] payload shape and the client-only recipient
+     * model. The TG counterpart (`NotificationService.notifyRecurringSeriesCancelled`)
+     * also notifies only the client; master-side variants are deferred to a
+     * later batch (plan §4 master-side & multi-recipient).
+     *
+     * For CANCELLED, the content builder returns null on user-initiated /
+     * naturally-expired reasons (CLIENT_REQUEST, NATURAL_EXPIRY,
+     * SCHEDULE_CHANGED) — the renderFn null-shorts the email path so the
+     * delivery row is never created. SMS variant deferred until master
+     * demand surfaces.
+     */
+    private fun handleRecurringSeries(type: DomainEventType, payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
+        val cta = deepLinkBuilder.bookingEmailCta(type, RecipientRole.CLIENT, data.seriesId)
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, type.name) { channel, deliveryId, locale, unsubscribeUrl ->
+            when (channel) {
+                NotificationChannel.EMAIL -> when (type) {
+                    DomainEventType.RECURRING_SERIES_CREATED ->
+                        RenderedContent.Email(contentBuilder.buildRecurringSeriesCreatedEmail(data, locale, deliveryId, unsubscribeUrl, cta))
+                    DomainEventType.RECURRING_SERIES_CANCELLED ->
+                        contentBuilder.buildRecurringSeriesCancelledEmail(data, locale, deliveryId, unsubscribeUrl, cta)
+                            ?.let { RenderedContent.Email(it) }
+                    else -> null
+                }
                 else -> null
             }
         }

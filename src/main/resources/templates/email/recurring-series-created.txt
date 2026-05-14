@@ -1,0 +1,20 @@
+[[${heading}]]
+
+[[${intro}]]
+
+[[${serviceName}]]
+[[#{booking.master}]]: [[${masterDisplayName}]]
+[[#{recurring.intervalLabel}]]: [[${intervalLabel}]]
+[[#{recurring.dayOfWeekLabel}]]: [[${dayOfWeekLabel}]]
+[[#{recurring.timeLabel}]]: [[${preferredTime}]]
+
+[[#{recurring.cancelHint}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

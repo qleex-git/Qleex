@@ -307,6 +307,32 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/m/anna-testova/slots?date=2026-05-30"
                 base["ctaLabel"] = "Записаться"
             }
+            "recurring-series-created" -> {
+                base["heading"] = if (locale.language == "en") "Recurring booking is set up" else "Регулярная запись создана"
+                base["intro"] = if (locale.language == "en")
+                    "Your recurring booking series with Анна Тестова is confirmed."
+                else "Серия повторяющихся записей у мастера Анна Тестова подтверждена."
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["intervalLabel"] = if (locale.language == "en") "Every 2 weeks" else "Каждые 2 недели"
+                base["dayOfWeekLabel"] = if (locale.language == "en") "Monday" else "Понедельник"
+                base["preferredTime"] = "14:00"
+                base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open series" else "Открыть серию"
+            }
+            "recurring-series-cancelled" -> {
+                base["heading"] = if (locale.language == "en") "Recurring booking cancelled" else "Регулярная запись отменена"
+                base["intro"] = if (locale.language == "en")
+                    "Your recurring booking series is no longer active."
+                else "Серия повторяющихся записей больше не активна."
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["reasonText"] = if (locale.language == "en")
+                    "Анна Тестова cancelled the series."
+                else "Мастер Анна Тестова отменил вашу регулярную запись."
+                base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
+                base["ctaLabel"] = if (locale.language == "en") "Find another time" else "Найти другое время"
+            }
             else -> error("Unknown template '$template' — add a fixture in EmailPreviewFixtures or update the template list.")
         }
         return base.toMap()
@@ -343,5 +369,8 @@ object EmailPreviewFixtures {
         // Orphan-event templates wired in PR-12 of email-system plan §3:
         "gift-card-activated",
         "waitlist-slot-available",
+        // Recurring series wired in PR-14 of email-system plan §3:
+        "recurring-series-created",
+        "recurring-series-cancelled",
     )
 }
