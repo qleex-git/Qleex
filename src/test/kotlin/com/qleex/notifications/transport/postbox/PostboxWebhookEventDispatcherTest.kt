@@ -307,6 +307,61 @@ class PostboxWebhookEventDispatcherTest {
     }
 
     @Test
+    fun `Delivery for canary recipient on FAILED row — no canary metrics (PR-20 review-fix MED-2)`() {
+        // PR-20 review-fix MED-2: a late Delivery event for a canary row
+        // already in FAILED / PENDING state must NOT inflate the canary
+        // lag distribution. Canary lag semantics = "time from send to
+        // confirmed SENT→DELIVERED transition", not "any Delivery event
+        // regardless of row state". Pin: status=FAILED row → no metric.
+        val canaryRecipient = "canary@qleex.com"
+        val canaryDispatcher = PostboxWebhookEventDispatcher(
+            deliveryRepository, dedupRepository, engagementService, suppressionService,
+            unsubscribeService, meterRegistry,
+            canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(
+                enabled = true,
+                recipient = canaryRecipient,
+            ),
+        )
+        val messageId = "postbox-canary-failed"
+        val occurredAt = Instant.parse("2026-05-09T12:00:08Z")
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000099")),
+            channel = NotificationChannel.EMAIL,
+            eventType = "EMAIL_ADD_VERIFY",
+            recipient = canaryRecipient,
+            id = UUID.randomUUID(),
+        ).also {
+            it.providerMessageId = messageId
+            it.status = DeliveryStatus.FAILED // <-- non-SENT terminal state
+        }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        canaryDispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        // No canary-named metric should appear — the row was in FAILED
+        // state, so the surrounding markDelivered if-block doesn't fire,
+        // and the gated recordCanaryLagIfApplicable doesn't run.
+        assertEquals(
+            null,
+            meterRegistry.find("email.canary.lag").timer(),
+            "Canary lag must NOT be recorded when row is not in SENT state",
+        )
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.canary.delivered").count(),
+            "Canary delivered counter must NOT increment for non-SENT rows",
+        )
+    }
+
+    @Test
     fun `Delivery for canary with negative duration (clock skew) — clamps to zero`() {
         // Defence: row.createdAt > occurredAt by 1-2s is plausible from API
         // server vs Postbox event-source clock drift. Don't pollute the

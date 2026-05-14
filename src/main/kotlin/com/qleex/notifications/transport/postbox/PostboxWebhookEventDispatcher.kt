@@ -3,6 +3,7 @@ package com.qleex.notifications.transport.postbox
 import com.qleex.notifications.email.EmailCanaryProperties
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.engagement.EngagementAction
+import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.repository.NotificationDeliveryRepository
@@ -65,10 +66,14 @@ class PostboxWebhookEventDispatcher(
     private val suppressionService: com.qleex.notifications.EmailSuppressionService,
     private val unsubscribeService: UnsubscribeService,
     private val meterRegistry: MeterRegistry,
-    // PR-20 — synthetic canary lag tracking. Optional dep so the
-    // ConditionalOnProperty-gated EmailCanaryScheduler bean's absence
-    // doesn't break webhook dispatch in environments where the canary
-    // is off (default — local, dev, e2e).
+    // PR-20 — synthetic canary lag tracking. PR-20 review-fix MED-1:
+    // EmailCanaryProperties is registered via @ConfigurationPropertiesScan
+    // and is therefore ALWAYS injectable in production regardless of the
+    // app.email.canary.enabled flag (which gates only the scheduler bean,
+    // not the properties class). The runtime "disabled" gate is the
+    // recipient.isBlank() check in recordCanaryLagIfApplicable. The
+    // nullable type + default null is solely for unit-test convenience
+    // (constructor calls without a Spring container).
     private val canaryProperties: EmailCanaryProperties? = null,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
@@ -240,16 +245,23 @@ class PostboxWebhookEventDispatcher(
             // adds a dedicated DELIVERED enum value if ops need to surface it on the operator UI.
             delivery.sentAt = occurredAt
             deliveryRepository.save(delivery)
+            // PR-20 plan §10.6 — synthetic email canary delivery-event lag.
+            // The send-side signal (EmailCanaryScheduler.send →
+            // email.canary.send counter) catches Postbox-API-side breakage
+            // immediately. This is the END-TO-END signal: from canary send
+            // to recipient-MX-accept Delivery webhook event. A regression in
+            // DKIM, DNS, recipient-side throttling, or webhook bridge
+            // breakage shows up as missing or stale `email.canary.lag`
+            // samples — alert if no sample within 5 min.
+            //
+            // PR-20 review-fix MED-2: gated on the SENT branch so a late
+            // Delivery event for a row already in FAILED / PENDING state
+            // does NOT inflate the canary distribution with a value that
+            // doesn't represent a healthy delivery path. Canary lag
+            // semantics: "time from send to confirmed SENT→DELIVERED
+            // transition", not "any Delivery event regardless of row state".
+            recordCanaryLagIfApplicable(delivery, occurredAt)
         }
-        // PR-20 plan §10.6 — synthetic email canary delivery-event lag.
-        // The send-side signal (EmailCanaryScheduler.send → email.canary.send
-        // counter) catches Postbox-API-side breakage immediately. This is
-        // the END-TO-END signal: from canary send to recipient-MX-accept
-        // Delivery webhook event. A regression in DKIM, DNS, recipient-side
-        // throttling, or webhook bridge breakage shows up as missing or
-        // stale `email.canary.lag` samples — Loki / Grafana alert if no
-        // sample within 5 min.
-        recordCanaryLagIfApplicable(delivery, occurredAt)
     }
 
     /**
@@ -258,18 +270,39 @@ class PostboxWebhookEventDispatcher(
      * identifier — the canary scheduler always sends to a single dedicated
      * mailbox (`app.email.canary.recipient`, e.g. `canary@qleex.com`), so a
      * Delivery event whose row's `recipient` field equals that address can
-     * only be from a canary fire. No-op when the canary is disabled
-     * (`canaryProperties == null` because `@ConditionalOnProperty` skipped
-     * the bean) or the recipient is blank (config gap).
+     * only be from a canary fire.
+     *
+     * No-op when `canaryProperties.recipient` is blank (the primary runtime
+     * gate — operator hasn't configured the canary mailbox). Also no-op when
+     * `canaryProperties` itself is null, but that path is reachable only in
+     * unit tests; in production the bean is always wired via
+     * `@ConfigurationPropertiesScan` regardless of the
+     * `app.email.canary.enabled` flag.
+     *
+     * Operational requirement: the canary recipient MUST be a mailbox the
+     * engineering team controls AND that no real Qleex user can register
+     * with (PR-20 review-fix LOW-2). The standard pattern — an address
+     * under `qleex.com` like `canary@qleex.com` — satisfies both:
+     * engineering controls the MX, and a user signing up cannot receive
+     * mail at the address even if they register the same string. A
+     * collision under a third-party domain (e.g. `canary@gmail.com`)
+     * WOULD pollute the lag distribution with that user's actual booking-
+     * confirmed deliveries.
      *
      * Records both:
-     *   - `email.canary.lag` (Timer) — distribution of send→delivered lag
-     *     for percentile alerts (`p95(email_canary_lag) < 60s`)
+     *   - `email.canary.lag` (Timer with percentile-histogram buckets) —
+     *     distribution of send→delivered lag. Drives
+     *     `histogram_quantile(0.95, sum by (le) (rate(email_canary_lag_seconds_bucket[10m]))) > 60`
+     *     alerts. PR-20 review-fix HIGH-1 — `publishPercentileHistogram()`
+     *     emits `_bucket` series that `histogram_quantile()` consumes;
+     *     the earlier `publishPercentiles()` form emitted `{quantile=...}`
+     *     gauges instead, which `histogram_quantile()` cannot read (the
+     *     alert would have always evaluated to NaN).
      *   - `email.canary.delivered` (Counter) — heartbeat for "no delivery
-     *     event in 5 min" detection (alert on `rate() == 0`)
+     *     event in 10 min" detection (alert on `rate() == 0`)
      */
     private fun recordCanaryLagIfApplicable(
-        delivery: com.qleex.notifications.entity.NotificationDelivery,
+        delivery: NotificationDelivery,
         occurredAt: Instant,
     ) {
         val canaryRecipient = canaryProperties?.recipient?.takeIf { it.isNotBlank() } ?: return
@@ -287,13 +320,28 @@ class PostboxWebhookEventDispatcher(
         val lagPositive = if (lag.isNegative) Duration.ZERO else lag
         Timer.builder("email.canary.lag")
             .description("Lag from canary send to recipient-MX-accept Delivery webhook event")
-            .publishPercentiles(0.5, 0.95, 0.99)
+            // PR-20 review-fix HIGH-1: histogram buckets (NOT
+            // publishPercentiles gauges) so Prometheus `histogram_quantile`
+            // can compute aggregatable percentiles across replicas. SLO
+            // bucket boundaries chosen for the canary's expected range:
+            // 5s = healthy, 30s = warn, 60s = breach, 120s = page.
+            .publishPercentileHistogram()
+            .serviceLevelObjectives(
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(30),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(120),
+            )
             .register(meterRegistry)
             .record(lagPositive.toMillis(), TimeUnit.MILLISECONDS)
         meterRegistry.counter("email.canary.delivered").increment()
+        // PR-20 review-fix MED-3: log lag in ms (not truncated seconds).
+        // Sub-second lags previously logged as `0s`, hiding healthy
+        // performance signals from the operator log during incident
+        // triage.
         log.info(
-            "email-canary: delivery-event lag={}s (recipient={}, providerMessageId={})",
-            lagPositive.toSeconds(),
+            "email-canary: delivery-event lag={}ms (recipient={}, providerMessageId={})",
+            lagPositive.toMillis(),
             canaryRecipient,
             delivery.providerMessageId,
         )
