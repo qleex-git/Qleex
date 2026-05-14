@@ -2,12 +2,14 @@ package com.qleex.notifications.content
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.web.util.HtmlUtils
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -145,6 +147,28 @@ class NotificationContentBuilder(
                 extras["ratingStars"] = "★★★★★"
                 extras["reviewSnippet"] = "Откройте приложение, чтобы прочитать целиком."
             }
+            // PR-9 — no-show client email. Same template for both manual + auto
+            // (master-marked vs system-auto); copy is intentionally identical
+            // because the client-facing impact is the same.
+            DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW -> {
+                template = "booking-no-show"
+                heading = "Запись отмечена как неявка"
+                intro = if (type == DomainEventType.AUTO_NO_SHOW) {
+                    "Запись автоматически закрыта со статусом неявки. " +
+                        "Если это ошибка, свяжитесь с мастером."
+                } else {
+                    "Мастер отметил запись как неявку. " +
+                        "Если это ошибка, свяжитесь с мастером."
+                }
+                extras["serviceName"] = data.serviceName
+                extras["startsAt"] = time
+                // Template uses {counterpartyLabel}/{counterpartyDisplayName} in the
+                // shared booking-card partial; client recipient → counterparty=master.
+                extras["counterpartyLabel"] = "Мастер"
+                extras["counterpartyDisplayName"] = data.masterDisplayName
+                // {feeText} is template-optional (th:if) — left empty here because
+                // late-cancellation fee policy is per-master + not in the event payload.
+            }
             else -> return null
         }
 
@@ -193,6 +217,50 @@ class NotificationContentBuilder(
             cta = cta,
             extras = extras,
         )!!
+    }
+
+    /**
+     * Aftercare email — single recipient (client). The master's free-form
+     * `aftercareContent` is HTML-escaped + newline-converted to `<br>` so the
+     * existing `aftercare-instructions.mjml` template's raw-render
+     * (`[(${instructionsHtml})]`) cannot become an XSS sink even if a master
+     * pastes scriptable HTML into their aftercare instructions.
+     *
+     * Signature mirrors [buildRescheduleEmail]: separate from the
+     * generic [buildEmail] dispatch because the payload type is
+     * [AftercareEventData], not [BookingNotificationData].
+     */
+    fun buildAftercareEmail(
+        data: AftercareEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        cta: DeepLinkBuilder.EmailCta? = null,
+    ): EmailContent {
+        // Defence against XSS via master-authored aftercare text — escape HTML
+        // entities first, then promote `\n` to `<br>` so paragraph breaks survive
+        // the escape. The template uses Thymeleaf raw-render `[(${...})]` for
+        // formatted output; without sanitisation, a `<script>` in the master's
+        // text would execute in the recipient's mail client.
+        val instructionsHtml = HtmlUtils.htmlEscape(data.aftercareContent)
+            .replace("\n", "<br>")
+
+        val extras: MutableMap<String, Any?> = mutableMapOf(
+            "serviceName" to data.serviceName,
+            "masterDisplayName" to data.masterName,
+            "instructionsHtml" to instructionsHtml,
+        )
+
+        return renderTransactional(
+            template = "aftercare-instructions",
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            heading = "Уход после процедуры",
+            intro = "Мастер ${data.masterName} оставил для вас рекомендации по уходу.",
+            cta = cta,
+            extras = extras,
+        )
     }
 
     /**

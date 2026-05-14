@@ -2,6 +2,7 @@ package com.qleex.notifications.handler
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -64,7 +65,10 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.BOOKING_CANCELLED,
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_RESCHEDULED,
+        DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.AUTO_COMPLETED,
+        DomainEventType.AUTO_NO_SHOW,
+        DomainEventType.AFTERCARE_SENT,
         DomainEventType.REMINDER_24H,
         DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
@@ -95,6 +99,13 @@ class BookingEmailSmsNotificationHandler(
                 handleReschedule(payload, aggregateId)
                 return
             }
+            // AFTERCARE_SENT carries a different payload (AftercareEventData) than the
+            // booking-lifecycle events handled below — special-cased ahead of the
+            // BookingNotificationData deserialise to avoid a Jackson MismatchedInput.
+            if (type == DomainEventType.AFTERCARE_SENT) {
+                handleAftercare(payload, aggregateId)
+                return
+            }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
@@ -112,6 +123,26 @@ class BookingEmailSmsNotificationHandler(
             }
         } catch (e: Exception) {
             log.error("Email/SMS handler failed for {} {}: {}", type, aggregateId, e.message)
+        }
+    }
+
+    /**
+     * Aftercare email — single recipient (client), single template. Mirrors the
+     * RESCHEDULE special-case ergonomics: a dedicated payload type so the
+     * generic BookingNotificationData branch doesn't have to learn about
+     * `aftercareContent` (free-form master input).
+     */
+    private fun handleAftercare(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, AftercareEventData::class.java)
+        val cta = deepLinkBuilder.bookingEmailCta(DomainEventType.AFTERCARE_SENT, RecipientRole.CLIENT, data.bookingId)
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.AFTERCARE_SENT.name) { channel, deliveryId, locale, unsubscribeUrl ->
+            when (channel) {
+                NotificationChannel.EMAIL ->
+                    RenderedContent.Email(contentBuilder.buildAftercareEmail(data, locale, deliveryId, unsubscribeUrl, cta))
+                // SMS aftercare would need careful copy-truncation of the master's free-form
+                // content — out of scope for PR-9, defer until master demand surfaces.
+                else -> null
+            }
         }
     }
 
@@ -371,6 +402,13 @@ class BookingEmailSmsNotificationHandler(
                 listOf(data.clientId to RecipientRole.CLIENT)
         }
         DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED ->
+            listOf(data.clientId to RecipientRole.CLIENT)
+        // No-show (master-marked or system-auto). Client-only recipient: the master
+        // already knows (BOOKING_NO_SHOW originated from their action; AUTO_NO_SHOW
+        // is a system follow-up they'll see in the Telegram daily summary). Email to
+        // the client documents the late-cancellation impact + cooldown rules so a
+        // pattern of no-shows isn't a surprise.
+        DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW ->
             listOf(data.clientId to RecipientRole.CLIENT)
         DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
         DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
