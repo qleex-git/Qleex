@@ -21,6 +21,7 @@ import com.qleex.security.Permission.REJECT_PAYOUT_SETTINGS
 import com.qleex.security.Permission.REPLY_TICKET
 import com.qleex.security.Permission.RETRY_PAYOUT
 import com.qleex.security.Permission.SET_STAFF_PASSWORD
+import com.qleex.security.Permission.SIMULATE_POSTBOX_EVENT
 import com.qleex.security.Permission.TOGGLE_FEATURED
 import com.qleex.security.Permission.VERIFY_PAYOUT_SETTINGS
 import com.qleex.security.Permission.VIEW_ACTUATOR
@@ -69,6 +70,9 @@ object RolePermissions {
             MODERATE_REVIEWS,
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
             MANAGE_PROMO_CODES, MANAGE_EMAIL_SUPPRESSIONS,
+            // PR-23 §13.6 — admin Postbox event simulator. ADMIN can mutate
+            // delivery state to test the suppression / engagement pipelines.
+            SIMULATE_POSTBOX_EVENT,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
@@ -83,6 +87,7 @@ object RolePermissions {
             VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY,
             VIEW_ACTUATOR, MANAGE_PROMO_CODES, MANAGE_EMAIL_SUPPRESSIONS,
             LOG_SECRET_ROTATION,
+            SIMULATE_POSTBOX_EVENT,
         ),
     )
 

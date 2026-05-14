@@ -39,6 +39,14 @@ enum class Permission {
     // domain sender reputation). Gated to ADMIN+ only.
     MANAGE_EMAIL_SUPPRESSIONS,
 
+    // Email — simulate a Postbox webhook event (Bounce/Complaint/Delivery/etc) for an
+    // existing notification_delivery row, bypassing the HMAC-verified bridge. PR-23 plan
+    // §13.6: ops tool to test the suppression flow end-to-end without sending real mail
+    // and waiting for a real bounce. The simulated event mutates real DB state — every
+    // call is audited and gated to ADMIN+. Mostly useful in staging; in prod it lets ops
+    // verify a deployed handler change against a controlled delivery row.
+    SIMULATE_POSTBOX_EVENT,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 
@@ -60,6 +68,13 @@ enum class Permission {
             // an out-of-band rotation occurred. False entries pollute the
             // forensic trail; gate behind SUPER_ADMIN + dangerous-write logger.
             LOG_SECRET_ROTATION,
+            // SIMULATE_POSTBOX_EVENT mutates real notification_delivery state
+            // (e.g. flipping a row to FAILED or adding to the suppression
+            // list). Reversing a simulated suppression takes a separate
+            // MANAGE_EMAIL_SUPPRESSIONS call; treat the underlying simulate
+            // as dangerous-write so ops sees the audit trail in the
+            // dangerous-write log.
+            SIMULATE_POSTBOX_EVENT,
         )
     }
 }
