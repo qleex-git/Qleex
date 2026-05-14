@@ -17,6 +17,7 @@ import com.qleex.notifications.push.PushDeliveryOrchestrator
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.content.PushContentBuilder
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.transport.EmailFeatureFlag
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.repository.UserRepository
 import com.qleex.waitlist.dto.WaitlistNotificationData
@@ -49,6 +50,7 @@ class WaitlistNotificationHandler(
     // push paths run unchanged.
     private val contactResolver: UserContactResolver? = null,
     private val lifecycleEmailService: LifecycleEmailService? = null,
+    private val emailFeatureFlag: EmailFeatureFlag? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -164,6 +166,12 @@ class WaitlistNotificationHandler(
         val resolver = contactResolver ?: return
         val sender = lifecycleEmailService ?: return
 
+        // PR-12 review-fix HIGH-2: feature-flag gate at handler level so events
+        // flagged off don't even acquire a dedup row.
+        if (emailFeatureFlag?.isEnabled(DomainEventType.WAITLIST_SLOT_AVAILABLE) == false) {
+            return
+        }
+
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
                 aggregateId, NotificationChannel.EMAIL, data.clientId)) return
 
@@ -188,12 +196,17 @@ class WaitlistNotificationHandler(
         delivery.attempts = 1
 
         try {
+            val recipientLocale = user.preferredLanguage.toLocale()
+            // PR-12 review-fix MED-4: date format follows recipient locale.
+            // dd.MM.yyyy for ru (matches the rest of the email family);
+            // yyyy-MM-dd ISO for non-ru (cleanly internationalised default).
+            val dateFormat = if (recipientLocale.language == "ru") DATE_FORMAT_RU else DATE_FORMAT_ISO
             val result = sender.sendWaitlistSlotAvailable(
                 to = email,
-                locale = user.preferredLanguage.toLocale(),
+                locale = recipientLocale,
                 masterDisplayName = data.masterDisplayName,
                 serviceName = data.serviceName,
-                desiredDateDisplay = data.desiredDate.format(DATE_FORMATTER),
+                desiredDateDisplay = data.desiredDate.format(dateFormat),
                 slotPickerUrl = notificationService.buildWaitlistDeepLink(data),
             )
             when (result) {
@@ -227,8 +240,12 @@ class WaitlistNotificationHandler(
     }
 
     companion object {
-        // dd.MM.yyyy — matches the date format used elsewhere in email
-        // templates (NotificationContentBuilder.DATE_TIME_FORMATTER prefix).
-        private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.forLanguageTag("ru"))
+        // PR-12 review-fix MED-4 — locale-aware: ru uses the European
+        // dd.MM.yyyy that matches the rest of the email family; non-ru uses
+        // ISO yyyy-MM-dd as a culturally-neutral default. Per-locale lookup
+        // happens inside handleEmail to keep formatter allocation off the
+        // hot path.
+        private val DATE_FORMAT_RU: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.forLanguageTag("ru"))
+        private val DATE_FORMAT_ISO: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     }
 }

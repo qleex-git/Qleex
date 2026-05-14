@@ -189,9 +189,12 @@ class LifecycleEmailService(
 
     /**
      * Email leg for `GIFT_CARD_ACTIVATED`. Sent to the gift-card RECIPIENT
-     * (buyer already saw payment-receipt). `personalMessage` is HTML-escaped
-     * + newline-promoted to <br> at the caller (see NotificationContentBuilder
-     * pattern from PR-9 aftercare); pass null when the buyer left no note.
+     * (buyer already saw payment-receipt). `personalMessage` is the buyer's
+     * raw free-form note; HTML-escape + newline→<br> happens HERE so the
+     * handler doesn't need to know about XSS protection. The plain text
+     * companion (.txt) gets the un-escaped version. Pass null when the buyer
+     * left no note. Per-recipient `reasonForReceipt` override explains the
+     * non-account-holder relationship (PR-12 review-fix MED-3).
      */
     fun sendGiftCardActivated(
         to: String,
@@ -201,10 +204,17 @@ class LifecycleEmailService(
         amountDisplay: String,
         code: String,
         expiresAtDisplay: String,
-        personalMessageHtml: String?,
+        personalMessage: String?,
         catalogUrl: String,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
+        // XSS-defence — escape buyer-supplied free-form text before injecting
+        // into the template's raw-render `[(${personalMessage})]`/`th:utext`
+        // slot. Same shape as PR-9 aftercare. The plain-text variant skips
+        // the <br> conversion (line breaks are native in plain text).
+        val personalMessageHtml = personalMessage?.takeIf { it.isNotBlank() }
+            ?.let { org.springframework.web.util.HtmlUtils.htmlEscape(it).replace("\n", "<br>") }
+        val personalMessagePlain = personalMessage?.takeIf { it.isNotBlank() }
         return send(
             template = "gift-card-activated",
             to = to,
@@ -222,8 +232,15 @@ class LifecycleEmailService(
                 "code" to code,
                 "expiresAt" to expiresAtDisplay,
                 "personalMessage" to personalMessageHtml,
+                "personalMessagePlain" to personalMessagePlain,
                 "ctaUrl" to catalogUrl,
                 "ctaLabel" to (if (isRu) "Выбрать мастера" else "Find a master"),
+                // The default footer line ("you got this because you have an account")
+                // is wrong for gift-card recipients who may not be Qleex users.
+                "reasonForReceipt" to (if (isRu)
+                    "Вы получили это письмо, потому что вам оформили подарочный сертификат Qleex."
+                else
+                    "You received this email because someone bought you a Qleex gift card."),
             ),
         )
     }

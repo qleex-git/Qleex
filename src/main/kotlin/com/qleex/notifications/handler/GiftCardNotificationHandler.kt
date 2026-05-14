@@ -4,12 +4,14 @@ import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.GiftCardActivatedEventData
+import com.qleex.notifications.enums.NotificationChannel
+import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.transport.EmailFeatureFlag
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.payments.PaymentDisplayFormatter
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
-import org.springframework.web.util.HtmlUtils
 import tools.jackson.databind.ObjectMapper
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,14 +35,33 @@ import java.util.UUID
  * (no `User.preferredLanguage` to read). When the recipient turns out to be a
  * registered user later, the redeem-side flow uses their actual locale.
  *
- * No retry logic — this is a "fire and forget" notification. Failed sends log
- * at WARN; the buyer can resend the code via the original receipt email or via
- * the gift-card admin surface.
+ * **Dedup** (PR-12 review-fix HIGH-4): outbox semantics are at-least-once on
+ * JVM crash between handler completion and OutboxProcessingService commit.
+ * `existsByOutboxEventIdAndChannel(aggregateId, EMAIL)` short-circuits the
+ * replay so the recipient doesn't get the same code twice. The user-keyed
+ * existsByOutboxEventIdAndChannelAndUserId variant doesn't apply — recipient
+ * may be unregistered, no userId.
+ *
+ * **Feature flag** (PR-12 review-fix HIGH-2): `EmailFeatureFlag.isEnabled` is
+ * checked at the handler level so events flagged off don't even acquire a
+ * dedup row. The downstream EmailDeliveryService also gates globally; this
+ * is the early-exit defence-in-depth.
+ *
+ * **XSS escape** (PR-12 review-fix HIGH-3): the buyer's free-form `message`
+ * is passed RAW to LifecycleEmailService.sendGiftCardActivated; that method
+ * does HtmlUtils.htmlEscape + newline→<br> internally. Keeps escape policy
+ * co-located with the template that requires it (matches PR-9 aftercare
+ * pattern after the same review found split-escape too easy to drift).
+ *
+ * Failed sends log at WARN; the buyer can resend the code via the original
+ * receipt email or via the gift-card admin surface.
  */
 @Component
 class GiftCardNotificationHandler(
     private val lifecycleEmailService: LifecycleEmailService,
     private val appUrlProperties: AppUrlProperties,
+    private val emailFeatureFlag: EmailFeatureFlag,
+    private val deliveryRepository: NotificationDeliveryRepository,
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
 ) : DomainEventHandler {
@@ -49,11 +70,28 @@ class GiftCardNotificationHandler(
 
     override fun supportedTypes() = setOf(DomainEventType.GIFT_CARD_ACTIVATED)
 
+    // The interface mandates the 2-arg `handle` (default 3-arg delegates to
+    // 2-arg). OutboxProcessingService always calls the 3-arg variant
+    // (verified at OutboxProcessingService:59), so the 2-arg path is
+    // unreachable in production. Throw on the unreachable path so a future
+    // caller-shape regression surfaces loudly instead of silently dropping
+    // dedup + send.
     override fun handle(type: DomainEventType, payload: String) {
-        // 3-arg variant preferred — kept for the interface contract.
+        throw UnsupportedOperationException(
+            "GiftCardNotificationHandler requires aggregateId for dedup; " +
+                "use the 3-arg handle(type, payload, aggregateId) variant.",
+        )
     }
 
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+        if (!emailFeatureFlag.isEnabled(DomainEventType.GIFT_CARD_ACTIVATED)) {
+            meterRegistry.counter("notification.gift_card.skipped", "reason", "feature_flag_disabled").increment()
+            return
+        }
+        if (deliveryRepository.existsByOutboxEventIdAndChannel(aggregateId, NotificationChannel.EMAIL)) {
+            meterRegistry.counter("notification.gift_card.skipped", "reason", "dedup").increment()
+            return
+        }
         try {
             val data = objectMapper.readValue(payload, GiftCardActivatedEventData::class.java)
             val recipientEmail = data.recipientEmail?.trim()?.takeIf { it.isNotBlank() }
@@ -70,9 +108,6 @@ class GiftCardNotificationHandler(
             }
             val expiresAtDisplay = EXPIRES_FORMATTER.withZone(ZoneId.of("Europe/Moscow"))
                 .format(data.expiresAt)
-            val personalMessageHtml = data.message
-                ?.takeIf { it.isNotBlank() }
-                ?.let { HtmlUtils.htmlEscape(it).replace("\n", "<br>") }
 
             lifecycleEmailService.sendGiftCardActivated(
                 to = recipientEmail,
@@ -82,7 +117,7 @@ class GiftCardNotificationHandler(
                 amountDisplay = PaymentDisplayFormatter.formatRub(data.amountKopecks),
                 code = data.code,
                 expiresAtDisplay = expiresAtDisplay,
-                personalMessageHtml = personalMessageHtml,
+                personalMessage = data.message,
                 catalogUrl = appUrlProperties.clientUrl("/catalog"),
             )
             meterRegistry.counter("notification.gift_card.sent").increment()

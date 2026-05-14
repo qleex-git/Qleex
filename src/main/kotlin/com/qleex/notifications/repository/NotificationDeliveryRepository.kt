@@ -22,6 +22,18 @@ interface NotificationDeliveryRepository : JpaRepository<NotificationDelivery, U
         userId: UUID,
     ): Boolean
 
+    /**
+     * PR-12 review-fix HIGH-4 — dedup variant for handlers without a per-user
+     * recipient (e.g. gift-card recipient may be unregistered). Used by
+     * GiftCardNotificationHandler to skip on outbox replay (at-least-once
+     * delivery semantics on JVM crash between handler completion and
+     * OutboxProcessingService commit).
+     */
+    fun existsByOutboxEventIdAndChannel(
+        outboxEventId: UUID,
+        channel: NotificationChannel,
+    ): Boolean
+
     @Query(
         """
         SELECT d FROM NotificationDelivery d

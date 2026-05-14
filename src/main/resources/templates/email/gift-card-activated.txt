@@ -6,6 +6,9 @@
 [[#{giftCard.amount}]]: [[${amountDisplay}]]
 [[${serviceContextLine}]]
 [[#{giftCard.validUntil}]]: [[${expiresAt}]]
+[# th:if="${purchaserName}"][[#{giftCard.fromLabel}]]: [[${purchaserName}]][/]
+[# th:if="${personalMessagePlain}"]
+[[${personalMessagePlain}]][/]
 
 [[${ctaLabel}]]: [[${ctaUrl}]]
 

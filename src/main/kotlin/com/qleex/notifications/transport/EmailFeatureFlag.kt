@@ -65,5 +65,8 @@ class EmailFeatureFlag {
         REFUND_RECEIPT,     // 54-ФЗ
         TIP_RECEIPT,        // 54-ФЗ
         AFTERCARE,          // post-visit instructions
+        // PR-12 — orphan-event templates wired in plan §3 batch 1.
+        GIFT_CARD,          // gift-card-activated (recipient-side)
+        WAITLIST,           // waitlist-slot-available (email leg of multi-channel handler)
     }
 }

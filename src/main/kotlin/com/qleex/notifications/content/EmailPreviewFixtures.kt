@@ -294,6 +294,7 @@ object EmailPreviewFixtures {
                 base["code"] = "QLX-PREVIEW-DEMO"
                 base["expiresAt"] = "31.12.2026"
                 base["personalMessage"] = "С днём рождения! Балуй себя.<br>— Анна"
+                base["personalMessagePlain"] = "С днём рождения! Балуй себя.\n— Анна"
                 base["ctaUrl"] = "https://qleex.com/catalog"
                 base["ctaLabel"] = "Выбрать мастера"
             }
