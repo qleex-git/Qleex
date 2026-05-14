@@ -28,6 +28,7 @@ import com.qleex.security.Permission.VIEW_ACTUATOR
 import com.qleex.security.Permission.VIEW_ANALYTICS
 import com.qleex.security.Permission.VIEW_AUDIT_LOG
 import com.qleex.security.Permission.VIEW_BOOKINGS_ADMIN
+import com.qleex.security.Permission.VIEW_EMAIL_DELIVERIES
 import com.qleex.security.Permission.VIEW_LOCATION_QUALITY
 import com.qleex.security.Permission.VIEW_MASTERS_ADMIN
 import com.qleex.security.Permission.VIEW_PAYMENTS
@@ -52,6 +53,10 @@ object RolePermissions {
             // F38: SUPPORT needs read-only salon access for ticket triage.
             // Previously gated via the repurposed PERM_VIEW_BOOKINGS_ADMIN.
             VIEW_SALONS_ADMIN,
+            // PR-24 §13.2 — first-line support self-serves "what email did
+            // user X receive at HH:MM" debugging. Read-only; every access
+            // audited.
+            VIEW_EMAIL_DELIVERIES,
         ),
         Role.FINANCE to setOf(
             VIEW_PAYMENTS, FORCE_CAPTURE, FORCE_CANCEL, VIEW_STUCK_PAYMENTS,
@@ -73,6 +78,7 @@ object RolePermissions {
             // PR-23 §13.6 — admin Postbox event simulator. ADMIN can mutate
             // delivery state to test the suppression / engagement pipelines.
             SIMULATE_POSTBOX_EVENT,
+            VIEW_EMAIL_DELIVERIES,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
@@ -88,6 +94,7 @@ object RolePermissions {
             VIEW_ACTUATOR, MANAGE_PROMO_CODES, MANAGE_EMAIL_SUPPRESSIONS,
             LOG_SECRET_ROTATION,
             SIMULATE_POSTBOX_EVENT,
+            VIEW_EMAIL_DELIVERIES,
         ),
     )
 

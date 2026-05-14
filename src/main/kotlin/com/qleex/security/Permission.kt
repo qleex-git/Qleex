@@ -47,6 +47,14 @@ enum class Permission {
     // verify a deployed handler change against a controlled delivery row.
     SIMULATE_POSTBOX_EVENT,
 
+    // Email — read a notification_delivery row's metadata + persisted html_body /
+    // plain_body for ops "what email did user X receive at HH:MM" debugging. PR-24
+    // plan §13.2. Read-only (no DB mutation) — gated more broadly to SUPPORT+ so
+    // first-line support can self-serve customer questions about specific emails.
+    // Every access is audited because the rendered body may contain PII (recipient
+    // name, booking details, payment amounts).
+    VIEW_EMAIL_DELIVERIES,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 
