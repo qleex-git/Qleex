@@ -217,6 +217,127 @@ class EmailDeliveryArchiveAdminControllerTest {
     }
 
     @Test
+    fun `GET diff — PERM gating — CLIENT denied`() {
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$deliveryId&right=$deliveryId")
+                .with(mockUser(role = Role.CLIENT)),
+        ).andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `GET diff — 200 returns both deliveries with shared redaction logic (PR-25)`() {
+        val leftId = UUID.fromString("aaaaaaaa-1111-1111-1111-111111111111")
+        val rightId = UUID.fromString("bbbbbbbb-2222-2222-2222-222222222222")
+        whenever(archiveService.findById(leftId)).thenReturn(
+            fakeDelivery(id = leftId, htmlBody = "<p>Left body</p>"),
+        )
+        whenever(archiveService.findById(rightId)).thenReturn(
+            fakeDelivery(id = rightId, htmlBody = "<p>Right body</p>"),
+        )
+
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$leftId&right=$rightId")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.left.id").value(leftId.toString()))
+            .andExpect(jsonPath("$.data.left.htmlBody").value("<p>Left body</p>"))
+            .andExpect(jsonPath("$.data.right.id").value(rightId.toString()))
+            .andExpect(jsonPath("$.data.right.htmlBody").value("<p>Right body</p>"))
+            // Same Cache-Control as the single-row GET — same PII surface.
+            .andExpect(header().string("Cache-Control", "no-store"))
+
+        // Audit row carries BOTH ids in metadata so a forensic query
+        // can find diffs touching a specific delivery on either side
+        // via the metadata JSONB column.
+        verify(auditService).log(
+            action = eq("EMAIL_DELIVERY_DIFFED"),
+            actorId = eq(supportId),
+            entityType = eq("EMAIL_DELIVERY"),
+            entityId = eq(leftId.toString()),
+            metadata = eq("{\"leftId\":\"$leftId\",\"rightId\":\"$rightId\"}"),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `GET diff — sensitive-template body REDACTED on BOTH sides (PR-25 — can't bypass redaction via diff)`() {
+        // Critical: an operator must not be able to bypass MED-4 redaction
+        // by diffing an OTP row against a non-sensitive row. The OTP
+        // row's body must come back redacted regardless of what the
+        // other side is.
+        val otpId = UUID.fromString("cccccccc-3333-3333-3333-333333333333")
+        val bookingId = UUID.fromString("dddddddd-4444-4444-4444-444444444444")
+        val otpDelivery = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(id = UUID.randomUUID()),
+            channel = NotificationChannel.EMAIL,
+            eventType = "OTP",
+            recipient = "user@example.com",
+            id = otpId,
+        ).also {
+            it.subject = "Your OTP"
+            it.htmlBody = "<p>Code: 999111</p>"
+            it.plainBody = "Code: 999111"
+            it.status = DeliveryStatus.SENT
+        }
+        whenever(archiveService.findById(otpId)).thenReturn(otpDelivery)
+        whenever(archiveService.findById(bookingId)).thenReturn(
+            fakeDelivery(id = bookingId, htmlBody = "<p>Booking confirmed</p>"),
+        )
+
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$otpId&right=$bookingId")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        )
+            .andExpect(status().isOk)
+            // OTP body redacted on the left.
+            .andExpect(jsonPath("$.data.left.htmlBody").value(org.hamcrest.Matchers.containsString("[redacted")))
+            // Non-sensitive body comes through unredacted on the right.
+            .andExpect(jsonPath("$.data.right.htmlBody").value("<p>Booking confirmed</p>"))
+            // Live OTP digits MUST NOT appear anywhere in the response.
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("999111"))))
+    }
+
+    @Test
+    fun `GET diff — 404 when LEFT id missing (audit must NOT fire)`() {
+        val missing = UUID.fromString("eeeeeeee-5555-5555-5555-555555555555")
+        doThrow(NotFoundException("missing"))
+            .whenever(archiveService).findById(missing)
+        // Right doesn't matter — left throws first.
+
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$missing&right=$deliveryId")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        ).andExpect(status().isNotFound)
+
+        verify(auditService, never()).log(eq("EMAIL_DELIVERY_DIFFED"), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `GET diff — 404 when RIGHT id missing (audit must NOT fire — left lookup succeeded)`() {
+        val present = UUID.fromString("ffffffff-6666-6666-6666-666666666666")
+        val missing = UUID.fromString("00000000-7777-7777-7777-777777777777")
+        whenever(archiveService.findById(present)).thenReturn(fakeDelivery(id = present))
+        doThrow(NotFoundException("missing"))
+            .whenever(archiveService).findById(missing)
+
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$present&right=$missing")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        ).andExpect(status().isNotFound)
+
+        // Audit MUST NOT fire even though the left lookup succeeded —
+        // the diff is an atomic operation; partial success is still a
+        // failure for audit purposes.
+        verify(auditService, never()).log(eq("EMAIL_DELIVERY_DIFFED"), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
     fun `GET preview html — 200 with empty body when html_body is null (SMS row or SKIPPED EMAIL)`() {
         // Distinguish "delivery exists but no html persisted" (200 empty)
         // from "delivery not found" (404). Operators viewing the preview

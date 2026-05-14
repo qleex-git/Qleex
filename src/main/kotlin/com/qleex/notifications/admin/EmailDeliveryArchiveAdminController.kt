@@ -17,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
@@ -81,6 +82,72 @@ class EmailDeliveryArchiveAdminController(
         return ResponseEntity.ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .body(ApiResponse.success(delivery.toArchiveDto()))
+    }
+
+    /**
+     * PR-25 §13.3 — side-by-side delivery diff. Returns both rows in
+     * one round-trip so the operator UI can render a unified or
+     * side-by-side diff of `subject` / `htmlBody` / `plainBody` /
+     * status / timestamps without two sequential `findById` calls.
+     *
+     * Why backend doesn't compute the visual diff itself: there's no
+     * one-true diff format for emails (line-by-line for plain-text;
+     * tag-aware for HTML; field-wise for metadata). The UI knows what
+     * the operator's looking for (e.g. "what changed between attempt
+     * 1 and attempt 2 of the same outbox event"); the backend stays a
+     * thin transport layer.
+     *
+     * Same security model as `get`/`previewHtml`: VIEW_EMAIL_DELIVERIES
+     * required, sensitive-template body redaction applies to BOTH
+     * sides (operator can't bypass redaction by viewing an OTP row in
+     * a diff alongside a non-sensitive row), every access audited with
+     * BOTH ids in the metadata for forensic queries.
+     *
+     * Behaviour on missing rows: NotFoundException for either id →
+     * 404 globally, audit MUST NOT fire (matches `get` semantics).
+     * Lookup order is left-then-right; the 404 message identifies
+     * which id was missing.
+     */
+    @GetMapping("/diff")
+    fun diff(
+        @RequestParam left: UUID,
+        @RequestParam right: UUID,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<EmailDeliveryDiffDto>> {
+        val leftDelivery = archiveService.findById(left)
+        val rightDelivery = archiveService.findById(right)
+        auditDiffAccess(actor, left, right)
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(
+                ApiResponse.success(
+                    EmailDeliveryDiffDto(
+                        left = leftDelivery.toArchiveDto(),
+                        right = rightDelivery.toArchiveDto(),
+                    ),
+                ),
+            )
+    }
+
+    private fun auditDiffAccess(actor: User, leftId: UUID, rightId: UUID) {
+        // PR-25 §13.3: audit row carries BOTH ids in metadata. entityId
+        // is set to the LEFT id (single-value column) but the metadata
+        // captures the full pair so a forensic query can find diffs
+        // touching a specific delivery on either side via the metadata
+        // JSONB column.
+        auditService.log(
+            action = "EMAIL_DELIVERY_DIFFED",
+            actorId = actor.id,
+            entityType = "EMAIL_DELIVERY",
+            entityId = leftId.toString(),
+            metadata = objectMapper.writeValueAsString(
+                mapOf("leftId" to leftId.toString(), "rightId" to rightId.toString()),
+            ),
+        )
+        log.info(
+            "email-delivery-archive: actor={} diffed left={} right={}",
+            actor.id, leftId, rightId,
+        )
     }
 
     /**
@@ -215,6 +282,21 @@ private val SENSITIVE_BODY_EVENT_TYPES: Set<String> = setOf(
 )
 
 private const val SENSITIVE_BODY_REDACTION = "[redacted — sensitive template; see metadata for non-body fields]"
+
+/**
+ * PR-25 §13.3 — paired DTO for the diff endpoint. Both sides go through
+ * the same [toArchiveDto] mapping so sensitive-template body redaction
+ * (PR-24 review-fix MED-4) applies uniformly — an operator can't bypass
+ * redaction by diffing an OTP row against a non-sensitive row.
+ *
+ * The visual diff format is the operator UI's choice (line-based
+ * unified, side-by-side, field-by-field). Backend only guarantees
+ * a consistent DTO shape on both sides.
+ */
+data class EmailDeliveryDiffDto(
+    val left: EmailDeliveryArchiveDto,
+    val right: EmailDeliveryArchiveDto,
+)
 
 /**
  * PR-24 — DTO for the JSON metadata endpoint. Carries every column from
