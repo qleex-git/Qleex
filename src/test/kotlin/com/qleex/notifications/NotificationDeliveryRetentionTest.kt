@@ -185,16 +185,68 @@ class NotificationDeliveryRetentionTest {
 
         scheduler.run()
 
-        // Repository called via service only — never directly with
-        // an unrelated arg shape.
-        verify(repository).scrubBodiesForSentBefore(any())
-        verify(repository).scrubBodiesForFailedBefore(any())
+        // PR-29 review-fix MED-1: precise eq() matchers replace the
+        // previous any() so the test pins the exact cutoff arithmetic
+        // (which the underlying tests rely on). Drops the
+        // `keepEqUsed` hack that existed solely to keep the eq import
+        // alive.
+        val expectedSentCutoff = frozenNow.minus(NotificationDeliveryRetentionService.SENT_RETENTION)
+        val expectedFailedCutoff = frozenNow.minus(NotificationDeliveryRetentionService.FAILED_RETENTION)
+        verify(repository).scrubBodiesForSentBefore(eq(expectedSentCutoff))
+        verify(repository).scrubBodiesForFailedBefore(eq(expectedFailedCutoff))
         verify(repository, never()).deleteAll()
         verify(repository, never()).save(any())
     }
 
-    // Suppress unused-import warning when eq() is conditionally used in
-    // future test additions — keeps the import block stable.
-    @Suppress("unused")
-    private fun keepEqUsed() = eq(frozenNow)
+    @Test
+    fun `repository @Query annotations contain status filters that exclude PENDING (PR-29 review-fix MED-2)`() {
+        // Reflection-based structural pin on the JPQL queries. The
+        // most load-bearing correctness property of this PR is that
+        // PENDING rows are NEVER scrubbed (the retry processor needs
+        // their bodies to re-dispatch). A unit test cannot run the
+        // actual JPQL without a DB slice, but it CAN read the @Query
+        // annotation values and assert the WHERE clause includes the
+        // explicit status filter — catching a future accidental
+        // broadening of the WHERE.
+        val sentMethod = NotificationDeliveryRepository::class.java
+            .getMethod("scrubBodiesForSentBefore", Instant::class.java)
+        val failedMethod = NotificationDeliveryRepository::class.java
+            .getMethod("scrubBodiesForFailedBefore", Instant::class.java)
+
+        val sentQuery = sentMethod.getAnnotation(org.springframework.data.jpa.repository.Query::class.java).value
+        val failedQuery = failedMethod.getAnnotation(org.springframework.data.jpa.repository.Query::class.java).value
+
+        // SENT scrub MUST filter to status='SENT' — never matches PENDING
+        // or FAILED. Drift here would either scrub PENDING bodies
+        // (breaking retry) or scrub FAILED bodies on the SENT cron's
+        // shorter window confusion (less critical but still wrong).
+        assert(sentQuery.contains("d.status = 'SENT'")) {
+            "SENT scrub query must filter to status='SENT' — current query: $sentQuery"
+        }
+        assert(!sentQuery.contains("'PENDING'")) {
+            "SENT scrub query must not reference PENDING — current query: $sentQuery"
+        }
+
+        assert(failedQuery.contains("d.status = 'FAILED'")) {
+            "FAILED scrub query must filter to status='FAILED' — current query: $failedQuery"
+        }
+        assert(!failedQuery.contains("'PENDING'")) {
+            "FAILED scrub query must not reference PENDING — current query: $failedQuery"
+        }
+    }
+
+    @Test
+    fun `repository @Modifying has clearAutomatically + flushAutomatically (PR-29 review-fix HIGH-1)`() {
+        // L1-cache safety: a bulk UPDATE bypasses the persistence
+        // context. Without these flags, a concurrent read inside the
+        // same EntityManager session sees stale (pre-scrub) body
+        // values. The codebase pattern (UserRepository:20,
+        // AdminBootstrapService:282) requires both flags.
+        for (method in listOf("scrubBodiesForSentBefore", "scrubBodiesForFailedBefore")) {
+            val m = NotificationDeliveryRepository::class.java.getMethod(method, Instant::class.java)
+            val mod = m.getAnnotation(org.springframework.data.jpa.repository.Modifying::class.java)
+            assert(mod.clearAutomatically) { "$method must use @Modifying(clearAutomatically=true)" }
+            assert(mod.flushAutomatically) { "$method must use @Modifying(flushAutomatically=true)" }
+        }
+    }
 }
