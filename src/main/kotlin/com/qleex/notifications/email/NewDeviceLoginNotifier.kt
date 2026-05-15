@@ -3,7 +3,6 @@ package com.qleex.notifications.email
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.config.CityRegistry
 import com.qleex.notifications.transport.LifecycleEmailService
-import com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.RefreshTokenRepository
@@ -153,7 +152,11 @@ class NewDeviceLoginNotifier(
         // count == 0 is a race/consistency artefact and stays silent
         // either way. The two triggers use the same template but
         // different reason copy (PR-37 §9.5).
-        val recentGeos = if (geonameHeader != null && geonameHeader > 0L) {
+        // Only fetch the cluster when it can change the decision. count == 1
+        // ALWAYS resolves to NEW_DEVICE — reading the ZSET would burn a
+        // ~1 ms Redis round-trip on the auth hot path for no behaviour
+        // change (PR-37 review MED-1).
+        val recentGeos = if (count >= 2L && geonameHeader != null && geonameHeader > 0L) {
             suspiciousActivitySignals.recentSignInGeos(userId)
         } else {
             emptySet()

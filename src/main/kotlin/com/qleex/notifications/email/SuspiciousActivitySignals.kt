@@ -98,10 +98,22 @@ class SuspiciousActivitySignals(
     /**
      * Append [geonameId] to the user's rolling "recent sign-in geos"
      * sorted set, trimmed to the last [SIGNIN_GEO_CLUSTER_SIZE]
-     * entries. Called by [NewDeviceLoginNotifier] on every login where
-     * an nginx-resolved geoname is available. Best-effort: Redis
-     * exception silently dropped (the next login refreshes the
-     * cluster). Plan §9.5.
+     * **distinct** entries. Called by [NewDeviceLoginNotifier] on
+     * every login where an nginx-resolved geoname is available.
+     *
+     * Semantics — "last 7 DISTINCT geos, not last 7 sign-in events":
+     * `ZADD` with a previously-seen member updates the score (epoch-
+     * ms) without consuming a new slot. So a user who visits Moscow
+     * on day 1 and day 5 has a one-member cluster `{Moscow:day5}` —
+     * the day-1 entry is silently overwritten. This is the right
+     * shape for the detector: we care about "is this geo familiar?"
+     * not "is this the user's Nth visit to this geo?". A future
+     * developer expecting per-event accumulation should NOT change
+     * the semantics — that would normalise long-haul attacker geos
+     * after only 7 sign-ins.
+     *
+     * Best-effort: Redis exception silently dropped (the next login
+     * refreshes the cluster). Plan §9.5.
      */
     fun recordSignInGeo(userId: UUID, geonameId: Long) {
         try {
@@ -116,6 +128,17 @@ class SuspiciousActivitySignals(
             zset.add(key, geonameId.toString(), clock.instant().toEpochMilli().toDouble())
             // Keep only the last SIGNIN_GEO_CLUSTER_SIZE entries — drops
             // by lowest score (oldest sign-in) until size <= 7.
+            //
+            // Non-atomic trim: ZADD + ZCARD + ZREMRANGEBYRANK are three
+            // separate Redis commands. Under two concurrent logins for
+            // the same user, both can ZADD before either reads ZCARD,
+            // and the cluster can transiently end up at 6 or 8 entries
+            // instead of 7. Accepted at v1 scale — a one-off size drift
+            // does not change the security signal (the detector compares
+            // SET membership, not ordering). A Lua-script atomic
+            // ZADD+ZCARD+ZREMRANGEBYRANK would close the gap; defer until
+            // monitoring shows concurrent-login collisions on the same
+            // userId. PR-37 review MED-2.
             val size = zset.zCard(key) ?: 0L
             if (size > SIGNIN_GEO_CLUSTER_SIZE) {
                 zset.removeRange(key, 0, size - SIGNIN_GEO_CLUSTER_SIZE - 1)

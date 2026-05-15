@@ -121,16 +121,9 @@ class LifecycleEmailService(
      * message that matches the actual signal, instead of a generic
      * "new device" alert that would confuse a user signing in from
      * the same device but a different city (VPN, travel, mobile
-     * roaming).
+     * roaming). The [SignInAlertReason] enum lives in the email
+     * package because the decision is made there (PR-37 review MED-3).
      */
-    enum class SignInAlertReason {
-        /** First successful login on a previously-unseen device-id. */
-        NEW_DEVICE,
-
-        /** Same device, but geo not in the user's last-7-sign-in cluster (PR-37 §9.5). */
-        UNFAMILIAR_LOCATION,
-    }
-
     fun sendNewDeviceLogin(
         to: String,
         locale: Locale,
@@ -138,22 +131,38 @@ class LifecycleEmailService(
         locationLabel: String,
         signInAt: Instant,
         recoveryUrl: String,
-        reason: SignInAlertReason = SignInAlertReason.NEW_DEVICE,
+        reason: com.qleex.notifications.email.SignInAlertReason =
+            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         val heading = when (reason) {
-            SignInAlertReason.NEW_DEVICE ->
+            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
                 if (isRu) "Новый вход в аккаунт" else "Sign-in from a new device"
-            SignInAlertReason.UNFAMILIAR_LOCATION ->
+            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
                 if (isRu) "Вход из незнакомого места" else "Sign-in from an unfamiliar location"
         }
         val intro = when (reason) {
-            SignInAlertReason.NEW_DEVICE ->
+            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
                 if (isRu) "В ваш Qleex только что вошли с нового устройства."
                 else "Someone just signed in to your Qleex account from a new device."
-            SignInAlertReason.UNFAMILIAR_LOCATION ->
-                if (isRu) "В ваш Qleex вошли из места, где вы давно не были. Если это были вы — ничего делать не нужно."
-                else "Someone signed in to your Qleex account from a location we haven't seen recently. If this was you, no action is required."
+            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
+                // LOW-1 fix: drop the "no action required" reassurance — it
+                // contradicted the CTA below which says "Это был не я". The
+                // user is supposed to scan the location and react; the new
+                // wording invites that without softening the security tone.
+                if (isRu) "В ваш Qleex вошли из места, где вы давно не были — проверьте, что это были вы."
+                else "Someone signed in to your Qleex account from a location we haven't seen recently — please confirm it was you."
+        }
+        // LOW-1: NEW_DEVICE keeps the original "это был не я" reject CTA;
+        // UNFAMILIAR_LOCATION uses a softer "review security" wording so
+        // the higher false-positive rate doesn't burn user trust on real-
+        // but-noisy events (VPN egress hops, mobile-carrier rotation,
+        // travel). Both routes still land on /profile/security.
+        val ctaLabel = when (reason) {
+            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
+                if (isRu) "Это был не я" else "This wasn't me"
+            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
+                if (isRu) "Проверить безопасность" else "Review security"
         }
         return send(
             template = "new-device-login",
@@ -167,7 +176,7 @@ class LifecycleEmailService(
                 "locationLabel" to locationLabel,
                 "signInAt" to formatDateTime(signInAt, locale),
                 "ctaUrl" to recoveryUrl,
-                "ctaLabel" to (if (isRu) "Это был не я" else "This wasn't me"),
+                "ctaLabel" to ctaLabel,
             ),
         )
     }

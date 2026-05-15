@@ -132,13 +132,17 @@ class NewDeviceLoginNotifierTest {
             locationLabel = eq("IP: 203.0.113.5"),
             signInAt = eq(now),
             recoveryUrl = eq("https://qleex.com/profile/security"),
-            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.NEW_DEVICE),
+            reason = eq(SignInAlertReason.NEW_DEVICE),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent").count())
         // PR-36 §9.3 row 2 — also writes the Redis marker so a subsequent
         // requestChange within 10 min can detect the device-change →
         // email-change account-takeover sequence.
         verify(suspiciousActivitySignals).markNewDeviceLogin(eq(user.id!!))
+        // PR-37 review LOW-2 — this test path passes geonameHeader=null,
+        // so the cluster ops MUST be skipped. Pins the guard against a
+        // future refactor that drops the `geonameHeader != null` check.
+        verify(suspiciousActivitySignals, never()).recordSignInGeo(any(), any())
     }
 
     @Test
@@ -207,7 +211,7 @@ class NewDeviceLoginNotifierTest {
             locationLabel = any(),
             signInAt = eq(now),
             recoveryUrl = eq("https://qleex.com/profile/security"),
-            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.UNFAMILIAR_LOCATION),
+            reason = eq(SignInAlertReason.UNFAMILIAR_LOCATION),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent_unfamiliar_geo").count())
         // Cluster updated with the new geo so next login from Voronezh is familiar.
@@ -288,7 +292,7 @@ class NewDeviceLoginNotifierTest {
             locationLabel = any(),
             signInAt = any(),
             recoveryUrl = any(),
-            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.NEW_DEVICE),
+            reason = eq(SignInAlertReason.NEW_DEVICE),
         )
         verify(suspiciousActivitySignals).markNewDeviceLogin(eq(user.id!!))
         verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
