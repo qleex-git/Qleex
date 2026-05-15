@@ -21,6 +21,7 @@ import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.delivery.SmsDeliveryService
 import com.qleex.notifications.email.EmailFrequencyCap
+import com.qleex.notifications.email.MarketingConsentGate
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
@@ -70,6 +71,10 @@ class BookingEmailSmsNotificationHandler(
     // Default-OFF via app.email.frequency-cap.enabled; security-class
     // events bypass the cap (see EmailFrequencyCap.SECURITY_EVENT_TYPES).
     private val emailFrequencyCap: EmailFrequencyCap,
+    // PR-38 §7.4 — 38-ФЗ marketing-consent gate. Required for the 5
+    // marketing event types (DAILY_SUMMARY, AFTERCARE_SENT,
+    // ABANDONED_BOOKING_RECOVERY, REBOOK_REMINDER, BIRTHDAY_GREETING).
+    private val marketingConsentGate: MarketingConsentGate,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -426,6 +431,21 @@ class BookingEmailSmsNotificationHandler(
         // this is the verified phone number; the renderFn ignores it.
         renderFn: (NotificationChannel, UUID, Locale, String, String) -> RenderedContent?,
     ) {
+        // PR-38 §7.4 — 38-ФЗ marketing-consent gate. Applied BEFORE
+        // contact-resolution + delivery-row creation so a non-consenting
+        // user for a marketing-class event leaves no trace except the
+        // counter + structured log line emitted inside the gate. Order
+        // matters: contact-resolution would hit user_auth_identities,
+        // userRepository.findById hits the user row — both unnecessary
+        // when we already know the send is blocked. Note: the gate
+        // applies to BOTH email AND SMS — marketing-consent is per-user,
+        // not per-channel.
+        if (marketingConsentGate.isMarketing(eventType) &&
+            !marketingConsentGate.mayReceiveMarketing(userId, eventType)
+        ) {
+            return
+        }
+
         val contacts = contactResolver.resolveVerifiedContacts(userId)
         val user = userRepository.findById(userId).orElse(null) ?: return
 
