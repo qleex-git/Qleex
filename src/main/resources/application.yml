@@ -194,6 +194,11 @@ app:
       change-cooldown-hours: ${EMAIL_CHANGE_COOLDOWN_HOURS:48}
       revert-window-hours: ${EMAIL_REVERT_WINDOW_HOURS:24}
       otp-ttl-seconds: ${EMAIL_MANAGEMENT_OTP_TTL_SECONDS:300}
+    # PR-35 plan §9.3 row 5 — disposable-email-domain blocklist. OFF by
+    # default; flip ON per-environment once product confirms acceptable
+    # legitimate-vs-abuse mix. See EmailDisposableDomainBlocklist KDoc.
+    disposable-blocklist:
+      enabled: ${EMAIL_DISPOSABLE_BLOCKLIST_ENABLED:false}
     # Booking-create email-required guard. Fractional gating: rolloutPercent narrows the
     # cohort by stable user-id hash; allowlist/denylist further restrict. See plan §14.3.
     required-for-booking:

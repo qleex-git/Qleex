@@ -137,6 +137,8 @@ class EmailManagementControllerTest {
         }
         assertEquals(ErrorCode.EMAIL_IP_BLOCK_THROTTLED, ex.errorCode)
 
+        // Disposable-blocklist fired BEFORE ip-block (ordering invariant).
+        verify(emailDisposableDomainBlocklist).recordAndCheck(eq("a@example.com"))
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         verify(service, never()).requestAdd(any(), any())
@@ -235,6 +237,10 @@ class EmailManagementControllerTest {
         }
         assertEquals(ErrorCode.EMAIL_IP_BLOCK_THROTTLED, ex.errorCode)
 
+        // Disposable-blocklist fired BEFORE ip-block (cheapest-reject-first
+        // chain — in-memory check beats Redis). Asserting it ran rather than
+        // `never()` documents the ordering invariant.
+        verify(emailDisposableDomainBlocklist).recordAndCheck(eq("new@example.com"))
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         verify(reAuthService, never()).requireStepUp(any(), any(), any())

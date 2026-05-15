@@ -92,7 +92,7 @@ class EmailDomainSignupThrottle(
      * the second layer of three).
      */
     fun recordAndCheck(rawEmail: String) {
-        val domain = extractDomain(rawEmail) ?: return
+        val domain = EmailCanonicalizer.extractDomain(rawEmail) ?: return
         if (domain in EXEMPT_DOMAINS) {
             meterRegistry.counter(METRIC_CHECKED, "result", "exempt").increment()
             return
@@ -139,13 +139,6 @@ class EmailDomainSignupThrottle(
             meterRegistry.counter(METRIC_ERRORS).increment()
             log.warn("EmailDomainSignupThrottle: redis error, failing open. cause={}", e.message)
         }
-    }
-
-    private fun extractDomain(rawEmail: String): String? {
-        val normalized = rawEmail.trim().lowercase()
-        val at = normalized.indexOf('@')
-        if (at < 0 || at == normalized.length - 1) return null
-        return normalized.substring(at + 1)
     }
 
     /**

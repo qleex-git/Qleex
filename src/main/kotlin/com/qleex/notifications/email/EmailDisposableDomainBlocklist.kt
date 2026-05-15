@@ -77,7 +77,7 @@ class EmailDisposableDomainBlocklist(
             meterRegistry.counter(METRIC_CHECKED, "result", "disabled").increment()
             return
         }
-        val domain = extractDomain(rawEmail)
+        val domain = EmailCanonicalizer.extractDomain(rawEmail)
         if (domain == null) {
             meterRegistry.counter(METRIC_CHECKED, "result", "malformed").increment()
             return
@@ -91,13 +91,6 @@ class EmailDisposableDomainBlocklist(
             )
         }
         meterRegistry.counter(METRIC_CHECKED, "result", "ok").increment()
-    }
-
-    private fun extractDomain(rawEmail: String): String? {
-        val normalized = rawEmail.trim().lowercase()
-        val at = normalized.indexOf('@')
-        if (at < 0 || at == normalized.length - 1) return null
-        return normalized.substring(at + 1)
     }
 
     companion object {
@@ -142,8 +135,15 @@ class EmailDisposableDomainBlocklist(
             "mintemail.com", "emailondeck.com", "moakt.com", "mohmal.com",
             "emailfake.com", "inboxbear.com", "harakirimail.com", "mvrht.net",
             "mailcatch.com", "mailnesia.com",
-            // Russian-market throwaway
-            "tempmail.ru", "rambler.tempmail.ru",
+            // PR-35 review coverage gaps — high-traffic providers added
+            // before the v1 list landed.
+            "mail.tm", "mailtm.com", "fakeinbox.com", "mytemp.email",
+            // Russian-market throwaway. `rambler.tempmail.ru` was in the
+            // initial draft but dropped on review — the registrable
+            // `tempmail.ru` two entries up already covers it, and the
+            // rambler-namespaced subdomain confused readers into thinking
+            // it was a Rambler product.
+            "tempmail.ru",
         )
     }
 }

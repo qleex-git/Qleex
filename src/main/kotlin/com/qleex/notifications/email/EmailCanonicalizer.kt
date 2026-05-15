@@ -45,4 +45,18 @@ internal object EmailCanonicalizer {
         val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
+
+    /**
+     * Extract the domain portion of [rawEmail] (right of `@`), trimmed
+     * and lowercased. Returns null on malformed input — no `@` or
+     * empty domain. Three throttle/blocklist services use this for
+     * keying / set lookup; behaviour kept identical across all three
+     * so a future bug fix lands in one place.
+     */
+    fun extractDomain(rawEmail: String): String? {
+        val normalized = rawEmail.trim().lowercase()
+        val at = normalized.indexOf('@')
+        if (at < 0 || at == normalized.length - 1) return null
+        return normalized.substring(at + 1)
+    }
 }
