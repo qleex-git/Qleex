@@ -1,0 +1,48 @@
+package com.qleex.notifications.email
+
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * Shared canonicalization + hashing for the three anti-abuse throttles:
+ * [EmailAbuseDetector] (PR-8 per-user), [EmailDomainSignupThrottle]
+ * (PR-30 per-domain), [EmailIpBlockSignupThrottle] (PR-34 per-/24).
+ *
+ * The three throttles MUST agree on what "same address" means — a
+ * future drift between them would create the surprising case where the
+ * per-user detector and per-domain throttle counted the same signup
+ * differently (or skipped it). PR-32 + PR-34 reviews flagged the
+ * duplication as a maintenance trap before a fourth throttle could
+ * land; the extraction here pins the rule in one place.
+ *
+ * Canonicalization rules:
+ *  - Trim whitespace.
+ *  - Lowercase.
+ *  - Strip RFC 5233 sub-address (the `+tag` suffix on the local part).
+ *
+ * Hashing:
+ *  - SHA-256, URL-safe Base64 without padding. Matches what each
+ *    throttle's Redis ZSET stored before the extraction.
+ */
+internal object EmailCanonicalizer {
+    /**
+     * Lowercase + trim + strip plus-addressing. A malformed address
+     * (no `@`) returns the trimmed-lowercased form as-is so the caller
+     * still hashes a stable value rather than throwing on bad input.
+     */
+    fun canonical(rawEmail: String): String {
+        val normalized = rawEmail.trim().lowercase()
+        val at = normalized.indexOf('@')
+        if (at < 0) return normalized
+        val local = normalized.substring(0, at)
+        val domain = normalized.substring(at + 1)
+        val plusIdx = local.indexOf('+')
+        val canonicalLocal = if (plusIdx >= 0) local.substring(0, plusIdx) else local
+        return "$canonicalLocal@$domain"
+    }
+
+    fun sha256Url(s: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+}

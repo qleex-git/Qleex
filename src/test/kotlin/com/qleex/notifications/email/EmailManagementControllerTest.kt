@@ -171,8 +171,8 @@ class EmailManagementControllerTest {
             emailAbuseDetector,
             service,
         ).apply {
-            verify(turnstileService).verify(eq("ok-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))
-            verify(emailIpBlockSignupThrottle).recordAndCheck(any(), eq("a@example.com"))
+            verify(turnstileService).verify(eq("ok-token"), eq("203.0.113.5"), eq(TurnstileActions.EMAIL_ADD_REQUEST))
+            verify(emailIpBlockSignupThrottle).recordAndCheck(eq("203.0.113.5"), eq("a@example.com"))
             verify(emailDomainSignupThrottle).recordAndCheck(eq("a@example.com"))
             verify(emailAbuseDetector).recordAndCheck(eq(user.id!!), eq("a@example.com"))
             verify(service).requestAdd(eq(user), eq("a@example.com"))

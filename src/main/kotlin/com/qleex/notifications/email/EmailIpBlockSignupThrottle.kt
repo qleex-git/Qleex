@@ -7,10 +7,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
-import java.util.Base64
 
 /**
  * PR-34 §9.3 row 4 — per-/24 IP-block bulk-signup throttle. Adds a fourth
@@ -86,7 +84,7 @@ class EmailIpBlockSignupThrottle(
     fun recordAndCheck(clientIp: String?, rawEmail: String) {
         val ipBlock = extractIpBlock(clientIp) ?: return
         val key = "$environment:throttle:email:ipblock:$ipBlock"
-        val emailHash = sha256Url(canonicalForThrottle(rawEmail))
+        val emailHash = EmailCanonicalizer.sha256Url(EmailCanonicalizer.canonical(rawEmail))
         val now = clock.instant().toEpochMilli()
         val cutoff = now - WINDOW_MS
 
@@ -97,7 +95,6 @@ class EmailIpBlockSignupThrottle(
             redisTemplate.expire(key, Duration.ofMillis(WINDOW_MS))
 
             val count = zset.zCard(key) ?: 0L
-            meterRegistry.counter(METRIC_CHECKED, "result", "ok").increment()
 
             if (count >= SIGNUPS_PER_IP_BLOCK_PER_HOUR) {
                 meterRegistry.counter(METRIC_THROTTLED, "family", ipFamily(ipBlock)).increment()
@@ -110,6 +107,13 @@ class EmailIpBlockSignupThrottle(
                     ErrorCode.EMAIL_IP_BLOCK_THROTTLED,
                 )
             }
+            // Tag is "ok" only after the threshold check — fires for the
+            // genuinely-allowed path, NOT for the path that ends in a 429
+            // (review MED-1). PR-30's `EmailDomainSignupThrottle` carries an
+            // older shape where `ok` fires before the throw; consistency
+            // for that older metric is preserved by NOT retroactively
+            // changing dashboards.
+            meterRegistry.counter(METRIC_CHECKED, "result", "ok").increment()
         } catch (e: BusinessRuleException) {
             throw e
         } catch (e: Exception) {
@@ -129,6 +133,12 @@ class EmailIpBlockSignupThrottle(
      * IPv6 /48 is the typical end-user delegation size (ARIN / RIPE
      * standard). Going to /64 would single-out individual devices in a
      * home network; going to /32 would aggregate entire ISPs.
+     *
+     * Edge case: `::`, `::1`, and any address whose first 3 hextets are
+     * all zero share the bucket `0:0:0`. In practice loopback and
+     * unspecified addresses never reach an internet-facing endpoint —
+     * `ClientIpResolver` filters them upstream — so collapsing them
+     * here is a non-issue.
      */
     internal fun extractIpBlock(clientIp: String?): String? {
         if (clientIp.isNullOrBlank()) return null
@@ -161,22 +171,6 @@ class EmailIpBlockSignupThrottle(
     }
 
     private fun ipFamily(ipBlock: String): String = if (ipBlock.contains(':')) "ipv6" else "ipv4"
-
-    private fun canonicalForThrottle(rawEmail: String): String {
-        val normalized = rawEmail.trim().lowercase()
-        val at = normalized.indexOf('@')
-        if (at < 0) return normalized
-        val local = normalized.substring(0, at)
-        val domain = normalized.substring(at + 1)
-        val plusIdx = local.indexOf('+')
-        val canonicalLocal = if (plusIdx >= 0) local.substring(0, plusIdx) else local
-        return "$canonicalLocal@$domain"
-    }
-
-    private fun sha256Url(s: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-    }
 
     companion object {
         const val SIGNUPS_PER_IP_BLOCK_PER_HOUR = 20L

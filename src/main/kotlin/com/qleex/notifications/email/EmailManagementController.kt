@@ -113,7 +113,11 @@ class EmailManagementController(
         // OTP-issue path. Domain throttle BEFORE per-user detector — the
         // domain key has lower cardinality (one per domain vs one per user)
         // so the cheaper check goes first.
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_ADD_REQUEST)) {
+        // Resolve once — Turnstile verification + per-/24 throttle MUST
+        // operate on the same IP value within a single request. PR-34
+        // review HIGH.
+        val clientIp = clientIpResolver.resolve(request)
+        if (!turnstileService.verify(turnstileToken, clientIp, TurnstileActions.EMAIL_ADD_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
         // PR-34 §9.3 row 4 — per-/24 IP-block throttle. Inserted between
@@ -121,7 +125,7 @@ class EmailManagementController(
         // than per-domain (256 IPs per bucket vs one domain per signup),
         // so the cheaper Redis check goes first in the cheapest-reject
         // chain.
-        emailIpBlockSignupThrottle.recordAndCheck(clientIpResolver.resolve(request), dto.email)
+        emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.email)
         emailDomainSignupThrottle.recordAndCheck(dto.email)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         emailAbuseDetector.recordAndCheck(userId, dto.email)
@@ -154,11 +158,13 @@ class EmailManagementController(
         // be replayed against /change-request. Domain throttle + per-user detector
         // + rate-limit applied in the same order. Step-up auth still required
         // AFTER anti-abuse so a frozen attacker can't probe the step-up surface.
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_CHANGE_REQUEST)) {
+        // Resolve once — see KDoc on /add path.
+        val clientIp = clientIpResolver.resolve(request)
+        if (!turnstileService.verify(turnstileToken, clientIp, TurnstileActions.EMAIL_CHANGE_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
         // PR-34 §9.3 row 4 — same per-/24 throttle as /add; see KDoc there.
-        emailIpBlockSignupThrottle.recordAndCheck(clientIpResolver.resolve(request), dto.email)
+        emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.email)
         emailDomainSignupThrottle.recordAndCheck(dto.email)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         emailAbuseDetector.recordAndCheck(userId, dto.email)

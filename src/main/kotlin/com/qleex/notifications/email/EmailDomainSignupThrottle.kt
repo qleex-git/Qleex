@@ -7,10 +7,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
-import java.util.Base64
 
 /**
  * PR-30 §9.2 — per-domain signup throttle. Adds a third defense layer
@@ -101,7 +99,7 @@ class EmailDomainSignupThrottle(
         }
 
         val key = "$environment:throttle:email:domain:$domain"
-        val emailHash = sha256Url(canonicalForThrottle(rawEmail))
+        val emailHash = EmailCanonicalizer.sha256Url(EmailCanonicalizer.canonical(rawEmail))
         val now = clock.instant().toEpochMilli()
         val cutoff = now - WINDOW_MS
 
@@ -148,30 +146,6 @@ class EmailDomainSignupThrottle(
         val at = normalized.indexOf('@')
         if (at < 0 || at == normalized.length - 1) return null
         return normalized.substring(at + 1)
-    }
-
-    /**
-     * Lowercase + trim + strip RFC 5233 sub-address. Mirrors
-     * [EmailAbuseDetector.canonicalForAbuse] so the two detectors agree
-     * on what "same address" means — a future drift in one of the two
-     * canonicalizers would create the surprising case where the
-     * per-domain throttle and per-user detector counted the same
-     * signup differently.
-     */
-    private fun canonicalForThrottle(rawEmail: String): String {
-        val normalized = rawEmail.trim().lowercase()
-        val at = normalized.indexOf('@')
-        if (at < 0) return normalized
-        val local = normalized.substring(0, at)
-        val domain = normalized.substring(at + 1)
-        val plusIdx = local.indexOf('+')
-        val canonicalLocal = if (plusIdx >= 0) local.substring(0, plusIdx) else local
-        return "$canonicalLocal@$domain"
-    }
-
-    private fun sha256Url(s: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
     /**
