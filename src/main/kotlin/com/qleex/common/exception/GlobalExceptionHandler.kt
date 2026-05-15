@@ -98,6 +98,7 @@ class GlobalExceptionHandler {
         // throttle signal means.
         val status = when (ex.errorCode) {
             ErrorCode.EMAIL_DOMAIN_THROTTLED,
+            ErrorCode.EMAIL_IP_BLOCK_THROTTLED,
             ErrorCode.EMAIL_ABUSE_FROZEN -> HttpStatus.TOO_MANY_REQUESTS
             else -> HttpStatus.CONFLICT
         }

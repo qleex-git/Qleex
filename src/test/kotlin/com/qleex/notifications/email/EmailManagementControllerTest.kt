@@ -45,6 +45,7 @@ class EmailManagementControllerTest {
     private val turnstileService: TurnstileService = mock()
     private val emailAbuseDetector: EmailAbuseDetector = mock()
     private val emailDomainSignupThrottle: EmailDomainSignupThrottle = mock()
+    private val emailIpBlockSignupThrottle: EmailIpBlockSignupThrottle = mock()
     private val clientIpResolver: ClientIpResolver = mock()
 
     private val managementProps = EmailManagementProperties(enabled = true)
@@ -69,6 +70,7 @@ class EmailManagementControllerTest {
         turnstileService = turnstileService,
         emailAbuseDetector = emailAbuseDetector,
         emailDomainSignupThrottle = emailDomainSignupThrottle,
+        emailIpBlockSignupThrottle = emailIpBlockSignupThrottle,
         clientIpResolver = clientIpResolver,
         clock = clock,
     )
@@ -85,13 +87,33 @@ class EmailManagementControllerTest {
     // ── add ──────────────────────────────────────────────────────────────────
 
     @Test
-    fun `add — Turnstile fails → service never reached, detector never reached, throttle never reached`() {
+    fun `add — Turnstile fails → ip-block throttle + domain throttle + detector + service never reached`() {
         whenever(turnstileService.verify(eq("bad-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(false)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             controller.add(user, EmailAddRequestDto(email = "a@example.com"), "bad-token", req())
         }
         assertEquals(ErrorCode.EMAIL_TURNSTILE_FAILED, ex.errorCode)
+
+        verify(emailIpBlockSignupThrottle, never()).recordAndCheck(any(), any())
+        verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
+        verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
+        verify(service, never()).requestAdd(any(), any())
+    }
+
+    @Test
+    fun `add — ip-block throttle freezes → domain throttle + detector + service never reached (PR-34 §9-3 row 4)`() {
+        // PR-34: per-/24 IP-block throttle inserted BETWEEN Turnstile and
+        // per-domain. Cheapest-reject-first — /24 key has lower cardinality
+        // than per-domain (256 IPs per bucket vs one per signup).
+        whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
+        whenever(emailIpBlockSignupThrottle.recordAndCheck(any(), eq("a@example.com")))
+            .thenThrow(BusinessRuleException("ip-block throttled", ErrorCode.EMAIL_IP_BLOCK_THROTTLED))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.add(user, EmailAddRequestDto(email = "a@example.com"), "ok-token", req())
+        }
+        assertEquals(ErrorCode.EMAIL_IP_BLOCK_THROTTLED, ex.errorCode)
 
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
@@ -131,18 +153,26 @@ class EmailManagementControllerTest {
     }
 
     @Test
-    fun `add — happy path fires Turnstile then domain-throttle then per-user detector then service in order`() {
+    fun `add — happy path fires Turnstile then ip-block then domain-throttle then per-user detector then service in order`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
 
         controller.add(user, EmailAddRequestDto(email = "a@example.com"), "ok-token", req())
 
         // The ordering invariant — verifies cheapest-reject-first chain.
-        // Turnstile (no Redis) → domain-throttle (per-domain Redis) →
-        // per-user detector (per-user Redis) → service. PR-30 §9.2
-        // inserts the domain throttle between Turnstile and the
-        // per-user detector — captured in the inOrder block.
-        inOrder(turnstileService, emailDomainSignupThrottle, emailAbuseDetector, service).apply {
+        // Turnstile (no Redis) → ip-block-throttle (per-/24 Redis) →
+        // domain-throttle (per-domain Redis) → per-user detector (per-user
+        // Redis) → service. PR-34 §9.3 row 4 inserts the ip-block throttle
+        // between Turnstile and per-domain (per-/24 cardinality < per-domain
+        // < per-user).
+        inOrder(
+            turnstileService,
+            emailIpBlockSignupThrottle,
+            emailDomainSignupThrottle,
+            emailAbuseDetector,
+            service,
+        ).apply {
             verify(turnstileService).verify(eq("ok-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))
+            verify(emailIpBlockSignupThrottle).recordAndCheck(any(), eq("a@example.com"))
             verify(emailDomainSignupThrottle).recordAndCheck(eq("a@example.com"))
             verify(emailAbuseDetector).recordAndCheck(eq(user.id!!), eq("a@example.com"))
             verify(service).requestAdd(eq(user), eq("a@example.com"))
@@ -152,18 +182,36 @@ class EmailManagementControllerTest {
     // ── change-request ───────────────────────────────────────────────────────
 
     @Test
-    fun `change-request — Turnstile fails → throttle + detector + step-up + service never reached`() {
+    fun `change-request — Turnstile fails → ip-block + throttle + detector + step-up + service never reached`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(false)
 
         assertThrows(BusinessRuleException::class.java) {
             controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "bad-token", req())
         }
 
+        verify(emailIpBlockSignupThrottle, never()).recordAndCheck(any(), any())
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         // requireStepUp has 3 args (token, userId, maxAge with default) — Kotlin
         // default-value forwarding turns into a 3-arg JVM signature, so all
         // matchers must be present.
+        verify(reAuthService, never()).requireStepUp(any(), any(), any())
+        verify(service, never()).requestChange(any(), any())
+    }
+
+    @Test
+    fun `change-request — ip-block throttle freezes → domain + detector + step-up + service never reached (PR-34 §9-3 row 4)`() {
+        whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(true)
+        whenever(emailIpBlockSignupThrottle.recordAndCheck(any(), eq("new@example.com")))
+            .thenThrow(BusinessRuleException("ip-block throttled", ErrorCode.EMAIL_IP_BLOCK_THROTTLED))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "ok-token", req())
+        }
+        assertEquals(ErrorCode.EMAIL_IP_BLOCK_THROTTLED, ex.errorCode)
+
+        verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
+        verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         verify(reAuthService, never()).requireStepUp(any(), any(), any())
         verify(service, never()).requestChange(any(), any())
     }
