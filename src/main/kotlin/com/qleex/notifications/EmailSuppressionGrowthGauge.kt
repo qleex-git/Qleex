@@ -13,7 +13,6 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
@@ -63,9 +62,29 @@ import java.util.concurrent.atomic.AtomicLong
  * two pods racing to update the same atomic gauges don't double-count
  * the DB read.
  *
+ * Multi-pod scrape correctness (PR-28 review-fix MED-3): under a
+ * multi-replica deploy, only the lock-winning pod refreshes its gauges
+ * per cycle. Lock-losing pods publish their last-known gauge values to
+ * Prometheus alongside the winner — N-1 of N pods are perpetually
+ * stale. The Prometheus recording rule MUST therefore aggregate with
+ * `max by (reason)` over instances, NEVER `sum`. `sum` would
+ * double-count between losing-pod-stale + winning-pod-fresh and
+ * misrepresent the metric. Documented in
+ * `infra/terraform/modules/postbox/alerts.tf` alongside the rule
+ * definition.
+ *
  * Bootstrap: [@EventListener(ApplicationReadyEvent)] primes the gauges
  * on startup so a freshly-deployed pod doesn't show 0 for the first
  * minute (which would clear any existing alert state on the dashboard).
+ *
+ * No `@Transactional` on either entry point (PR-28 review-fix HIGH-1).
+ * Each repository call opens its own per-call read transaction (Spring
+ * Data default) — for 3 sequential idempotent counts this is fine and
+ * avoids the misleading-annotation trap where an internal-call entry
+ * point silently bypasses the proxy and runs without the documented
+ * read-only TX context. The previous draft annotated both methods which
+ * worked in practice today but would have silently broken if any future
+ * caller invoked `pollGrowthRates` without a surrounding TX.
  */
 @Component
 class EmailSuppressionGrowthGauge(
@@ -113,26 +132,36 @@ class EmailSuppressionGrowthGauge(
      * very first deploy).
      */
     @EventListener(ApplicationReadyEvent::class)
-    @Transactional(readOnly = true)
     fun primeOnStartup() {
         runCatching { pollGrowthRates() }
             .onFailure { log.warn("[email-suppression-growth] startup prime failed: {}", it.message) }
     }
 
     /**
-     * Every 60 s. The window is 1 h, so 60 s update cadence gives the
-     * dashboard near-real-time visibility while the alert windows
-     * (5 min / 1 h) absorb minor jitter.
+     * Every minute on the wall clock (`0 * * * * *`). PR-28 review-fix
+     * LOW-1: switched from `fixedDelay = 60_000` to a cron expression
+     * for strict cadence — `fixedDelay` schedules N seconds AFTER the
+     * previous poll completes, which compounds drift under DB slowness
+     * (precisely when the gauge matters most). `cron` aligns with the
+     * Prometheus alert window boundaries so dashboard + rule observe
+     * the same wall-clock buckets. Mirrors the [AuditChainHealthGauge]
+     * cadence pattern.
      */
-    @Scheduled(fixedDelay = 60_000L, initialDelay = 60_000L)
-    @Transactional(readOnly = true)
+    @Scheduled(cron = "0 * * * * *", zone = "UTC")
     fun pollGrowthRates() {
         executor.execute(
             JobConfig(
                 name = "email-suppression-growth-poll",
                 lockLease = Duration.ofMinutes(1),
                 jobCategory = JobCategory.GENERAL,
-                failureMode = FailureMode.CONTINUE_PER_ITEM,
+                // FAIL_FAST is the right declarative metadata: this job
+                // is a single atomic read, NOT a per-item batch. The
+                // inner try/catch below provides last-known-state
+                // retention regardless of this field. PR-28 review-fix
+                // MED-1: earlier draft used CONTINUE_PER_ITEM which
+                // signals a batch iteration to a future reader and is
+                // misleading.
+                failureMode = FailureMode.FAIL_FAST,
             ),
         ) {
             try {

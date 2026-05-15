@@ -139,6 +139,27 @@ class EmailSuppressionGrowthGaugeTest {
     }
 
     @Test
+    fun `primeOnStartup forwards to pollGrowthRates and populates gauges (PR-28 review-fix LOW-2)`() {
+        // primeOnStartup wraps the call in runCatching → onFailure log,
+        // so a regression that silently broke the dispatch (typo, lost
+        // wiring) would be invisible. Pin that the priming call
+        // actually populates the gauges from the repository.
+        val gauge = newGauge()
+        whenever(repository.countByReasonAndCreatedAtGreaterThanEqual(eq(EmailSuppression.Reason.HARD_BOUNCE), any()))
+            .thenReturn(42L)
+        whenever(repository.countByReasonAndCreatedAtGreaterThanEqual(eq(EmailSuppression.Reason.COMPLAINT), any()))
+            .thenReturn(7L)
+        whenever(repository.countByReasonAndCreatedAtGreaterThanEqual(eq(EmailSuppression.Reason.MANUAL), any()))
+            .thenReturn(0L)
+
+        gauge.primeOnStartup()
+
+        assertEquals(42.0, gauge.gaugeValue("HARD_BOUNCE"), 0.001)
+        assertEquals(7.0, gauge.gaugeValue("COMPLAINT"), 0.001)
+        assertEquals(0.0, gauge.gaugeValue("MANUAL"), 0.001)
+    }
+
+    @Test
     fun `gauges default to 0 before first poll completes`() {
         val gauge = newGauge()
         // Nothing has run — gauges should be readable at 0.

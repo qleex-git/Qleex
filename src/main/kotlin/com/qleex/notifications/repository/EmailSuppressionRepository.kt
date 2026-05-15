@@ -16,26 +16,29 @@ interface EmailSuppressionRepository : JpaRepository<EmailSuppression, String> {
     fun existsByEmail(email: String): Boolean
 
     /**
-     * PR-28 §10.4 — rolling-window growth count for the
+     * PR-28 §10.4 — per-reason rolling-window growth count for the
      * `notification.email.suppression.growth_rate_1h` gauge (sender-
      * reputation early-warning signal). The query uses the `created_at`
-     * column; an index on `created_at` is required for sub-second
-     * response on tables with >100K rows. Verify in V42 / a follow-up
-     * migration when suppression volume grows.
+     * column backed by V45's `idx_email_suppression_created_at` —
+     * sub-millisecond response regardless of suppression-list size.
+     *
+     * Per-reason rather than total: lets the dashboard distinguish a
+     * HARD_BOUNCE spike (reputation event — domain or IP just got
+     * demoted by an inbox provider) from a COMPLAINT spike (content /
+     * send-pattern problem — recipients marking us as spam) from a
+     * MANUAL spike (operator action — usually a 152-ФЗ batch
+     * unsubscribe).
      *
      * Returns Long (not Int) — suppression list can in principle grow
      * past Int.MAX_VALUE during a sustained reputation incident; we
      * never want the gauge to overflow silently.
-     */
-    fun countByCreatedAtGreaterThanEqual(createdAt: Instant): Long
-
-    /**
-     * Per-reason variant of [countByCreatedAtGreaterThanEqual]. Lets the
-     * dashboard distinguish a HARD_BOUNCE spike (reputation event —
-     * domain or IP just got demoted by an inbox provider) from a
-     * COMPLAINT spike (content / send-pattern problem — recipients
-     * marking us as spam) from a MANUAL spike (operator action —
-     * usually a 152-ФЗ batch unsubscribe).
+     *
+     * PR-28 review-fix MED-2: an earlier draft also exposed an un-tagged
+     * `countByCreatedAtGreaterThanEqual` "for symmetry" — dropped per
+     * YAGNI. Spring Data derives queries at startup from method names;
+     * an unused method that survives a future entity field rename
+     * triggers a PropertyReferenceException at boot for no caller
+     * benefit.
      */
     fun countByReasonAndCreatedAtGreaterThanEqual(
         reason: EmailSuppression.Reason,
