@@ -55,10 +55,8 @@ class OtpEmailService(
                     "ttlText" to (if (locale.language == "en") "The code is valid for 5 minutes." else "Код действует 5 минут."),
                     "manageUrl" to unsubscribeUrl,
                     "manageLabel" to (if (locale.language == "en") "About this email" else "Об этом письме"),
-                    "reasonForReceipt" to (if (locale.language == "en")
-                        "You received this code because someone requested sign-in with this address."
-                    else
-                        "Вы получили этот код, потому что кто-то запросил вход с этим адресом."),
+                    // `reasonForReceipt` auto-injected by EmailTemplateRenderer
+                    // (PurposeCategory.OTP → footer.reason.otp). PR-32 §7.1.
                     "legalEntityName" to legal.entityName,
                     "legalEntityInn" to legal.entityInn,
                     "legalEntityOgrn" to legal.entityOgrn,

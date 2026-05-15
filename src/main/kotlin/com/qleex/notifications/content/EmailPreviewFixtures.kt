@@ -36,10 +36,15 @@ object EmailPreviewFixtures {
     private fun fmt(instant: Instant): String =
         ZonedDateTime.ofInstant(instant, MOSCOW).format(DATE_FMT)
 
+    // `reasonForReceipt` is no longer in this map: PR-32 §7.1 makes
+    // EmailTemplateRenderer auto-inject it from `footer.reason.<category>` per
+    // template. Fixtures that need a category-specific override (none today;
+    // gift-card-activated is now covered by the GIFT_CARD_RECIPIENT category
+    // mapping in PurposeCategory.TEMPLATE_CATEGORIES) can still add it via the
+    // per-template branch in `modelFor`.
     private val FOOTER_COMMON: Map<String, Any?> = mapOf(
         "manageUrl" to "https://qleex.com/notifications/preferences",
         "manageLabel" to "Настроить уведомления",
-        "reasonForReceipt" to "Это служебное письмо. Вы получили его, потому что зарегистрированы на Qleex.",
         "legalEntityName" to "ООО «Кликс»",
         "legalEntityInn" to "7723456789",
         "legalEntityOgrn" to "1167746543210",
@@ -51,7 +56,6 @@ object EmailPreviewFixtures {
 
     private val FOOTER_COMMON_EN: Map<String, Any?> = FOOTER_COMMON + mapOf(
         "manageLabel" to "Manage notifications",
-        "reasonForReceipt" to "Service email. You received it because you have a Qleex account.",
         "legalEntityAddress" to "Russia, 125009, Moscow, 1 Tverskaya St., suite 12",
     )
 

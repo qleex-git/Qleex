@@ -910,7 +910,10 @@ class NotificationContentBuilder(
             // Footer (rendered by `_partials/legal_footer.mjml`)
             "manageUrl" to unsubscribeUrl,
             "manageLabel" to "Настроить уведомления",
-            "reasonForReceipt" to "Это служебное письмо. Вы получили его, потому что у вас есть аккаунт на Qleex.",
+            // `reasonForReceipt` auto-injected by EmailTemplateRenderer from
+            // footer.reason.<PurposeCategory>; per-template (booking/engagement)
+            // category mapping lives in PurposeCategory.TEMPLATE_CATEGORIES.
+            // PR-32 §7.1.
             "legalEntityName" to legal.entityName,
             "legalEntityInn" to legal.entityInn,
             "legalEntityOgrn" to legal.entityOgrn,

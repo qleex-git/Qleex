@@ -271,12 +271,9 @@ class LifecycleEmailService(
                 "personalMessagePlain" to personalMessagePlain,
                 "ctaUrl" to catalogUrl,
                 "ctaLabel" to (if (isRu) "Выбрать мастера" else "Find a master"),
-                // The default footer line ("you got this because you have an account")
-                // is wrong for gift-card recipients who may not be Qleex users.
-                "reasonForReceipt" to (if (isRu)
-                    "Вы получили это письмо, потому что вам оформили подарочный сертификат Qleex."
-                else
-                    "You received this email because someone bought you a Qleex gift card."),
+                // The category-correct "you got a gift card" disclosure is auto-injected
+                // by EmailTemplateRenderer via the GIFT_CARD_RECIPIENT PurposeCategory
+                // mapping (PR-32 §7.1).
             ),
         )
     }
@@ -483,10 +480,8 @@ class LifecycleEmailService(
         val baseModel: MutableMap<String, Any?> = mutableMapOf(
             "manageUrl" to unsubscribeUrl,
             "manageLabel" to (if (isRu) "Об этом письме" else "About this email"),
-            "reasonForReceipt" to (if (isRu)
-                "Это служебное письмо. Вы получили его, потому что у вас есть аккаунт на Qleex."
-            else
-                "This is a service message. You received it because you have a Qleex account."),
+            // `reasonForReceipt` is auto-injected by EmailTemplateRenderer from
+            // footer.reason.<PurposeCategory.forTemplate(template).key> — PR-32 §7.1.
             "legalEntityName" to legal.entityName,
             "legalEntityInn" to legal.entityInn,
             "legalEntityOgrn" to legal.entityOgrn,

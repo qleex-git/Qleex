@@ -44,7 +44,16 @@ class EmailTemplateRenderer(
     fun render(input: RenderInput): EmailContent {
         val locale = input.locale
         val template = input.template
-        val ctx = Context(locale).apply { setVariables(input.model) }
+        // Auto-inject the per-category purpose-of-processing disclosure from the i18n
+        // bundle BEFORE setting the caller's model — that way a caller can still override
+        // by passing a `reasonForReceipt` in `model` (legitimate use: a future template
+        // with caller-supplied per-recipient context). PR-32 §7.1 — 152-ФЗ ст.10.
+        val category = PurposeCategory.forTemplate(template)
+        val autoReason = emailMessageSource.getMessage("footer.reason.${category.key}", null, locale)
+        val ctx = Context(locale).apply {
+            setVariable("reasonForReceipt", autoReason)
+            setVariables(input.model)
+        }
 
         val subject = emailMessageSource.getMessage("$template.subject", null, locale)
         val previewText = emailMessageSource.getMessage(
@@ -92,6 +101,85 @@ class EmailTemplateRenderer(
             previewText = previewText,
             headers = headers,
         )
+    }
+
+    /**
+     * 152-ФЗ ст.10 mandates that every email tells the recipient WHY they are
+     * receiving it — the "purpose of processing personal data" disclosure.
+     * Per-template phrasing is overkill (~32 distinct lines to maintain); we
+     * group templates into 8 semantic categories and emit one disclosure
+     * sentence per category from `legal{,_ru}.properties`. Adding a new
+     * template REQUIRES updating [TEMPLATE_CATEGORIES] — otherwise
+     * [forTemplate] throws and the registry-audit test fails fast.
+     */
+    enum class PurposeCategory(val key: String) {
+        SECURITY("security"),
+        OTP("otp"),
+        EMAIL_MANAGEMENT("email_management"),
+        LIFECYCLE("lifecycle"),
+        BOOKING("booking"),
+        RECEIPT("receipt"),
+        ENGAGEMENT("engagement"),
+        GIFT_CARD_RECIPIENT("gift_card_recipient"),
+        ;
+
+        companion object {
+            // Single source of truth. Keep in lock-step with
+            // EmailPreviewFixtures.ALL_TEMPLATES — the registry-audit test verifies that.
+            private val TEMPLATE_CATEGORIES: Map<String, PurposeCategory> = mapOf(
+                // SECURITY: account-takeover defense surface
+                "password-changed" to SECURITY,
+                "new-device-login" to SECURITY,
+                "account-locked" to SECURITY,
+                "email-change-alert" to SECURITY,
+                // OTP: a code or magic-link the user is about to use to sign in
+                "otp-login" to OTP,
+                "magic-link-login" to OTP,
+                "email-add-verify" to OTP,
+                "email-change-verify" to OTP,
+                // EMAIL_MANAGEMENT: post-change confirmations
+                "email-changed-confirmed" to EMAIL_MANAGEMENT,
+                "email-reverted" to EMAIL_MANAGEMENT,
+                // LIFECYCLE: account-level state
+                "account-welcome" to LIFECYCLE,
+                "account-deletion-confirmed" to LIFECYCLE,
+                "data-export-ready" to LIFECYCLE,
+                // BOOKING: anything tied to a specific booking
+                "booking-created" to BOOKING,
+                "booking-confirmed" to BOOKING,
+                "booking-cancelled" to BOOKING,
+                "booking-completed" to BOOKING,
+                "booking-rescheduled" to BOOKING,
+                "booking-no-show" to BOOKING,
+                "booking-reassigned" to BOOKING,
+                "reminder-24h" to BOOKING,
+                "reminder-1h" to BOOKING,
+                "aftercare-instructions" to BOOKING,
+                "abandoned-booking-recovery" to BOOKING,
+                // RECEIPT: 54-ФЗ fiscal documents
+                "payment-receipt" to RECEIPT,
+                "refund-receipt" to RECEIPT,
+                "tip-receipt" to RECEIPT,
+                // ENGAGEMENT: cross-cutting activity / digest
+                "review-created" to ENGAGEMENT,
+                "daily-summary" to ENGAGEMENT,
+                "recurring-series-created" to ENGAGEMENT,
+                "recurring-series-cancelled" to ENGAGEMENT,
+                "waitlist-slot-available" to ENGAGEMENT,
+                // GIFT_CARD_RECIPIENT: special — recipient is NOT a Qleex account holder
+                "gift-card-activated" to GIFT_CARD_RECIPIENT,
+            )
+
+            fun forTemplate(template: String): PurposeCategory =
+                TEMPLATE_CATEGORIES[template]
+                    ?: error(
+                        "Template '$template' has no PurposeCategory mapping. Add it to " +
+                            "EmailTemplateRenderer.PurposeCategory.TEMPLATE_CATEGORIES so the " +
+                            "152-ФЗ purpose disclosure can be auto-injected.",
+                    )
+
+            internal fun knownTemplates(): Set<String> = TEMPLATE_CATEGORIES.keys
+        }
     }
 
     companion object {

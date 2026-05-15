@@ -165,6 +165,17 @@ class EmailTemplateRegistryAuditTest {
                     gaps.add("$name → MISSING i18n key `$previewKey` in $bundleName")
                 }
             }
+
+            // Gap 5 — PurposeCategory mapping (PR-32 §7.1). Renderer auto-injects
+            // `reasonForReceipt` from `footer.reason.<category>`. A new template
+            // without a category mapping makes EmailTemplateRenderer.render
+            // throw at the first send — catch it at PR time.
+            if (name !in EmailTemplateRenderer.PurposeCategory.knownTemplates()) {
+                gaps.add(
+                    "$name → NOT mapped in EmailTemplateRenderer.PurposeCategory.TEMPLATE_CATEGORIES — " +
+                        "152-ФЗ purpose disclosure can't be auto-injected",
+                )
+            }
         }
 
         assertTrue(gaps.isEmpty()) {
