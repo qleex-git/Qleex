@@ -41,4 +41,5 @@ enum class ErrorCode {
     EMAIL_ABUSE_FROZEN,            // EmailAbuseDetector — 3+ unique target addresses in 1h (PR-8)
     EMAIL_TURNSTILE_FAILED,        // CAPTCHA failed on add/change-request (PR-8)
     EMAIL_REQUIRED_FOR_PAYMENT,    // payment-create without verified email (post-cutover)
+    EMAIL_DOMAIN_THROTTLED,        // EmailDomainSignupThrottle — 10+ signups per non-exempt domain in 1h (PR-30 §9.2)
 }

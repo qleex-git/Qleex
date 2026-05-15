@@ -79,6 +79,7 @@ class EmailManagementController(
     private val appUrlProperties: AppUrlProperties,
     private val turnstileService: TurnstileService,
     private val emailAbuseDetector: EmailAbuseDetector,
+    private val emailDomainSignupThrottle: EmailDomainSignupThrottle,
     private val clientIpResolver: ClientIpResolver,
     private val clock: Clock,
 ) {
@@ -93,21 +94,28 @@ class EmailManagementController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
-        // Anti-abuse layered defence (PR-8 of plan §9.6 + §9.3):
+        // Anti-abuse layered defence (PR-8 of plan §9.6 + §9.3 + PR-30 §9.2):
         //  1. Turnstile token bound to EMAIL_ADD_REQUEST action — Cloudflare's
         //     siteverify plus our backend action-binding rejects tokens issued
         //     for other forms even if widget keys leak.
-        //  2. EmailAbuseDetector — per-user 3-unique-targets-in-1h freeze,
+        //  2. EmailDomainSignupThrottle — per-target-domain 10-in-1h cap.
+        //     Catches the cluster case (one attacker-controlled domain across
+        //     many stolen accounts). Exempts top-20 consumer domains
+        //     (gmail/yandex/mail.ru/etc.). PR-30 §9.2.
+        //  3. EmailAbuseDetector — per-user 3-unique-targets-in-1h freeze,
         //     orthogonal to per-IP rate-limit (which kicks in earlier in the
         //     filter chain at 10/h per IP via RateLimitFilter category
         //     `email_mgmt_request`).
         //
         // Order: Turnstile FIRST so a bot solving CAPTCHA still feeds the
-        // detector, but a bot failing CAPTCHA never touches Redis or the
-        // OTP-issue path.
+        // detectors, but a bot failing CAPTCHA never touches Redis or the
+        // OTP-issue path. Domain throttle BEFORE per-user detector — the
+        // domain key has lower cardinality (one per domain vs one per user)
+        // so the cheaper check goes first.
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_ADD_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
+        emailDomainSignupThrottle.recordAndCheck(dto.email)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         emailAbuseDetector.recordAndCheck(userId, dto.email)
         service.requestAdd(user, dto.email)
@@ -134,14 +142,15 @@ class EmailManagementController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
-        // Anti-abuse layered defence — same shape as /add (PR-8 of plan §9.6 + §9.3).
+        // Anti-abuse layered defence — same shape as /add (PR-8 of plan §9.6 + §9.3 + PR-30 §9.2).
         // Turnstile bound to EMAIL_CHANGE_REQUEST so a token issued for /add cannot
-        // be replayed against /change-request. Detector + rate-limit applied in the
-        // same order. Step-up auth still required AFTER anti-abuse so a frozen
-        // attacker can't probe the step-up surface.
+        // be replayed against /change-request. Domain throttle + per-user detector
+        // + rate-limit applied in the same order. Step-up auth still required
+        // AFTER anti-abuse so a frozen attacker can't probe the step-up surface.
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_CHANGE_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
+        emailDomainSignupThrottle.recordAndCheck(dto.email)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         emailAbuseDetector.recordAndCheck(userId, dto.email)
         // Step-up auth: recent JWT iat AND a fresh-OTP Redis marker (consumed atomically).

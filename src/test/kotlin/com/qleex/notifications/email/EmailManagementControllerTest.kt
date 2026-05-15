@@ -44,6 +44,7 @@ class EmailManagementControllerTest {
     private val lifecycleEmailService: LifecycleEmailService = mock()
     private val turnstileService: TurnstileService = mock()
     private val emailAbuseDetector: EmailAbuseDetector = mock()
+    private val emailDomainSignupThrottle: EmailDomainSignupThrottle = mock()
     private val clientIpResolver: ClientIpResolver = mock()
 
     private val managementProps = EmailManagementProperties(enabled = true)
@@ -67,6 +68,7 @@ class EmailManagementControllerTest {
         appUrlProperties = appUrls,
         turnstileService = turnstileService,
         emailAbuseDetector = emailAbuseDetector,
+        emailDomainSignupThrottle = emailDomainSignupThrottle,
         clientIpResolver = clientIpResolver,
         clock = clock,
     )
@@ -83,13 +85,32 @@ class EmailManagementControllerTest {
     // ── add ──────────────────────────────────────────────────────────────────
 
     @Test
-    fun `add — Turnstile fails → service never reached, detector never reached`() {
+    fun `add — Turnstile fails → service never reached, detector never reached, throttle never reached`() {
         whenever(turnstileService.verify(eq("bad-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(false)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             controller.add(user, EmailAddRequestDto(email = "a@example.com"), "bad-token", req())
         }
         assertEquals(ErrorCode.EMAIL_TURNSTILE_FAILED, ex.errorCode)
+
+        verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
+        verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
+        verify(service, never()).requestAdd(any(), any())
+    }
+
+    @Test
+    fun `add — domain throttle freezes → per-user detector + service never reached (PR-30 §9-2)`() {
+        // Cheapest-reject-first: domain throttle fires BEFORE the per-user
+        // detector so a flooded non-exempt domain doesn't waste the
+        // per-user Redis hit.
+        whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
+        whenever(emailDomainSignupThrottle.recordAndCheck(eq("a@example.com")))
+            .thenThrow(BusinessRuleException("domain throttled", ErrorCode.EMAIL_DOMAIN_THROTTLED))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.add(user, EmailAddRequestDto(email = "a@example.com"), "ok-token", req())
+        }
+        assertEquals(ErrorCode.EMAIL_DOMAIN_THROTTLED, ex.errorCode)
 
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         verify(service, never()).requestAdd(any(), any())
@@ -110,14 +131,19 @@ class EmailManagementControllerTest {
     }
 
     @Test
-    fun `add — happy path fires Turnstile then detector then service in order`() {
+    fun `add — happy path fires Turnstile then domain-throttle then per-user detector then service in order`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
 
         controller.add(user, EmailAddRequestDto(email = "a@example.com"), "ok-token", req())
 
         // The ordering invariant — verifies cheapest-reject-first chain.
-        inOrder(turnstileService, emailAbuseDetector, service).apply {
+        // Turnstile (no Redis) → domain-throttle (per-domain Redis) →
+        // per-user detector (per-user Redis) → service. PR-30 §9.2
+        // inserts the domain throttle between Turnstile and the
+        // per-user detector — captured in the inOrder block.
+        inOrder(turnstileService, emailDomainSignupThrottle, emailAbuseDetector, service).apply {
             verify(turnstileService).verify(eq("ok-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))
+            verify(emailDomainSignupThrottle).recordAndCheck(eq("a@example.com"))
             verify(emailAbuseDetector).recordAndCheck(eq(user.id!!), eq("a@example.com"))
             verify(service).requestAdd(eq(user), eq("a@example.com"))
         }
@@ -126,17 +152,36 @@ class EmailManagementControllerTest {
     // ── change-request ───────────────────────────────────────────────────────
 
     @Test
-    fun `change-request — Turnstile fails → detector + step-up + service never reached`() {
+    fun `change-request — Turnstile fails → throttle + detector + step-up + service never reached`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(false)
 
         assertThrows(BusinessRuleException::class.java) {
             controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "bad-token", req())
         }
 
+        verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         // requireStepUp has 3 args (token, userId, maxAge with default) — Kotlin
         // default-value forwarding turns into a 3-arg JVM signature, so all
         // matchers must be present.
+        verify(reAuthService, never()).requireStepUp(any(), any(), any())
+        verify(service, never()).requestChange(any(), any())
+    }
+
+    @Test
+    fun `change-request — domain throttle freezes → detector + step-up + service never reached (PR-30 §9-2)`() {
+        whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(true)
+        whenever(emailDomainSignupThrottle.recordAndCheck(eq("new@example.com")))
+            .thenThrow(BusinessRuleException("domain throttled", ErrorCode.EMAIL_DOMAIN_THROTTLED))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "ok-token", req())
+        }
+        assertEquals(ErrorCode.EMAIL_DOMAIN_THROTTLED, ex.errorCode)
+
+        // Step-up MUST NOT fire if throttle blocked — otherwise a frozen
+        // attacker probes the step-up surface to learn timing.
+        verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
         verify(reAuthService, never()).requireStepUp(any(), any(), any())
         verify(service, never()).requestChange(any(), any())
     }
