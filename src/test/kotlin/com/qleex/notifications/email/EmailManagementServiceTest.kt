@@ -289,8 +289,14 @@ class EmailManagementServiceTest {
             requestId = org.mockito.kotlin.anyOrNull(),
         )
         // Both audit rows fire: the suspicious-pattern detector AND the regular
-        // EMAIL_CHANGE_REQUESTED row. Order is deterministic — detector first,
-        // then the standard log at the bottom of requestChange.
+        // EMAIL_CHANGE_REQUESTED row.
+        //
+        // Order is LOAD-BEARING — SUSPICIOUS must precede EMAIL_CHANGE_REQUESTED.
+        // The detector runs before `otpCodeService.generate` (so the alert reaches
+        // ops before an OTP lands in the attacker's inbox — PR-33 review HIGH-1),
+        // and EMAIL_CHANGE_REQUESTED logs at the bottom of requestChange after
+        // the OTP is issued. A reviewer flipping to `containsExactlyInAnyOrder`
+        // would silently erase this invariant.
         assertEquals(listOf("SUSPICIOUS_EMAIL_CHANGE_AFTER_PASSWORD", "EMAIL_CHANGE_REQUESTED"), actionCaptor.allValues)
         assertEquals(
             1.0,

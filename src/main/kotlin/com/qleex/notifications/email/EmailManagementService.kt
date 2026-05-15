@@ -223,14 +223,6 @@ class EmailManagementService(
             )
         }
 
-        // OTP to the NEW email — proves possession before swap.
-        val issue = otpCodeService.generate(newEmail, OtpType.EMAIL_CHANGE)
-        lifecycleEmailService.sendEmailChangeOtp(
-            to = newEmail,
-            locale = user.preferredLanguage.toLocale(),
-            code = issue.code,
-        )
-
         // PR-33 §9.3 row 1 — credential-stuffing → account-takeover signal.
         // Attacker steals creds, sets a new password (to bypass session expiry
         // protections), then immediately changes the contact email to lock the
@@ -238,7 +230,21 @@ class EmailManagementService(
         // pattern is high-signal but not unambiguous (a panicked self-recovery
         // flow legitimately produces the same sequence). Ops triages from the
         // counter spike + audit row.
+        //
+        // CRITICAL ordering: detector runs BEFORE the OTP issue so the audit
+        // row + metric land before any state mutates or message ships. Putting
+        // the detector after `otpCodeService.generate` would mean the OTP is
+        // already in the attacker-controlled inbox by the time ops sees the
+        // signal (PR-33 review HIGH-1).
         detectSuspiciousEmailAfterPasswordChange(user, current.providerUserId, newEmail)
+
+        // OTP to the NEW email — proves possession before swap.
+        val issue = otpCodeService.generate(newEmail, OtpType.EMAIL_CHANGE)
+        lifecycleEmailService.sendEmailChangeOtp(
+            to = newEmail,
+            locale = user.preferredLanguage.toLocale(),
+            code = issue.code,
+        )
 
         auditService.log(
             action = "EMAIL_CHANGE_REQUESTED",
@@ -254,20 +260,35 @@ class EmailManagementService(
      * Side effects only (audit + counter); the calling flow proceeds.
      * `user.passwordChangedAt` may be null for accounts created before the
      * tracking column was added (V1__init) or for accounts that have never
-     * had a password set — we skip both cases (no signal to score).
+     * had a password set — we skip both cases (no signal to score). A
+     * DEBUG-level log surfaces a third silent case: a code bug that omits
+     * the `passwordChangedAt` write on a real password change, which would
+     * otherwise make those accounts invisible to this detector.
+     *
+     * Transaction note: `requestChange` carries no `@Transactional` (only
+     * `confirmChange` does). The audit row goes via Spring application-
+     * event publishing with `fallbackExecution = true`, so it lands even
+     * without an enclosing transaction. No rollback risk for the signal.
      */
     private fun detectSuspiciousEmailAfterPasswordChange(user: User, oldEmail: String, newEmail: String) {
-        val passwordChangedAt = user.passwordChangedAt ?: return
+        val passwordChangedAt = user.passwordChangedAt
+        if (passwordChangedAt == null) {
+            log.debug("suspicious-pattern detector: passwordChangedAt null for userId={}, skipping", user.id)
+            return
+        }
         val sincePasswordChange = Duration.between(passwordChangedAt, clock.instant())
         if (sincePasswordChange.isNegative || sincePasswordChange > SUSPICIOUS_EMAIL_AFTER_PASSWORD_WINDOW) {
             return
         }
+        // Use millis (not seconds) so sub-minute attack timings are visible
+        // for session-replay forensics — 45 s after the password change is
+        // a richer signal than zero.
         auditService.log(
             action = "SUSPICIOUS_EMAIL_CHANGE_AFTER_PASSWORD",
             actorId = user.id,
             entityType = "EMAIL",
             entityId = maskEmail(oldEmail) + " → " + maskEmail(newEmail),
-            metadata = """{"secondsSincePasswordChange":${sincePasswordChange.seconds}}""",
+            metadata = """{"millisSincePasswordChange":${sincePasswordChange.toMillis()}}""",
         )
         meterRegistry?.counter(
             "email.suspicious_pattern",
