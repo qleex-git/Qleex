@@ -73,6 +73,7 @@ class NewDeviceLoginNotifier(
     private val appUrlProperties: AppUrlProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    private val suspiciousActivitySignals: SuspiciousActivitySignals,
 ) {
     private val log = LoggerFactory.getLogger(NewDeviceLoginNotifier::class.java)
 
@@ -177,6 +178,14 @@ class NewDeviceLoginNotifier(
             )
             recordOutcome("send_error")
         }
+        // PR-36 §9.3 row 2 — set a transient marker so a subsequent
+        // EmailManagementService.requestChange within 10 min can detect
+        // the device-change → email-change account-takeover sequence.
+        // Done AFTER the email-send branch above so a failed send still
+        // marks the device-change event (the signal is independent of
+        // whether the user got the alert). Best-effort: Redis exception
+        // is swallowed inside `markNewDeviceLogin`.
+        suspiciousActivitySignals.markNewDeviceLogin(userId)
     }
 
     private fun resolveLocationLabel(geonameHeader: Long?, clientIp: String?): String {

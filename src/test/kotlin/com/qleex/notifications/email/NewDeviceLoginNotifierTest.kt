@@ -46,6 +46,8 @@ class NewDeviceLoginNotifierTest {
 
     private val user = testUser(id = UUID.fromString("11111111-1111-1111-1111-111111111111"))
 
+    private val suspiciousActivitySignals: SuspiciousActivitySignals = org.mockito.kotlin.mock()
+
     private val notifier = NewDeviceLoginNotifier(
         refreshTokenRepository = refreshTokenRepository,
         userAuthIdentityRepository = userAuthIdentityRepository,
@@ -53,6 +55,7 @@ class NewDeviceLoginNotifierTest {
         appUrlProperties = appUrls,
         meterRegistry = meterRegistry,
         clock = clock,
+        suspiciousActivitySignals = suspiciousActivitySignals,
     )
 
     private val verifiedEmailIdentity = UserAuthIdentity(
@@ -131,6 +134,10 @@ class NewDeviceLoginNotifierTest {
             recoveryUrl = eq("https://qleex.com/profile/security"),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent").count())
+        // PR-36 §9.3 row 2 — also writes the Redis marker so a subsequent
+        // requestChange within 10 min can detect the device-change →
+        // email-change account-takeover sequence.
+        verify(suspiciousActivitySignals).markNewDeviceLogin(eq(user.id!!))
     }
 
     @Test

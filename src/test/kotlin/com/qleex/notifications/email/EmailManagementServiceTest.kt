@@ -56,6 +56,7 @@ class EmailManagementServiceTest {
     private val lifecycleEmail: LifecycleEmailService = mock()
     private val auditService: AuditService = mock()
     private val emailVerificationGuard: EmailVerificationGuard = mock()
+    private val suspiciousActivitySignals: SuspiciousActivitySignals = mock()
     // Fresh registry per test (set inside @BeforeEach below) — Micrometer
     // counters are cumulative within a single registry instance, so a class-
     // level `val` shared across tests would let counter assertions silently
@@ -82,6 +83,7 @@ class EmailManagementServiceTest {
             identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
             managementProps, unsubscribeProps, emailVerificationGuard, clock,
             meterRegistry = meterRegistry,
+            suspiciousActivitySignals = suspiciousActivitySignals,
         )
     }
 
@@ -366,6 +368,87 @@ class EmailManagementServiceTest {
             requestId = org.mockito.kotlin.anyOrNull(),
         )
         assertEquals("EMAIL_CHANGE_REQUESTED", actionCaptor.firstValue)
+    }
+
+    @Test
+    fun `requestChange audits SUSPICIOUS_EMAIL_CHANGE_AFTER_DEVICE_CHANGE when device-change inside the 10-min window (PR-36 §9-3 row 2)`() {
+        // Attacker takes over an account from a new device (perhaps with
+        // a stolen refresh token), then immediately rotates the recovery
+        // email. The detector emits — but does NOT block — the flow.
+        user.passwordChangedAt = null
+        whenever(suspiciousActivitySignals.lastNewDeviceLoginAt(user.id!!)).thenReturn(now.minusSeconds(3 * 60))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        val actionCaptor = org.mockito.kotlin.argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService, org.mockito.kotlin.times(2)).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        // Detector first, then the regular EMAIL_CHANGE_REQUESTED row.
+        // Ordering is LOAD-BEARING (PR-33 review HIGH-1 invariant).
+        assertEquals(listOf("SUSPICIOUS_EMAIL_CHANGE_AFTER_DEVICE_CHANGE", "EMAIL_CHANGE_REQUESTED"), actionCaptor.allValues)
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_device_change").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit device-change suspicious-pattern when last device-change was 15 min ago`() {
+        user.passwordChangedAt = null
+        whenever(suspiciousActivitySignals.lastNewDeviceLoginAt(user.id!!)).thenReturn(now.minusSeconds(15 * 60))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_device_change").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit device-change suspicious-pattern when signals marker is absent`() {
+        // Either the user has had no recent new-device login, OR the
+        // signals service / Redis is unavailable. Both cases surface as
+        // `lastNewDeviceLoginAt == null` — fail-OPEN behavior.
+        user.passwordChangedAt = null
+        whenever(suspiciousActivitySignals.lastNewDeviceLoginAt(user.id!!)).thenReturn(null)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_device_change").count(),
+        )
     }
 
     @Test

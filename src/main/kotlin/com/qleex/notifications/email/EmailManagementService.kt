@@ -79,6 +79,11 @@ class EmailManagementService(
     // from normal user friction. Specific ErrorCode lives in the audit log
     // + thrown exception details, NOT in the metric tag.
     private val meterRegistry: MeterRegistry? = null,
+    // PR-36 §9.3 row 2 — read by detectSuspiciousEmailAfterDeviceChange.
+    // Nullable + defaulted-last so existing positional test fixtures
+    // (those that terminate before this parameter) still compile.
+    // Production wires the bean.
+    private val suspiciousActivitySignals: SuspiciousActivitySignals? = null,
 ) {
     private val log = LoggerFactory.getLogger(EmailManagementService::class.java)
     private val rng = SecureRandom()
@@ -231,12 +236,13 @@ class EmailManagementService(
         // flow legitimately produces the same sequence). Ops triages from the
         // counter spike + audit row.
         //
-        // CRITICAL ordering: detector runs BEFORE the OTP issue so the audit
+        // CRITICAL ordering: detectors run BEFORE the OTP issue so the audit
         // row + metric land before any state mutates or message ships. Putting
-        // the detector after `otpCodeService.generate` would mean the OTP is
+        // a detector after `otpCodeService.generate` would mean the OTP is
         // already in the attacker-controlled inbox by the time ops sees the
         // signal (PR-33 review HIGH-1).
         detectSuspiciousEmailAfterPasswordChange(user, current.providerUserId, newEmail)
+        detectSuspiciousEmailAfterDeviceChange(user, current.providerUserId, newEmail)
 
         // OTP to the NEW email — proves possession before swap.
         val issue = otpCodeService.generate(newEmail, OtpType.EMAIL_CHANGE)
@@ -270,6 +276,45 @@ class EmailManagementService(
      * event publishing with `fallbackExecution = true`, so it lands even
      * without an enclosing transaction. No rollback risk for the signal.
      */
+    /**
+     * §9.3 row 2 detector — fires when `requestChange` runs within
+     * [SUSPICIOUS_EMAIL_AFTER_DEVICE_CHANGE_WINDOW] of a successful
+     * new-device login. The sequence "new device → change email" is
+     * the same account-takeover signature as PR-33's password→email
+     * variant, just from a different starting move. Side effects only
+     * (audit + counter); calling flow proceeds.
+     *
+     * Signal source: a Redis marker set by
+     * [NewDeviceLoginNotifier.notifyIfFirstLogin] via
+     * [SuspiciousActivitySignals.markNewDeviceLogin]. Marker absence
+     * means "no recent device change OR signals service unavailable" —
+     * either way the detector skips silently (fail-open posture).
+     *
+     * Transaction note: same as the password-change detector —
+     * `requestChange` carries no `@Transactional`, the audit event
+     * publishes with `fallbackExecution = true`, no rollback risk.
+     */
+    private fun detectSuspiciousEmailAfterDeviceChange(user: User, oldEmail: String, newEmail: String) {
+        val userId = user.id ?: return
+        val signals = suspiciousActivitySignals ?: return
+        val lastDeviceChange = signals.lastNewDeviceLoginAt(userId) ?: return
+        val sinceDeviceChange = Duration.between(lastDeviceChange, clock.instant())
+        if (sinceDeviceChange.isNegative || sinceDeviceChange > SUSPICIOUS_EMAIL_AFTER_DEVICE_CHANGE_WINDOW) {
+            return
+        }
+        auditService.log(
+            action = "SUSPICIOUS_EMAIL_CHANGE_AFTER_DEVICE_CHANGE",
+            actorId = userId,
+            entityType = "EMAIL",
+            entityId = maskEmail(oldEmail) + " → " + maskEmail(newEmail),
+            metadata = """{"millisSinceDeviceChange":${sinceDeviceChange.toMillis()}}""",
+        )
+        meterRegistry?.counter(
+            "email.suspicious_pattern",
+            "pattern", "email_change_after_device_change",
+        )?.increment()
+    }
+
     private fun detectSuspiciousEmailAfterPasswordChange(user: User, oldEmail: String, newEmail: String) {
         val passwordChangedAt = user.passwordChangedAt
         if (passwordChangedAt == null) {
@@ -597,6 +642,16 @@ class EmailManagementService(
         // on the same screen session) also falls inside it. The detector emits
         // for both; ops triages from the metric + audit metadata.
         val SUSPICIOUS_EMAIL_AFTER_PASSWORD_WINDOW: Duration = Duration.ofMinutes(5)
+
+        // PR-36 §9.3 row 2. 10 minutes matches the plan's spec — wider
+        // than the 5-min password window because a user who legitimately
+        // sets up a new device has more reason to update their email
+        // shortly after (account-recovery clean-up, address-change
+        // alongside device-change). Wider window = more false positives
+        // we accept in exchange for catching slower attacks where the
+        // adversary takes longer to pivot from device-takeover to
+        // contact-takeover.
+        val SUSPICIOUS_EMAIL_AFTER_DEVICE_CHANGE_WINDOW: Duration = Duration.ofMinutes(10)
     }
 
     // ── outcome types — caller (controller) uses these to drive notifications ──
