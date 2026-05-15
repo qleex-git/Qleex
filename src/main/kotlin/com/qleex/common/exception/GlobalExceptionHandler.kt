@@ -12,6 +12,7 @@ import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.validation.FieldError
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
@@ -64,6 +65,18 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.BAD_REQUEST)
             .body(ApiResponse.error("Invalid value '${ex.value}' for parameter '${ex.name}'", ErrorCode.VALIDATION_ERROR))
+
+    // PR-25 review-fix HIGH-1: a missing required @RequestParam was previously
+    // falling through to handleGeneral and surfacing as an opaque 500. Spring
+    // throws MissingServletRequestParameterException distinct from the
+    // type-mismatch case (which fires only when the value is present but
+    // unparseable). Surface as 400 so operator tooling that omits a query
+    // param gets a useful message instead of "Internal server error".
+    @ExceptionHandler(MissingServletRequestParameterException::class)
+    fun handleMissingParam(ex: MissingServletRequestParameterException): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.error("Required parameter '${ex.parameterName}' is missing", ErrorCode.VALIDATION_ERROR))
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleIllegalArgument(ex: IllegalArgumentException): ResponseEntity<ApiResponse<Nothing>> =

@@ -225,6 +225,66 @@ class EmailDeliveryArchiveAdminControllerTest {
     }
 
     @Test
+    fun `GET diff — PERM gating — MASTER denied`() {
+        // Pin MASTER deny alongside CLIENT (PR-25 review-fix MED-1).
+        // Role.MASTER carries emptySet() of permissions today, so the
+        // class-level @PreAuthorize denies it. This test catches the
+        // accidental future grant of a broad MASTER permission that
+        // would silently include VIEW_EMAIL_DELIVERIES.
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$deliveryId&right=$deliveryId")
+                .with(mockUser(role = Role.MASTER)),
+        ).andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `GET diff — left == right is allowed (decision pinned by PR-25 review MED-2)`() {
+        // The diff endpoint is a thin transport layer; the visual diff is
+        // computed in the operator UI. Comparing a delivery to itself is a
+        // legal-but-pointless query (equivalent to two GET /{id} calls).
+        // We allow it deliberately rather than 400-ing — the alternative
+        // would force the UI to dedupe before calling, with zero safety
+        // gain. Audit row still fires with leftId == rightId so the
+        // forensic trail captures even silly diffs.
+        whenever(archiveService.findById(deliveryId)).thenReturn(fakeDelivery(id = deliveryId))
+
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?left=$deliveryId&right=$deliveryId")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.left.id").value(deliveryId.toString()))
+            .andExpect(jsonPath("$.data.right.id").value(deliveryId.toString()))
+
+        verify(auditService).log(
+            action = eq("EMAIL_DELIVERY_DIFFED"),
+            actorId = eq(supportId),
+            entityType = eq("EMAIL_DELIVERY"),
+            entityId = eq(deliveryId.toString()),
+            metadata = eq("{\"leftId\":\"$deliveryId\",\"rightId\":\"$deliveryId\"}"),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `GET diff — 400 when left query param is missing (PR-25 review-fix HIGH-1 — was 500)`() {
+        // Before PR-25 review-fix, MissingServletRequestParameterException
+        // fell through to GlobalExceptionHandler.handleGeneral and surfaced
+        // as an opaque 500 "Internal server error". Now handled explicitly
+        // → 400 with the missing parameter name in the message.
+        mockMvc.perform(
+            get("/api/v1/admin/email-deliveries/diff?right=$deliveryId")
+                .with(mockUser(userId = supportId, role = Role.SUPPORT)),
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("left")))
+    }
+
+    @Test
     fun `GET diff — 200 returns both deliveries with shared redaction logic (PR-25)`() {
         val leftId = UUID.fromString("aaaaaaaa-1111-1111-1111-111111111111")
         val rightId = UUID.fromString("bbbbbbbb-2222-2222-2222-222222222222")
