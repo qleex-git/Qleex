@@ -3,6 +3,7 @@ package com.qleex.notifications.email
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.config.CityRegistry
 import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.RefreshTokenRepository
@@ -143,10 +144,37 @@ class NewDeviceLoginNotifier(
             recordOutcome("skipped_count_error")
             return
         }
-        if (count != 1L) {
-            // count == 0 → race/consistency gap (treat as recurring, silent).
-            // count >= 2 → recurring login on a known device.
+
+        // Determine WHY this login deserves an alert. Two triggers:
+        //   (a) first sign-in on this device-id — `count == 1`.
+        //   (b) familiar device, but unfamiliar geo — count >= 2 AND
+        //       geonameHeader present AND not in the user's last-7
+        //       sign-in cluster AND cluster non-empty.
+        // count == 0 is a race/consistency artefact and stays silent
+        // either way. The two triggers use the same template but
+        // different reason copy (PR-37 §9.5).
+        val recentGeos = if (geonameHeader != null && geonameHeader > 0L) {
+            suspiciousActivitySignals.recentSignInGeos(userId)
+        } else {
+            emptySet()
+        }
+        val isUnfamiliarGeo = geonameHeader != null &&
+            geonameHeader > 0L &&
+            recentGeos.isNotEmpty() &&
+            geonameHeader !in recentGeos
+        val reason: SignInAlertReason? = when {
+            count == 1L -> SignInAlertReason.NEW_DEVICE
+            count >= 2L && isUnfamiliarGeo -> SignInAlertReason.UNFAMILIAR_LOCATION
+            else -> null
+        }
+        if (reason == null) {
             recordOutcome(if (count == 0L) "skipped_count_zero_race" else "skipped_recurring_device")
+            // Still record the geo so the cluster stays fresh — a familiar
+            // device + familiar geo is "user moving normally," and the
+            // cluster needs the data point to age oldest entries out.
+            if (geonameHeader != null && geonameHeader > 0L) {
+                suspiciousActivitySignals.recordSignInGeo(userId, geonameHeader)
+            }
             return
         }
 
@@ -168,8 +196,9 @@ class NewDeviceLoginNotifier(
                 locationLabel = locationLabel,
                 signInAt = Instant.now(clock),
                 recoveryUrl = recoveryUrl,
+                reason = reason,
             )
-            recordOutcome("sent")
+            recordOutcome(if (reason == SignInAlertReason.NEW_DEVICE) "sent" else "sent_unfamiliar_geo")
         } catch (e: Exception) {
             // SES blip — log + counter, no rethrow (we're @Async, nothing to rethrow to).
             log.warn(
@@ -178,14 +207,20 @@ class NewDeviceLoginNotifier(
             )
             recordOutcome("send_error")
         }
-        // PR-36 §9.3 row 2 — set a transient marker so a subsequent
-        // EmailManagementService.requestChange within 10 min can detect
-        // the device-change → email-change account-takeover sequence.
-        // Done AFTER the email-send branch above so a failed send still
-        // marks the device-change event (the signal is independent of
-        // whether the user got the alert). Best-effort: Redis exception
-        // is swallowed inside `markNewDeviceLogin`.
-        suspiciousActivitySignals.markNewDeviceLogin(userId)
+        // PR-36 §9.3 row 2 — the device-change marker is specifically about
+        // FIRST-time-on-this-device, the credential-takeover entry-point.
+        // Unfamiliar-geo on a known device is a different signature (PR-37
+        // §9.5) and does NOT seed the "email change after device change"
+        // detector — same-device-different-geo is too noisy a precursor to
+        // gate the email-management surface on.
+        if (reason == SignInAlertReason.NEW_DEVICE) {
+            suspiciousActivitySignals.markNewDeviceLogin(userId)
+        }
+        // Always update the cluster post-alert so the now-current geo
+        // becomes "familiar" for next login.
+        if (geonameHeader != null && geonameHeader > 0L) {
+            suspiciousActivitySignals.recordSignInGeo(userId, geonameHeader)
+        }
     }
 
     private fun resolveLocationLabel(geonameHeader: Long?, clientIp: String?): String {

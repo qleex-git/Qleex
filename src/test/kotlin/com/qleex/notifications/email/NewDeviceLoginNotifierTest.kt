@@ -69,7 +69,7 @@ class NewDeviceLoginNotifierTest {
     fun setUp() {
         whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(eq(user.id!!), eq(AuthProvider.EMAIL)))
             .thenReturn(verifiedEmailIdentity)
-        whenever(lifecycleEmailService.sendNewDeviceLogin(any(), any(), any(), any(), any(), any()))
+        whenever(lifecycleEmailService.sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any()))
             .thenReturn(DeliveryResult.Sent("msg-1"))
     }
 
@@ -78,7 +78,7 @@ class NewDeviceLoginNotifierTest {
         notifier.notifyIfFirstLogin(user, deviceId = null, clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
         verify(refreshTokenRepository, never()).countByUserIdAndDeviceId(any(), any())
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_no_device_id").count())
     }
 
@@ -90,7 +90,7 @@ class NewDeviceLoginNotifierTest {
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
         verify(refreshTokenRepository, never()).countByUserIdAndDeviceId(any(), any())
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
     }
 
     @Test
@@ -99,7 +99,7 @@ class NewDeviceLoginNotifierTest {
 
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_recurring_device").count())
     }
 
@@ -109,7 +109,7 @@ class NewDeviceLoginNotifierTest {
 
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_count_zero_race").count())
     }
 
@@ -132,6 +132,7 @@ class NewDeviceLoginNotifierTest {
             locationLabel = eq("IP: 203.0.113.5"),
             signInAt = eq(now),
             recoveryUrl = eq("https://qleex.com/profile/security"),
+            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.NEW_DEVICE),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent").count())
         // PR-36 §9.3 row 2 — also writes the Redis marker so a subsequent
@@ -148,7 +149,7 @@ class NewDeviceLoginNotifierTest {
         // back to the caller (caller is the auth response thread).
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_count_error").count())
     }
 
@@ -175,7 +176,138 @@ class NewDeviceLoginNotifierTest {
             locationLabel = eq("Москва (IP: 203.0.113.5)"),
             signInAt = any(),
             recoveryUrl = any(),
+            reason = any(),
         )
+    }
+
+    // ── PR-37 §9.5 — unfamiliar-geo variant ─────────────────────────────
+
+    @Test
+    fun `unfamiliar geo on familiar device — sends UNFAMILIAR_LOCATION variant + records new geo + no markNewDeviceLogin`() {
+        // count >= 2 (familiar device), geo is NOT in last-7 cluster.
+        // Should fire UNFAMILIAR_LOCATION email, RECORD the new geo, but
+        // NOT mark the device-change signal (that's specifically for the
+        // first-device entry-point per PR-36).
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!)))
+            .thenReturn(setOf(524901L, 498817L)) // Moscow, St. Petersburg
+
+        notifier.notifyIfFirstLogin(
+            user = user,
+            deviceId = "dev-1",
+            clientIp = "203.0.113.5",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 13.0) Gecko/20100101 Firefox/121.0",
+            geonameHeader = 472045L, // Voronezh — not in cluster
+        )
+
+        verify(lifecycleEmailService).sendNewDeviceLogin(
+            to = eq("alice@example.com"),
+            locale = any(),
+            deviceLabel = eq("Mac · Firefox"),
+            locationLabel = any(),
+            signInAt = eq(now),
+            recoveryUrl = eq("https://qleex.com/profile/security"),
+            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.UNFAMILIAR_LOCATION),
+        )
+        assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent_unfamiliar_geo").count())
+        // Cluster updated with the new geo so next login from Voronezh is familiar.
+        verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(472045L))
+        // NEW_DEVICE-specific marker MUST NOT fire — unfamiliar-geo is
+        // a separate signature from the credential-takeover entry-point.
+        verify(suspiciousActivitySignals, never()).markNewDeviceLogin(any())
+    }
+
+    @Test
+    fun `familiar geo on familiar device — silent, but cluster still updated`() {
+        // count >= 2, geo IS in last-7 cluster → no email, no first-device
+        // mark. The cluster is still touched so the score (epoch-ms) refreshes
+        // for the matching entry — keeps the oldest-eviction order honest.
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!)))
+            .thenReturn(setOf(524901L, 498817L))
+
+        notifier.notifyIfFirstLogin(
+            user = user,
+            deviceId = "dev-1",
+            clientIp = "1.2.3.4",
+            userAgent = "ua",
+            geonameHeader = 524901L, // Moscow — familiar
+        )
+
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_recurring_device").count())
+        verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
+        verify(suspiciousActivitySignals, never()).markNewDeviceLogin(any())
+    }
+
+    @Test
+    fun `unfamiliar geo but empty cluster — silent (first observation, can't be unfamiliar)`() {
+        // A brand-new or long-inactive user has an empty cluster. The
+        // detector can't fire UNFAMILIAR_LOCATION on the first observation
+        // (nothing to compare against). Only count == 1 (first-device)
+        // would alert here — the test simulates count >= 2 to isolate the
+        // unfamiliar-geo path.
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!))).thenReturn(emptySet())
+
+        notifier.notifyIfFirstLogin(
+            user = user,
+            deviceId = "dev-1",
+            clientIp = "1.2.3.4",
+            userAgent = "ua",
+            geonameHeader = 524901L,
+        )
+
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        // Still record the geo so the cluster seeds — next visit can be evaluated.
+        verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
+    }
+
+    @Test
+    fun `first device + new geo — sends NEW_DEVICE (not UNFAMILIAR), marks device-change, records geo`() {
+        // count == 1 takes precedence over the geo check — first-time-on-
+        // this-device is the stronger signal for the credential-takeover
+        // chain (PR-36 detector keys off this). Same email template, just
+        // the canonical NEW_DEVICE copy.
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(1L)
+        whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!)))
+            .thenReturn(setOf(498817L)) // some other city
+
+        notifier.notifyIfFirstLogin(
+            user = user,
+            deviceId = "dev-1",
+            clientIp = "1.2.3.4",
+            userAgent = "ua",
+            geonameHeader = 524901L, // technically also unfamiliar — but NEW_DEVICE wins
+        )
+
+        verify(lifecycleEmailService).sendNewDeviceLogin(
+            to = any(),
+            locale = any(),
+            deviceLabel = any(),
+            locationLabel = any(),
+            signInAt = any(),
+            recoveryUrl = any(),
+            reason = eq(com.qleex.notifications.transport.LifecycleEmailService.SignInAlertReason.NEW_DEVICE),
+        )
+        verify(suspiciousActivitySignals).markNewDeviceLogin(eq(user.id!!))
+        verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
+    }
+
+    @Test
+    fun `no geo header — cluster never touched, no unfamiliar-geo trigger`() {
+        // No nginx geoname → can't evaluate or update cluster. The
+        // first-device path still works on its own. Mobile clients hitting
+        // the API directly bypass the nginx GeoIP module.
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+
+        notifier.notifyIfFirstLogin(
+            user = user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null,
+        )
+
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(suspiciousActivitySignals, never()).recentSignInGeos(any())
+        verify(suspiciousActivitySignals, never()).recordSignInGeo(any(), any())
     }
 
     @Test

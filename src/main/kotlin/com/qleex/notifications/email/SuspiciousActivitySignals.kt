@@ -95,8 +95,68 @@ class SuspiciousActivitySignals(
         }
     }
 
+    /**
+     * Append [geonameId] to the user's rolling "recent sign-in geos"
+     * sorted set, trimmed to the last [SIGNIN_GEO_CLUSTER_SIZE]
+     * entries. Called by [NewDeviceLoginNotifier] on every login where
+     * an nginx-resolved geoname is available. Best-effort: Redis
+     * exception silently dropped (the next login refreshes the
+     * cluster). Plan §9.5.
+     */
+    fun recordSignInGeo(userId: UUID, geonameId: Long) {
+        try {
+            val key = signInGeoKey(userId)
+            val zset = redisTemplate.opsForZSet()
+            // ZADD with current epoch-ms as score so the rolling window
+            // trims oldest-first via ZREMRANGEBYRANK. Member is the
+            // geoname-id as a string (cardinality is small — Russia has
+            // ~1.5k populated cities — but a Set<Long> wrapper is too
+            // much ceremony for what's essentially a small fingerprint
+            // ring).
+            zset.add(key, geonameId.toString(), clock.instant().toEpochMilli().toDouble())
+            // Keep only the last SIGNIN_GEO_CLUSTER_SIZE entries — drops
+            // by lowest score (oldest sign-in) until size <= 7.
+            val size = zset.zCard(key) ?: 0L
+            if (size > SIGNIN_GEO_CLUSTER_SIZE) {
+                zset.removeRange(key, 0, size - SIGNIN_GEO_CLUSTER_SIZE - 1)
+            }
+            // Refresh TTL on every write so a regularly-active user
+            // never sees their cluster expire mid-cycle. Inactive users'
+            // clusters age out after 30d, which is the right tradeoff:
+            // a user returning after a month-long absence triggers an
+            // unfamiliar-geo alert on their NEXT login (cluster empty),
+            // surfacing a "welcome-back, just checking it's you" signal
+            // — useful for security UX.
+            redisTemplate.expire(key, SIGNIN_GEO_TTL)
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "record_geo").increment()
+            log.warn("SuspiciousActivitySignals: failed to record sign-in geo for userId={}, cause={}", userId, e.message)
+        }
+    }
+
+    /**
+     * Return the set of geoname-ids seen in the user's last
+     * [SIGNIN_GEO_CLUSTER_SIZE] sign-ins. Empty set means either a
+     * brand-new user, an inactive returning user, or signals service
+     * unavailable — caller MUST treat all three identically (fail-open
+     * posture: an empty cluster cannot trigger unfamiliar-geo).
+     */
+    fun recentSignInGeos(userId: UUID): Set<Long> {
+        return try {
+            val raw = redisTemplate.opsForZSet().range(signInGeoKey(userId), 0, -1) ?: return emptySet()
+            raw.mapNotNullTo(mutableSetOf()) { it.toLongOrNull() }
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "read_geo").increment()
+            log.warn("SuspiciousActivitySignals: failed to read sign-in geos for userId={}, cause={}", userId, e.message)
+            emptySet()
+        }
+    }
+
     private fun newDeviceKey(userId: UUID): String =
         "$environment:suspicious:last_device_change:$userId"
+
+    private fun signInGeoKey(userId: UUID): String =
+        "$environment:suspicious:signin_geo:$userId"
 
     companion object {
         // TTL > detection window so the key is reliably present across
@@ -104,5 +164,17 @@ class SuspiciousActivitySignals(
         // and any future signal up to 60 min without re-tuning.
         private val MARKER_TTL: Duration = Duration.ofHours(1)
         const val METRIC_ERRORS = "email.suspicious_signals.errors"
+
+        // PR-37 §9.5 — "last-7-sign-in cluster". Larger N would dilute
+        // the unfamiliar-geo signal (a traveling user accumulates so
+        // many cities that an attacker's geo is already "familiar");
+        // smaller N would over-fire on legitimate trips. 7 covers a
+        // commute + occasional travel without normalising long-haul
+        // attack geos.
+        const val SIGNIN_GEO_CLUSTER_SIZE = 7L
+        // 30 days — long enough that a monthly traveler returning home
+        // doesn't trigger "welcome back" repeatedly, short enough that
+        // an inactive returning user does get the welcome-back signal.
+        private val SIGNIN_GEO_TTL: Duration = Duration.ofDays(30)
     }
 }

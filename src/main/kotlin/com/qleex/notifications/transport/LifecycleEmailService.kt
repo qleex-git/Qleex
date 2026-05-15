@@ -114,6 +114,23 @@ class LifecycleEmailService(
         )
     }
 
+    /**
+     * §9.5: an `unfamiliar-location` variant joins the original
+     * `new-device` trigger. Same template, different `heading` / `intro`
+     * copy depending on the [reason] — the recipient sees a tailored
+     * message that matches the actual signal, instead of a generic
+     * "new device" alert that would confuse a user signing in from
+     * the same device but a different city (VPN, travel, mobile
+     * roaming).
+     */
+    enum class SignInAlertReason {
+        /** First successful login on a previously-unseen device-id. */
+        NEW_DEVICE,
+
+        /** Same device, but geo not in the user's last-7-sign-in cluster (PR-37 §9.5). */
+        UNFAMILIAR_LOCATION,
+    }
+
     fun sendNewDeviceLogin(
         to: String,
         locale: Locale,
@@ -121,16 +138,31 @@ class LifecycleEmailService(
         locationLabel: String,
         signInAt: Instant,
         recoveryUrl: String,
+        reason: SignInAlertReason = SignInAlertReason.NEW_DEVICE,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
+        val heading = when (reason) {
+            SignInAlertReason.NEW_DEVICE ->
+                if (isRu) "Новый вход в аккаунт" else "Sign-in from a new device"
+            SignInAlertReason.UNFAMILIAR_LOCATION ->
+                if (isRu) "Вход из незнакомого места" else "Sign-in from an unfamiliar location"
+        }
+        val intro = when (reason) {
+            SignInAlertReason.NEW_DEVICE ->
+                if (isRu) "В ваш Qleex только что вошли с нового устройства."
+                else "Someone just signed in to your Qleex account from a new device."
+            SignInAlertReason.UNFAMILIAR_LOCATION ->
+                if (isRu) "В ваш Qleex вошли из места, где вы давно не были. Если это были вы — ничего делать не нужно."
+                else "Someone signed in to your Qleex account from a location we haven't seen recently. If this was you, no action is required."
+        }
         return send(
             template = "new-device-login",
             to = to,
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",
             extras = mapOf(
-                "heading" to (if (isRu) "Новый вход в аккаунт" else "Sign-in from a new device"),
-                "intro" to (if (isRu) "В ваш Qleex только что вошли с нового устройства." else "Someone just signed in to your Qleex account from a new device."),
+                "heading" to heading,
+                "intro" to intro,
                 "deviceLabel" to deviceLabel,
                 "locationLabel" to locationLabel,
                 "signInAt" to formatDateTime(signInAt, locale),
