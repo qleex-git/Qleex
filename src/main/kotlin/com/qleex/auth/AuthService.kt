@@ -13,6 +13,7 @@ import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.cities.sypexgeo.GeoIpResolver
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.consent.ConsentService
@@ -66,6 +67,7 @@ class AuthService(
     private val accessTokenBlocklistService: AccessTokenBlocklistService,
     private val passwordEncoder: PasswordEncoder,
     private val staffAuthProperties: StaffAuthProperties,
+    private val appUrlProperties: AppUrlProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
     private val legalGateService: LegalGateService,
@@ -200,10 +202,14 @@ class AuthService(
                         to = normalized,
                         locale = user.preferredLanguage.toLocale(),
                         lockedUntil = user.lockedUntil!!,
-                        recoveryUrl = "https://qleex.com/auth/recover",
+                        recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
                     )
                 } catch (e: Exception) {
-                    log.warn("Failed to send account-locked email for userId={}: {}", user.id, e.message)
+                    // Pass exception object as the final Logback argument so the
+                    // stack trace goes to a structured field rather than being
+                    // string-interpolated into the message (where a render-error
+                    // message can carry recipient-email substrings).
+                    log.warn("Failed to send account-locked email for userId={}", user.id, e)
                 }
             }
             throw BadCredentialsException("Invalid email or password")
@@ -328,11 +334,14 @@ class AuthService(
                     locale = user.preferredLanguage.toLocale(),
                     changedAt = Instant.now(clock),
                     requesterContext = "Admin-initiated reset", // setStaffPassword path — actor is admin, not the user
-                    recoveryUrl = "https://qleex.com/auth/recover",
+                    recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
                 )
             } catch (e: Exception) {
                 // Audit-trail in logs only; no business-rule rollback for email send.
-                log.warn("Failed to send password-changed email for userId={}: {}", user.id, e.message)
+                // Pass the exception as the final arg so the stack trace lands in a
+                // structured field rather than the message string (consistent with
+                // the account-locked path).
+                log.warn("Failed to send password-changed email for userId={}", user.id, e)
             }
         }
     }
