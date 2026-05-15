@@ -74,12 +74,23 @@ class SuspiciousActivitySignals(
      * Redis is unavailable). Caller MUST tolerate null — fail-open posture.
      */
     fun lastNewDeviceLoginAt(userId: UUID): Instant? {
-        return try {
-            val raw = redisTemplate.opsForValue().get(newDeviceKey(userId)) ?: return null
-            Instant.ofEpochMilli(raw.toLong())
+        val raw = try {
+            redisTemplate.opsForValue().get(newDeviceKey(userId)) ?: return null
         } catch (e: Exception) {
             meterRegistry.counter(METRIC_ERRORS, "op", "read_new_device").increment()
             log.warn("SuspiciousActivitySignals: failed to read new-device marker for userId={}, cause={}", userId, e.message)
+            return null
+        }
+        // Parse separately so a corrupted value (operator error / forgotten test
+        // fixture) emits a distinct tag from a Redis I/O fault. An on-call
+        // engineer chasing a spike in `op=read_new_device` should not be misled
+        // into investigating Redis availability when the actual problem is data
+        // corruption — review MED-1.
+        return try {
+            Instant.ofEpochMilli(raw.toLong())
+        } catch (e: NumberFormatException) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "malformed_new_device").increment()
+            log.warn("SuspiciousActivitySignals: malformed marker value for userId={}", userId)
             null
         }
     }

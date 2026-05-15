@@ -98,14 +98,25 @@ class SuspiciousActivitySignalsTest {
     }
 
     @Test
-    fun `lastNewDeviceLoginAt fails OPEN on malformed value — returns null`() {
+    fun `lastNewDeviceLoginAt fails OPEN on malformed value — returns null + DISTINCT counter tag`() {
         // Manually-corrupted Redis value (Long.parseLong throws on
         // non-numeric content). The signal silently fails rather than
-        // poisoning the detector.
+        // poisoning the detector. PR-36 review MED-1: the malformed-value
+        // path emits a separate `op=malformed_new_device` tag so ops
+        // doesn't confuse data corruption with Redis-down.
         whenever(valueOps.get(any())).thenReturn("not-a-number")
 
         val result = signals.lastNewDeviceLoginAt(userId)
 
         assertNull(result)
+        assertEquals(
+            1.0,
+            meterRegistry.counter(SuspiciousActivitySignals.METRIC_ERRORS, "op", "malformed_new_device").count(),
+        )
+        // The Redis-I/O tag must NOT have fired for this path.
+        assertEquals(
+            0.0,
+            meterRegistry.counter(SuspiciousActivitySignals.METRIC_ERRORS, "op", "read_new_device").count(),
+        )
     }
 }

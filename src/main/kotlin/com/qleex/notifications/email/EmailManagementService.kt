@@ -102,6 +102,17 @@ class EmailManagementService(
                     "(min 32 bytes, e.g. via gen-secrets.sh) before flipping the email-management flag.",
             )
         }
+        // PR-36 review MED-3 — surface a missing SuspiciousActivitySignals wire
+        // at boot rather than as a silent production miss. The parameter is
+        // nullable-defaulted only so legacy positional test fixtures keep
+        // compiling; in any environment where management.enabled=true, the
+        // detector is part of the security contract and the bean MUST be wired.
+        if (managementProperties.enabled && suspiciousActivitySignals == null) {
+            log.warn(
+                "EmailManagementService: SuspiciousActivitySignals bean is NOT wired — " +
+                    "§9.3 row 2 detector (email change after device change) is silently disabled.",
+            )
+        }
     }
 
     /**

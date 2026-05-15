@@ -399,9 +399,21 @@ class EmailManagementServiceTest {
             reason = org.mockito.kotlin.anyOrNull(),
             requestId = org.mockito.kotlin.anyOrNull(),
         )
-        // Detector first, then the regular EMAIL_CHANGE_REQUESTED row.
-        // Ordering is LOAD-BEARING (PR-33 review HIGH-1 invariant).
-        assertEquals(listOf("SUSPICIOUS_EMAIL_CHANGE_AFTER_DEVICE_CHANGE", "EMAIL_CHANGE_REQUESTED"), actionCaptor.allValues)
+        // Ordering invariant — LOAD-BEARING per PR-33 review HIGH-1:
+        // suspicious-pattern audits MUST precede EMAIL_CHANGE_REQUESTED so
+        // the alert lands before the legitimate-looking row. Assert the
+        // invariant directly rather than the full list — a future fixture
+        // change that enables the PR-33 password detector would add a
+        // third entry; the exact-list assertion would fail with a diff
+        // that gives no hint about the interloper. PR-36 review MED-2.
+        // (PR-33's analogous test still uses assertEquals(listOf(...))
+        // — intentionally not retroactively normalised here.)
+        val values = actionCaptor.allValues
+        org.junit.jupiter.api.Assertions.assertEquals("EMAIL_CHANGE_REQUESTED", values.last())
+        org.junit.jupiter.api.Assertions.assertTrue(
+            values.dropLast(1).contains("SUSPICIOUS_EMAIL_CHANGE_AFTER_DEVICE_CHANGE"),
+            "expected SUSPICIOUS_..._AFTER_DEVICE_CHANGE to fire before EMAIL_CHANGE_REQUESTED, got: $values",
+        )
         assertEquals(
             1.0,
             meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_device_change").count(),
