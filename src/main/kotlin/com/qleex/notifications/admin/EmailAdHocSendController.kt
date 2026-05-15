@@ -105,29 +105,56 @@ class EmailAdHocSendController(
         // trail. The operator can correlate the deliveryId back to the
         // notification_deliveries.html_body via the archive endpoint
         // (PR-24) when post-hoc forensics need the actual content.
-        auditService.log(
-            action = "EMAIL_AD_HOC_SENT",
-            actorId = actor.id,
-            entityType = "EMAIL_DELIVERY",
-            entityId = outcome.deliveryId.toString(),
-            metadata = objectMapper.writeValueAsString(
-                buildMap {
-                    put("templateId", request.templateId)
-                    put("recipientUserId", request.recipientUserId.toString())
-                    // PII masking on the audit row: full email never lands
-                    // in metadata. Operator can correlate via deliveryId →
-                    // notification_deliveries.recipient if forensic deep-
-                    // dive needs the unmasked address (gated through a
-                    // separate audit row by VIEW_EMAIL_DELIVERIES).
-                    put("recipientEmailMasked", PiiMasker.maskEmail(outcome.recipientEmail))
-                    put("status", status)
-                    put("modelKeyCount", request.model.size)
-                    if (failureReason != null) put("failureReason", failureReason)
-                    put("locale", outcome.resolvedLocale.toLanguageTag())
-                },
-            ),
-            reason = request.reason,
-        )
+        //
+        // PR-26 review-fix LOW-2: entityType is `EMAIL_AD_HOC_DELIVERY` to
+        // signal the entityId is NOT a FK into notification_deliveries —
+        // ad-hoc sends do not persist a delivery row by design (matches
+        // FeePromotionExpiryScheduler). Distinguishing the type from the
+        // event-driven `EMAIL_DELIVERY` audits prevents an ops engineer
+        // from running a forensic JOIN that returns zero rows because
+        // the FK target doesn't exist.
+        //
+        // PR-26 review-fix MED-3: wrap audit in try-catch. AuditService.log
+        // calls publisher.publishEvent which is sync-to-publisher; a
+        // listener bug (OOM, thread pool full, etc.) would propagate as
+        // 500 with the email already sent — turning a successful operator
+        // action into a misleading failure response. Audit failure is
+        // surfaced as ERROR log so it pages on alert without lying to
+        // the operator about whether the send happened.
+        try {
+            auditService.log(
+                action = "EMAIL_AD_HOC_SENT",
+                actorId = actor.id,
+                entityType = "EMAIL_AD_HOC_DELIVERY",
+                entityId = outcome.deliveryId.toString(),
+                metadata = objectMapper.writeValueAsString(
+                    buildMap {
+                        put("templateId", request.templateId)
+                        put("recipientUserId", request.recipientUserId.toString())
+                        // PII masking on the audit row: full email never lands
+                        // in metadata. Operator can correlate via deliveryId →
+                        // notification_deliveries.recipient if forensic deep-
+                        // dive needs the unmasked address (gated through a
+                        // separate audit row by VIEW_EMAIL_DELIVERIES).
+                        put("recipientEmailMasked", PiiMasker.maskEmail(outcome.recipientEmail))
+                        put("status", status)
+                        put("modelKeyCount", request.model.size)
+                        if (failureReason != null) put("failureReason", failureReason)
+                        put("locale", outcome.resolvedLocale.toLanguageTag())
+                    },
+                ),
+                reason = request.reason,
+            )
+        } catch (ex: Exception) {
+            log.error(
+                "email.ad_hoc: AUDIT WRITE FAILED for deliveryId={} actor={} template={} — email was sent " +
+                    "but audit row is missing; investigate immediately",
+                outcome.deliveryId,
+                actor.id,
+                request.templateId,
+                ex,
+            )
+        }
 
         // WARN-level log — every ad-hoc send is operator-elevated mutation
         // worth surfacing in the operator's log feed alongside the audit
@@ -183,7 +210,19 @@ class EmailAdHocSendController(
  *    contract. Captured on the audit row.
  */
 data class SendFromTemplateRequest(
+    // PR-26 review-fix HIGH-1 / MED-5: bound length + character set on
+    // templateId. Without a bound, an unusually long string reaches
+    // emailMessageSource.getMessage where it would land in MessageSource
+    // logs / SpringTemplateEngine cache keys. Alphanumeric + hyphen
+    // matches the MJML filename convention (`booking-confirmed`,
+    // `aftercare-instructions`). Max 80 chars — generous compared to
+    // every existing template (longest is `abandoned-booking-recovery`
+    // at 26 chars).
     @field:NotBlank
+    @field:Pattern(
+        regexp = "^[a-z0-9-]{1,80}$",
+        message = "templateId must match MJML filename convention (lower-case alphanumeric + hyphen, ≤80 chars)",
+    )
     val templateId: String,
     val recipientUserId: UUID,
     val model: Map<String, Any?> = emptyMap(),

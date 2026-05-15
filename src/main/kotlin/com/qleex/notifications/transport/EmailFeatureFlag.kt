@@ -68,5 +68,14 @@ class EmailFeatureFlag {
         // PR-12 — orphan-event templates wired in plan §3 batch 1.
         GIFT_CARD,          // gift-card-activated (recipient-side)
         WAITLIST,           // waitlist-slot-available (email leg of multi-channel handler)
+        // PR-26 review-fix HIGH-2 — operator-initiated send-from-template
+        // (plan §13.7). Gates the staged-rollout cutover for the ad-hoc
+        // tool on the same flag matrix as the event-driven sends. Without
+        // this, the endpoint would send real emails in staging where
+        // `enabled-categories` is empty during a cutover dry-run, while
+        // every event-driven path correctly skipped to MockEmailProvider.
+        // Add `AD_HOC` to `enabled-categories` (or the umbrella `ALL`) to
+        // enable the operator tool per environment.
+        AD_HOC,
     }
 }

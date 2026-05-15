@@ -10,7 +10,6 @@ import com.qleex.notifications.enums.FailureClass
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
-import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -104,7 +103,6 @@ class EmailAdHocSendControllerTest {
     ) = EmailAdHocSendService.SendOutcome(
         deliveryId = deliveryId,
         result = result,
-        recipient = testUser(id = recipientId),
         recipientEmail = "anna@example.com",
         resolvedLocale = java.util.Locale.forLanguageTag("ru"),
     )
@@ -171,7 +169,9 @@ class EmailAdHocSendControllerTest {
         verify(auditService).log(
             action = eq("EMAIL_AD_HOC_SENT"),
             actorId = eq(adminId),
-            entityType = eq("EMAIL_DELIVERY"),
+            // PR-26 review-fix LOW-2: entityType signals NO FK into
+            // notification_deliveries (ad-hoc sends don't persist a row).
+            entityType = eq("EMAIL_AD_HOC_DELIVERY"),
             entityId = eq(deliveryId.toString()),
             // Match metadata structurally rather than by exact JSON string —
             // ObjectMapper map ordering is insertion-order so the literal
@@ -289,5 +289,76 @@ class EmailAdHocSendControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(reqBody(locale = "this is not a locale tag!")),
         ).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST send-from-template — 400 on uppercase templateId (PR-26 review-fix HIGH-1 — pattern bound)`() {
+        // The PR-26 review found that templateId had no length / character
+        // bound. Now constrained to MJML filename convention
+        // (lower-case alphanumeric + hyphen, ≤80 chars). An uppercase
+        // letter rejects at the DTO layer rather than reaching
+        // SpringTemplateEngine.process.
+        mockMvc.perform(
+            post("/api/v1/admin/email-deliveries/send-from-template")
+                .with(mockUser(userId = adminId, role = Role.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reqBody(templateId = "Booking-Confirmed")),
+        ).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST send-from-template — 400 on path-traversal-shaped templateId (PR-26 review-fix HIGH-1 — pattern bound)`() {
+        // Belt-and-braces: even though Thymeleaf's classpath resolver
+        // (resolvablePatterns = "email/*") would fail to resolve a
+        // "../" path, rejecting at the DTO layer means the operator
+        // gets a 400 with a clear message instead of a 500 with a
+        // Thymeleaf parse error.
+        mockMvc.perform(
+            post("/api/v1/admin/email-deliveries/send-from-template")
+                .with(mockUser(userId = adminId, role = Role.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reqBody(templateId = "../../etc/passwd")),
+        ).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `POST send-from-template — 409 when template is denylisted (PR-26 review-fix HIGH-1 — th-utext phishing gate)`() {
+        // Templates that render an operator-controlled model variable
+        // through `th:utext` (raw HTML, no escaping) are unsafe for ad-hoc
+        // send — operator can inject phishing payloads. The service
+        // denylist (UNSAFE_TEMPLATES_FOR_AD_HOC) blocks them with a
+        // BusinessRuleException → 409. Audit MUST NOT fire (rejected
+        // before send; matches the partial-failure rule).
+        doThrow(BusinessRuleException("Template 'gift-card-activated' is not safe for ad-hoc send"))
+            .whenever(sendService).sendFromTemplate(any(), any(), any(), anyOrNull())
+
+        mockMvc.perform(
+            post("/api/v1/admin/email-deliveries/send-from-template")
+                .with(mockUser(userId = adminId, role = Role.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reqBody(templateId = "gift-card-activated")),
+        ).andExpect(status().isConflict)
+
+        verify(auditService, never()).log(eq("EMAIL_AD_HOC_SENT"), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `POST send-from-template — 409 when AD_HOC feature flag is OFF (PR-26 review-fix HIGH-2 — staged-rollout gate)`() {
+        // Mirror the staged-rollout matrix that gates every event-driven
+        // send. Staging environments with empty `enabled-categories`
+        // reject the operator tool too — without this, ad-hoc would be
+        // the one path that bypasses the cutover flag and silently
+        // sends real mail in pre-cutover dry-runs.
+        doThrow(BusinessRuleException("Ad-hoc email send is disabled in this environment"))
+            .whenever(sendService).sendFromTemplate(any(), any(), any(), anyOrNull())
+
+        mockMvc.perform(
+            post("/api/v1/admin/email-deliveries/send-from-template")
+                .with(mockUser(userId = adminId, role = Role.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reqBody()),
+        ).andExpect(status().isConflict)
+
+        verify(auditService, never()).log(eq("EMAIL_AD_HOC_SENT"), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 }
