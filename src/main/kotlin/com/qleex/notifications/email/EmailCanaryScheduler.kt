@@ -4,6 +4,7 @@ import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
+import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.transport.LifecycleEmailService
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -91,14 +92,17 @@ class EmailCanaryScheduler(
                 "result", "success",
                 "errorClass", "",
             ).increment()
-            log.info("email-canary: sent to={} nonce={}", recipient, nonce)
+            log.info("email-canary: sent to={} nonce={}", PiiMasker.maskEmail(recipient), nonce)
         } catch (e: Exception) {
             meterRegistry.counter(
                 "email.canary.send",
                 "result", "failure",
                 "errorClass", e.javaClass.simpleName,
             ).increment()
-            log.warn("email-canary: send FAILED to={} nonce={}: {}", recipient, nonce, e.message)
+            log.warn(
+                "email-canary: send FAILED to={} nonce={}: {}",
+                PiiMasker.maskEmail(recipient), nonce, e.message,
+            )
         }
     }
 }

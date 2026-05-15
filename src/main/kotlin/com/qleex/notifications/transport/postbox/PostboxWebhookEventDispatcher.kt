@@ -340,10 +340,11 @@ class PostboxWebhookEventDispatcher(
         // performance signals from the operator log during incident
         // triage.
         log.info(
-            "email-canary: delivery-event lag={}ms (recipient={}, providerMessageId={})",
+            "email-canary: delivery-event lag={}ms (recipient={}, providerMessageId={}, deliveryId={})",
             lagPositive.toMillis(),
-            canaryRecipient,
+            com.qleex.notifications.contact.PiiMasker.maskEmail(canaryRecipient),
             delivery.providerMessageId,
+            delivery.id,
         )
     }
 

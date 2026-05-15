@@ -20,6 +20,15 @@ import kotlin.io.path.readText
  *     [com.qleex.notifications.entity.NotificationDelivery] row is in
  *     scope.
  *
+ * **Known blind spot — template-only scanning**: this test inspects the
+ * static log-template strings, NOT the runtime values. A call shaped
+ * `log.info("send to={}", email)` will pass even when `email` is a
+ * raw address at runtime. The PR-39 review (HIGH-1) flagged exactly
+ * this pattern in `EmailCanaryScheduler` + `PostboxWebhookEventDispatcher`
+ * canary path — fixed by wrapping the value in `PiiMasker.maskEmail(...)`.
+ * Maintainer's eye remains the canonical enforcement for value-side
+ * leaks; this test catches the easier template-side class.
+ *
  * This test scans every `.kt` file under
  * `src/main/kotlin/com/qleex/notifications` for obvious violations of (1):
  *  - A `log.{info,warn,error,debug}(` call whose first-arg string

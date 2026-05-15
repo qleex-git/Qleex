@@ -123,8 +123,8 @@ class NotificationDeliveryRetryProcessor(
                 delivery.sentAt = Instant.now()
                 delivery.nextRetryAt = null
                 log.info(
-                    "notification.retry.success: channel={}, eventType={}, recipient={}, attempts={}",
-                    delivery.channel, delivery.eventType,
+                    "notification.retry.success: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}",
+                    delivery.id, delivery.channel, delivery.eventType,
                     PiiMasker.maskRecipient(delivery.recipient), delivery.attempts,
                 )
             }
@@ -143,16 +143,16 @@ class NotificationDeliveryRetryProcessor(
                     delivery.failedAt = Instant.now()
                     delivery.nextRetryAt = null
                     log.warn(
-                        "notification.retry.failed_permanently: channel={}, eventType={}, recipient={}, attempts={}, class={}",
-                        delivery.channel, delivery.eventType,
+                        "notification.retry.failed_permanently: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}, class={}",
+                        delivery.id, delivery.channel, delivery.eventType,
                         PiiMasker.maskRecipient(delivery.recipient),
                         delivery.attempts, result.failureClass,
                     )
                 } else {
                     delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(delivery.attempts)
                     log.info(
-                        "notification.retry.will_retry: channel={}, eventType={}, recipient={}, attempts={}, nextRetry={}",
-                        delivery.channel, delivery.eventType,
+                        "notification.retry.will_retry: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}, nextRetry={}",
+                        delivery.id, delivery.channel, delivery.eventType,
                         PiiMasker.maskRecipient(delivery.recipient),
                         delivery.attempts, delivery.nextRetryAt,
                     )
@@ -182,8 +182,8 @@ class NotificationDeliveryRetryProcessor(
             "result", metricLabel,
         ).increment()
         log.warn(
-            "notification.retry.skipped_no_content: channel={}, eventType={}, recipient={}",
-            delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient),
+            "notification.retry.skipped_no_content: deliveryId={}, channel={}, eventType={}, recipient={}",
+            delivery.id, delivery.channel, delivery.eventType, PiiMasker.maskRecipient(delivery.recipient),
         )
     }
 
