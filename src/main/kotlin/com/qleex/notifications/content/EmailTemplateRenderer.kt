@@ -45,9 +45,12 @@ class EmailTemplateRenderer(
         val locale = input.locale
         val template = input.template
         // Auto-inject the per-category purpose-of-processing disclosure from the i18n
-        // bundle BEFORE setting the caller's model — that way a caller can still override
-        // by passing a `reasonForReceipt` in `model` (legitimate use: a future template
-        // with caller-supplied per-recipient context). PR-32 §7.1 — 152-ФЗ ст.10.
+        // bundle BEFORE applying the caller's model — `setVariables` calls Map.putAll,
+        // so a model entry for `reasonForReceipt` overwrites the auto-injected value
+        // (legitimate use: a future template with caller-supplied per-recipient context).
+        // The asymmetry: `subject` and `previewText` are set AFTER `setVariables` below
+        // and so cannot be overridden by the caller — they are always renderer-owned.
+        // PR-32 §7.1 — 152-ФЗ ст.10.
         val category = PurposeCategory.forTemplate(template)
         val autoReason = emailMessageSource.getMessage("footer.reason.${category.key}", null, locale)
         val ctx = Context(locale).apply {

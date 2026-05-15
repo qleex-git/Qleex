@@ -229,8 +229,10 @@ class LifecycleEmailService(
      * raw free-form note; HTML-escape + newline→<br> happens HERE so the
      * handler doesn't need to know about XSS protection. The plain text
      * companion (.txt) gets the un-escaped version. Pass null when the buyer
-     * left no note. Per-recipient `reasonForReceipt` override explains the
-     * non-account-holder relationship (PR-12 review-fix MED-3).
+     * left no note. The non-account-holder disclosure ("someone bought you a
+     * gift card") is auto-injected by EmailTemplateRenderer via the
+     * GIFT_CARD_RECIPIENT PurposeCategory mapping (PR-32 §7.1; previously a
+     * bespoke `reasonForReceipt` override here per PR-12 MED-3).
      */
     fun sendGiftCardActivated(
         to: String,

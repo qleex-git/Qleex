@@ -6,7 +6,9 @@
   legally-acceptable footer.
 
   Thymeleaf model contract (set by EmailTemplateRenderer for every template):
-    reasonForReceipt   — localised, single sentence (#{footer.reason.<category>})
+    reasonForReceipt   — pre-resolved i18n string injected by EmailTemplateRenderer
+                         from footer.reason.<PurposeCategory.key>; do NOT inline
+                         a #{...} lookup here — the renderer resolves it upstream.
     manageUrl          — preferences URL OR unsubscribe URL (depending on category)
     manageLabel        — localised "Manage notifications" / "Отписаться"
     legalEntityName    — e.g. "ООО «Кликс»"

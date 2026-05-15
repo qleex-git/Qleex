@@ -178,6 +178,15 @@ class EmailTemplateRegistryAuditTest {
             }
         }
 
+        // Reverse-direction Gap 5b: a TEMPLATE_CATEGORIES entry without a
+        // corresponding MJML file is dead code. Catches renames + deletions
+        // that silently leave the map stale.
+        val mjmlNames = mjmlFiles.map { it.nameWithoutExtension }.toSet()
+        val orphaned = EmailTemplateRenderer.PurposeCategory.knownTemplates() - mjmlNames
+        orphaned.forEach { tpl ->
+            gaps.add("$tpl → listed in PurposeCategory.TEMPLATE_CATEGORIES but has no matching MJML file (rename / deletion left a stale entry)")
+        }
+
         assertTrue(gaps.isEmpty()) {
             buildString {
                 appendLine("Email template registry has ${gaps.size} unresolved gap(s):")
