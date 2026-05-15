@@ -20,6 +20,7 @@ import com.qleex.security.Permission.OVERRIDE_SALON_LIFECYCLE
 import com.qleex.security.Permission.REJECT_PAYOUT_SETTINGS
 import com.qleex.security.Permission.REPLY_TICKET
 import com.qleex.security.Permission.RETRY_PAYOUT
+import com.qleex.security.Permission.SEND_AD_HOC_EMAIL
 import com.qleex.security.Permission.SET_STAFF_PASSWORD
 import com.qleex.security.Permission.SIMULATE_POSTBOX_EVENT
 import com.qleex.security.Permission.TOGGLE_FEATURED
@@ -79,6 +80,11 @@ object RolePermissions {
             // delivery state to test the suppression / engagement pipelines.
             SIMULATE_POSTBOX_EVENT,
             VIEW_EMAIL_DELIVERIES,
+            // PR-26 §13.7 — operator-initiated send-from-template. ADMIN can
+            // dispatch a real email to a real user with a custom model.
+            // Intentionally NOT granted to SUPPORT — the surface is too broad
+            // for first-line agents (any template + any model + any user).
+            SEND_AD_HOC_EMAIL,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
@@ -95,6 +101,7 @@ object RolePermissions {
             LOG_SECRET_ROTATION,
             SIMULATE_POSTBOX_EVENT,
             VIEW_EMAIL_DELIVERIES,
+            SEND_AD_HOC_EMAIL,
         ),
     )
 

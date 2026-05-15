@@ -55,6 +55,17 @@ enum class Permission {
     // name, booking details, payment amounts).
     VIEW_EMAIL_DELIVERIES,
 
+    // Email — operator-initiated send-from-template tool. PR-26 plan §13.7. Picks
+    // any registered MJML template, renders against operator-supplied JSON model,
+    // and dispatches a real email to a real user. Used for one-off support
+    // communications (resend a missed booking confirmation, custom aftercare
+    // instructions, manual incident notification). The tool reuses the standard
+    // delivery pipeline so kill-switch / suppression / consent gates apply
+    // unchanged. Gated to ADMIN+ only — first-line SUPPORT shouldn't have the
+    // ability to send arbitrary template + arbitrary model to arbitrary user
+    // (phishing-shaped surface even when audited).
+    SEND_AD_HOC_EMAIL,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 
@@ -83,6 +94,14 @@ enum class Permission {
             // as dangerous-write so ops sees the audit trail in the
             // dangerous-write log.
             SIMULATE_POSTBOX_EVENT,
+            // SEND_AD_HOC_EMAIL dispatches a real email to a real user from a
+            // template the operator picked + model the operator supplied. The
+            // recipient cannot tell that it's operator-initiated rather than
+            // event-driven (same From, same DKIM, same compliance headers).
+            // Reversing a wrongly-sent email is impossible — at most we can
+            // send a follow-up apology. Treat as dangerous-write so the audit
+            // row carries the operator-supplied reason for forensic queries.
+            SEND_AD_HOC_EMAIL,
         )
     }
 }
