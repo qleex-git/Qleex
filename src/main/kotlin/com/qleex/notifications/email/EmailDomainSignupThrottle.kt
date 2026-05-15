@@ -80,6 +80,18 @@ class EmailDomainSignupThrottle(
      * (one per domain vs one per user) so the cheaper check goes
      * first to avoid Redis work for the per-user detector when the
      * domain is already over-cap.
+     *
+     * **Multi-instance overshoot**: the four-step
+     * ZREMRANGEBYSCORE → ZADD → EXPIRE → ZCARD pipeline is not atomic
+     * across deployed instances. If N instances each see count =
+     * threshold − 1 simultaneously, all N can succeed past the cap —
+     * effective threshold can drift up to `threshold + (instanceCount − 1)`.
+     * Accepted at v1 scale (single-instance + 1 hot-spare): bounded
+     * over-shoot of ≤ 1 is preferable to a Lua-script pipeline that
+     * adds Redis CPU on every signup. Matches [EmailAbuseDetector]'s
+     * posture for the same reason. Revisit if instance count grows
+     * past 2 or if the throttle becomes the primary defense (it is
+     * the second layer of three).
      */
     fun recordAndCheck(rawEmail: String) {
         val domain = extractDomain(rawEmail) ?: return
@@ -207,7 +219,7 @@ class EmailDomainSignupThrottle(
             // Global consumer providers
             "gmail.com", "googlemail.com",
             "outlook.com", "hotmail.com", "live.com", "msn.com",
-            "icloud.com", "me.com", "mac.com",
+            "icloud.com", "me.com", "mac.com", "privaterelay.appleid.com",
             "proton.me", "protonmail.com",
             "mailbox.org",
             "yahoo.com", "yahoo.ru",

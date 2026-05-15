@@ -91,7 +91,13 @@ class EmailDomainSignupThrottleTest {
         throttle.recordAndCheck("first@niche-corp.example")
 
         assertEquals(1.0, meterRegistry.counter(EmailDomainSignupThrottle.METRIC_CHECKED, "result", "ok").count())
-        assertEquals(0.0, meterRegistry.counter(EmailDomainSignupThrottle.METRIC_THROTTLED).count())
+        // Production code always tags throttled with domain_bucket, so an
+        // untagged counter lookup would silently create + assert against
+        // a different meter (always 0). Iterate over every counter that
+        // shares the throttled name regardless of tags.
+        val throttledTotal = meterRegistry.find(EmailDomainSignupThrottle.METRIC_THROTTLED)
+            .counters().sumOf { it.count() }
+        assertEquals(0.0, throttledTotal)
     }
 
     @Test

@@ -43,6 +43,14 @@ class ErrorStubController {
     @GetMapping("/business-rule-custom")
     fun businessRuleCustom(): Nothing = throw BusinessRuleException("OTP expired", ErrorCode.OTP_EXPIRED)
 
+    @GetMapping("/business-rule-domain-throttle")
+    fun businessRuleDomainThrottle(): Nothing =
+        throw BusinessRuleException("Slow down", ErrorCode.EMAIL_DOMAIN_THROTTLED)
+
+    @GetMapping("/business-rule-abuse-frozen")
+    fun businessRuleAbuseFrozen(): Nothing =
+        throw BusinessRuleException("Frozen", ErrorCode.EMAIL_ABUSE_FROZEN)
+
     @GetMapping("/bad-credentials")
     fun badCredentials(): Nothing = throw BadCredentialsException("Invalid token")
 
@@ -92,6 +100,24 @@ class GlobalExceptionHandlerTest {
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("OTP expired"))
             .andExpect(jsonPath("$.errorCode").value("OTP_EXPIRED"))
+    }
+
+    @Test
+    fun `BusinessRuleException with EMAIL_DOMAIN_THROTTLED returns 429`() {
+        // Rate-limit-shaped errors must surface as 429 so client retry
+        // policies and Cloudflare back off correctly. PR-30 §9.2 review.
+        mockMvc.perform(get("/test-errors/business-rule-domain-throttle"))
+            .andExpect(status().isTooManyRequests)
+            .andExpect(jsonPath("$.errorCode").value("EMAIL_DOMAIN_THROTTLED"))
+    }
+
+    @Test
+    fun `BusinessRuleException with EMAIL_ABUSE_FROZEN returns 429`() {
+        // Same posture as EMAIL_DOMAIN_THROTTLED — both belong to the
+        // email-management defense chain and must agree on status code.
+        mockMvc.perform(get("/test-errors/business-rule-abuse-frozen"))
+            .andExpect(status().isTooManyRequests)
+            .andExpect(jsonPath("$.errorCode").value("EMAIL_ABUSE_FROZEN"))
     }
 
     @Test

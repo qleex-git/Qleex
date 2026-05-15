@@ -91,10 +91,20 @@ class GlobalExceptionHandler {
             .body(ApiResponse.error(ex.message ?: "Not found", ex.errorCode))
 
     @ExceptionHandler(BusinessRuleException::class)
-    fun handleBusinessRule(ex: BusinessRuleException): ResponseEntity<ApiResponse<Nothing>> =
-        ResponseEntity
-            .status(HttpStatus.CONFLICT)
+    fun handleBusinessRule(ex: BusinessRuleException): ResponseEntity<ApiResponse<Nothing>> {
+        // Rate-limit-shaped errors must return 429 so client retry policies
+        // and Cloudflare rule-sets back off correctly — 409 reads as "data
+        // conflict, retry immediately" which is the opposite of what a
+        // throttle signal means.
+        val status = when (ex.errorCode) {
+            ErrorCode.EMAIL_DOMAIN_THROTTLED,
+            ErrorCode.EMAIL_ABUSE_FROZEN -> HttpStatus.TOO_MANY_REQUESTS
+            else -> HttpStatus.CONFLICT
+        }
+        return ResponseEntity
+            .status(status)
             .body(ApiResponse.error(ex.message ?: "Business rule violation", ex.errorCode, ex.details))
+    }
 
     // Two writers raced on the same entity (typically two admin tabs editing the
     // same master). Surface as 409 so the client can refetch + retry on top of
