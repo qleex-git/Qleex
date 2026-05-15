@@ -378,8 +378,8 @@ class PostboxWebhookEventDispatcher(
             // Postbox emitted Unsubscribe for a transactional email. URL-token path will reject
             // any token tied to a non-suppressible category too. Log + counter for ops dashboard.
             log.info(
-                "Postbox webhook Unsubscribe: eventType='{}' for messageId={} not mappable to SuppressionCategory — transactional, no opt-out applied",
-                delivery.eventType, providerMessageId,
+                "Postbox webhook Unsubscribe: deliveryId={}, eventType='{}' for messageId={} not mappable to SuppressionCategory — transactional, no opt-out applied",
+                delivery.id, delivery.eventType, providerMessageId,
             )
             meterRegistry.counter(
                 "notification.email.webhook.unsubscribe",

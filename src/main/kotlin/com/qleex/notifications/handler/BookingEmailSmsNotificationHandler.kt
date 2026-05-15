@@ -644,9 +644,14 @@ class BookingEmailSmsNotificationHandler(
         }
 
         deliveryRepository.save(delivery)
+        // PR-39 §10.3 — log-line discipline for the render→send→webhook→engagement
+        // pipeline: include `deliveryId` for cross-stage correlation; mask the
+        // recipient via PiiMasker; NEVER inline a raw email literal in the
+        // template. Adding fields here propagates through Loki/Grafana saved
+        // queries — keep additions explicit and named.
         log.info(
-            "notification.delivery: channel={}, eventType={}, userId={}, recipient={}, status={}",
-            channel, eventType, userId, PiiMasker.maskRecipient(recipient), delivery.status,
+            "notification.delivery: deliveryId={}, channel={}, eventType={}, userId={}, recipient={}, status={}",
+            delivery.id, channel, eventType, userId, PiiMasker.maskRecipient(recipient), delivery.status,
         )
         meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", delivery.status.name).increment()
     }

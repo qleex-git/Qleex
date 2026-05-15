@@ -61,8 +61,8 @@ class EmailEngagementService(
         val analyticsMode = consentService.getEffectiveAnalyticsMode(userId = userId, deviceId = null)
         if (analyticsMode != AnalyticsConsentMode.FULL) {
             log.debug(
-                "Engagement webhook: user {} consent mode is {} — dropping {} for messageId={} (only FULL persists per-event rows)",
-                userId, analyticsMode, action, providerMessageId,
+                "Engagement webhook: deliveryId={}, userId={}, consent mode is {} — dropping {} for messageId={} (only FULL persists per-event rows)",
+                delivery.id, userId, analyticsMode, action, providerMessageId,
             )
             return
         }
