@@ -81,6 +81,7 @@ class EmailManagementController(
     private val emailAbuseDetector: EmailAbuseDetector,
     private val emailDomainSignupThrottle: EmailDomainSignupThrottle,
     private val emailIpBlockSignupThrottle: EmailIpBlockSignupThrottle,
+    private val emailDisposableDomainBlocklist: EmailDisposableDomainBlocklist,
     private val clientIpResolver: ClientIpResolver,
     private val clock: Clock,
 ) {
@@ -120,11 +121,16 @@ class EmailManagementController(
         if (!turnstileService.verify(turnstileToken, clientIp, TurnstileActions.EMAIL_ADD_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
+        // PR-35 §9.3 row 5 — disposable-email-domain blocklist (off by default,
+        // flagged on per-environment). In-memory Set.contains — cheapest possible
+        // check, goes before any Redis round-trip. Off-mode is a counter-only
+        // no-op.
+        emailDisposableDomainBlocklist.recordAndCheck(dto.email)
         // PR-34 §9.3 row 4 — per-/24 IP-block throttle. Inserted between
-        // Turnstile and per-domain because /24 key has lower cardinality
-        // than per-domain (256 IPs per bucket vs one domain per signup),
-        // so the cheaper Redis check goes first in the cheapest-reject
-        // chain.
+        // disposable-blocklist and per-domain because /24 key has lower
+        // cardinality than per-domain (256 IPs per bucket vs one domain per
+        // signup), so the cheaper Redis check goes first in the
+        // cheapest-reject chain.
         emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.email)
         emailDomainSignupThrottle.recordAndCheck(dto.email)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
@@ -163,6 +169,8 @@ class EmailManagementController(
         if (!turnstileService.verify(turnstileToken, clientIp, TurnstileActions.EMAIL_CHANGE_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
+        // PR-35 §9.3 row 5 — disposable-domain blocklist (same as /add path).
+        emailDisposableDomainBlocklist.recordAndCheck(dto.email)
         // PR-34 §9.3 row 4 — same per-/24 throttle as /add; see KDoc there.
         emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.email)
         emailDomainSignupThrottle.recordAndCheck(dto.email)

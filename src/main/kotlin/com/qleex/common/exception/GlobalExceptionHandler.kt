@@ -100,6 +100,10 @@ class GlobalExceptionHandler {
             ErrorCode.EMAIL_DOMAIN_THROTTLED,
             ErrorCode.EMAIL_IP_BLOCK_THROTTLED,
             ErrorCode.EMAIL_ABUSE_FROZEN -> HttpStatus.TOO_MANY_REQUESTS
+            // 400 (not 429) — "this kind of email isn't accepted"
+            // is a validation-shaped error, not a rate-limit signal.
+            // PR-35 §9.3 row 5.
+            ErrorCode.EMAIL_DISPOSABLE_DOMAIN_BLOCKED -> HttpStatus.BAD_REQUEST
             else -> HttpStatus.CONFLICT
         }
         return ResponseEntity

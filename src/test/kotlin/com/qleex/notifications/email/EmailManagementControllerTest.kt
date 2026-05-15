@@ -46,6 +46,7 @@ class EmailManagementControllerTest {
     private val emailAbuseDetector: EmailAbuseDetector = mock()
     private val emailDomainSignupThrottle: EmailDomainSignupThrottle = mock()
     private val emailIpBlockSignupThrottle: EmailIpBlockSignupThrottle = mock()
+    private val emailDisposableDomainBlocklist: EmailDisposableDomainBlocklist = mock()
     private val clientIpResolver: ClientIpResolver = mock()
 
     private val managementProps = EmailManagementProperties(enabled = true)
@@ -71,6 +72,7 @@ class EmailManagementControllerTest {
         emailAbuseDetector = emailAbuseDetector,
         emailDomainSignupThrottle = emailDomainSignupThrottle,
         emailIpBlockSignupThrottle = emailIpBlockSignupThrottle,
+        emailDisposableDomainBlocklist = emailDisposableDomainBlocklist,
         clientIpResolver = clientIpResolver,
         clock = clock,
     )
@@ -87,7 +89,7 @@ class EmailManagementControllerTest {
     // ── add ──────────────────────────────────────────────────────────────────
 
     @Test
-    fun `add — Turnstile fails → ip-block throttle + domain throttle + detector + service never reached`() {
+    fun `add — Turnstile fails → all downstream layers never reached`() {
         whenever(turnstileService.verify(eq("bad-token"), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(false)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
@@ -95,6 +97,26 @@ class EmailManagementControllerTest {
         }
         assertEquals(ErrorCode.EMAIL_TURNSTILE_FAILED, ex.errorCode)
 
+        verify(emailDisposableDomainBlocklist, never()).recordAndCheck(any())
+        verify(emailIpBlockSignupThrottle, never()).recordAndCheck(any(), any())
+        verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
+        verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
+        verify(service, never()).requestAdd(any(), any())
+    }
+
+    @Test
+    fun `add — disposable-domain blocked → ip-block + domain + detector + service never reached (PR-35 §9-3 row 5)`() {
+        whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
+        whenever(emailDisposableDomainBlocklist.recordAndCheck(eq("a@mailinator.com")))
+            .thenThrow(BusinessRuleException("disposable", ErrorCode.EMAIL_DISPOSABLE_DOMAIN_BLOCKED))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.add(user, EmailAddRequestDto(email = "a@mailinator.com"), "ok-token", req())
+        }
+        assertEquals(ErrorCode.EMAIL_DISPOSABLE_DOMAIN_BLOCKED, ex.errorCode)
+
+        // Cheapest-reject-first: disposable check goes before any Redis,
+        // so neither throttle nor detector nor service fire.
         verify(emailIpBlockSignupThrottle, never()).recordAndCheck(any(), any())
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
@@ -153,25 +175,27 @@ class EmailManagementControllerTest {
     }
 
     @Test
-    fun `add — happy path fires Turnstile then ip-block then domain-throttle then per-user detector then service in order`() {
+    fun `add — happy path fires 6-step chain in order (Turnstile, disposable, ip-block, domain, detector, service)`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_ADD_REQUEST))).thenReturn(true)
 
         controller.add(user, EmailAddRequestDto(email = "a@example.com"), "ok-token", req())
 
         // The ordering invariant — verifies cheapest-reject-first chain.
-        // Turnstile (no Redis) → ip-block-throttle (per-/24 Redis) →
-        // domain-throttle (per-domain Redis) → per-user detector (per-user
-        // Redis) → service. PR-34 §9.3 row 4 inserts the ip-block throttle
-        // between Turnstile and per-domain (per-/24 cardinality < per-domain
-        // < per-user).
+        // Turnstile (no Redis) → disposable-blocklist (in-memory set) →
+        // ip-block-throttle (per-/24 Redis) → domain-throttle (per-domain
+        // Redis) → per-user detector (per-user Redis) → service. PR-35
+        // §9.3 row 5 inserts the disposable-blocklist between Turnstile and
+        // ip-block (in-memory check is cheaper than any Redis round-trip).
         inOrder(
             turnstileService,
+            emailDisposableDomainBlocklist,
             emailIpBlockSignupThrottle,
             emailDomainSignupThrottle,
             emailAbuseDetector,
             service,
         ).apply {
             verify(turnstileService).verify(eq("ok-token"), eq("203.0.113.5"), eq(TurnstileActions.EMAIL_ADD_REQUEST))
+            verify(emailDisposableDomainBlocklist).recordAndCheck(eq("a@example.com"))
             verify(emailIpBlockSignupThrottle).recordAndCheck(eq("203.0.113.5"), eq("a@example.com"))
             verify(emailDomainSignupThrottle).recordAndCheck(eq("a@example.com"))
             verify(emailAbuseDetector).recordAndCheck(eq(user.id!!), eq("a@example.com"))
@@ -182,13 +206,14 @@ class EmailManagementControllerTest {
     // ── change-request ───────────────────────────────────────────────────────
 
     @Test
-    fun `change-request — Turnstile fails → ip-block + throttle + detector + step-up + service never reached`() {
+    fun `change-request — Turnstile fails → all downstream layers never reached`() {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(false)
 
         assertThrows(BusinessRuleException::class.java) {
             controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "bad-token", req())
         }
 
+        verify(emailDisposableDomainBlocklist, never()).recordAndCheck(any())
         verify(emailIpBlockSignupThrottle, never()).recordAndCheck(any(), any())
         verify(emailDomainSignupThrottle, never()).recordAndCheck(any())
         verify(emailAbuseDetector, never()).recordAndCheck(any(), any())
