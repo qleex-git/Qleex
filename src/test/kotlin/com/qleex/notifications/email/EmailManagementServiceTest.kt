@@ -259,6 +259,110 @@ class EmailManagementServiceTest {
     }
 
     @Test
+    fun `requestChange audits SUSPICIOUS_EMAIL_CHANGE_AFTER_PASSWORD when password changed inside the 5-min window (PR-33 §9-3)`() {
+        // Attacker hijacks a session, sets a new password, then changes the
+        // recovery email to lock the victim out. The detector emits — but
+        // DOES NOT block — the flow; the change request still proceeds.
+        user.passwordChangedAt = now.minusSeconds(3 * 60)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        // Use ArgumentCaptor on `action` to identify which call we want without
+        // hitting Mockito's "all-or-none matchers" rule on the 9-arg signature.
+        val actionCaptor = org.mockito.kotlin.argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService, org.mockito.kotlin.times(2)).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        // Both audit rows fire: the suspicious-pattern detector AND the regular
+        // EMAIL_CHANGE_REQUESTED row. Order is deterministic — detector first,
+        // then the standard log at the bottom of requestChange.
+        assertEquals(listOf("SUSPICIOUS_EMAIL_CHANGE_AFTER_PASSWORD", "EMAIL_CHANGE_REQUESTED"), actionCaptor.allValues)
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_password").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit suspicious-pattern when password change was 10 min ago`() {
+        // Outside the 5-min window — legitimate user has had time to think.
+        user.passwordChangedAt = now.minusSeconds(10 * 60)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        // Exactly one audit fired — the regular EMAIL_CHANGE_REQUESTED row.
+        val actionCaptor = org.mockito.kotlin.argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals("EMAIL_CHANGE_REQUESTED", actionCaptor.firstValue)
+        assertEquals(
+            0.0,
+            meterRegistry.counter("email.suspicious_pattern", "pattern", "email_change_after_password").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit suspicious-pattern when passwordChangedAt is null`() {
+        // Account predates password-change tracking, or never set a password
+        // (OAuth/OTP-only). No signal — skip silently.
+        user.passwordChangedAt = null
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL))
+            .thenReturn(verifiedEmail("old@example.com"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.EMAIL, "new@example.com")).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(user.id!!), any<PageRequest>())).thenReturn(emptyList())
+        whenever(pendingRepo.findActiveByUserId(user.id!!)).thenReturn(null)
+        whenever(otpService.generate("new@example.com", OtpType.EMAIL_CHANGE))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "new@example.com")
+
+        val actionCaptor = org.mockito.kotlin.argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals("EMAIL_CHANGE_REQUESTED", actionCaptor.firstValue)
+    }
+
+    @Test
     fun `confirmChange happy — swaps identity and persists pending row with revert token`() {
         val identity = verifiedEmail("old@example.com")
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(user.id!!, AuthProvider.EMAIL)).thenReturn(identity)

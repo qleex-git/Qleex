@@ -231,12 +231,48 @@ class EmailManagementService(
             code = issue.code,
         )
 
+        // PR-33 §9.3 row 1 — credential-stuffing → account-takeover signal.
+        // Attacker steals creds, sets a new password (to bypass session expiry
+        // protections), then immediately changes the contact email to lock the
+        // victim out of recovery. Audit + alert WITHOUT auto-blocking — the
+        // pattern is high-signal but not unambiguous (a panicked self-recovery
+        // flow legitimately produces the same sequence). Ops triages from the
+        // counter spike + audit row.
+        detectSuspiciousEmailAfterPasswordChange(user, current.providerUserId, newEmail)
+
         auditService.log(
             action = "EMAIL_CHANGE_REQUESTED",
             actorId = user.id,
             entityType = "EMAIL",
             entityId = maskEmail(current.providerUserId) + " → " + maskEmail(newEmail),
         )
+    }
+
+    /**
+     * §9.3 detector — fires when `requestChange` is called within
+     * [SUSPICIOUS_EMAIL_AFTER_PASSWORD_WINDOW] of a successful password set.
+     * Side effects only (audit + counter); the calling flow proceeds.
+     * `user.passwordChangedAt` may be null for accounts created before the
+     * tracking column was added (V1__init) or for accounts that have never
+     * had a password set — we skip both cases (no signal to score).
+     */
+    private fun detectSuspiciousEmailAfterPasswordChange(user: User, oldEmail: String, newEmail: String) {
+        val passwordChangedAt = user.passwordChangedAt ?: return
+        val sincePasswordChange = Duration.between(passwordChangedAt, clock.instant())
+        if (sincePasswordChange.isNegative || sincePasswordChange > SUSPICIOUS_EMAIL_AFTER_PASSWORD_WINDOW) {
+            return
+        }
+        auditService.log(
+            action = "SUSPICIOUS_EMAIL_CHANGE_AFTER_PASSWORD",
+            actorId = user.id,
+            entityType = "EMAIL",
+            entityId = maskEmail(oldEmail) + " → " + maskEmail(newEmail),
+            metadata = """{"secondsSincePasswordChange":${sincePasswordChange.seconds}}""",
+        )
+        meterRegistry?.counter(
+            "email.suspicious_pattern",
+            "pattern", "email_change_after_password",
+        )?.increment()
     }
 
     /**
@@ -532,6 +568,14 @@ class EmailManagementService(
 
     private companion object {
         const val NONCE_LENGTH_BYTES = 12
+
+        // PR-33 §9.3 row 1. 5 minutes matches the plan's specified threshold
+        // — short enough that the attacker's "set password → change email"
+        // sequence falls inside it, long enough that a legitimate self-recovery
+        // flow (user notices the breach, changes password, then updates email
+        // on the same screen session) also falls inside it. The detector emits
+        // for both; ops triages from the metric + audit metadata.
+        val SUSPICIOUS_EMAIL_AFTER_PASSWORD_WINDOW: Duration = Duration.ofMinutes(5)
     }
 
     // ── outcome types — caller (controller) uses these to drive notifications ──
