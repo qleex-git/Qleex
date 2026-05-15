@@ -21,10 +21,13 @@ import kotlin.io.path.nameWithoutExtension
  *      compliance-header verification — Invariant 3 violation in
  *      waiting).
  *   4. i18n keys `<name>.subject` and `<name>.preview` exist in BOTH
- *      `email.properties` (RU default) AND `email_en.properties`
- *      (EN). Missing keys cause a render-time exception in
+ *      `email.properties` (EN default) AND `email_ru.properties`
+ *      (RU override). Missing keys cause a render-time exception in
  *      production — the auto-gate catches them at PR time instead of
- *      first prod send.
+ *      first prod send. PR-27 review-fix MED-1: corrected from the
+ *      stale draft labels (RU default / email_en.properties) which
+ *      misnamed both files. The bundle convention block on
+ *      [enBundle] / [ruBundle] is the canonical reference.
  *
  * One @Test with a clear failure message listing ALL gaps in one go
  * (rather than one assert-per-template) so a developer adding a
@@ -39,9 +42,24 @@ import kotlin.io.path.nameWithoutExtension
  *
  * Working-directory note: the test runs from the project root (Gradle
  * default), so `src/main/resources/...` is the canonical path. If
- * Gradle is ever invoked with a different working directory, the
- * file-walk silently sees zero MJMLs and the test passes vacuously —
- * the assertion `mjmlFiles.isNotEmpty()` catches that case.
+ * the JVM cwd is set elsewhere (e.g. an IDE run config pointed at a
+ * sub-directory), the explicit `emailSrcDir.toFile().isDirectory`
+ * pre-check throws a clear "wrong cwd" diagnostic instead of letting
+ * `Files.list` raise a NoSuchFileException whose stack trace doesn't
+ * point at the root cause. PR-27 review-fix LOW-2: the earlier
+ * "mjmlFiles.isNotEmpty() catches that" claim was wrong — `Files.list`
+ * never returns on a missing path, so the assertion never ran.
+ *
+ * Layout convention: all standalone templates MUST live at the top
+ * level of `email-src/`. Subdirectory grouping (e.g.
+ * `email-src/booking/confirmed.mjml`) is NOT supported — the
+ * non-recursive `Files.list` would silently miss those, defeating
+ * the entire point of this audit. PR-27 review-fix MED-2: the
+ * `requireFlatLayout` block enforces this so a future restructure
+ * fails loudly instead of silently widening the test-coverage gap.
+ * The single `_partials/` subdirectory is the documented exception
+ * (shared MJML fragments included by templates, never invoked
+ * standalone).
  */
 class EmailTemplateRegistryAuditTest {
 
@@ -61,6 +79,32 @@ class EmailTemplateRegistryAuditTest {
 
     @Test
     fun `every MJML template under email-src is fully wired (compiled HTML + plain-text + ALL_TEMPLATES + RU+EN i18n keys)`() {
+        // PR-27 review-fix LOW-2: pre-check the directory exists BEFORE
+        // calling Files.list (which throws NoSuchFileException on a
+        // missing path with a stack trace that doesn't point at the cwd
+        // mistake). Failing here gives the operator a clear "you ran
+        // this from the wrong directory" message.
+        assertTrue(emailSrcDir.toFile().isDirectory) {
+            "MJML source directory not found at relative path '$emailSrcDir' — " +
+                "test must run from project root (current working directory: ${Path.of("").toAbsolutePath()})"
+        }
+
+        // PR-27 review-fix MED-2: enforce flat layout. The non-recursive
+        // Files.list below misses subdirectory templates. If a future
+        // refactor groups templates into folders (e.g. email-src/booking/
+        // *.mjml), the audit would silently skip them — defeating the
+        // entire point of this gate. `_partials/` is the documented
+        // exception (MJML fragments included by other templates).
+        val unexpectedSubdirs = Files.list(emailSrcDir).use { stream ->
+            stream.filter { it.toFile().isDirectory && it.name != "_partials" }.toList()
+        }
+        assertTrue(unexpectedSubdirs.isEmpty()) {
+            "email-src/ must be flat (only `_partials/` subdirectory allowed). " +
+                "Found unexpected subdirectory layout: ${unexpectedSubdirs.map { it.name }}. " +
+                "If you need template grouping, EXTEND this audit to recurse first — " +
+                "do not add subdirectories without updating the file walk."
+        }
+
         // Walk only the top-level directory (NOT recurse into _partials/
         // which contains MJML fragments included by other templates,
         // not standalone templates the renderer ever invokes).
@@ -71,11 +115,12 @@ class EmailTemplateRegistryAuditTest {
                 .sortedBy { it.name }
         }
 
-        // Defence against a working-directory regression silently
-        // turning this into a vacuous pass.
+        // Defence-in-depth: even with the directory pre-check + flat-
+        // layout guard, an empty email-src/ would silently pass. This
+        // catches the "directory exists but is empty" edge case (which
+        // would also be a regression worth flagging).
         assertTrue(mjmlFiles.isNotEmpty()) {
-            "No MJML files found at $emailSrcDir — working directory regression " +
-                "(test must run from project root)"
+            "No MJML files found at $emailSrcDir — directory exists but is empty"
         }
 
         val registered = EmailPreviewFixtures.ALL_TEMPLATES.toSet()
