@@ -178,7 +178,12 @@ class AuthService(
 
         if (!passwordEncoder.matches(password, user.passwordHash)) {
             user.failedLoginAttempts++
-            if (user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
+            // Capture whether THIS attempt is the one that crosses the threshold —
+            // only the transition fires the email, subsequent failed attempts on
+            // an already-locked account just re-audit STAFF_LOGIN_BLOCKED above.
+            val justLocked = user.lockedUntil == null &&
+                user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts
+            if (justLocked) {
                 user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
                 auditService.log(action = "STAFF_ACCOUNT_LOCKED", actorId = user.id, entityType = "AUTH",
                     metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "attempts" to user.failedLoginAttempts)))
@@ -186,6 +191,21 @@ class AuthService(
             userRepository.save(user)
             auditService.log(action = "STAFF_LOGIN_FAILED", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "bad_password")))
+            // Best-effort lockout email AFTER save so a Postbox blip can't roll back the lock.
+            // Plan §9.4. Sent only on the transition into locked state — repeated attempts
+            // post-lockout don't spam the inbox.
+            if (justLocked) {
+                try {
+                    lifecycleEmailService.sendAccountLocked(
+                        to = normalized,
+                        locale = user.preferredLanguage.toLocale(),
+                        lockedUntil = user.lockedUntil!!,
+                        recoveryUrl = "https://qleex.com/auth/recover",
+                    )
+                } catch (e: Exception) {
+                    log.warn("Failed to send account-locked email for userId={}: {}", user.id, e.message)
+                }
+            }
             throw BadCredentialsException("Invalid email or password")
         }
 

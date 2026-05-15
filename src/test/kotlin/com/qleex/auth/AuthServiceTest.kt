@@ -696,7 +696,7 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `staffLogin lockout threshold triggers lock`() {
+    fun `staffLogin lockout threshold triggers lock and sends lockout email (PR-31 §9-4)`() {
         val user = staffUser(failedLoginAttempts = 4) // one more will reach 5 (default max)
         val identity = staffIdentity(user)
 
@@ -711,6 +711,53 @@ class AuthServiceTest {
         assertEquals(5, user.failedLoginAttempts)
         assertNotNull(user.lockedUntil)
         assertTrue(user.lockedUntil!!.isAfter(Instant.now()))
+        // Email must fire exactly once on the transition into locked state.
+        verify(lifecycleEmailService).sendAccountLocked(
+            eq("admin@qleex.com"),
+            any(),
+            eq(user.lockedUntil!!),
+            eq("https://qleex.com/auth/recover"),
+        )
+    }
+
+    @Test
+    fun `staffLogin below threshold does NOT send lockout email`() {
+        // Failed attempt 3 of 5 — lock is not yet armed, no email should fire.
+        val user = staffUser(failedLoginAttempts = 2)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("wrong", "hashed-password")).thenReturn(false)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "wrong", null)
+        }
+        assertEquals(3, user.failedLoginAttempts)
+        assertNull(user.lockedUntil)
+        verify(lifecycleEmailService, never()).sendAccountLocked(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLogin email send failure does not break the lockout flow`() {
+        // Postbox blip must not roll back the account lock — credential safety
+        // dominates email-best-effort. Plan §9.4 + PR-31 review-fix posture.
+        val user = staffUser(failedLoginAttempts = 4)
+        val identity = staffIdentity(user)
+
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
+        whenever(passwordEncoder.matches("wrong", "hashed-password")).thenReturn(false)
+        whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
+        whenever(lifecycleEmailService.sendAccountLocked(any(), any(), any(), any()))
+            .thenThrow(RuntimeException("postbox down"))
+
+        assertThrows(BadCredentialsException::class.java) {
+            authService.staffLogin("admin@qleex.com", "wrong", null)
+        }
+        assertEquals(5, user.failedLoginAttempts)
+        assertNotNull(user.lockedUntil) // lock still applied despite email failure
     }
 
     @Test

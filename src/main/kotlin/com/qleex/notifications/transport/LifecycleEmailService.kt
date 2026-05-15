@@ -78,6 +78,42 @@ class LifecycleEmailService(
         )
     }
 
+    /**
+     * Security alert fired the moment a staff account hits the failed-login
+     * threshold and gets temporarily locked. Plan §9.4. UNTRACKED config-set
+     * (matches the rest of the security-class family) and direct-send because
+     * a locked-out user needs to see the alert immediately — an outbox lag of
+     * minutes defeats the purpose.
+     *
+     * Critically, [extras] carries no attempt-count or remaining-budget — that
+     * would help an attacker calibrate the lockout policy. Only the unlock
+     * time + a recovery CTA are surfaced.
+     */
+    fun sendAccountLocked(
+        to: String,
+        locale: Locale,
+        lockedUntil: Instant,
+        recoveryUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "account-locked",
+            to = to,
+            locale = locale,
+            eventType = "ACCOUNT_LOCKED",
+            extras = mapOf(
+                "heading" to (if (isRu) "Аккаунт временно заблокирован" else "Your account is temporarily locked"),
+                "intro" to (if (isRu)
+                    "Из-за нескольких неудачных попыток входа аккаунт временно заблокирован для защиты. После окончания периода вы сможете войти снова."
+                else
+                    "After several failed sign-in attempts, your account has been temporarily locked for protection. You will be able to sign in again after the period ends."),
+                "lockedUntil" to formatDateTime(lockedUntil, locale),
+                "ctaUrl" to recoveryUrl,
+                "ctaLabel" to (if (isRu) "Сбросить пароль" else "Reset password"),
+            ),
+        )
+    }
+
     fun sendNewDeviceLogin(
         to: String,
         locale: Locale,

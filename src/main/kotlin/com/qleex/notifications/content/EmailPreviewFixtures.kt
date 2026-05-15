@@ -249,6 +249,13 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
+            "account-locked" -> {
+                base["heading"] = "Аккаунт временно заблокирован"
+                base["intro"] = "Из-за нескольких неудачных попыток входа аккаунт временно заблокирован для защиты."
+                base["lockedUntil"] = fmt(FIXED_INSTANT.plusSeconds(15 * 60))
+                base["ctaUrl"] = "https://qleex.com/auth/recover"
+                base["ctaLabel"] = "Сбросить пароль"
+            }
             "data-export-ready" -> {
                 base["heading"] = "Архив готов к скачиванию"
                 base["intro"] = "Ваш экспорт персональных данных собран и готов к загрузке."
@@ -443,5 +450,7 @@ object EmailPreviewFixtures {
         "abandoned-booking-recovery",
         // Booking reassigned wired in PR-18 of email-system plan §3:
         "booking-reassigned",
+        // Account-lockout email wired in PR-31 of email-system plan §9.4:
+        "account-locked",
     )
 }
