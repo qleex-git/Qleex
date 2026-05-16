@@ -36,8 +36,14 @@ class EmailCampaignServiceTest {
     private val auditService: AuditService = mock()
     private val objectMapper = JsonMapper.builder().build()
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-16T12:00:00Z"), ZoneOffset.UTC)
+    private val audienceQueryService: AudienceQueryService = mock()
+    private val campaignsProperties = EmailCampaignsProperties()
+    private val entityManager: jakarta.persistence.EntityManager = mock()
 
-    private val service = EmailCampaignService(campaignRepository, sanitizer, auditService, objectMapper, clock)
+    private val service = EmailCampaignService(
+        campaignRepository, sanitizer, auditService, objectMapper, clock,
+        audienceQueryService, campaignsProperties, entityManager,
+    )
 
     private val admin = testUser(id = UUID.fromString("11111111-1111-1111-1111-111111111111"), role = Role.ADMIN)
 
@@ -270,6 +276,86 @@ class EmailCampaignServiceTest {
         whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
 
         assertNotNull(service.get(campaign.id))
+    }
+
+    // ── lifecycle: cancel / pause / resume (B3) ──────────────────────────
+
+    @Test
+    fun `cancel — DRAFT → CANCELLED, audited`() {
+        val c = newDraft()
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        val result = service.cancel(c.id, admin)
+        assertEquals(EmailCampaignStatus.CANCELLED, result.status)
+        verifyAuditedAction("EMAIL_CAMPAIGN_CANCELLED")
+    }
+
+    @Test
+    fun `cancel — SCHEDULED → CANCELLED allowed`() {
+        val c = newDraft().apply { status = EmailCampaignStatus.SCHEDULED }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        assertEquals(EmailCampaignStatus.CANCELLED, service.cancel(c.id, admin).status)
+    }
+
+    @Test
+    fun `cancel — terminal status (COMPLETED, FAILED, CANCELLED) refused`() {
+        for (terminal in setOf(EmailCampaignStatus.COMPLETED, EmailCampaignStatus.FAILED, EmailCampaignStatus.CANCELLED)) {
+            val c = newDraft().apply { status = terminal }
+            whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+            val ex = assertThrows(BusinessRuleException::class.java) { service.cancel(c.id, admin) }
+            assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode, "terminal=$terminal must refuse cancel")
+        }
+    }
+
+    @Test
+    fun `pause — RUNNING → PAUSED allowed`() {
+        val c = newDraft().apply { status = EmailCampaignStatus.RUNNING }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, admin).status)
+        verifyAuditedAction("EMAIL_CAMPAIGN_PAUSED")
+    }
+
+    @Test
+    fun `pause — SCHEDULED → PAUSED allowed`() {
+        val c = newDraft().apply { status = EmailCampaignStatus.SCHEDULED }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, admin).status)
+    }
+
+    @Test
+    fun `pause — DRAFT refused (campaign not active yet)`() {
+        val c = newDraft()
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        val ex = assertThrows(BusinessRuleException::class.java) { service.pause(c.id, admin) }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode)
+    }
+
+    @Test
+    fun `resume — PAUSED → SCHEDULED allowed`() {
+        val c = newDraft().apply { status = EmailCampaignStatus.PAUSED }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        assertEquals(EmailCampaignStatus.SCHEDULED, service.resume(c.id, admin).status)
+        verifyAuditedAction("EMAIL_CAMPAIGN_RESUMED")
+    }
+
+    @Test
+    fun `resume — non-PAUSED refused`() {
+        for (s in setOf(EmailCampaignStatus.DRAFT, EmailCampaignStatus.RUNNING, EmailCampaignStatus.SCHEDULED)) {
+            val c = newDraft().apply { status = s }
+            whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+            val ex = assertThrows(BusinessRuleException::class.java) { service.resume(c.id, admin) }
+            assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode, "status=$s must refuse resume")
+        }
+    }
+
+    private fun verifyAuditedAction(expected: String) {
+        val cap = argumentCaptor<String>()
+        verify(auditService).log(
+            action = cap.capture(),
+            actorId = anyOrNull(), entityType = anyOrNull(), entityId = anyOrNull(),
+            metadata = anyOrNull(), ipAddress = anyOrNull(), userAgent = anyOrNull(),
+            reason = anyOrNull(), requestId = anyOrNull(),
+        )
+        assertEquals(expected, cap.firstValue)
     }
 
     // ── parseAudienceSpec (B2) ───────────────────────────────────────────

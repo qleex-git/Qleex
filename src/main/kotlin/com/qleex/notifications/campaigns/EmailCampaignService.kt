@@ -5,9 +5,12 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
 import com.qleex.users.entity.User
+import jakarta.persistence.EntityManager
+import jakarta.persistence.PersistenceContext
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
@@ -48,6 +51,9 @@ class EmailCampaignService(
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
+    private val audienceQueryService: AudienceQueryService,
+    private val campaignsProperties: EmailCampaignsProperties,
+    @PersistenceContext private val em: EntityManager,
 ) {
     @Transactional
     fun create(request: CreateEmailCampaignRequest, actor: User, actorEmail: String): EmailCampaign {
@@ -153,6 +159,184 @@ class EmailCampaignService(
             entityType = "EMAIL_CAMPAIGN",
             entityId = id.toString(),
         )
+    }
+
+    // ── lifecycle transitions (B3) ───────────────────────────────────────
+
+    /**
+     * DRAFT → SCHEDULED. Inside SERIALIZABLE TX:
+     *  1. PESSIMISTIC_WRITE lock the campaign row.
+     *  2. Refuse if not DRAFT, or if scheduledAt is in the past.
+     *  3. Resolve audience (List<UUID>) via [AudienceQueryService].
+     *  4. Refuse 422 if audience > [EmailCampaignsProperties.audienceCap].
+     *  5. Bulk INSERT pending [EmailCampaignSend] rows (one per resolved
+     *     user) via a single `INSERT … SELECT FROM unnest(?)` statement.
+     *  6. Flip status DRAFT→SCHEDULED, set [scheduledAt] + [audienceSize].
+     *  7. Audit `EMAIL_CAMPAIGN_SCHEDULED` with audience size + scheduledAt.
+     *
+     * SERIALIZABLE matters because two admins scheduling the same draft
+     * concurrently would otherwise both pass the DRAFT-check, both
+     * snapshot the audience, and double-write the sends rows. The unique
+     * `(campaign_id, user_id)` constraint protects against the latter but
+     * the operator-facing "double-scheduled" UX is bad.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun schedule(id: UUID, scheduledAt: Instant, actor: User): EmailCampaign {
+        val now = Instant.now(clock)
+        if (scheduledAt.isBefore(now)) {
+            throw BusinessRuleException(
+                "scheduledAt must not be in the past (now=$now, scheduledAt=$scheduledAt)",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_SCHEDULE_TIME,
+            )
+        }
+
+        val campaign = getForUpdate(id)
+        if (campaign.status != EmailCampaignStatus.DRAFT) {
+            throw BusinessRuleException(
+                "Cannot schedule campaign in status ${campaign.status} — only DRAFT can be scheduled",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION,
+            )
+        }
+
+        val spec = parseAudienceSpec(campaign.audienceFilter)
+        val audience = audienceQueryService.resolve(spec)
+        val cap = campaignsProperties.audienceCap
+        if (audience.size > cap) {
+            throw BusinessRuleException(
+                "Resolved audience (${audience.size}) exceeds cap ($cap). Refine the filter or raise the cap.",
+                ErrorCode.EMAIL_CAMPAIGN_AUDIENCE_OVER_CAP,
+            )
+        }
+
+        insertPendingSends(campaign.id, audience)
+
+        campaign.status = EmailCampaignStatus.SCHEDULED
+        campaign.scheduledAt = scheduledAt
+        campaign.audienceSize = audience.size
+        campaign.updatedAt = now
+
+        val saved = campaignRepository.save(campaign)
+        auditService.log(
+            action = "EMAIL_CAMPAIGN_SCHEDULED",
+            actorId = actor.id,
+            entityType = "EMAIL_CAMPAIGN",
+            entityId = saved.id.toString(),
+            metadata = objectMapper.writeValueAsString(
+                mapOf(
+                    "audienceSize" to audience.size,
+                    "scheduledAt" to scheduledAt.toString(),
+                ),
+            ),
+        )
+        return saved
+    }
+
+    /**
+     * Cancel a campaign. Allowed from DRAFT, SCHEDULED, RUNNING, PAUSED.
+     * PENDING send rows are NOT deleted — the worker (B3b) treats a
+     * cancelled campaign as a hard-stop and skips remaining pickup.
+     *
+     * Audit fires unconditionally. The campaign moves to terminal status
+     * CANCELLED and cannot be resumed (re-schedule = create a new draft).
+     */
+    @Transactional
+    fun cancel(id: UUID, actor: User): EmailCampaign =
+        transitionTo(
+            id,
+            target = EmailCampaignStatus.CANCELLED,
+            allowedFrom = setOf(
+                EmailCampaignStatus.DRAFT,
+                EmailCampaignStatus.SCHEDULED,
+                EmailCampaignStatus.RUNNING,
+                EmailCampaignStatus.PAUSED,
+            ),
+            auditAction = "EMAIL_CAMPAIGN_CANCELLED",
+            actor = actor,
+        )
+
+    /**
+     * Pause an in-flight or scheduled campaign. Worker (B3b) checks
+     * status before each batch pickup; PAUSED halts further sends but
+     * does not abandon already-in-flight provider calls (those complete
+     * normally — at-most-once per recipient is the goal, not at-zero).
+     */
+    @Transactional
+    fun pause(id: UUID, actor: User): EmailCampaign =
+        transitionTo(
+            id,
+            target = EmailCampaignStatus.PAUSED,
+            allowedFrom = setOf(EmailCampaignStatus.SCHEDULED, EmailCampaignStatus.RUNNING),
+            auditAction = "EMAIL_CAMPAIGN_PAUSED",
+            actor = actor,
+        )
+
+    /**
+     * Resume a paused campaign. Goes back to SCHEDULED so the worker
+     * picks it up on next tick. Does NOT re-snapshot the audience —
+     * the original send rows from /schedule remain authoritative.
+     */
+    @Transactional
+    fun resume(id: UUID, actor: User): EmailCampaign =
+        transitionTo(
+            id,
+            target = EmailCampaignStatus.SCHEDULED,
+            allowedFrom = setOf(EmailCampaignStatus.PAUSED),
+            auditAction = "EMAIL_CAMPAIGN_RESUMED",
+            actor = actor,
+        )
+
+    private fun transitionTo(
+        id: UUID,
+        target: EmailCampaignStatus,
+        allowedFrom: Set<EmailCampaignStatus>,
+        auditAction: String,
+        actor: User,
+    ): EmailCampaign {
+        val campaign = getForUpdate(id)
+        if (campaign.status !in allowedFrom) {
+            throw BusinessRuleException(
+                "Cannot transition campaign from ${campaign.status} to $target. Allowed-from: $allowedFrom.",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION,
+            )
+        }
+        val from = campaign.status
+        campaign.status = target
+        campaign.updatedAt = Instant.now(clock)
+        val saved = campaignRepository.save(campaign)
+        auditService.log(
+            action = auditAction,
+            actorId = actor.id,
+            entityType = "EMAIL_CAMPAIGN",
+            entityId = saved.id.toString(),
+            metadata = objectMapper.writeValueAsString(
+                mapOf("from" to from.name, "to" to target.name),
+            ),
+        )
+        return saved
+    }
+
+    /**
+     * Bulk-insert `email_campaign_sends` rows for the audience snapshot.
+     * Uses a single `INSERT … SELECT FROM unnest()` so a 10k-recipient
+     * campaign is one DB roundtrip instead of 10k JPA saves.
+     *
+     * The UNIQUE(campaign_id, user_id) constraint prevents duplicate
+     * inserts on a re-schedule retry; we use `ON CONFLICT DO NOTHING`
+     * to keep the operation idempotent at the row level.
+     */
+    private fun insertPendingSends(campaignId: UUID, userIds: List<UUID>) {
+        if (userIds.isEmpty()) return
+        val sql = """
+            INSERT INTO email_campaign_sends
+                (id, campaign_id, user_id, status, attempt_count, created_at, updated_at)
+            SELECT gen_random_uuid(), CAST(? AS uuid), user_id, 'PENDING', 0, now(), now()
+            FROM unnest(CAST(? AS uuid[])) AS t(user_id)
+            ON CONFLICT (campaign_id, user_id) DO NOTHING
+        """.trimIndent()
+        val q = em.createNativeQuery(sql)
+        q.setParameter(1, campaignId.toString())
+        q.setParameter(2, userIds.joinToString(prefix = "{", postfix = "}") { it.toString() })
+        q.executeUpdate()
     }
 
     /**

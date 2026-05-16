@@ -47,4 +47,7 @@ enum class ErrorCode {
     EMAIL_CAMPAIGN_NOT_FOUND,      // /admin/email-campaigns/{id} — id does not exist
     EMAIL_CAMPAIGN_NOT_MUTABLE,    // attempt to mutate a non-DRAFT campaign (PR-§11.5 B1)
     EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, // audienceFilter not well-formed JSON (PR-§11.5 B1)
+    EMAIL_CAMPAIGN_AUDIENCE_OVER_CAP, // /schedule refused — resolved audience > audience-cap (PR-§11.5 B3)
+    EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, // /schedule, /cancel, /pause, /resume — current status not transition-from (PR-§11.5 B3)
+    EMAIL_CAMPAIGN_INVALID_SCHEDULE_TIME, // scheduledAt in the past (PR-§11.5 B3)
 }

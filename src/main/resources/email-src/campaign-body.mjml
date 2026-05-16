@@ -1,0 +1,28 @@
+<!--
+  CAMPAIGN-BODY — admin marketing-stream campaign (PR-§11.5).
+  Operator-authored HTML body slotted into the standard Qleex chrome.
+  The bodyHtml is sanitised on write by CampaignBodySanitizer; the
+  Thymeleaf utext expression here renders the already-cleaned form
+  (defence-in-depth pair).
+
+  Model:
+    subject       — campaign.subject (operator-supplied)
+    previewText   — short subject-echo or i18n default (campaign-body.preview)
+    bodyHtml      — operator-authored, pre-sanitised HTML
+-->
+<mjml>
+  <mj-head>
+    <mj-title>[[${subject}]]</mj-title>
+    <mj-preview>[[${previewText}]]</mj-preview>
+    <mj-include path="./_partials/head_meta.mjml" />
+  </mj-head>
+  <mj-body background-color="#FAFAF8" css-class="qleex-bg" width="600px">
+    <mj-include path="./_partials/header.mjml" />
+    <mj-section background-color="#FFFFFF" css-class="qleex-card" padding="24px">
+      <mj-column>
+        <mj-text css-class="qleex-text" color="#1A1625" font-size="15px" line-height="22px" padding="0">[(${bodyHtml})]</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-include path="./_partials/legal_footer.mjml" />
+  </mj-body>
+</mjml>

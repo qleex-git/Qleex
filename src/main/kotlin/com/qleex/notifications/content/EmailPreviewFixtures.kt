@@ -380,6 +380,26 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://master.qleex.com/master/bookings?date=2026-05-15"
                 base["ctaLabel"] = if (locale.language == "en") "Open today" else "Открыть сегодня"
             }
+            "campaign-body" -> {
+                // PR-§11.5 — admin marketing-stream campaign body. `subject` and
+                // `bodyHtml` come from the campaign entity at send time; preview
+                // shows a representative sanitised body that exercises the
+                // operator-authored slot.
+                base["subject"] = if (locale.language == "en") "Spring sale at Qleex" else "Весенняя акция в Qleex"
+                base["previewText"] = if (locale.language == "en") "30% off all colouring this month." else "Скидка 30% на окрашивание весь месяц."
+                base["bodyHtml"] = if (locale.language == "en") {
+                    "<p>Hi! This March we are running <b>30% off</b> all colouring services.</p>" +
+                        "<p>Book any master at <a href=\"https://qleex.com\">qleex.com</a> and the discount applies automatically.</p>"
+                } else {
+                    "<p>Привет! В марте — <b>скидка 30%</b> на все услуги окрашивания.</p>" +
+                        "<p>Запишитесь к любому мастеру на <a href=\"https://qleex.com\">qleex.com</a>, скидка применится автоматически.</p>"
+                }
+                base["bodyPlain"] = if (locale.language == "en") {
+                    "Hi! This March we are running 30% off all colouring services.\n\nBook any master at https://qleex.com — the discount applies automatically."
+                } else {
+                    "Привет! В марте — скидка 30% на все услуги окрашивания.\n\nЗапишитесь к любому мастеру на https://qleex.com — скидка применится автоматически."
+                }
+            }
             else -> error("Unknown template '$template' — add a fixture in EmailPreviewFixtures or update the template list.")
         }
         return base.toMap()
@@ -403,6 +423,10 @@ object EmailPreviewFixtures {
         "otp-login", "account-deletion-confirmed",
         "email-add-verify", "email-change-verify",
         "email-changed-confirmed", "email-reverted",
+        // PR-§11.5 — campaign body has its CTA (if any) inside the
+        // operator-authored bodyHtml as an inline <a href>; there is no
+        // dedicated mj-button slot to validate.
+        "campaign-body",
         -> null
         // Fiscal-receipt button is the primary CTA on the receipt family.
         "payment-receipt", "refund-receipt", "tip-receipt" -> "fiscalReceiptUrl"
@@ -456,5 +480,7 @@ object EmailPreviewFixtures {
         "booking-reassigned",
         // Account-lockout email wired in PR-31 of email-system plan §9.4:
         "account-locked",
+        // Admin marketing campaign body wired in PR-§11.5 B3:
+        "campaign-body",
     )
 }

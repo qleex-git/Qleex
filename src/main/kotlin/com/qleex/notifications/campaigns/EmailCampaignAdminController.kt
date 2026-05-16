@@ -127,6 +127,67 @@ class EmailCampaignAdminController(
     }
 
     /**
+     * PR-§11.5 B3 — DRAFT → SCHEDULED. Inside a SERIALIZABLE TX,
+     * resolve the audience, INSERT pending send rows, flip status. Per-
+     * IP rate-limited 5/hour by [RateLimitFilter]: bulk-INSERT of up to
+     * 10k rows + audit row is expensive; one admin shouldn't be able to
+     * spam it.
+     */
+    @PostMapping("/{id}/schedule")
+    fun schedule(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: ScheduleCampaignRequest,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.schedule(id, request.scheduledAt, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
+     * PR-§11.5 B3 — soft-cancel a campaign. Allowed from DRAFT /
+     * SCHEDULED / RUNNING / PAUSED. PENDING send rows are NOT deleted;
+     * the worker treats CANCELLED as a hard-stop.
+     */
+    @PostMapping("/{id}/cancel")
+    fun cancel(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.cancel(id, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
+     * PR-§11.5 B3 — pause an in-flight or scheduled campaign. Worker
+     * halts further sends but does not abandon in-flight provider calls.
+     */
+    @PostMapping("/{id}/pause")
+    fun pause(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.pause(id, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
+     * PR-§11.5 B3 — resume a paused campaign. Returns to SCHEDULED so
+     * the worker picks it up; original audience snapshot is preserved.
+     */
+    @PostMapping("/{id}/resume")
+    fun resume(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.resume(id, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
      * PR-§11.5 B2 — preview the eligible audience for a campaign's
      * current `audienceFilter` without sending or even scheduling. Read-
      * only — campaign state is not mutated. Useful for refining filters

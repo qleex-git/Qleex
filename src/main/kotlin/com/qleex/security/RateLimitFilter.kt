@@ -166,6 +166,10 @@ class RateLimitFilter(
         // re-clicking. Per-admin keying would be cleaner but the existing
         // filter is IP-based; admin pool is small so IP key approximates.
         path.startsWith("/api/v1/admin/email-campaigns/") && path.endsWith("/preview") -> "campaign_preview"
+        // PR-§11.5 B3 — admin campaign /schedule. SERIALIZABLE TX +
+        // bulk INSERT of up to 10k send rows. 5/hour per IP — a real
+        // operator schedules at most a couple of campaigns per day.
+        path.startsWith("/api/v1/admin/email-campaigns/") && path.endsWith("/schedule") -> "campaign_schedule"
         else -> "default"
     }
 
@@ -192,6 +196,7 @@ class RateLimitFilter(
         // ceiling is set by abuse-tolerance not by load.
         "geo_detect" -> CategoryLimit(30, Duration.ofMinutes(1))
         "campaign_preview" -> CategoryLimit(30, Duration.ofMinutes(1))
+        "campaign_schedule" -> CategoryLimit(5, Duration.ofHours(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

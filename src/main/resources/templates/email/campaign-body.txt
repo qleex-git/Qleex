@@ -1,0 +1,7 @@
+[[${subject}]]
+
+[(${bodyPlain})]
+
+— Qleex
+
+[[#{footer.unsubscribe}]]: [[${unsubscribeUrl}]]

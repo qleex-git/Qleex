@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.sql.Timestamp
 import java.time.Instant
+import java.util.UUID
 
 /**
  * PR-§11.5 B2 — resolves an [AudienceSpec] into a count + masked-email
@@ -35,6 +36,27 @@ import java.time.Instant
 class AudienceQueryService(
     @PersistenceContext private val em: EntityManager,
 ) {
+    /**
+     * Resolve [spec] to the full list of eligible user IDs at this
+     * moment. Used by B3 `/schedule` inside a SERIALIZABLE TX to
+     * snapshot the audience. The returned order is undefined; callers
+     * insert into `email_campaign_sends` with their own ordering.
+     *
+     * Cap is enforced at the controller layer (422 when > cap).
+     */
+    fun resolve(spec: AudienceSpec): List<UUID> {
+        val q = build(spec, "SELECT u.id FROM users u")
+        @Suppress("UNCHECKED_CAST")
+        val rows = q.resultList as List<Any?>
+        return rows.mapNotNull {
+            when (it) {
+                is UUID -> it
+                is String -> UUID.fromString(it)
+                else -> null
+            }
+        }
+    }
+
     /**
      * Returns the eligible-audience size for [spec]. Always exact —
      * does not respect `audienceCap`. Caller decides whether to refuse

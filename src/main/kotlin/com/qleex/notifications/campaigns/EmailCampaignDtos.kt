@@ -33,6 +33,14 @@ data class UpdateEmailCampaignRequest(
 )
 
 /**
+ * PR-§11.5 B3 — `/schedule` request body. Single field: [scheduledAt].
+ * Service refuses 409 if it is in the past or the campaign is not DRAFT.
+ */
+data class ScheduleCampaignRequest(
+    val scheduledAt: Instant,
+)
+
+/**
  * PR-§11.5 B2 — `/preview` response. [audienceSize] is the real
  * count regardless of [cap]; [capWarning] flags exceedance so the UI
  * can prompt the operator to refine filters before /schedule (B3 will

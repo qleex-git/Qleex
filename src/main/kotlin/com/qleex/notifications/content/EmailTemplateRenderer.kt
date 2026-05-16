@@ -124,6 +124,11 @@ class EmailTemplateRenderer(
         RECEIPT("receipt"),
         ENGAGEMENT("engagement"),
         GIFT_CARD_RECIPIENT("gift_card_recipient"),
+        // PR-§11.5 — admin-authored marketing campaigns. Strict opt-in
+        // (MarketingConsentGate.mayReceiveCampaign requires GRANTED, not
+        // just non-DENIED). 38-ФЗ category for List-Unsubscribe routing
+        // via SuppressionCategory.PROMO_CAMPAIGNS.
+        MARKETING("marketing"),
         ;
 
         companion object {
@@ -171,6 +176,8 @@ class EmailTemplateRenderer(
                 "waitlist-slot-available" to ENGAGEMENT,
                 // GIFT_CARD_RECIPIENT: special — recipient is NOT a Qleex account holder
                 "gift-card-activated" to GIFT_CARD_RECIPIENT,
+                // MARKETING: admin marketing-stream campaigns (PR-§11.5)
+                "campaign-body" to MARKETING,
             )
 
             fun forTemplate(template: String): PurposeCategory =
