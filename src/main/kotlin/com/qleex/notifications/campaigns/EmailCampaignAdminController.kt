@@ -90,8 +90,8 @@ class EmailCampaignAdminController(
         // campaign rows in one go.
         val effectiveSize = size.coerceIn(1, 100)
         val pageable = PageRequest.of(page.coerceAtLeast(0), effectiveSize, Sort.by(Sort.Direction.DESC, "createdAt"))
-        val page = service.list(status, pageable)
-        return ResponseEntity.ok(ApiResponse.success(page.content.map(EmailCampaignDto::from)))
+        val resultPage = service.list(status, pageable)
+        return ResponseEntity.ok(ApiResponse.success(resultPage.content.map(EmailCampaignDto::from)))
     }
 
     @GetMapping("/{id}")

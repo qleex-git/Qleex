@@ -2,6 +2,7 @@ package com.qleex.notifications.campaigns
 
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Positive
+import jakarta.validation.constraints.PositiveOrZero
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.validation.annotation.Validated
 
@@ -43,12 +44,12 @@ data class EmailCampaignsProperties(
     @field:Positive
     val sendRatePerSecond: Int = 10,
 
-    /** Auto-PAUSE if bounce_count / delivered_count > this percent over the rolling window. */
-    @field:Positive
+    /** Auto-PAUSE if bounce_count / delivered_count > this percent over the rolling window. 0.0 = trip on any bounce. */
+    @field:PositiveOrZero
     val bouncePauseThresholdPercent: Double = 2.0,
 
-    /** Auto-PAUSE if complaint_count / delivered_count > this percent. Yandex SLA: 0.3 %. */
-    @field:Positive
+    /** Auto-PAUSE if complaint_count / delivered_count > this percent. Yandex SLA: 0.3 %. 0.0 = trip on any complaint. */
+    @field:PositiveOrZero
     val complaintPauseThresholdPercent: Double = 0.1,
 
     /** Don't auto-PAUSE before at least this many successful sends — otherwise 1 bounce out of 10 trips at 10 %. */

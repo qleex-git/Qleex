@@ -171,7 +171,7 @@ class EmailCampaignServiceTest {
     @Test
     fun `update — DRAFT body HTML is re-sanitised`() {
         val campaign = newDraft()
-        whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+        whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
         val updated = service.update(
             campaign.id,
@@ -187,7 +187,7 @@ class EmailCampaignServiceTest {
     fun `update — refuses to mutate non-DRAFT campaigns`() {
         for (status in EmailCampaignStatus.values().filter { !it.isMutableDraft }) {
             val campaign = newDraft().apply { this.status = status }
-            whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+            whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
             val ex = assertThrows(BusinessRuleException::class.java) {
                 service.update(campaign.id, UpdateEmailCampaignRequest(title = "new"), admin)
@@ -202,7 +202,7 @@ class EmailCampaignServiceTest {
     @Test
     fun `update — partial update touches only supplied fields`() {
         val campaign = newDraft()
-        whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+        whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
         val originalSubject = campaign.subject
         val updated = service.update(campaign.id, UpdateEmailCampaignRequest(title = "renamed"), admin)
@@ -214,7 +214,7 @@ class EmailCampaignServiceTest {
     @Test
     fun `update — bumps updatedAt`() {
         val campaign = newDraft().apply { updatedAt = Instant.parse("2026-05-15T00:00:00Z") }
-        whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+        whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
         val updated = service.update(campaign.id, UpdateEmailCampaignRequest(title = "x"), admin)
 
@@ -227,7 +227,7 @@ class EmailCampaignServiceTest {
     @Test
     fun `delete — refuses to delete non-DRAFT campaigns`() {
         val campaign = newDraft().apply { status = EmailCampaignStatus.SCHEDULED }
-        whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+        whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.delete(campaign.id, admin)
@@ -239,7 +239,7 @@ class EmailCampaignServiceTest {
     @Test
     fun `delete — DRAFT campaign is deleted + audited`() {
         val campaign = newDraft()
-        whenever(campaignRepository.findById(eq(campaign.id))).thenReturn(Optional.of(campaign))
+        whenever(campaignRepository.findByIdForUpdate(eq(campaign.id))).thenReturn(campaign)
 
         service.delete(campaign.id, admin)
 

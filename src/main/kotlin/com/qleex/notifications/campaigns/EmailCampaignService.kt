@@ -84,7 +84,12 @@ class EmailCampaignService(
             actorId = actor.id,
             entityType = "EMAIL_CAMPAIGN",
             entityId = saved.id.toString(),
-            metadata = """{"title":"${escapeJson(saved.title)}","audienceFilterLength":${saved.audienceFilter.length}}""",
+            metadata = objectMapper.writeValueAsString(
+                mapOf(
+                    "title" to saved.title,
+                    "audienceFilterLength" to saved.audienceFilter.length,
+                ),
+            ),
         )
         return saved
     }
@@ -107,7 +112,7 @@ class EmailCampaignService(
 
     @Transactional
     fun update(id: UUID, request: UpdateEmailCampaignRequest, actor: User): EmailCampaign {
-        val campaign = get(id)
+        val campaign = getForUpdate(id)
         if (!campaign.status.isMutableDraft) {
             throw BusinessRuleException(
                 "Cannot mutate campaign in status ${campaign.status} — only DRAFT is editable",
@@ -134,7 +139,7 @@ class EmailCampaignService(
 
     @Transactional
     fun delete(id: UUID, actor: User) {
-        val campaign = get(id)
+        val campaign = getForUpdate(id)
         if (!campaign.status.isMutableDraft) {
             throw BusinessRuleException(
                 "Cannot delete campaign in status ${campaign.status} — only DRAFT can be deleted",
@@ -149,6 +154,18 @@ class EmailCampaignService(
             entityId = id.toString(),
         )
     }
+
+    /**
+     * Pessimistic-write fetch used by [update] / [delete] to keep the
+     * DRAFT-mutability gate atomic against a concurrent B3 `/schedule`
+     * that flips DRAFT→SCHEDULED. Mirrors the booking-service locking
+     * pattern (`BookingRepository.findByIdForUpdate`).
+     */
+    private fun getForUpdate(id: UUID): EmailCampaign =
+        campaignRepository.findByIdForUpdate(id) ?: throw NotFoundException(
+            "Email campaign not found: $id",
+            ErrorCode.EMAIL_CAMPAIGN_NOT_FOUND,
+        )
 
     private fun validateAudienceFilterJson(raw: String) {
         try {
@@ -168,8 +185,4 @@ class EmailCampaignService(
             )
         }
     }
-
-    /** Minimal escape for metadata strings — quotes + backslashes only. */
-    private fun escapeJson(s: String): String =
-        s.replace("\\", "\\\\").replace("\"", "\\\"")
 }

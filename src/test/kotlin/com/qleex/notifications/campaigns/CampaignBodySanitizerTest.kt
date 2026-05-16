@@ -118,6 +118,24 @@ class CampaignBodySanitizerTest {
     }
 
     @Test
+    fun `protocol-relative href is stripped (no implicit-scheme open-redirect)`() {
+        // `//evil.example.com` inherits the rendering client's scheme — a vector
+        // because mailbox renderers vary in how they resolve it. preserveRelativeLinks(false)
+        // + basicWithImages allowing only http/https on href should strip this.
+        val cleaned = sanitizer.sanitize("""<a href="//evil.example.com">click</a>""")
+        assertFalse(cleaned.contains("evil.example.com"), "protocol-relative href must be stripped, got: $cleaned")
+    }
+
+    @Test
+    fun `root-relative href is stripped (campaign body cannot link to internal app paths)`() {
+        // Campaign bodies render in mailbox clients with no knowledge of qleex.com — a relative
+        // href becomes a 404 at best, an attacker-controlled path at worst (if the mailbox
+        // client resolves against unexpected base). preserveRelativeLinks(false) drops it.
+        val cleaned = sanitizer.sanitize("""<a href="/internal/admin">internal</a>""")
+        assertFalse(cleaned.contains("href=\"/internal"), "relative href must be stripped, got: $cleaned")
+    }
+
+    @Test
     fun `sanitize is idempotent`() {
         val raw = """<p>Hi</p><script>x</script><a href="https://qleex.com">link</a>"""
         val once = sanitizer.sanitize(raw)
