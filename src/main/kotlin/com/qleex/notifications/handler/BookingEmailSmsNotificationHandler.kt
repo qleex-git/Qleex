@@ -550,15 +550,43 @@ class BookingEmailSmsNotificationHandler(
         // deterministic Message-ID + Postbox metadata tag. Persisted on save below.
         val deliveryId = UUID.randomUUID()
 
+        val locale = user.preferredLanguage.toLocale()
+        // Unsubscribe URL — caller-supplied [suppressionCategory] (default
+        // REBOOK_REMINDERS for booking-family transactional emails — none of the
+        // current SuppressionCategory values map cleanly to "transactional booking",
+        // but we still want the List-Unsubscribe header for Gmail / Yandex Mail's
+        // inbox button + RFC 8058 compliance; a future migration adds
+        // TRANSACTIONAL_BOOKING). PR-15 review-fix HIGH-2: events with a
+        // dedicated category (DAILY_SUMMARY) pass it explicitly via
+        // processDelivery's parameter so the one-click unsubscribe actually
+        // suppresses the email the user clicked.
+        val unsubscribeUrl = if (channel == NotificationChannel.EMAIL) {
+            "${postboxProperties.replyToAddress.substringAfter('@').let { "https://qleex.com" }}" +
+                "/api/v1/public/notifications/unsubscribe?token=" +
+                unsubscribeTokenService.issue(userId, suppressionCategory)
+        } else {
+            ""
+        }
+
+        // F47: render content first so we can persist it on the delivery row
+        // alongside the send result. A transient failure here leaves both
+        // status=PENDING and the rendered body on the row, which the retry
+        // processor uses to re-dispatch the same content.
+        val content = renderFn(channel, deliveryId, locale, unsubscribeUrl, recipient) ?: return
+
         // PR-21 plan §5.2 — sliding-window per-user email frequency cap.
-        // Runs AFTER the feature-flag + preference checks (no point capping
-        // a send we wouldn't make anyway) but BEFORE rendering (avoid
-        // wasted render work on a capped send). Email channel only — SMS
-        // has its own per-user throttle in SmsDeliveryService.
-        // Security-class events (OTP, magic-link, password-changed,
-        // new-device-login, etc.) bypass the cap inside tryAcquire — the
-        // user MUST receive integrity-critical mails regardless of
-        // bulk-volume state.
+        // Audit-R1 reorder: moved AFTER `renderFn` because tryAcquire
+        // increments the ZSET via ZADD; if rendering had returned null
+        // BEFORE this point (handler short-circuits on business logic),
+        // the quota slot was consumed for a send that never happened
+        // AND no delivery row was saved — outbox replay would then run
+        // again (no idempotency-row to short-circuit) and burn a second
+        // slot. Running tryAcquire AFTER the null-check pays a small
+        // render cost on capped sends (Thymeleaf, cheap) in exchange for
+        // an honest quota budget. Email channel only — SMS has its own
+        // per-user throttle in SmsDeliveryService. Security-class events
+        // (OTP, magic-link, password-changed, new-device-login, etc.)
+        // bypass the cap inside tryAcquire.
         if (channel == NotificationChannel.EMAIL &&
             !emailFrequencyCap.tryAcquire(userId, eventType, deliveryId)
         ) {
@@ -584,30 +612,6 @@ class BookingEmailSmsNotificationHandler(
             meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", "SKIPPED_FREQUENCY_CAP").increment()
             return
         }
-
-        val locale = user.preferredLanguage.toLocale()
-        // Unsubscribe URL — caller-supplied [suppressionCategory] (default
-        // REBOOK_REMINDERS for booking-family transactional emails — none of the
-        // current SuppressionCategory values map cleanly to "transactional booking",
-        // but we still want the List-Unsubscribe header for Gmail / Yandex Mail's
-        // inbox button + RFC 8058 compliance; a future migration adds
-        // TRANSACTIONAL_BOOKING). PR-15 review-fix HIGH-2: events with a
-        // dedicated category (DAILY_SUMMARY) pass it explicitly via
-        // processDelivery's parameter so the one-click unsubscribe actually
-        // suppresses the email the user clicked.
-        val unsubscribeUrl = if (channel == NotificationChannel.EMAIL) {
-            "${postboxProperties.replyToAddress.substringAfter('@').let { "https://qleex.com" }}" +
-                "/api/v1/public/notifications/unsubscribe?token=" +
-                unsubscribeTokenService.issue(userId, suppressionCategory)
-        } else {
-            ""
-        }
-
-        // F47: render content first so we can persist it on the delivery row
-        // alongside the send result. A transient failure here leaves both
-        // status=PENDING and the rendered body on the row, which the retry
-        // processor uses to re-dispatch the same content.
-        val content = renderFn(channel, deliveryId, locale, unsubscribeUrl, recipient) ?: return
 
         val delivery = NotificationDelivery(
             outboxEventId = aggregateId,

@@ -467,7 +467,7 @@ class EmailManagementService(
                 if (pending == null) {
                     RevertLookup.Expired // either already consumed or window passed
                 } else {
-                    RevertLookup.Renderable(maskEmail(pending.newEmail), pending.oldEmail)
+                    RevertLookup.Renderable(maskEmail(pending.newEmail))
                 }
             }
             HmacTokenVerifyResult.Expired -> RevertLookup.Expired
@@ -676,8 +676,19 @@ class EmailManagementService(
     )
 
     sealed interface RevertLookup {
-        /** Token verified + active row found. Renders confirm page. */
-        data class Renderable(val maskedNewEmail: String, val oldEmailDomain: String) : RevertLookup
+        /**
+         * Token verified + active row found. Renders confirm page.
+         *
+         * Audit-A2: previously carried a misleadingly-named
+         * `oldEmailDomain` field that was actually populated with the
+         * full unmasked old email. The controller never read it (the
+         * confirm-page renderer only takes [maskedNewEmail]), but the
+         * field name invited a future addition that would leak the
+         * full address to any revert-token holder. Dropped entirely
+         * rather than masked-and-renamed — easier to refuse the
+         * temptation when the surface doesn't exist.
+         */
+        data class Renderable(val maskedNewEmail: String) : RevertLookup
         /** Token cryptographically valid but window passed or already consumed. */
         data object Expired : RevertLookup
         /** Token tampered or malformed. */

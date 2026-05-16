@@ -1,6 +1,7 @@
 package com.qleex.notifications.transport.postbox
 
 import com.qleex.notifications.transport.EmailProvider
+import com.qleex.notifications.unsubscribe.UnsubscribeProperties
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -39,6 +40,16 @@ class PostboxStartupValidator
         private val properties: PostboxProperties,
         private val environment: Environment,
         private val activeEmailProvider: EmailProvider,
+        // Audit-A3 — unsubscribe HMAC secret guard. The previous discipline
+        // checked the secret only inside `EmailManagementService.init` and
+        // ONLY when `management.enabled=true`. But every booking-email send
+        // mints an unsubscribe URL through `UnsubscribeTokenService` which
+        // signs with this same secret — independent of the management flag.
+        // A blank secret produces a deterministic-but-forgeable HMAC; an
+        // attacker who knows `(userId, SuppressionCategory)` could craft a
+        // valid unsubscribe token without ever reading the secret. The
+        // validator now refuses to start the Postbox transport without it.
+        private val unsubscribeProperties: UnsubscribeProperties,
     ) {
         private val log = LoggerFactory.getLogger(PostboxStartupValidator::class.java)
 
@@ -60,6 +71,7 @@ class PostboxStartupValidator
                 if (properties.accessKey.isBlank()) add("POSTBOX_ACCESS_KEY (app.email.postbox.access-key)")
                 if (properties.secretKey.isBlank()) add("POSTBOX_SECRET_KEY (app.email.postbox.secret-key)")
                 if (properties.webhookSecret.isBlank()) add("POSTBOX_WEBHOOK_HMAC_SECRET (app.email.postbox.webhook-secret)")
+                if (unsubscribeProperties.secret.isBlank()) add("UNSUBSCRIBE_SECRET (app.unsubscribe.secret)")
             }
 
             if (missing.isNotEmpty()) {

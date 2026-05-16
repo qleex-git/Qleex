@@ -57,8 +57,22 @@ class NotificationDeliveryRetryProcessorTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
+        // Audit-R3 — the processor wraps each retryDelivery() in a
+        // TransactionTemplate.executeWithoutResult { ... } so a per-item
+        // DB blip doesn't abort the whole batch. A no-op transaction
+        // manager satisfies the dependency without an embedded DB in
+        // unit tests; the lambda runs synchronously regardless.
+        val txManager: org.springframework.transaction.PlatformTransactionManager =
+            object : org.springframework.transaction.PlatformTransactionManager {
+                override fun getTransaction(
+                    definition: org.springframework.transaction.TransactionDefinition?,
+                ): org.springframework.transaction.TransactionStatus =
+                    org.springframework.transaction.support.SimpleTransactionStatus()
+                override fun commit(status: org.springframework.transaction.TransactionStatus) {}
+                override fun rollback(status: org.springframework.transaction.TransactionStatus) {}
+            }
         processor = NotificationDeliveryRetryProcessor(
-            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry, executor,
+            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry, executor, txManager,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.qleex.notifications.transport.postbox
 
+import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.email.EmailCanaryProperties
 import com.qleex.notifications.engagement.EmailEngagementService
 import com.qleex.notifications.engagement.EngagementAction
@@ -196,8 +197,14 @@ class PostboxWebhookEventDispatcher(
         val nestedKey = kind.lowercase()
         body.path(nestedKey).path("bouncedRecipients").firstOrNull()?.path("diagnosticCode")?.asText("")
             ?.takeIf { it.isNotBlank() }?.let { return it.take(512) }
+        // Mask the complainant address — audit-A1: this string lands in
+        // `notification_deliveries.error_message`, surfaced through the
+        // admin archive DTO. 152-ФЗ minimisation: a user who flagged our
+        // email as spam should not have their full address persisted in
+        // an operator-visible column. The masked form (`a***@example.com`)
+        // preserves debug value.
         body.path(nestedKey).path("complainedRecipients").firstOrNull()?.path("emailAddress")?.asText("")
-            ?.takeIf { it.isNotBlank() }?.let { return "complaint from $it" }
+            ?.takeIf { it.isNotBlank() }?.let { return "complaint from ${PiiMasker.maskEmail(it)}" }
         body.path(nestedKey).path("bounceType").asText("").takeIf { it.isNotBlank() }?.let { return it }
         body.path("reason").asText("").takeIf { it.isNotBlank() }?.let { return it.take(512) }
         return kind

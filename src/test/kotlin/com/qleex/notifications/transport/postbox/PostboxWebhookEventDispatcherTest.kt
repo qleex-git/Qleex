@@ -128,9 +128,18 @@ class PostboxWebhookEventDispatcherTest {
         assertEquals(DeliveryStatus.FAILED, saved.firstValue.status)
         assertEquals(FailureClass.PERMANENT, saved.firstValue.failureClass)
         // extractFailureReason path: complaint.complainedRecipients[0].emailAddress.
+        // Audit-A1: the complainant address is now MASKED via PiiMasker before
+        // being persisted (152-ФЗ minimisation). The error message preserves
+        // debug value with `a***@example.com` shape.
+        val errorMessage = saved.firstValue.errorMessage!!
         assertTrue(
-            saved.firstValue.errorMessage!!.contains("spamflagger@example.com"),
-            "expected complainedRecipients email in errorMessage, got: ${saved.firstValue.errorMessage}",
+            errorMessage.startsWith("complaint from ") && errorMessage.endsWith("@example.com"),
+            "expected masked complainedRecipients email in errorMessage, got: $errorMessage",
+        )
+        // Raw local-part MUST NOT be present (PII discipline).
+        assertTrue(
+            !errorMessage.contains("spamflagger@example.com"),
+            "errorMessage must NOT contain raw email; got: $errorMessage",
         )
     }
 

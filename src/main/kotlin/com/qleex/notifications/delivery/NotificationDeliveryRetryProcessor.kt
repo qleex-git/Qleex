@@ -16,6 +16,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
 
@@ -26,8 +28,20 @@ class NotificationDeliveryRetryProcessor(
     private val smsDeliveryService: SmsDeliveryService,
     private val meterRegistry: MeterRegistry,
     private val executor: ScheduledJobExecutor,
+    transactionManager: org.springframework.transaction.PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(NotificationDeliveryRetryProcessor::class.java)
+
+    // Audit-R3 — per-item REQUIRES_NEW so send-result `delivery.save(...)`
+    // and the underlying provider call form an atomic unit. Self-invocation
+    // from `processRetries` cannot use `@Transactional` (Spring AOP proxy
+    // only intercepts external calls), so we go via TransactionTemplate.
+    // Each `retryDelivery` invocation runs in its own transaction; a
+    // rollback on one item does not abort the rest of the batch
+    // (FailureMode.CONTINUE_PER_ITEM).
+    private val perItemTx: TransactionTemplate = TransactionTemplate(transactionManager).apply {
+        propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+    }
 
     @Scheduled(fixedDelayString = "\${app.scheduling.notification-retry-delay:30000}")
     fun processRetries() {
@@ -45,7 +59,20 @@ class NotificationDeliveryRetryProcessor(
 
             log.debug("Processing {} notification delivery retries", retryable.size)
             for (delivery in retryable) {
-                retryDelivery(delivery)
+                try {
+                    perItemTx.executeWithoutResult { retryDelivery(delivery) }
+                } catch (e: Exception) {
+                    // Per-item rollback. Counter + log; continue to the next
+                    // item (FailureMode.CONTINUE_PER_ITEM). A spike in this
+                    // counter is the operator signal — every retry-batch
+                    // tx failure leaves a PENDING row that the next poll
+                    // will pick up at the next `nextRetryAt`.
+                    meterRegistry.counter("notification.retry.tx_rollback", "channel", delivery.channel.name).increment()
+                    log.warn(
+                        "notification.retry.tx_rollback: deliveryId={}, channel={}, cause={}",
+                        delivery.id, delivery.channel, e.message,
+                    )
+                }
             }
         }
     }
@@ -55,6 +82,13 @@ class NotificationDeliveryRetryProcessor(
      * stored on the delivery row at first-attempt time (V31 migration). PUSH
      * retries remain delivery-row-marked FAILED — push payloads are still
      * orchestrated per-endpoint and not stored on the delivery.
+     *
+     * Audit-R3 — transaction boundary is established by the caller via
+     * `perItemTx.executeWithoutResult { ... }` (TransactionTemplate),
+     * not by an `@Transactional` annotation here. Self-invocation from
+     * `processRetries` would bypass Spring's CGLIB proxy, so annotating
+     * this method would be a silent no-op. The TransactionTemplate
+     * path is the canonical workaround.
      */
     private fun retryDelivery(delivery: NotificationDelivery) {
         when (delivery.channel) {
