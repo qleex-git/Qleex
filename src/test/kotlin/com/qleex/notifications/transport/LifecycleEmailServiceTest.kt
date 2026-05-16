@@ -137,6 +137,12 @@ class LifecycleEmailServiceTest {
 
         val inputs = argumentCaptor<EmailTemplateRenderer.RenderInput>()
         verify(renderer, org.mockito.kotlin.times(2)).render(inputs.capture())
+        // PR-40 review LOW-4 — pin the template name. Both variants
+        // share the SAME template; a typo in either call site would
+        // produce a render-time exception in production but silently
+        // pass model-only assertions.
+        assertEquals("new-device-login", inputs.firstValue.template)
+        assertEquals("new-device-login", inputs.secondValue.template)
         val newDeviceModel = inputs.firstValue.model
         val unfamiliarModel = inputs.secondValue.model
         assertNotEquals(
@@ -169,6 +175,7 @@ class LifecycleEmailServiceTest {
 
         val input = argumentCaptor<EmailTemplateRenderer.RenderInput>()
         verify(renderer).render(input.capture())
+        assertEquals("new-device-login", input.firstValue.template)
         assertEquals("Sign-in from a new device", input.firstValue.model["heading"])
     }
 
@@ -188,6 +195,9 @@ class LifecycleEmailServiceTest {
             )
             Unit
         }
+        // PR-40 review LOW-3 — assert non-null first to surface a clean
+        // assertion failure rather than an opaque NPE if ex.message is ever null.
+        org.junit.jupiter.api.Assertions.assertNotNull(ex.message)
         assertTrue(ex.message!!.contains("template missing"))
         assertEquals(
             1.0,
@@ -222,6 +232,7 @@ class LifecycleEmailServiceTest {
 
         val input = argumentCaptor<EmailTemplateRenderer.RenderInput>()
         verify(renderer).render(input.capture())
+        assertEquals("gift-card-activated", input.firstValue.template)
         assertNull(
             input.firstValue.model["reasonForReceipt"],
             "gift-card-activated must NOT pre-inject reasonForReceipt — renderer auto-injects via GIFT_CARD_RECIPIENT category",

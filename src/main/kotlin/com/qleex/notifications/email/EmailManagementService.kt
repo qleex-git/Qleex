@@ -624,15 +624,16 @@ class EmailManagementService(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 
+    // Audit-R4 — ThreadLocal-cached MessageDigest avoids the JCA
+    // Provider-registry lock on every confirmChange / executeRevert.
+    // Declared before first use per PR-40 review LOW-1.
+    private val sha256Cache: ThreadLocal<MessageDigest> =
+        ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
     private fun sha256(s: String): String {
-        // Audit-R4 — ThreadLocal-cached MessageDigest avoids the JCA
-        // Provider-registry lock on every confirmChange / executeRevert.
         val digest = sha256Cache.get().digest(s.toByteArray(Charsets.UTF_8))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
-
-    private val sha256Cache: ThreadLocal<MessageDigest> =
-        ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
 
     /**
      * `n***@example.com` — show first char of local part, mask rest, keep domain.

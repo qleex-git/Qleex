@@ -41,21 +41,22 @@ internal object EmailCanonicalizer {
         return "$canonicalLocal@$domain"
     }
 
+    // ThreadLocal-cached MessageDigest — `MessageDigest.getInstance()`
+    // goes through a synchronised JCA Provider registry on every call,
+    // so the per-call lookup is a JVM-wide contention point. Three anti-
+    // abuse throttles call this on every email send; one cached
+    // instance per thread eliminates the lock without changing the
+    // algorithm. `.reset()` is called after each use by the JCA
+    // `MessageDigest.digest(bytes)` contract — confirmed safe to reuse
+    // across calls. Audit-R4. Declared BEFORE first use per PR-40
+    // review LOW-1 (top-to-bottom file ordering).
+    private val MD_CACHE: ThreadLocal<MessageDigest> =
+        ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
     fun sha256Url(s: String): String {
-        // ThreadLocal-cached MessageDigest — `MessageDigest.getInstance()`
-        // goes through a synchronised JCA Provider registry on every
-        // call, so the per-call lookup is a JVM-wide contention point.
-        // Three anti-abuse throttles call this on every email send;
-        // one cached instance per thread eliminates the lock without
-        // changing the algorithm. `.reset()` is called after each use
-        // by the digest contract on `digest(bytes)` — confirmed safe to
-        // reuse across calls. Audit-R4.
         val digest = MD_CACHE.get().digest(s.toByteArray(Charsets.UTF_8))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
-
-    private val MD_CACHE: ThreadLocal<MessageDigest> =
-        ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
 
     /**
      * Extract the domain portion of [rawEmail] (right of `@`), trimmed

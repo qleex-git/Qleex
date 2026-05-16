@@ -48,15 +48,20 @@ class MarketingCategoryWiringTest {
     }
 
     @Test
-    fun `webhook suppression mapping covers every SuppressionCategory enum value`() {
+    fun `webhook suppression mapping has no dead entries — every mapped category exists in the enum`() {
+        // Asserts "no dead mapping entries" rather than the stricter
+        // "every SuppressionCategory value is mapped" — a future PR
+        // could legitimately add an SMS-channel SuppressionCategory
+        // that has no email eventType counterpart, and that should
+        // not break this email-side guard. PR-40 review MED-2.
         val mappingTargets = PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING.values.toSet()
         val enumValues = SuppressionCategory.values().toSet()
 
-        assertEquals(
-            enumValues, mappingTargets,
-            "Every SuppressionCategory enum value MUST be reachable via the webhook unsubscribe mapping. " +
-                "An enum value with no mapping is dead code; an enum entry missing from the mapping means " +
-                "users can never opt-out of that category via List-Unsubscribe.",
+        val orphaned = mappingTargets - enumValues
+        assertTrue(
+            orphaned.isEmpty(),
+            "MARKETING_SUPPRESSION_MAPPING references SuppressionCategory values that no longer exist: $orphaned. " +
+                "Likely cause: a SuppressionCategory was renamed/removed but its mapping entry was not updated.",
         )
     }
 
