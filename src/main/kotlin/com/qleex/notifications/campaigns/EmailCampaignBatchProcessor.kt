@@ -188,10 +188,52 @@ class EmailCampaignBatchProcessor(
             self.processSend(campaign, sendId)
         } catch (e: Exception) {
             // Catch-all — never let a per-recipient failure poison the
-            // executor. The send row is left as PENDING for next tick.
+            // executor. The send row's outer TX has already rolled back
+            // (any partial writes including attemptCount++ are gone).
+            // Without further action, the row stays PENDING and the next
+            // scheduler tick re-runs the same exception path forever —
+            // the campaign never reaches COMPLETED.
+            //
+            // Mitigation: record the failed attempt in its OWN REQUIRES_NEW
+            // TX so the increment persists despite the outer rollback. Once
+            // attemptCount exceeds maxAttempts the row flips to FAILED and
+            // the campaign can drain.
             log.error("campaign={} send={} unexpected failure: {}", campaign.id, sendId, e.message, e)
             meterRegistry.counter(METRIC_SENT, "result", "error").increment()
+            try {
+                self.recordFailedAttempt(sendId, e.message ?: e.javaClass.simpleName)
+            } catch (recordErr: Exception) {
+                // If THIS fails too, the row will be re-picked; we still got
+                // visibility via the log + counter above. No double-throw.
+                log.error("campaign={} send={} recordFailedAttempt also failed: {}", campaign.id, sendId, recordErr.message, recordErr)
+            }
         }
+    }
+
+    /**
+     * Persist an attempt increment OUTSIDE the failed `processSend` TX so
+     * the counter survives rollback. When attemptCount exceeds
+     * [EmailCampaignsProperties.maxAttempts] the row flips to FAILED
+     * immediately — required to break the stuck-PENDING loop when an
+     * exception keeps recurring per-recipient (renderer misconfiguration,
+     * deliveryRepository.save DB blip, etc.). Called only from
+     * [processSendSafely]'s catch path.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    fun recordFailedAttempt(sendId: UUID, errorMessage: String) {
+        val send = sendRepository.findById(sendId).orElse(null) ?: return
+        if (send.status != EmailCampaignSendStatus.PENDING) return
+        send.attemptCount += 1
+        val truncated = "uncaught: ${errorMessage.take(400)}"
+        if (send.attemptCount >= campaignsProperties.maxAttempts) {
+            send.status = EmailCampaignSendStatus.FAILED
+            send.failedAt = Instant.now(clock)
+            send.lastError = truncated
+            meterRegistry.counter(METRIC_SENT, "result", "failed_uncaught").increment()
+        } else {
+            send.lastError = truncated
+        }
+        sendRepository.save(send)
     }
 
     /**

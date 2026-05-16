@@ -407,10 +407,14 @@ class PostboxWebhookEventDispatcher(
 
         val category = mapEventTypeToSuppressionCategory(delivery.eventType)
         if (category == null) {
-            // Postbox emitted Unsubscribe for a transactional email. URL-token path will reject
-            // any token tied to a non-suppressible category too. Log + counter for ops dashboard.
+            // No mapping for this eventType: either transactional (BOOKING_*,
+            // REMINDER_*, REVIEW_*) which intentionally honour-no-opt-out
+            // per RFC 8058 + product policy, OR a future event type added
+            // without its corresponding MARKETING_SUPPRESSION_MAPPING entry
+            // (operator action required — the opt-out was silently lost).
+            // Log + counter so ops can spot the latter.
             log.info(
-                "Postbox webhook Unsubscribe: deliveryId={}, eventType='{}' for messageId={} not mappable to SuppressionCategory — transactional, no opt-out applied",
+                "Postbox webhook Unsubscribe: deliveryId={}, eventType='{}' for messageId={} not mappable to SuppressionCategory — no opt-out applied",
                 delivery.id, delivery.eventType, providerMessageId,
             )
             meterRegistry.counter(
@@ -483,6 +487,14 @@ class PostboxWebhookEventDispatcher(
             "BIRTHDAY_GREETING" to SuppressionCategory.BIRTHDAY_MESSAGES,
             "AFTERCARE_SENT" to SuppressionCategory.AFTERCARE_TIPS,
             "ABANDONED_BOOKING_RECOVERY" to SuppressionCategory.ABANDONED_BOOKING,
+            // PR-§11.5 — admin-driven marketing campaigns. The worker
+            // sets eventType = EmailCampaignBatchProcessor.CAMPAIGN_EVENT_TYPE
+            // ("EMAIL_CAMPAIGN_SEND"). Without this entry the RFC 8058
+            // one-click List-Unsubscribe webhook path silently drops
+            // opt-outs from campaign emails — 38-ФЗ compliance gap (the
+            // URL-token path still works but mailbox clients increasingly
+            // prefer the webhook).
+            "EMAIL_CAMPAIGN_SEND" to SuppressionCategory.PROMO_CAMPAIGNS,
         )
     }
 }

@@ -34,7 +34,7 @@ interface EmailCampaignRepository : JpaRepository<EmailCampaign, UUID> {
      * executor threads. Bypasses JPA's load-modify-save cycle on
      * purpose — the row may be locked by another concurrent send.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("UPDATE EmailCampaign c SET c.deliveredCount = c.deliveredCount + 1 WHERE c.id = :id")
     fun incrementDeliveredCount(@Param("id") id: UUID): Int
 
@@ -43,14 +43,14 @@ interface EmailCampaignRepository : JpaRepository<EmailCampaign, UUID> {
      * from the Postbox webhook hot path — must NOT block on a row lock
      * held by another bounce/complaint event landing concurrently.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("UPDATE EmailCampaign c SET c.bounceCount = c.bounceCount + 1 WHERE c.id = :id")
     fun incrementBounceCount(@Param("id") id: UUID): Int
 
     /**
      * Atomic +1 on `complaint_count`. See [incrementBounceCount].
      */
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("UPDATE EmailCampaign c SET c.complaintCount = c.complaintCount + 1 WHERE c.id = :id")
     fun incrementComplaintCount(@Param("id") id: UUID): Int
 }

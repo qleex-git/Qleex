@@ -34,16 +34,45 @@ import org.junit.jupiter.api.Test
  */
 class MarketingCategoryWiringTest {
 
+    /**
+     * eventTypes that are mapped in MARKETING_SUPPRESSION_MAPPING but
+     * are NOT DomainEventType-derived. These bypass the gate's
+     * MARKETING_EVENT_TYPES set (which is typed `Set<DomainEventType>`)
+     * and are subject to dedicated consent checks in the worker.
+     */
+    private val EMAIL_CAMPAIGN_KEYS: Set<String> = setOf("EMAIL_CAMPAIGN_SEND")
+
     @Test
     fun `gate marketing event types match webhook suppression mapping keys 1 to 1`() {
         val gateEvents = MarketingConsentGate.MARKETING_EVENT_TYPES.map { it.name }.toSet()
-        val mappingKeys = PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING.keys
+        // PR-§11.5 — campaigns use eventType="EMAIL_CAMPAIGN_SEND" which is NOT a
+        // DomainEventType (admin-driven sends bypass outbox) and is gated via
+        // `MarketingConsentGate.mayReceiveCampaign(userId)`, not the DomainEventType
+        // allow-list. Exclude it from the bidirectional-equality check; a separate
+        // test below pins its specific mapping target.
+        val mappingKeys = PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING.keys -
+            EMAIL_CAMPAIGN_KEYS
 
         assertEquals(
             gateEvents, mappingKeys,
             "MarketingConsentGate.MARKETING_EVENT_TYPES and " +
-                "PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING must contain the SAME event type names. " +
-                "Adding a marketing template requires updating BOTH.",
+                "PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING (minus campaign-special " +
+                "entries) must contain the SAME event type names. " +
+                "Adding a DomainEventType marketing template requires updating BOTH.",
+        )
+    }
+
+    @Test
+    fun `campaign-special eventType maps to PROMO_CAMPAIGNS`() {
+        // PR-§11.5 — admin marketing-stream campaigns. The worker sets
+        // NotificationDelivery.eventType to "EMAIL_CAMPAIGN_SEND" (the constant
+        // EmailCampaignBatchProcessor.CAMPAIGN_EVENT_TYPE). Postbox one-click
+        // unsubscribe webhooks need this mapping; without it, opt-outs from
+        // campaign emails are silently dropped — 38-ФЗ compliance gap.
+        assertEquals(
+            SuppressionCategory.PROMO_CAMPAIGNS,
+            PostboxWebhookEventDispatcher.MARKETING_SUPPRESSION_MAPPING["EMAIL_CAMPAIGN_SEND"],
+            "EMAIL_CAMPAIGN_SEND must route List-Unsubscribe to PROMO_CAMPAIGNS bucket.",
         )
     }
 

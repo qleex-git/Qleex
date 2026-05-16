@@ -229,6 +229,37 @@ class EmailCampaignBatchProcessorTest {
         verify(consentGate, never()).mayReceiveCampaign(any())
     }
 
+    @Test
+    fun `recordFailedAttempt — increments counter on PENDING and stays PENDING under maxAttempts`() {
+        // attemptCount = 0; maxAttempts default = 3. After this call → 1, stays PENDING.
+        processor.recordFailedAttempt(send.id, errorMessage = "rendering blew up")
+
+        assertEquals(1, send.attemptCount)
+        assertEquals(EmailCampaignSendStatus.PENDING, send.status)
+        assertEquals("uncaught: rendering blew up", send.lastError)
+    }
+
+    @Test
+    fun `recordFailedAttempt — at maxAttempts flips to FAILED (breaks the stuck-PENDING loop)`() {
+        send.attemptCount = 2 // one shy of maxAttempts=3
+        processor.recordFailedAttempt(send.id, errorMessage = "deliveryRepository down")
+
+        assertEquals(3, send.attemptCount)
+        assertEquals(EmailCampaignSendStatus.FAILED, send.status)
+        assertEquals(Instant.parse("2026-05-16T12:00:00Z"), send.failedAt)
+    }
+
+    @Test
+    fun `recordFailedAttempt — non-PENDING row is a no-op`() {
+        send.status = EmailCampaignSendStatus.FAILED
+        send.attemptCount = 5
+        processor.recordFailedAttempt(send.id, errorMessage = "whatever")
+
+        // No further mutation — already terminal.
+        assertEquals(5, send.attemptCount)
+        assertEquals(EmailCampaignSendStatus.FAILED, send.status)
+    }
+
     private fun stubContent() = EmailContent(
         subject = "x", htmlBody = "<p>x</p>", plainBody = "x", previewText = "x",
         headers = mapOf("X-Qleex-Template" to "campaign-body", "X-Qleex-Locale" to "ru"),
