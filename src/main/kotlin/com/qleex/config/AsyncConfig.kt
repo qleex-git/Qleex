@@ -79,4 +79,33 @@ class AsyncConfig {
         setAwaitTerminationSeconds(30)
         initialize()
     }
+
+    /**
+     * Email-campaign worker executor: 4 core / 8 max threads, queue 1000,
+     * CALLER_RUNS rejection. PR-§11.5 B3b.
+     *
+     * Sizing rationale:
+     *  - 4 core / 8 max: within a campaign, parallel sends to Yandex
+     *    Postbox up to 8 threads. Postbox quota is 200/sec — 8 threads
+     *    × Guava RateLimiter (default 10 sends/sec) keeps us well below.
+     *  - 1000-slot queue: a 10k-recipient campaign chunked at 100/batch
+     *    spawns 100 worker tasks at most; 1000 is well above peak.
+     *  - CALLER_RUNS: when the queue is full, the scheduler-driven caller
+     *    runs the send inline. Acceptable back-pressure — campaign sends
+     *    are scheduler-paced anyway.
+     *  - **Separate from auditExecutor**: campaign-send bursts must not
+     *    starve audit-event sequencing. Audit chain DB-lock requires its
+     *    own thread pool independent of email-send pressure.
+     */
+    @Bean(name = ["campaignExecutor"])
+    fun campaignExecutor(): Executor = ThreadPoolTaskExecutor().apply {
+        corePoolSize = 4
+        maxPoolSize = 8
+        queueCapacity = 1000
+        setThreadNamePrefix("campaign-")
+        setRejectedExecutionHandler(ThreadPoolExecutor.CallerRunsPolicy())
+        setWaitForTasksToCompleteOnShutdown(true)
+        setAwaitTerminationSeconds(30)
+        initialize()
+    }
 }
