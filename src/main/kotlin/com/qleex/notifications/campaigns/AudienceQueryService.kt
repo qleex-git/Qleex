@@ -71,16 +71,20 @@ class AudienceQueryService(
     }
 
     /**
-     * Returns up to [limit] masked emails matching [spec], ordered by
-     * `users.created_at DESC` (newest signups first — most likely the
-     * admin's mental model when sanity-checking). Emails are masked
-     * `a***@example.com` so the preview UI does not leak plaintext PII
-     * to the operator browser.
+     * Returns up to [limit] masked emails matching [spec]. Order is
+     * **hash-randomised** (`ORDER BY md5(u.id::text)`) to defeat the
+     * enumeration attack vector where an operator iterates slightly-
+     * different filters and observes which first-character changes to
+     * narrow down to specific users. The order is stable for a given
+     * (spec, user-set), unstable across user-set changes — adequate
+     * for sanity-check UX without leaking sequential signups.
      *
-     * The single-character prefix is a conscious trade-off: revealing
-     * the first letter helps the operator confirm the right user
-     * cohort, while masking the rest matches the 152-ФЗ data-mini-
-     * misation expectation for preview surfaces.
+     * Emails are masked `a***@example.com` so the preview UI does not
+     * leak plaintext PII to the operator browser. The single-character
+     * prefix is a conscious trade-off: revealing the first letter
+     * helps the operator confirm the right user cohort, while masking
+     * the rest matches the 152-ФЗ data-minimisation expectation for
+     * preview surfaces.
      */
     fun sampleMaskedEmails(spec: AudienceSpec, limit: Int = 10): List<String> {
         require(limit in 1..50) { "limit must be between 1 and 50, got $limit" }
@@ -92,7 +96,7 @@ class AudienceQueryService(
             JOIN user_auth_identities uai
               ON uai.user_id = u.id AND uai.provider = 'EMAIL' AND uai.verified = TRUE
             """.trimIndent(),
-            extraOrderBy = "ORDER BY u.created_at DESC",
+            extraOrderBy = "ORDER BY md5(u.id::text)",
             extraLimit = limit,
         )
         @Suppress("UNCHECKED_CAST")

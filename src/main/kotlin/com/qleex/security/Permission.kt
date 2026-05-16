@@ -112,6 +112,13 @@ enum class Permission {
             // send a follow-up apology. Treat as dangerous-write so the audit
             // row carries the operator-supplied reason for forensic queries.
             SEND_AD_HOC_EMAIL,
+            // MANAGE_EMAIL_CAMPAIGNS schedules a marketing blast to up to
+            // `audienceCap` (default 10k) recipients. The blast-radius is
+            // 10000× SEND_AD_HOC_EMAIL — if SEND_AD_HOC_EMAIL requires a
+            // documented operator reason then so must this. The audit row
+            // ties the reason to the V25 audit chain for forensic queries
+            // (post-mortem of "why did we send this to my mother-in-law").
+            MANAGE_EMAIL_CAMPAIGNS,
         )
     }
 }

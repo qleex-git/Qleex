@@ -33,11 +33,29 @@ data class UpdateEmailCampaignRequest(
 )
 
 /**
- * PR-§11.5 B3 — `/schedule` request body. Single field: [scheduledAt].
- * Service refuses 409 if it is in the past or the campaign is not DRAFT.
+ * PR-§11.5 B3 — `/schedule` request body. [reason] is required because
+ * MANAGE_EMAIL_CAMPAIGNS is in [com.qleex.security.Permission.DANGEROUS_PERMISSIONS]
+ * — operators must document intent for the audit chain (a 10k-recipient
+ * blast is high blast-radius, the audit row's metadata must answer
+ * "why was this sent" in post-mortem queries).
  */
 data class ScheduleCampaignRequest(
     val scheduledAt: Instant,
+    @field:jakarta.validation.constraints.NotBlank
+    @field:jakarta.validation.constraints.Size(max = 1000)
+    val reason: String,
+)
+
+/**
+ * PR-§11.5 B3 — common shape for /cancel / /pause / /resume bodies.
+ * Same forensic-trail requirement as [ScheduleCampaignRequest]: every
+ * state transition on a campaign is dangerous-write and must carry a
+ * reason in the audit row.
+ */
+data class CampaignTransitionRequest(
+    @field:jakarta.validation.constraints.NotBlank
+    @field:jakarta.validation.constraints.Size(max = 1000)
+    val reason: String,
 )
 
 /**

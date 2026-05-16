@@ -216,16 +216,25 @@ class AudienceQueryServiceIntegrationTest : AbstractIntegrationTest() {
     // ── sample masked emails ─────────────────────────────────────────────
 
     @Test
-    fun `sampleMaskedEmails returns up to limit masked emails, newest first`() {
+    fun `sampleMaskedEmails returns up to limit masked emails (hash-randomised order)`() {
         seedEligibleClient("alice@test.com", createdAt = Instant.parse("2026-01-01T00:00:00Z"))
         seedEligibleClient("bob@test.com", createdAt = Instant.parse("2026-02-01T00:00:00Z"))
         seedEligibleClient("carol@test.com", createdAt = Instant.parse("2026-03-01T00:00:00Z"))
 
         val sample = audienceQueryService.sampleMaskedEmails(AudienceSpec.EMPTY, limit = 2)
         assertEquals(2, sample.size)
-        // newest first: carol then bob
-        assertEquals("c***@test.com", sample[0])
-        assertEquals("b***@test.com", sample[1])
+        // Order is `ORDER BY md5(u.id::text)` (security-review fix: defeats
+        // sequential-enumeration attack). All three candidates have the
+        // shape `?***@test.com` — assert exactly two come back, each from
+        // the expected first-char set.
+        val firstChars = sample.map { it.first() }.toSet()
+        val candidates = setOf('a', 'b', 'c')
+        assertTrue(
+            firstChars.isNotEmpty() && firstChars.all { it in candidates },
+            "expected first-chars from $candidates, got $firstChars (full: $sample)",
+        )
+        // Every masked sample retains the @test.com domain (mask format invariant).
+        assertTrue(sample.all { it.endsWith("@test.com") }, "all entries must mask as ?***@test.com, got: $sample")
     }
 
     @Test

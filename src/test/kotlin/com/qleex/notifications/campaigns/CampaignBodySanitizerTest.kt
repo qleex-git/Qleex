@@ -136,6 +136,55 @@ class CampaignBodySanitizerTest {
     }
 
     @Test
+    fun `data image svg+xml base64 in img src is stripped (Firefox SVG-XSS bypass vector)`() {
+        // SVG-via-base64 was a documented XSS bypass when sanitisers
+        // whitelisted `data:image/*` schemes. basicWithImages excludes the
+        // `data:` scheme entirely → URL drops, ergo the entire src
+        // disappears (jsoup leaves the bare <img> tag without src — fine).
+        val cleaned = sanitizer.sanitize(
+            """<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+">""",
+        )
+        assertFalse(cleaned.contains("data:"), "data:image URI must be stripped, got: $cleaned")
+        assertFalse(cleaned.contains("base64"), "base64 payload must be stripped, got: $cleaned")
+    }
+
+    @Test
+    fun `svg with external use xlink href is stripped`() {
+        val cleaned = sanitizer.sanitize(
+            """<svg><use xlink:href="https://evil.example.com/x.svg#payload"/></svg>""",
+        )
+        assertFalse(cleaned.contains("<svg"), "svg element must be stripped, got: $cleaned")
+        assertFalse(cleaned.contains("evil.example.com"), "external xlink href leaked: $cleaned")
+    }
+
+    @Test
+    fun `math element is stripped (MathML XSS surface)`() {
+        val cleaned = sanitizer.sanitize(
+            """<p>Hi</p><math><mtext><iframe src="https://evil.example.com"/></mtext></math>""",
+        )
+        assertFalse(cleaned.contains("<math"), "math element must be stripped, got: $cleaned")
+        assertFalse(cleaned.contains("<iframe"), "nested iframe must be stripped, got: $cleaned")
+    }
+
+    @Test
+    fun `button with formaction is stripped (HTML5 form-override XSS vector)`() {
+        val cleaned = sanitizer.sanitize(
+            """<button formaction="https://evil.example.com">click</button>""",
+        )
+        assertFalse(cleaned.contains("<button"), "button element must be stripped, got: $cleaned")
+        assertFalse(cleaned.contains("formaction"), "formaction attribute leaked: $cleaned")
+    }
+
+    @Test
+    fun `details with ontoggle is stripped (HTML5 event-handler smuggle)`() {
+        val cleaned = sanitizer.sanitize(
+            """<details open ontoggle="alert(1)"><summary>X</summary>Hi</details>""",
+        )
+        assertFalse(cleaned.contains("<details"), "details element must be stripped, got: $cleaned")
+        assertFalse(cleaned.contains("ontoggle"), "ontoggle handler leaked: $cleaned")
+    }
+
+    @Test
     fun `sanitize is idempotent`() {
         val raw = """<p>Hi</p><script>x</script><a href="https://qleex.com">link</a>"""
         val once = sanitizer.sanitize(raw)

@@ -284,7 +284,7 @@ class EmailCampaignServiceTest {
     fun `cancel — DRAFT → CANCELLED, audited`() {
         val c = newDraft()
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        val result = service.cancel(c.id, admin)
+        val result = service.cancel(c.id, "ops-test", admin)
         assertEquals(EmailCampaignStatus.CANCELLED, result.status)
         verifyAuditedAction("EMAIL_CAMPAIGN_CANCELLED")
     }
@@ -293,7 +293,7 @@ class EmailCampaignServiceTest {
     fun `cancel — SCHEDULED → CANCELLED allowed`() {
         val c = newDraft().apply { status = EmailCampaignStatus.SCHEDULED }
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        assertEquals(EmailCampaignStatus.CANCELLED, service.cancel(c.id, admin).status)
+        assertEquals(EmailCampaignStatus.CANCELLED, service.cancel(c.id, "ops-test", admin).status)
     }
 
     @Test
@@ -301,7 +301,7 @@ class EmailCampaignServiceTest {
         for (terminal in setOf(EmailCampaignStatus.COMPLETED, EmailCampaignStatus.FAILED, EmailCampaignStatus.CANCELLED)) {
             val c = newDraft().apply { status = terminal }
             whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-            val ex = assertThrows(BusinessRuleException::class.java) { service.cancel(c.id, admin) }
+            val ex = assertThrows(BusinessRuleException::class.java) { service.cancel(c.id, "ops-test", admin) }
             assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode, "terminal=$terminal must refuse cancel")
         }
     }
@@ -310,7 +310,7 @@ class EmailCampaignServiceTest {
     fun `pause — RUNNING → PAUSED allowed`() {
         val c = newDraft().apply { status = EmailCampaignStatus.RUNNING }
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, admin).status)
+        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, "ops-test", admin).status)
         verifyAuditedAction("EMAIL_CAMPAIGN_PAUSED")
     }
 
@@ -318,14 +318,14 @@ class EmailCampaignServiceTest {
     fun `pause — SCHEDULED → PAUSED allowed`() {
         val c = newDraft().apply { status = EmailCampaignStatus.SCHEDULED }
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, admin).status)
+        assertEquals(EmailCampaignStatus.PAUSED, service.pause(c.id, "ops-test", admin).status)
     }
 
     @Test
     fun `pause — DRAFT refused (campaign not active yet)`() {
         val c = newDraft()
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        val ex = assertThrows(BusinessRuleException::class.java) { service.pause(c.id, admin) }
+        val ex = assertThrows(BusinessRuleException::class.java) { service.pause(c.id, "ops-test", admin) }
         assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode)
     }
 
@@ -333,7 +333,7 @@ class EmailCampaignServiceTest {
     fun `resume — PAUSED → SCHEDULED allowed`() {
         val c = newDraft().apply { status = EmailCampaignStatus.PAUSED }
         whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-        assertEquals(EmailCampaignStatus.SCHEDULED, service.resume(c.id, admin).status)
+        assertEquals(EmailCampaignStatus.SCHEDULED, service.resume(c.id, "ops-test", admin).status)
         verifyAuditedAction("EMAIL_CAMPAIGN_RESUMED")
     }
 
@@ -342,7 +342,7 @@ class EmailCampaignServiceTest {
         for (s in setOf(EmailCampaignStatus.DRAFT, EmailCampaignStatus.RUNNING, EmailCampaignStatus.SCHEDULED)) {
             val c = newDraft().apply { status = s }
             whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
-            val ex = assertThrows(BusinessRuleException::class.java) { service.resume(c.id, admin) }
+            val ex = assertThrows(BusinessRuleException::class.java) { service.resume(c.id, "ops-test", admin) }
             assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode, "status=$s must refuse resume")
         }
     }

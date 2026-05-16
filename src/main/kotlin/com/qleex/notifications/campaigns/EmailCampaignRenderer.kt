@@ -49,6 +49,14 @@ class EmailCampaignRenderer(
             // a well-formed subset (no script/style/iframe), so naive tag-strip
             // produces a safe, readable plain-text body.
             "bodyPlain" to stripTags(campaign.bodyHtmlSanitized),
+            // Footer "manage notifications" link. Without these model keys,
+            // Thymeleaf's th:href on the legal_footer.mjml partial evaluates
+            // to null and the `<a>` renders with no href — broken UX, 38-ФЗ
+            // concern (in-email opt-out mechanism is the unsubscribe). Reuse
+            // the per-recipient unsubscribe URL so the footer link does the
+            // expected thing (one-click → opt out of PROMO_CAMPAIGNS).
+            "manageUrl" to unsubscribeUrl,
+            "manageLabel" to if (recipientLanguage == Language.EN) "Unsubscribe" else "Отписаться",
         )
         return templateRenderer.render(
             EmailTemplateRenderer.RenderInput(

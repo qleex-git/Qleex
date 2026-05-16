@@ -140,22 +140,24 @@ class EmailCampaignAdminController(
         @Valid @RequestBody request: ScheduleCampaignRequest,
     ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
         requireFeatureEnabled()
-        val campaign = service.schedule(id, request.scheduledAt, actor)
+        val campaign = service.schedule(id, request.scheduledAt, request.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
     }
 
     /**
      * PR-§11.5 B3 — soft-cancel a campaign. Allowed from DRAFT /
      * SCHEDULED / RUNNING / PAUSED. PENDING send rows are NOT deleted;
-     * the worker treats CANCELLED as a hard-stop.
+     * the worker treats CANCELLED as a hard-stop. Request body carries
+     * a mandatory `reason` (MANAGE_EMAIL_CAMPAIGNS is dangerous-write).
      */
     @PostMapping("/{id}/cancel")
     fun cancel(
         @AuthenticationPrincipal actor: User,
         @PathVariable id: UUID,
+        @Valid @RequestBody request: CampaignTransitionRequest,
     ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
         requireFeatureEnabled()
-        val campaign = service.cancel(id, actor)
+        val campaign = service.cancel(id, request.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
     }
 
@@ -167,9 +169,10 @@ class EmailCampaignAdminController(
     fun pause(
         @AuthenticationPrincipal actor: User,
         @PathVariable id: UUID,
+        @Valid @RequestBody request: CampaignTransitionRequest,
     ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
         requireFeatureEnabled()
-        val campaign = service.pause(id, actor)
+        val campaign = service.pause(id, request.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
     }
 
@@ -181,9 +184,10 @@ class EmailCampaignAdminController(
     fun resume(
         @AuthenticationPrincipal actor: User,
         @PathVariable id: UUID,
+        @Valid @RequestBody request: CampaignTransitionRequest,
     ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
         requireFeatureEnabled()
-        val campaign = service.resume(id, actor)
+        val campaign = service.resume(id, request.reason, actor)
         return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
     }
 

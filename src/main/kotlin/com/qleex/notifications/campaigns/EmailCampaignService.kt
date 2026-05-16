@@ -181,7 +181,7 @@ class EmailCampaignService(
      * the operator-facing "double-scheduled" UX is bad.
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    fun schedule(id: UUID, scheduledAt: Instant, actor: User): EmailCampaign {
+    fun schedule(id: UUID, scheduledAt: Instant, reason: String, actor: User): EmailCampaign {
         val now = Instant.now(clock)
         if (scheduledAt.isBefore(now)) {
             throw BusinessRuleException(
@@ -227,6 +227,7 @@ class EmailCampaignService(
                     "scheduledAt" to scheduledAt.toString(),
                 ),
             ),
+            reason = reason,
         )
         return saved
     }
@@ -240,7 +241,7 @@ class EmailCampaignService(
      * CANCELLED and cannot be resumed (re-schedule = create a new draft).
      */
     @Transactional
-    fun cancel(id: UUID, actor: User): EmailCampaign =
+    fun cancel(id: UUID, reason: String, actor: User): EmailCampaign =
         transitionTo(
             id,
             target = EmailCampaignStatus.CANCELLED,
@@ -251,6 +252,7 @@ class EmailCampaignService(
                 EmailCampaignStatus.PAUSED,
             ),
             auditAction = "EMAIL_CAMPAIGN_CANCELLED",
+            reason = reason,
             actor = actor,
         )
 
@@ -261,12 +263,13 @@ class EmailCampaignService(
      * normally — at-most-once per recipient is the goal, not at-zero).
      */
     @Transactional
-    fun pause(id: UUID, actor: User): EmailCampaign =
+    fun pause(id: UUID, reason: String, actor: User): EmailCampaign =
         transitionTo(
             id,
             target = EmailCampaignStatus.PAUSED,
             allowedFrom = setOf(EmailCampaignStatus.SCHEDULED, EmailCampaignStatus.RUNNING),
             auditAction = "EMAIL_CAMPAIGN_PAUSED",
+            reason = reason,
             actor = actor,
         )
 
@@ -276,12 +279,13 @@ class EmailCampaignService(
      * the original send rows from /schedule remain authoritative.
      */
     @Transactional
-    fun resume(id: UUID, actor: User): EmailCampaign =
+    fun resume(id: UUID, reason: String, actor: User): EmailCampaign =
         transitionTo(
             id,
             target = EmailCampaignStatus.SCHEDULED,
             allowedFrom = setOf(EmailCampaignStatus.PAUSED),
             auditAction = "EMAIL_CAMPAIGN_RESUMED",
+            reason = reason,
             actor = actor,
         )
 
@@ -290,6 +294,7 @@ class EmailCampaignService(
         target: EmailCampaignStatus,
         allowedFrom: Set<EmailCampaignStatus>,
         auditAction: String,
+        reason: String,
         actor: User,
     ): EmailCampaign {
         val campaign = getForUpdate(id)
@@ -311,6 +316,7 @@ class EmailCampaignService(
             metadata = objectMapper.writeValueAsString(
                 mapOf("from" to from.name, "to" to target.name),
             ),
+            reason = reason,
         )
         return saved
     }

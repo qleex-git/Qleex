@@ -100,7 +100,17 @@ class RateLimitFilter(
         // between an attacker and the OTP-issuing endpoint. Fail-CLOSED
         // matches the otp/verify/staff_login policy.
         private val SECURITY_CRITICAL_CATEGORIES =
-            setOf("otp", "verify", "staff_login", "card_bind", "webhook", "email_mgmt_request")
+            setOf(
+                "otp", "verify", "staff_login", "card_bind", "webhook", "email_mgmt_request",
+                // PR-§11.5 — /admin/email-campaigns/{id}/schedule. Each call
+                // runs a SERIALIZABLE TX with a bulk INSERT of up to 10k
+                // email_campaign_sends rows. A Redis blip uncapping the
+                // 5/hr limit lets a hijacked admin session blow up the
+                // table + force lock contention. Fail-closed → 503; the
+                // operator retries when Redis is back. Negligible
+                // ergonomic cost vs abuse-prevention value.
+                "campaign_schedule",
+            )
 
         /**
          * Internal-only header carrying the real client IP for /cities/detect
