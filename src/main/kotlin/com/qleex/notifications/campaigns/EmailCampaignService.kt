@@ -167,6 +167,27 @@ class EmailCampaignService(
             ErrorCode.EMAIL_CAMPAIGN_NOT_FOUND,
         )
 
+    /**
+     * Parses the JSONB-stored audience filter into a typed [AudienceSpec].
+     * Strict — unknown fields raise. Called at preview / schedule time,
+     * NOT at draft-save time. Reason: drafts may be incomplete; only
+     * preview/schedule require semantic validity.
+     *
+     * Throws [BusinessRuleException] with
+     * [ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER] on any parse
+     * failure (malformed JSON, unknown field, type mismatch).
+     */
+    fun parseAudienceSpec(raw: String): AudienceSpec {
+        return try {
+            objectMapper.readValue(raw, AudienceSpec::class.java)
+        } catch (e: Exception) {
+            throw BusinessRuleException(
+                "audienceFilter cannot be parsed as AudienceSpec: ${e.message}",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER,
+            )
+        }
+    }
+
     private fun validateAudienceFilterJson(raw: String) {
         try {
             val node = objectMapper.readTree(raw)

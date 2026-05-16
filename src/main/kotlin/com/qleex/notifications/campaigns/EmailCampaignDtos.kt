@@ -32,6 +32,20 @@ data class UpdateEmailCampaignRequest(
     val audienceFilter: String? = null,
 )
 
+/**
+ * PR-§11.5 B2 — `/preview` response. [audienceSize] is the real
+ * count regardless of [cap]; [capWarning] flags exceedance so the UI
+ * can prompt the operator to refine filters before /schedule (B3 will
+ * refuse 422). [sampleMaskedEmails] is up to 10 newest-signup emails
+ * masked `a***@example.com` for sanity-check, never plaintext.
+ */
+data class AudiencePreviewDto(
+    val audienceSize: Long,
+    val sampleMaskedEmails: List<String>,
+    val capWarning: Boolean,
+    val cap: Int,
+)
+
 data class EmailCampaignDto(
     val id: UUID,
     val title: String,

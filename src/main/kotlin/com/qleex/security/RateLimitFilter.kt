@@ -124,6 +124,7 @@ class RateLimitFilter(
     // booking_create  | POST /app/bookings                                    | 5/min   | Booking spam prevention
     // gift_card_check | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
     // csv_export      | /admin/audit/export                                   | 1/hr    | Resource-intensive export
+    // campaign_preview| /admin/email-campaigns/{id}/preview                   | 30/min  | EXISTS-heavy audience query
     // default         | everything else                                       | 100/min | Default
     fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
@@ -158,6 +159,13 @@ class RateLimitFilter(
         // when cookie expires (1 year later). Bot scanning the endpoint to
         // probe IP→city DB shouldn't get more than 10/min.
         path == "/api/v1/public/cities/detect" -> "geo_detect"
+        // PR-§11.5 B2 — admin campaign /preview. EXISTS-correlated queries
+        // scan users + bookings + consent + suppressions. Cap one IP at 30/min
+        // so a misconfigured filter (e.g. registeredAfter very old + every
+        // boolean nullable) can't get hammered by an over-zealous admin
+        // re-clicking. Per-admin keying would be cleaner but the existing
+        // filter is IP-based; admin pool is small so IP key approximates.
+        path.startsWith("/api/v1/admin/email-campaigns/") && path.endsWith("/preview") -> "campaign_preview"
         else -> "default"
     }
 
@@ -183,6 +191,7 @@ class RateLimitFilter(
         // itself is cheap (Redis lookup OR Nginx-header parse, no DB), so the
         // ceiling is set by abuse-tolerance not by load.
         "geo_detect" -> CategoryLimit(30, Duration.ofMinutes(1))
+        "campaign_preview" -> CategoryLimit(30, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

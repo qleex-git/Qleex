@@ -54,6 +54,7 @@ import java.util.UUID
 class EmailCampaignAdminController(
     private val service: EmailCampaignService,
     private val actorEmailResolver: CampaignActorEmailResolver,
+    private val audienceQueryService: AudienceQueryService,
     private val campaignsProperties: EmailCampaignsProperties,
 ) {
 
@@ -123,5 +124,42 @@ class EmailCampaignAdminController(
         requireFeatureEnabled()
         service.delete(id, actor)
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    /**
+     * PR-§11.5 B2 — preview the eligible audience for a campaign's
+     * current `audienceFilter` without sending or even scheduling. Read-
+     * only — campaign state is not mutated. Useful for refining filters
+     * before /schedule (B3) which will refuse 422 if size > cap.
+     *
+     * Returns 200 with [AudiencePreviewDto] even when size > cap;
+     * `capWarning=true` flags the condition. /preview never refuses,
+     * /schedule will.
+     *
+     * Per-IP rate-limited to 30/min by [RateLimitFilter]: a misconfigured
+     * filter that scans the whole user table shouldn't let one admin
+     * console DoS the audience-query path.
+     */
+    @PostMapping("/{id}/preview")
+    fun preview(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<AudiencePreviewDto>> {
+        requireFeatureEnabled()
+        val campaign = service.get(id)
+        val spec = service.parseAudienceSpec(campaign.audienceFilter)
+        val size = audienceQueryService.count(spec)
+        val sample = audienceQueryService.sampleMaskedEmails(spec, limit = 10)
+        val cap = campaignsProperties.audienceCap
+        return ResponseEntity.ok(
+            ApiResponse.success(
+                AudiencePreviewDto(
+                    audienceSize = size,
+                    sampleMaskedEmails = sample,
+                    capWarning = size > cap,
+                    cap = cap,
+                ),
+            ),
+        )
     }
 }
