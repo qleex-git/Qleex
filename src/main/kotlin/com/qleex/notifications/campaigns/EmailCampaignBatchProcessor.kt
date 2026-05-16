@@ -129,10 +129,26 @@ class EmailCampaignBatchProcessor(
                 completeCampaign(campaign)
                 return
             }
-            for (sendId in pending) {
+            // Dispatch via CompletableFuture and JOIN on the batch before
+            // picking the next one. Two correctness guarantees this provides
+            // (kotlin-reviewer MED-2 part A+B):
+            //   (a) completeCampaign() can't fire while in-flight tasks are
+            //       still racing to commit SENT — the next pickPendingBatch
+            //       only runs after the current batch finished, so its
+            //       "empty" result reflects fully-drained state.
+            //   (b) the same sendId can't be dispatched twice across
+            //       successive batches in the same tick. Without the join,
+            //       at elevated send rates the next pickPendingBatch could
+            //       fire before the current batch's processSend TX commits
+            //       (status still = PENDING) and re-pick the same row.
+            val futures = pending.map { sendId ->
                 rateLimiter.acquire()
-                executor.execute { processSendSafely(campaign, sendId) }
+                java.util.concurrent.CompletableFuture.runAsync(
+                    { processSendSafely(campaign, sendId) },
+                    executor,
+                )
             }
+            java.util.concurrent.CompletableFuture.allOf(*futures.toTypedArray()).join()
             batchCount++
             if (batchCount >= MAX_BATCHES_PER_INVOCATION) {
                 log.info(

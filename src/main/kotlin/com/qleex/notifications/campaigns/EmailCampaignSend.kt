@@ -42,7 +42,7 @@ class EmailCampaignSend(
     var status: EmailCampaignSendStatus = EmailCampaignSendStatus.PENDING,
 
     @Column(name = "attempt_count", nullable = false)
-    var attemptCount: Int = 0,
+    var attemptCount: Long = 0L,
 
     @Column(name = "last_error", columnDefinition = "TEXT")
     var lastError: String? = null,

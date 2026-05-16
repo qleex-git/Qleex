@@ -29,13 +29,20 @@ import org.springframework.stereotype.Component
  *    `<object>`, `<embed>`, all `on*` event-handler attributes, and
  *    `javascript:` / `data:` URIs.
  *
- * Future tuning: image-host allowlist (CSV property), restricted-element
- * lockdown for very-distrusted admin tiers. Not in v1 — keep the surface
- * simple, audit-trail every campaign send so the operator who introduced
- * a tracking pixel is traceable.
+ * Image-host allowlist (post-clean step):
+ *  - When [EmailCampaignsProperties.allowedImageHosts] is non-empty, every
+ *    surviving `<img src>` whose host is NOT in the list is stripped via a
+ *    second jsoup pass.
+ *  - Insider-threat mitigation: a compromised ADMIN embedding
+ *    `<img src="https://attacker.com/track">` would otherwise leak the IP
+ *    + User-Agent of every recipient who opens the email at scale (10k).
+ *  - Empty list = allow any host (the default for ship-dark; production
+ *    deployment must populate the list before flag-on).
  */
 @Component
-class CampaignBodySanitizer {
+class CampaignBodySanitizer(
+    private val properties: EmailCampaignsProperties,
+) {
 
     private val safelist: Safelist = Safelist.basicWithImages()
         // basicWithImages already covers the http/https-only URI schemes via
@@ -50,5 +57,51 @@ class CampaignBodySanitizer {
      *
      * Idempotent: `sanitize(sanitize(x)) == sanitize(x)` for all `x`.
      */
-    fun sanitize(rawHtml: String): String = Jsoup.clean(rawHtml, safelist)
+    fun sanitize(rawHtml: String): String {
+        val cleaned = Jsoup.clean(rawHtml, safelist)
+        return enforceImageHostAllowlist(cleaned)
+    }
+
+    /**
+     * Post-clean pass that strips `<img>` tags whose `src` host is not in
+     * [EmailCampaignsProperties.allowedImageHosts]. Comparison is case-
+     * insensitive on host name only; port + path ignored. Subdomains DO
+     * NOT match — list explicitly. Empty allowlist = no-op.
+     *
+     * Idempotent: re-running on already-filtered HTML changes nothing.
+     */
+    private fun enforceImageHostAllowlist(html: String): String {
+        val allowed = properties.allowedImageHosts
+        if (allowed.isEmpty()) return html
+        val allowedLower = allowed.mapTo(mutableSetOf()) { it.trim().lowercase() }
+        // Parse as a fragment — Jsoup.clean returns body-only HTML, so
+        // parsing as a document would wrap it in <html><body>. We want
+        // the same shape we received.
+        val doc = Jsoup.parseBodyFragment(html)
+        doc.outputSettings().prettyPrint(false)
+        doc.body().select("img[src]").forEach { img ->
+            val src = img.attr("src")
+            val host = extractHost(src)
+            if (host == null || host !in allowedLower) {
+                img.remove()
+            }
+        }
+        return doc.body().html()
+    }
+
+    /**
+     * Extract the lower-cased host from an absolute http/https URL.
+     * Returns null for anything else — caller treats null as "strip".
+     */
+    private fun extractHost(url: String): String? = try {
+        val u = java.net.URI(url)
+        val scheme = u.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            null
+        } else {
+            u.host?.lowercase()
+        }
+    } catch (_: Exception) {
+        null
+    }
 }

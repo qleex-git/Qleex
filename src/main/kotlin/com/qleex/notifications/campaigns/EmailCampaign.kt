@@ -65,16 +65,16 @@ class EmailCampaign(
     var idempotencyKey: UUID? = null,
 
     @Column(name = "audience_size", nullable = false)
-    var audienceSize: Int = 0,
+    var audienceSize: Long = 0L,
 
     @Column(name = "delivered_count", nullable = false)
-    var deliveredCount: Int = 0,
+    var deliveredCount: Long = 0L,
 
     @Column(name = "bounce_count", nullable = false)
-    var bounceCount: Int = 0,
+    var bounceCount: Long = 0L,
 
     @Column(name = "complaint_count", nullable = false)
-    var complaintCount: Int = 0,
+    var complaintCount: Long = 0L,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_user_id")

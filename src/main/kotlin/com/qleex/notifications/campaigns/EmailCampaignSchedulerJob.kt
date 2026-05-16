@@ -106,8 +106,15 @@ class EmailCampaignSchedulerJob(
         if (scheduledId != null) {
             // Flip SCHEDULED → RUNNING. The row is locked from the SELECT above
             // until this TX commits.
+            //
+            // `started_at = COALESCE(started_at, ?)` preserves the original
+            // first-RUNNING timestamp across pause→resume cycles (the
+            // kotlin-reviewer MED-2 part C fix). Without COALESCE, every
+            // /resume → next tick overwrites started_at, making campaign-
+            // duration audit metrics inaccurate.
             em.createNativeQuery(
-                "UPDATE email_campaigns SET status='RUNNING', started_at=?, updated_at=? WHERE id=?",
+                "UPDATE email_campaigns SET status='RUNNING', " +
+                    "started_at = COALESCE(started_at, ?), updated_at=? WHERE id=?",
             ).apply {
                 setParameter(1, java.sql.Timestamp.from(now))
                 setParameter(2, java.sql.Timestamp.from(now))

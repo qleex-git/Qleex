@@ -32,7 +32,7 @@ import java.util.UUID
 class EmailCampaignServiceTest {
 
     private val campaignRepository: EmailCampaignRepository = mock()
-    private val sanitizer = CampaignBodySanitizer()
+    private val sanitizer = CampaignBodySanitizer(EmailCampaignsProperties())
     private val auditService: AuditService = mock()
     private val objectMapper = JsonMapper.builder().build()
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-16T12:00:00Z"), ZoneOffset.UTC)

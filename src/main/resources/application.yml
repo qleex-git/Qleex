@@ -211,8 +211,12 @@ app:
       bounce-pause-threshold-percent: ${EMAIL_CAMPAIGNS_BOUNCE_PAUSE_PCT:2.0}
       complaint-pause-threshold-percent: ${EMAIL_CAMPAIGNS_COMPLAINT_PAUSE_PCT:0.1}
       pause-threshold-min-sends: ${EMAIL_CAMPAIGNS_PAUSE_MIN_SENDS:100}
-      pause-threshold-window-minutes: ${EMAIL_CAMPAIGNS_PAUSE_WINDOW_MIN:5}
       max-attempts: ${EMAIL_CAMPAIGNS_MAX_ATTEMPTS:3}
+      # CSV — hosts allowed in operator-authored `<img src>` URLs. Empty
+      # list = accept anything jsoup permits (only safe with separate
+      # content-review pre-/schedule). Prevents insider-threat tracking-
+      # pixel exfiltration to attacker.com from a compromised ADMIN.
+      allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:}
     # Booking-create email-required guard. Fractional gating: rolloutPercent narrows the
     # cohort by stable user-id hash; allowlist/denylist further restrict. See plan §14.3.
     required-for-booking:

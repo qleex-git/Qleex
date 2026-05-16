@@ -212,7 +212,7 @@ class EmailCampaignService(
 
         campaign.status = EmailCampaignStatus.SCHEDULED
         campaign.scheduledAt = scheduledAt
-        campaign.audienceSize = audience.size
+        campaign.audienceSize = audience.size.toLong()
         campaign.updatedAt = now
 
         val saved = campaignRepository.save(campaign)

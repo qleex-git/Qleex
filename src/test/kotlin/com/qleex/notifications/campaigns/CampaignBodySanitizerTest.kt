@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test
  */
 class CampaignBodySanitizerTest {
 
-    private val sanitizer = CampaignBodySanitizer()
+    private val sanitizer = CampaignBodySanitizer(EmailCampaignsProperties())
 
     @Test
     fun `script tag is stripped`() {
@@ -182,6 +182,72 @@ class CampaignBodySanitizerTest {
         )
         assertFalse(cleaned.contains("<details"), "details element must be stripped, got: $cleaned")
         assertFalse(cleaned.contains("ontoggle"), "ontoggle handler leaked: $cleaned")
+    }
+
+    // ── image-host allowlist (security-review MED-1) ─────────────────────
+
+    @Test
+    fun `image-host allowlist empty by default — any host is allowed`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = emptyList()))
+        val cleaned = s.sanitize("""<img src="https://attacker.example.com/track">""")
+        assertTrue(cleaned.contains("attacker.example.com"), "empty allowlist must NOT strip, got: $cleaned")
+    }
+
+    @Test
+    fun `image-host allowlist set — image from allowed host survives`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = listOf("qleex.com")))
+        val cleaned = s.sanitize("""<img src="https://qleex.com/logo.png" alt="logo">""")
+        assertTrue(cleaned.contains("qleex.com/logo.png"), "allowed host must survive, got: $cleaned")
+    }
+
+    @Test
+    fun `image-host allowlist set — image from non-allowed host is stripped`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = listOf("qleex.com")))
+        val cleaned = s.sanitize(
+            """<p>Hi</p><img src="https://attacker.example.com/px?c=campaign1"><p>Bye</p>""",
+        )
+        assertFalse(cleaned.contains("attacker.example.com"), "non-allowed host img must be stripped, got: $cleaned")
+        assertTrue(cleaned.contains("<p>Hi</p>"), "non-img content must survive: $cleaned")
+        assertTrue(cleaned.contains("<p>Bye</p>"))
+    }
+
+    @Test
+    fun `image-host allowlist — subdomain does NOT match parent`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = listOf("qleex.com")))
+        // `cdn.qleex.com` is NOT in the allowlist — explicit, not via wildcard.
+        val cleaned = s.sanitize("""<img src="https://cdn.qleex.com/asset.png">""")
+        assertFalse(cleaned.contains("cdn.qleex.com"), "subdomain must NOT match parent, got: $cleaned")
+    }
+
+    @Test
+    fun `image-host allowlist — case-insensitive host comparison`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = listOf("Qleex.COM")))
+        val cleaned = s.sanitize("""<img src="https://QLEEX.com/logo.png">""")
+        assertTrue(cleaned.contains("logo.png"), "case-insensitive host match expected, got: $cleaned")
+    }
+
+    @Test
+    fun `image-host allowlist — multiple hosts, each works independently`() {
+        val s = CampaignBodySanitizer(
+            EmailCampaignsProperties(allowedImageHosts = listOf("qleex.com", "cdn.qleex.com")),
+        )
+        val cleaned = s.sanitize(
+            """<img src="https://qleex.com/a.png"><img src="https://cdn.qleex.com/b.png"><img src="https://evil.com/c.png">""",
+        )
+        assertTrue(cleaned.contains("qleex.com/a.png"))
+        assertTrue(cleaned.contains("cdn.qleex.com/b.png"))
+        assertFalse(cleaned.contains("evil.com"))
+    }
+
+    @Test
+    fun `image-host allowlist — malformed URI is stripped`() {
+        val s = CampaignBodySanitizer(EmailCampaignsProperties(allowedImageHosts = listOf("qleex.com")))
+        val cleaned = s.sanitize("""<img src="not-a-valid-url">""")
+        // jsoup may or may not preserve `src="not-a-valid-url"` after basicWithImages
+        // (it's relative + preserveRelativeLinks(false)); regardless, the allowlist
+        // post-clean enforcement strips any <img> whose src doesn't have an
+        // allowed host (incl. URIs we can't parse).
+        assertFalse(cleaned.contains("not-a-valid-url"), "unparseable URI must result in img-strip, got: $cleaned")
     }
 
     @Test
