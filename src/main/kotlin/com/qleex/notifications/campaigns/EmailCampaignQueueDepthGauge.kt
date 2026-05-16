@@ -23,7 +23,6 @@ import org.springframework.stereotype.Component
  */
 @Component
 class EmailCampaignQueueDepthGauge(
-    private val meterRegistry: MeterRegistry,
     @PersistenceContext private val em: EntityManager,
 ) : MeterBinder {
     private val log = LoggerFactory.getLogger(EmailCampaignQueueDepthGauge::class.java)

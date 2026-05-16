@@ -78,7 +78,11 @@ class EmailCampaignAutoPauseService(
     private fun markSendFailed(sendId: UUID?, reason: String) {
         if (sendId == null) return
         val send = sendRepository.findById(sendId).orElse(null) ?: return
-        // Only flip from non-terminal states. A row already at FAILED stays.
+        // Only `SENT` (provider accepted, later bounced) and `PENDING`
+        // (webhook arrived before the send row was updated to SENT) can
+        // legitimately flip to FAILED here. `SUPPRESSED` / `CONSENT_DENIED`
+        // / existing `FAILED` rows never had a successful provider call
+        // for THIS bounce-event's message-id and stay as-is.
         if (send.status == EmailCampaignSendStatus.SENT || send.status == EmailCampaignSendStatus.PENDING) {
             send.status = EmailCampaignSendStatus.FAILED
             send.failedAt = Instant.now(clock)

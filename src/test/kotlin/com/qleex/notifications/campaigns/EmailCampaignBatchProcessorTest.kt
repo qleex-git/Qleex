@@ -49,6 +49,7 @@ class EmailCampaignBatchProcessorTest {
     private val emailDeliveryService: EmailDeliveryService = mock()
     private val unsubscribeTokenService: UnsubscribeTokenService = mock()
     private val postboxProperties = PostboxProperties()
+    private val appUrlProperties = com.qleex.common.config.AppUrlProperties()
     private val auditService: AuditService = mock()
     private val objectMapper = JsonMapper.builder().build()
     private val meterRegistry = SimpleMeterRegistry()
@@ -61,9 +62,18 @@ class EmailCampaignBatchProcessorTest {
         campaignRepository, sendRepository, deliveryRepository, userRepository,
         userAuthIdentityRepository, consentGate, suppressionService, renderer,
         emailDeliveryService, unsubscribeTokenService, postboxProperties,
-        auditService, objectMapper, meterRegistry, clock, campaignsProperties,
-        executor, em,
-    )
+        appUrlProperties, auditService, objectMapper, meterRegistry, clock,
+        campaignsProperties, executor, em,
+    ).also { p ->
+        // Self-injection (review HIGH fix): tests bypass Spring's @Lazy proxy.
+        // Wiring `self = this` keeps the call site contract intact (the call
+        // goes to the same instance — proxy semantics are exercised in
+        // integration tests, not unit tests).
+        EmailCampaignBatchProcessor::class.java.getDeclaredField("self").apply {
+            isAccessible = true
+            set(p, p)
+        }
+    }
 
     private val campaign = EmailCampaign(
         title = "x", subject = "y", bodyHtmlSanitized = "<p>z</p>",

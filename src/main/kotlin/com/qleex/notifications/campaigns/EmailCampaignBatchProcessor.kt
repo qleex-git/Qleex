@@ -2,6 +2,7 @@ package com.qleex.notifications.campaigns
 
 import com.google.common.util.concurrent.RateLimiter
 import com.qleex.audit.AuditService
+import com.qleex.common.config.AppUrlProperties
 import com.qleex.notifications.EmailSuppressionService
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
@@ -23,7 +24,9 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
@@ -81,6 +84,7 @@ class EmailCampaignBatchProcessor(
     private val emailDeliveryService: EmailDeliveryService,
     private val unsubscribeTokenService: UnsubscribeTokenService,
     private val postboxProperties: PostboxProperties,
+    private val appUrlProperties: AppUrlProperties,
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
@@ -90,6 +94,17 @@ class EmailCampaignBatchProcessor(
     @PersistenceContext private val em: EntityManager,
 ) {
     private val log = LoggerFactory.getLogger(EmailCampaignBatchProcessor::class.java)
+
+    /**
+     * Self-injected proxy reference. Spring AOP advice (including
+     * `@Transactional`) only fires on calls routed through the bean
+     * proxy. `this.method()` from inside the class bypasses the proxy
+     * and the `@Transactional` annotation is a no-op (B3c review HIGH).
+     * `@Lazy` breaks the constructor-injection cycle.
+     */
+    @Autowired
+    @Lazy
+    private lateinit var self: EmailCampaignBatchProcessor
 
     /**
      * Process all pending sends for [campaignId] in one scheduler invocation.
@@ -109,7 +124,7 @@ class EmailCampaignBatchProcessor(
                 )
                 return
             }
-            val pending = pickPendingBatch(campaignId, limit = BATCH_SIZE)
+            val pending = self.pickPendingBatch(campaignId, limit = BATCH_SIZE)
             if (pending.isEmpty()) {
                 completeCampaign(campaign)
                 return
@@ -130,12 +145,17 @@ class EmailCampaignBatchProcessor(
     }
 
     /**
-     * Pull up to [limit] PENDING send rows for [campaignId] via FOR UPDATE
-     * SKIP LOCKED. Returns the row IDs only; per-recipient work happens
-     * in [processSend] under its own transaction.
+     * Pull up to [limit] PENDING send rows for [campaignId]. Returns the
+     * row IDs only; per-recipient work happens in [processSend] under
+     * its own transaction.
      *
-     * SKIP LOCKED ensures multi-pod safety — pod-A claims rows 1-100,
-     * pod-B reads next 100 etc.
+     * The `FOR UPDATE SKIP LOCKED` keeps two concurrent pods inside the
+     * same SELECT statement from returning overlapping rows, but the lock
+     * releases at statement-commit (this @Transactional advice is what
+     * holds the lock; called via the [self] proxy reference to avoid
+     * self-invocation bypass — see B3c review HIGH). Actual multi-pod
+     * idempotency lives in [processSend]'s `if (send.status != PENDING)
+     * return` no-op guard.
      */
     @Transactional
     fun pickPendingBatch(campaignId: UUID, limit: Int): List<UUID> {
@@ -161,7 +181,11 @@ class EmailCampaignBatchProcessor(
 
     private fun processSendSafely(campaign: EmailCampaign, sendId: UUID) {
         try {
-            processSend(campaign, sendId)
+            // Routed via `self` so the @Transactional advice on processSend
+            // fires — internal `processSend(...)` would bypass the proxy
+            // and run each save() in autocommit, creating a duplicate-send
+            // window if the JVM crashes between provider call and status update.
+            self.processSend(campaign, sendId)
         } catch (e: Exception) {
             // Catch-all — never let a per-recipient failure poison the
             // executor. The send row is left as PENDING for next tick.
@@ -221,8 +245,11 @@ class EmailCampaignBatchProcessor(
         recipientEmail: String,
     ): DeliveryResult {
         val deliveryId = UUID.randomUUID()
-        val unsubscribeUrl = "${UNSUBSCRIBE_BASE}?token=" +
-            unsubscribeTokenService.issue(user.id!!, SuppressionCategory.PROMO_CAMPAIGNS)
+        // Build via AppUrlProperties so staging / e2e / preview sends embed
+        // the right host (a staging email that escapes to a real inbox would
+        // otherwise click into the prod suppression API).
+        val unsubscribeUrl = appUrlProperties.clientUrl(UNSUBSCRIBE_PATH) +
+            "?token=" + unsubscribeTokenService.issue(user.id!!, SuppressionCategory.PROMO_CAMPAIGNS)
         val content = renderer.render(campaign, user.preferredLanguage, deliveryId, unsubscribeUrl)
 
         val delivery = NotificationDelivery(
@@ -347,6 +374,6 @@ class EmailCampaignBatchProcessor(
         /** [NotificationDelivery.eventType] for campaign sends. */
         const val CAMPAIGN_EVENT_TYPE: String = "EMAIL_CAMPAIGN_SEND"
 
-        private const val UNSUBSCRIBE_BASE = "https://qleex.com/api/v1/public/notifications/unsubscribe"
+        private const val UNSUBSCRIBE_PATH = "/api/v1/public/notifications/unsubscribe"
     }
 }

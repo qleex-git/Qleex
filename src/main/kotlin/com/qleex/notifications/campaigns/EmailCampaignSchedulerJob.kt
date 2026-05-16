@@ -4,6 +4,8 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Lazy
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -46,6 +48,16 @@ class EmailCampaignSchedulerJob(
     private val log = LoggerFactory.getLogger(EmailCampaignSchedulerJob::class.java)
 
     /**
+     * Self-injected proxy reference. Required so the @Transactional advice
+     * on [pickAndPromoteOrResume] fires — `this.method()` from inside
+     * [tick] bypasses the AOP proxy. `@Lazy` breaks the constructor-
+     * injection cycle. See B3c review HIGH.
+     */
+    @Autowired
+    @Lazy
+    private lateinit var self: EmailCampaignSchedulerJob
+
+    /**
      * Single-thread tick. Picks at most one campaign per invocation to
      * avoid one slow campaign starving others — the next tick gives the
      * next campaign its slice.
@@ -54,7 +66,10 @@ class EmailCampaignSchedulerJob(
     fun tick() {
         if (!campaignsProperties.enabled) return
 
-        val campaignId = pickAndPromoteOrResume() ?: return
+        // Routed via `self` so @Transactional on pickAndPromoteOrResume
+        // actually fires — internal call would auto-commit the SELECT +
+        // UPDATE separately, breaking the multi-pod claim guarantee.
+        val campaignId = self.pickAndPromoteOrResume() ?: return
         try {
             meterRegistry.counter(METRIC_PROCESSED, "phase", "start").increment()
             batchProcessor.process(campaignId)

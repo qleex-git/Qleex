@@ -27,3 +27,13 @@ ALTER TABLE notification_deliveries
 CREATE INDEX idx_notification_deliveries_campaign_id
     ON notification_deliveries (campaign_id)
     WHERE campaign_id IS NOT NULL;
+
+-- PostgreSQL does NOT auto-create indexes on FK columns. `campaign_send_id`
+-- is currently only read via PK lookup on `email_campaign_sends.id` (the
+-- AutoPauseService uses `sendRepository.findById`), so the unindexed FK
+-- doesn't bite today. But any future `WHERE campaign_send_id = ?` reverse-
+-- lookup would full-scan `notification_deliveries` as the table grows —
+-- cheap to index now, expensive to add later under contention.
+CREATE INDEX idx_notification_deliveries_campaign_send_id
+    ON notification_deliveries (campaign_send_id)
+    WHERE campaign_send_id IS NOT NULL;
