@@ -1,0 +1,127 @@
+package com.qleex.notifications.campaigns
+
+import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.ApiResponse
+import com.qleex.common.response.ErrorCode
+import com.qleex.users.entity.User
+import jakarta.validation.Valid
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+
+/**
+ * PR-§11.5 B1 — admin CRUD for email-campaign drafts.
+ *
+ * **Master flag** `app.email.campaigns.enabled` (default `false`):
+ *  - When OFF: every endpoint returns 404 NOT_FOUND. The dedicated
+ *    [campaignsProperties] check at method entry mirrors the
+ *    PHONE_AUTH_ENABLED pattern (controller-level gate, not
+ *    @Profile-based).
+ *
+ * **Permission gate** `PERM_MANAGE_EMAIL_CAMPAIGNS`:
+ *  - ADMIN + SUPER_ADMIN only. SUPPORT explicitly NOT granted — campaign
+ *    sends reach 10k+ recipients per click; first-line support shouldn't
+ *    have that blast radius. See [com.qleex.security.RolePermissions].
+ *
+ * Scope (B1):
+ *  - POST   /            create DRAFT
+ *  - GET    /            list (with status filter)
+ *  - GET    /{id}        single
+ *  - PATCH  /{id}        update DRAFT
+ *  - DELETE /{id}        delete DRAFT
+ *
+ * Out of scope here (lands in B2/B3):
+ *  - /preview            (B2 — audience query)
+ *  - /schedule, /cancel  (B3 — scheduler integration)
+ *  - /pause, /resume     (B3 — operator runtime control)
+ */
+@RestController
+@RequestMapping("/api/v1/admin/email-campaigns")
+@PreAuthorize("hasAuthority('PERM_MANAGE_EMAIL_CAMPAIGNS')")
+class EmailCampaignAdminController(
+    private val service: EmailCampaignService,
+    private val actorEmailResolver: CampaignActorEmailResolver,
+    private val campaignsProperties: EmailCampaignsProperties,
+) {
+
+    private fun requireFeatureEnabled() {
+        if (!campaignsProperties.enabled) {
+            // Mirror PHONE_AUTH_ENABLED ship-dark posture: pretend the
+            // controller doesn't exist when the master flag is off.
+            // Throwing NotFoundException routes through GlobalExceptionHandler
+            // → 404 NOT_FOUND, no leak of the disabled-feature shape.
+            throw NotFoundException("Not found", ErrorCode.NOT_FOUND)
+        }
+    }
+
+    @PostMapping
+    fun create(
+        @AuthenticationPrincipal actor: User,
+        @Valid @RequestBody request: CreateEmailCampaignRequest,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.create(request, actor, actorEmailResolver.resolve(actor))
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    @GetMapping
+    fun list(
+        @AuthenticationPrincipal actor: User,
+        @RequestParam(required = false) status: EmailCampaignStatus?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<List<EmailCampaignDto>>> {
+        requireFeatureEnabled()
+        // Capped page size — list endpoint must not let an admin pull 10k
+        // campaign rows in one go.
+        val effectiveSize = size.coerceIn(1, 100)
+        val pageable = PageRequest.of(page.coerceAtLeast(0), effectiveSize, Sort.by(Sort.Direction.DESC, "createdAt"))
+        val page = service.list(status, pageable)
+        return ResponseEntity.ok(ApiResponse.success(page.content.map(EmailCampaignDto::from)))
+    }
+
+    @GetMapping("/{id}")
+    fun get(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.get(id)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    @PatchMapping("/{id}")
+    fun update(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: UpdateEmailCampaignRequest,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.update(id, request, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    @DeleteMapping("/{id}")
+    fun delete(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        requireFeatureEnabled()
+        service.delete(id, actor)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+}

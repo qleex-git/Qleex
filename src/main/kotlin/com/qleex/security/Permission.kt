@@ -66,6 +66,16 @@ enum class Permission {
     // (phishing-shaped surface even when audited).
     SEND_AD_HOC_EMAIL,
 
+    // Email — manage admin-driven marketing email campaigns (PR-§11.5). Covers
+    // DRAFT CRUD, audience preview, schedule, cancel, pause, resume. NOT
+    // granted to SUPPORT — campaigns reach 10k+ recipients with one click, so
+    // the blast radius of a compromised admin must stay small. The dedicated
+    // permission (instead of reusing SEND_AD_HOC_EMAIL) separates the two
+    // operator surfaces in audit logs and lets product/SecOps grant the
+    // narrower one to a future "marketing-only admin" role without exposing
+    // the support-side ad-hoc tool.
+    MANAGE_EMAIL_CAMPAIGNS,
+
     // Audit & Platform
     VIEW_AUDIT_LOG, VIEW_PLATFORM_STATS, VIEW_LOCATION_QUALITY, LOG_SECRET_ROTATION,
 

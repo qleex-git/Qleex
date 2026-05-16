@@ -89,6 +89,15 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.zxing:javase:3.5.3")
 
+    // HTML sanitiser — admin-supplied campaign body MUST be cleaned before
+    // persistence (PR-§11.5 B1 guardrail). jsoup `Safelist.basicWithImages()`
+    // minus dangerous elements / attrs / URIs.
+    implementation("org.jsoup:jsoup:1.18.1")
+
+    // Token-bucket rate limiter for campaign batch processor — used to throttle
+    // outbound send rate against Postbox TPS quota (PR-§11.5 B3).
+    implementation("com.google.guava:guava:33.3.1-jre")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

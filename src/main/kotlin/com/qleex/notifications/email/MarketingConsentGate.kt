@@ -121,6 +121,51 @@ class MarketingConsentGate(
         }
     }
 
+    /**
+     * PR-§11.5 — campaign-stream variant of [mayReceiveMarketing].
+     *
+     * Campaigns are the strictest marketing surface: drip / promo / one-off
+     * marketing blasts originated by admin operators. 38-ФЗ requires
+     * explicit affirmative consent for advertising — UNDECIDED counts as
+     * "no." Both DENIED and UNDECIDED block; only GRANTED allows.
+     *
+     * Why a dedicated method (not adding `PROMO_CAMPAIGN_SEND` to
+     * [MARKETING_EVENT_TYPES]):
+     *  - Campaigns don't have a DomainEventType (they're not outbox-driven;
+     *    the campaign worker direct-sends).
+     *  - Keeps the PR-40 wiring guard `MARKETING_EVENT_TYPES.size == 5`
+     *    pinned to the plan §7.4 baseline; a 6th entry would force
+     *    updating that test on a regulatory category the test was meant
+     *    to lock down.
+     *  - The OPERATIONAL tier doesn't apply: there is no "immediate
+     *    user-utility" justification for a marketing campaign blast
+     *    landing on an UNDECIDED user.
+     *
+     * Side effects: increments `email.marketing_consent_gate{result, event=CAMPAIGN}`.
+     */
+    fun mayReceiveCampaign(userId: UUID): Boolean {
+        val decision = consentService.getPreferences(deviceId = null, userId = userId).marketing
+        return when (decision) {
+            ConsentDecision.GRANTED -> {
+                meterRegistry.counter(METRIC_GATE, "result", "allowed", "event", "CAMPAIGN").increment()
+                true
+            }
+            ConsentDecision.DENIED -> {
+                meterRegistry.counter(METRIC_GATE, "result", "skipped_denied", "event", "CAMPAIGN").increment()
+                log.info("MarketingConsentGate: skipping campaign send for userId={} — marketing DENIED", userId)
+                false
+            }
+            ConsentDecision.UNDECIDED -> {
+                meterRegistry.counter(METRIC_GATE, "result", "skipped_undecided", "event", "CAMPAIGN").increment()
+                log.info(
+                    "MarketingConsentGate: skipping campaign send for userId={} — marketing UNDECIDED (38-ФЗ default-no, STRICT tier)",
+                    userId,
+                )
+                false
+            }
+        }
+    }
+
     private fun tierFor(eventType: String): MarketingTier {
         val upper = eventType.uppercase()
         return when {

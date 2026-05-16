@@ -10,6 +10,7 @@ import com.qleex.security.Permission.FORCE_CANCEL
 import com.qleex.security.Permission.FORCE_CAPTURE
 import com.qleex.security.Permission.LOG_SECRET_ROTATION
 import com.qleex.security.Permission.MANAGE_BOOKINGS
+import com.qleex.security.Permission.MANAGE_EMAIL_CAMPAIGNS
 import com.qleex.security.Permission.MANAGE_EMAIL_SUPPRESSIONS
 import com.qleex.security.Permission.MANAGE_PROMO_CODES
 import com.qleex.security.Permission.MANAGE_SALONS
@@ -85,6 +86,9 @@ object RolePermissions {
             // Intentionally NOT granted to SUPPORT — the surface is too broad
             // for first-line agents (any template + any model + any user).
             SEND_AD_HOC_EMAIL,
+            // PR-§11.5 — admin marketing-stream campaigns. ADMIN only; SUPPORT
+            // NEVER granted (10k-recipient blast radius per click).
+            MANAGE_EMAIL_CAMPAIGNS,
         ),
         Role.SUPER_ADMIN to setOf(
             VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
@@ -102,6 +106,7 @@ object RolePermissions {
             SIMULATE_POSTBOX_EVENT,
             VIEW_EMAIL_DELIVERIES,
             SEND_AD_HOC_EMAIL,
+            MANAGE_EMAIL_CAMPAIGNS,
         ),
     )
 

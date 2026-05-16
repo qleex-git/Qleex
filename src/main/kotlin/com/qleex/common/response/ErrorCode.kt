@@ -44,4 +44,7 @@ enum class ErrorCode {
     EMAIL_DOMAIN_THROTTLED,        // EmailDomainSignupThrottle — 10+ signups per non-exempt domain in 1h (PR-30 §9.2)
     EMAIL_IP_BLOCK_THROTTLED,      // EmailIpBlockSignupThrottle — 20+ signups per /24 (or /48 IPv6) in 1h (PR-34 §9.3 row 4)
     EMAIL_DISPOSABLE_DOMAIN_BLOCKED, // EmailDisposableDomainBlocklist — domain in DISPOSABLE_DOMAINS set, flag enabled (PR-35 §9.3 row 5)
+    EMAIL_CAMPAIGN_NOT_FOUND,      // /admin/email-campaigns/{id} — id does not exist
+    EMAIL_CAMPAIGN_NOT_MUTABLE,    // attempt to mutate a non-DRAFT campaign (PR-§11.5 B1)
+    EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, // audienceFilter not well-formed JSON (PR-§11.5 B1)
 }
