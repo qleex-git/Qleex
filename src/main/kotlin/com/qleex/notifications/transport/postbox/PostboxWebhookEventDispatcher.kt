@@ -434,12 +434,31 @@ class PostboxWebhookEventDispatcher(
         log.info("Postbox webhook DeliveryDelay: messageId={}, delayType={}", providerMessageId, reason)
     }
 
-    private fun mapEventTypeToSuppressionCategory(eventType: String): SuppressionCategory? = when (eventType) {
-        "REBOOK_REMINDER" -> SuppressionCategory.REBOOK_REMINDERS
-        "DAILY_SUMMARY" -> SuppressionCategory.DAILY_SUMMARY
-        "BIRTHDAY_GREETING" -> SuppressionCategory.BIRTHDAY_MESSAGES
-        "AFTERCARE_SENT" -> SuppressionCategory.AFTERCARE_TIPS
-        "ABANDONED_BOOKING_RECOVERY" -> SuppressionCategory.ABANDONED_BOOKING
-        else -> null
+    private fun mapEventTypeToSuppressionCategory(eventType: String): SuppressionCategory? =
+        MARKETING_SUPPRESSION_MAPPING[eventType]
+
+    companion object {
+        /**
+         * Mapping from marketing-stream `DomainEventType.name` to the
+         * `SuppressionCategory` that an unsubscribe click applies to.
+         * Source of truth for both:
+         *  - The webhook Unsubscribe-event handler (Postbox click on
+         *    List-Unsubscribe URL).
+         *  - PR-38 `MarketingConsentGate.MARKETING_EVENT_TYPES`.
+         *
+         * Transactional event types (BOOKING_*, REVIEW_*, REMINDER_*)
+         * are intentionally absent — per RFC 8058 + product policy
+         * they continue to deliver regardless of opt-out.
+         *
+         * Visible to tests so a CI guard can pin the 1:1 invariant
+         * between marketing event types and their suppression target.
+         */
+        internal val MARKETING_SUPPRESSION_MAPPING: Map<String, SuppressionCategory> = mapOf(
+            "REBOOK_REMINDER" to SuppressionCategory.REBOOK_REMINDERS,
+            "DAILY_SUMMARY" to SuppressionCategory.DAILY_SUMMARY,
+            "BIRTHDAY_GREETING" to SuppressionCategory.BIRTHDAY_MESSAGES,
+            "AFTERCARE_SENT" to SuppressionCategory.AFTERCARE_TIPS,
+            "ABANDONED_BOOKING_RECOVERY" to SuppressionCategory.ABANDONED_BOOKING,
+        )
     }
 }

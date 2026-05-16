@@ -106,10 +106,10 @@ class MarketingConsentGateTest {
     }
 
     @Test
-    fun `mayReceiveMarketing — UNDECIDED blocks per 38-ФЗ default-no + skipped_undecided counter`() {
-        // 38-ФЗ requires EXPLICIT opt-in. A user who never made a marketing
-        // decision is NOT an implicit yes — they're an explicit "we haven't
-        // asked yet, so we don't send."
+    fun `mayReceiveMarketing — UNDECIDED blocks STRICT-tier events per 38-ФЗ default-no`() {
+        // 38-ФЗ requires EXPLICIT opt-in for drip / unsolicited outreach.
+        // BIRTHDAY_GREETING is STRICT: no immediate user utility, UNDECIDED
+        // is "we haven't asked yet, so we don't send."
         whenever(consentService.getPreferences(eq(null), eq(userId)))
             .thenReturn(preferences(ConsentDecision.UNDECIDED))
 
@@ -123,6 +123,68 @@ class MarketingConsentGateTest {
                 "result", "skipped_undecided",
                 "event", "BIRTHDAY_GREETING",
             ).count(),
+        )
+    }
+
+    @Test
+    fun `mayReceiveMarketing — UNDECIDED ALLOWS OPERATIONAL-tier events (PR-40 §audit-T5)`() {
+        // OPERATIONAL tier: categories with immediate user utility at the
+        // moment the email fires. DAILY_SUMMARY = master's morning
+        // business digest (they signed up for the platform to run their
+        // business); AFTERCARE_SENT = client's post-visit care instructions
+        // for an appointment they just had. Under UNDECIDED these fire;
+        // only explicit DENIED blocks them.
+        whenever(consentService.getPreferences(eq(null), eq(userId)))
+            .thenReturn(preferences(ConsentDecision.UNDECIDED))
+
+        val daily = gate.mayReceiveMarketing(userId, "DAILY_SUMMARY")
+        val aftercare = gate.mayReceiveMarketing(userId, "AFTERCARE_SENT")
+
+        assertTrue(daily)
+        assertTrue(aftercare)
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                MarketingConsentGate.METRIC_GATE,
+                "result", "allowed_undecided_operational",
+                "event", "DAILY_SUMMARY",
+            ).count(),
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                MarketingConsentGate.METRIC_GATE,
+                "result", "allowed_undecided_operational",
+                "event", "AFTERCARE_SENT",
+            ).count(),
+        )
+    }
+
+    @Test
+    fun `mayReceiveMarketing — DENIED still blocks OPERATIONAL tier`() {
+        // OPERATIONAL relaxes the UNDECIDED rule, NOT the DENIED rule. A
+        // user who explicitly opted out of marketing still doesn't get
+        // DAILY_SUMMARY. The opt-out is the master switch.
+        whenever(consentService.getPreferences(eq(null), eq(userId)))
+            .thenReturn(preferences(ConsentDecision.DENIED))
+
+        val result = gate.mayReceiveMarketing(userId, "DAILY_SUMMARY")
+
+        assertFalse(result)
+    }
+
+    @Test
+    fun `mayReceiveMarketing — OPERATIONAL_MARKETING_EVENT_TYPES pinned to plan-spec set`() {
+        // Pin the operational-tier set so a future PR that promotes a
+        // STRICT category (e.g., REBOOK_REMINDER) into OPERATIONAL has to
+        // update this test deliberately — the relaxed UNDECIDED-allows
+        // posture is a regulatory call, not a refactor afterthought.
+        assertEquals(
+            setOf(
+                com.qleex.common.outbox.DomainEventType.DAILY_SUMMARY,
+                com.qleex.common.outbox.DomainEventType.AFTERCARE_SENT,
+            ),
+            MarketingConsentGate.OPERATIONAL_MARKETING_EVENT_TYPES,
         )
     }
 

@@ -203,20 +203,21 @@ class EmailManagementController(
         // Alert failure is logged at ERROR with userId + masked old email so ops can
         // alert on the metric and manually re-send. Confirmation failures are warn-only.
         val changedAt = outcome.revertExpiresAt.minusSeconds(managementProperties.revertWindowHours * 3600)
-        try {
-            lifecycleEmailService.sendEmailChangeAlert(
-                to = outcome.oldEmail,
-                locale = outcome.userLocale.toLocale(),
-                maskedNewEmail = service.maskEmail(outcome.newEmail),
-                revertUrl = appUrlProperties.clientUrl("/email/revert?token=${outcome.revertToken}"),
-                revertExpiresAt = outcome.revertExpiresAt,
-            )
-        } catch (e: Exception) {
+        // Audit-R2 — the revert-alert is the security-critical link in the
+        // change flow: if Postbox is briefly unreachable (5-10 s blip),
+        // the victim of an account-takeover has no way to discover their
+        // revert URL. The full architectural fix (route through outbox +
+        // retry-processor with persisted delivery row) is tracked as a
+        // larger refactor; the inline-retry here closes the most common
+        // failure mode (transient Postbox 5xx / network blip).
+        // Max latency added on a clean failure: 2 + 4 = 6 seconds before
+        // the controller responds — tolerable on a one-shot change-confirm
+        // click and far better than dropping the alert entirely.
+        if (!attemptAlertSendWithRetry(outcome)) {
             log.error(
-                "[CRITICAL] sendEmailChangeAlert FAILED for userId={} oldEmail={} — " +
-                    "user has no revert-link email; ops must investigate Postbox + manually notify owner. " +
-                    "Cause: {}",
-                user.id, service.maskEmail(outcome.oldEmail), e.message,
+                "[CRITICAL] sendEmailChangeAlert FAILED after retries for userId={} oldEmail={} — " +
+                    "user has no revert-link email; ops must investigate Postbox + manually notify owner.",
+                user.id, service.maskEmail(outcome.oldEmail),
             )
         }
         try {
@@ -306,6 +307,57 @@ class EmailManagementController(
         val token = header.removePrefix("Bearer ").trim()
         if (token.isBlank()) throw BadCredentialsException("Bearer token missing")
         return token
+    }
+
+    /**
+     * Audit-R2 — bounded inline retry for the security-critical revert
+     * alert. Returns `true` if any attempt succeeded, `false` if all
+     * three failed. Backoff schedule: 0, 2 s, 4 s — max 6 seconds added
+     * to the change-confirm response on full failure.
+     *
+     * Not async: the user clicked "confirm change" and is waiting on
+     * the HTTP response anyway; adding up to 6 seconds is preferable
+     * to dropping the revert alert. The full retry-processor backed
+     * architectural fix (persist delivery row + re-dispatch) is
+     * tracked separately — this closes the most-common failure mode
+     * (transient Postbox 5xx) without restructuring the lifecycle
+     * send path.
+     */
+    private fun attemptAlertSendWithRetry(
+        outcome: EmailManagementService.ChangeOutcome,
+    ): Boolean {
+        val maxAttempts = 3
+        val backoffMs = longArrayOf(0L, 2_000L, 4_000L)
+        for (attempt in 0 until maxAttempts) {
+            if (backoffMs[attempt] > 0) {
+                try { Thread.sleep(backoffMs[attempt]) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+            try {
+                lifecycleEmailService.sendEmailChangeAlert(
+                    to = outcome.oldEmail,
+                    locale = outcome.userLocale.toLocale(),
+                    maskedNewEmail = service.maskEmail(outcome.newEmail),
+                    revertUrl = appUrlProperties.clientUrl("/email/revert?token=${outcome.revertToken}"),
+                    revertExpiresAt = outcome.revertExpiresAt,
+                )
+                if (attempt > 0) {
+                    log.warn(
+                        "sendEmailChangeAlert recovered on attempt {} for maskedOldEmail={}",
+                        attempt + 1, service.maskEmail(outcome.oldEmail),
+                    )
+                }
+                return true
+            } catch (e: Exception) {
+                log.warn(
+                    "sendEmailChangeAlert attempt {} of {} failed for maskedOldEmail={}: {}",
+                    attempt + 1, maxAttempts, service.maskEmail(outcome.oldEmail), e.message,
+                )
+            }
+        }
+        return false
     }
 
     private fun renderConfirmPage(token: String, maskedNewEmail: String): String = """

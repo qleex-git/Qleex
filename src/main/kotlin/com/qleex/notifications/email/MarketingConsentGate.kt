@@ -78,13 +78,15 @@ class MarketingConsentGate(
      */
     fun mayReceiveMarketing(userId: UUID, eventType: String): Boolean {
         val decision = consentService.getPreferences(deviceId = null, userId = userId).marketing
+        val tier = tierFor(eventType)
+        val eventTag = eventType.uppercase()
         return when (decision) {
             ConsentDecision.GRANTED -> {
-                meterRegistry.counter(METRIC_GATE, "result", "allowed", "event", eventType.uppercase()).increment()
+                meterRegistry.counter(METRIC_GATE, "result", "allowed", "event", eventTag).increment()
                 true
             }
             ConsentDecision.DENIED -> {
-                meterRegistry.counter(METRIC_GATE, "result", "skipped_denied", "event", eventType.uppercase()).increment()
+                meterRegistry.counter(METRIC_GATE, "result", "skipped_denied", "event", eventTag).increment()
                 log.info(
                     "MarketingConsentGate: skipping userId={} eventType={} — marketing DENIED",
                     userId, eventType,
@@ -92,15 +94,47 @@ class MarketingConsentGate(
                 false
             }
             ConsentDecision.UNDECIDED -> {
-                meterRegistry.counter(METRIC_GATE, "result", "skipped_undecided", "event", eventType.uppercase()).increment()
+                // PR-40 §audit-T5 — two-tier marketing classification. STRICT
+                // categories (REBOOK_REMINDER, BIRTHDAY_GREETING,
+                // ABANDONED_BOOKING_RECOVERY) are drip outreach with no
+                // immediate product utility — 38-ФЗ default-no applies. OPERATIONAL
+                // categories (DAILY_SUMMARY, AFTERCARE_SENT) have direct
+                // user-facing utility AT the moment they fire (master needs
+                // today's bookings; client wants the post-visit instructions
+                // they ARRIVED for) — UNDECIDED is treated as opt-in. Only
+                // explicit DENIED blocks them. The PR-38 KDoc anticipated this
+                // ("DAILY_SUMMARY is debatable as marketing... product can
+                // always extract it to its own NotificationPreference slot");
+                // this is the lighter-weight realisation that ships the
+                // distinction without a schema change.
+                if (tier == MarketingTier.OPERATIONAL) {
+                    meterRegistry.counter(METRIC_GATE, "result", "allowed_undecided_operational", "event", eventTag).increment()
+                    return true
+                }
+                meterRegistry.counter(METRIC_GATE, "result", "skipped_undecided", "event", eventTag).increment()
                 log.info(
-                    "MarketingConsentGate: skipping userId={} eventType={} — marketing UNDECIDED (38-ФЗ default-no)",
+                    "MarketingConsentGate: skipping userId={} eventType={} — marketing UNDECIDED (38-ФЗ default-no, STRICT tier)",
                     userId, eventType,
                 )
                 false
             }
         }
     }
+
+    private fun tierFor(eventType: String): MarketingTier {
+        val upper = eventType.uppercase()
+        return when {
+            OPERATIONAL_EVENT_TYPE_NAMES.contains(upper) -> MarketingTier.OPERATIONAL
+            else -> MarketingTier.STRICT
+        }
+    }
+
+    /**
+     * PR-40 §audit-T5 — separates marketing categories by the immediate
+     * user-utility they provide. STRICT applies 38-ФЗ default-no;
+     * OPERATIONAL applies "DENIED blocks, anything else allows."
+     */
+    enum class MarketingTier { STRICT, OPERATIONAL }
 
     companion object {
         const val METRIC_GATE = "email.marketing_consent_gate"
@@ -132,5 +166,26 @@ class MarketingConsentGate(
         // got the type-safety upgrade.
         private val MARKETING_EVENT_TYPE_NAMES: Set<String> =
             MARKETING_EVENT_TYPES.mapTo(mutableSetOf()) { it.name }
+
+        /**
+         * PR-40 — OPERATIONAL marketing tier: categories where the user
+         * derives immediate utility from the send AT the moment it
+         * fires. DAILY_SUMMARY is the master's morning-of business
+         * digest; AFTERCARE_SENT delivers post-visit instructions the
+         * client expects from their just-completed appointment. These
+         * fail open under UNDECIDED — only an explicit DENIED blocks.
+         *
+         * Adding entries: only when product confirms the category meets
+         * BOTH criteria — (a) immediate user utility (b) marginal harm
+         * if fired without explicit consent (the user wouldn't be
+         * surprised to receive it after the action they just took).
+         */
+        val OPERATIONAL_MARKETING_EVENT_TYPES: Set<DomainEventType> = setOf(
+            DomainEventType.DAILY_SUMMARY,
+            DomainEventType.AFTERCARE_SENT,
+        )
+
+        private val OPERATIONAL_EVENT_TYPE_NAMES: Set<String> =
+            OPERATIONAL_MARKETING_EVENT_TYPES.mapTo(mutableSetOf()) { it.name }
     }
 }
