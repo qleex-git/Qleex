@@ -80,7 +80,9 @@ class AudienceQueryService(
 
     /**
      * Email masker. `john.doe@example.com` → `j***@example.com`.
-     * Local-part of one char or less degrades to `***@example.com`.
+     * Exactly one char before `@` degrades to `***@example.com` (no
+     * useful prefix to reveal); missing or empty local-part returns
+     * `***` (no domain leak).
      */
     internal fun maskEmail(email: String): String {
         val at = email.indexOf('@')

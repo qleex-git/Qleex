@@ -35,13 +35,17 @@ class AudienceQueryServiceIntegrationTest : AbstractIntegrationTest() {
     private val jdbc: JdbcTemplate by lazy { JdbcTemplate(dataSource) }
 
     @AfterEach
-    fun cleanupSuppressions() {
-        // AbstractIntegrationTest.cleanDatabase TRUNCATEs users CASCADE,
-        // which cleans consent_preferences + notification_category_opt_outs
-        // via FK. email_suppression has no FK to users so we must clean
-        // it ourselves; bypassing per-test unique emails would let
-        // suppressed-state leak from earlier tests.
-        jdbc.update("TRUNCATE email_suppression")
+    fun cleanupBetweenTests() {
+        // Child @AfterEach runs BEFORE the parent's (JUnit 5 guarantee:
+        // superclass @AfterEach methods run after subclass @AfterEach methods).
+        // Parent's cleanDatabase does `TRUNCATE ... users CASCADE` — PostgreSQL
+        // TRUNCATE CASCADE follows FK refs regardless of ON DELETE clause, so
+        // notification_category_opt_outs + consent_preferences DO get cleaned
+        // by the parent. We add explicit truncation here as defence-in-depth
+        // (so this test stays deterministic even if the parent's TRUNCATE list
+        // is ever pared down). email_suppression has NO FK to users — must be
+        // cleaned here regardless, otherwise suppressed-state leaks per-email.
+        jdbc.update("TRUNCATE email_suppression, notification_category_opt_outs")
     }
 
     // ── unconditional eligibility gates ──────────────────────────────────
@@ -57,6 +61,7 @@ class AudienceQueryServiceIntegrationTest : AbstractIntegrationTest() {
         seedEligibleClient("admin@test.com", role = Role.ADMIN)
         seedEligibleClient("support@test.com", role = Role.SUPPORT)
         seedEligibleClient("finance@test.com", role = Role.FINANCE)
+        seedEligibleClient("super-admin@test.com", role = Role.SUPER_ADMIN)
         seedEligibleClient("client@test.com", role = Role.CLIENT)
 
         assertEquals(1L, audienceQueryService.count(AudienceSpec.EMPTY))
@@ -127,6 +132,23 @@ class AudienceQueryServiceIntegrationTest : AbstractIntegrationTest() {
     fun `BANNED status excludes user`() {
         val uid = seedEligibleClient("banned@test.com")
         jdbc.update("UPDATE users SET status = 'BANNED' WHERE id = ?", uid)
+        assertEquals(0L, audienceQueryService.count(AudienceSpec.EMPTY))
+    }
+
+    @Test
+    fun `PENDING_DELETION status excludes user (152-ФЗ — user requested deletion)`() {
+        // Critical eligibility gate: a user who requested deletion has NOT yet
+        // had deletion_finalized_at set (finalizer is async). Only the ACTIVE
+        // status check excludes them; deletion_finalized_at IS NULL is true.
+        val uid = seedEligibleClient("pending-deletion@test.com")
+        jdbc.update("UPDATE users SET status = 'PENDING_DELETION' WHERE id = ?", uid)
+        assertEquals(0L, audienceQueryService.count(AudienceSpec.EMPTY))
+    }
+
+    @Test
+    fun `DELETED status excludes user`() {
+        val uid = seedEligibleClient("deleted-status@test.com")
+        jdbc.update("UPDATE users SET status = 'DELETED' WHERE id = ?", uid)
         assertEquals(0L, audienceQueryService.count(AudienceSpec.EMPTY))
     }
 

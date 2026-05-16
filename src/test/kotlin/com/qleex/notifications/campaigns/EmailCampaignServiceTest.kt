@@ -272,6 +272,48 @@ class EmailCampaignServiceTest {
         assertNotNull(service.get(campaign.id))
     }
 
+    // ── parseAudienceSpec (B2) ───────────────────────────────────────────
+
+    @Test
+    fun `parseAudienceSpec — empty object returns EMPTY-equivalent`() {
+        val spec = service.parseAudienceSpec("{}")
+        assertEquals(AudienceSpec.EMPTY, spec)
+    }
+
+    @Test
+    fun `parseAudienceSpec — populated object roundtrips`() {
+        val spec = service.parseAudienceSpec(
+            """{"roles":["CLIENT"],"hasBookings":true,"totalBookingsMin":3}""",
+        )
+        assertEquals(com.qleex.users.enums.Role.CLIENT, spec.roles?.singleOrNull())
+        assertEquals(true, spec.hasBookings)
+        assertEquals(3, spec.totalBookingsMin)
+    }
+
+    @Test
+    fun `parseAudienceSpec — malformed JSON throws EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER`() {
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.parseAudienceSpec("{not json")
+        }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, ex.errorCode)
+    }
+
+    @Test
+    fun `parseAudienceSpec — invalid Role enum value throws`() {
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.parseAudienceSpec("""{"roles":["NOT_A_ROLE"]}""")
+        }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, ex.errorCode)
+    }
+
+    @Test
+    fun `parseAudienceSpec — type mismatch on totalBookingsMin throws`() {
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.parseAudienceSpec("""{"totalBookingsMin":"three"}""")
+        }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, ex.errorCode)
+    }
+
     private fun newDraft(): EmailCampaign = EmailCampaign(
         title = "Test campaign",
         subject = "Test subject",
