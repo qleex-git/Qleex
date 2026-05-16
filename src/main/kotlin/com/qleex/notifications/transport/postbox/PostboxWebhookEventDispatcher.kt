@@ -76,6 +76,10 @@ class PostboxWebhookEventDispatcher(
     // nullable type + default null is solely for unit-test convenience
     // (constructor calls without a Spring container).
     private val canaryProperties: EmailCanaryProperties? = null,
+    // PR-§11.5 B3c — campaign auto-pause hook. Nullable default for the
+    // unit-test convenience reasons noted above; production wiring is
+    // unconditional via @Component on EmailCampaignAutoPauseService.
+    private val campaignAutoPauseService: com.qleex.notifications.campaigns.EmailCampaignAutoPauseService? = null,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
 
@@ -157,6 +161,26 @@ class PostboxWebhookEventDispatcher(
         when (kind) {
             "Bounce" -> recordBounceSuppressions(body, providerMessageId)
             "Complaint" -> recordComplaintSuppressions(body, providerMessageId)
+        }
+
+        // PR-§11.5 B3c — campaign auto-pause hook. Only fires when the
+        // delivery row exists AND carries a campaign_id (campaign sends).
+        // Runs in its own REQUIRES_NEW TX so a counter-increment failure
+        // never rolls back the suppression record above.
+        if (delivery != null && delivery.campaignId != null && campaignAutoPauseService != null) {
+            try {
+                when (kind) {
+                    "Bounce" -> campaignAutoPauseService.onBounce(delivery)
+                    "Complaint" -> campaignAutoPauseService.onComplaint(delivery)
+                }
+            } catch (e: Exception) {
+                // Auto-pause is best-effort — the suppression record is
+                // the load-bearing correctness primitive. Log and move on.
+                log.error(
+                    "Postbox webhook {} auto-pause failure for campaign={}: {}",
+                    kind, delivery.campaignId, e.message, e,
+                )
+            }
         }
     }
 

@@ -234,6 +234,9 @@ class EmailCampaignBatchProcessor(
             subject = content.subject,
             htmlBody = content.htmlBody,
             plainBody = content.plainBody,
+            // B3c — campaign linkage for webhook auto-pause routing
+            campaignId = campaign.id,
+            campaignSendId = send.id,
             id = deliveryId,
         )
         deliveryRepository.save(delivery)

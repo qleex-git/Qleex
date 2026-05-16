@@ -86,6 +86,23 @@ class NotificationDelivery(
     @Column(name = "text_body", columnDefinition = "TEXT")
     var textBody: String? = null,
 
+    /**
+     * PR-§11.5 B3c — links this delivery to its originating marketing
+     * campaign for webhook-side counter increment + auto-pause routing.
+     * NULL for non-campaign deliveries.
+     */
+    @Column(name = "campaign_id")
+    var campaignId: UUID? = null,
+
+    /**
+     * PR-§11.5 B3c — links this delivery to the specific per-recipient
+     * `email_campaign_sends` row. NULL for non-campaign deliveries. On
+     * webhook bounce/complaint the AutoPauseService uses this to flip
+     * the send row's status from SENT → FAILED.
+     */
+    @Column(name = "campaign_send_id")
+    var campaignSendId: UUID? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,

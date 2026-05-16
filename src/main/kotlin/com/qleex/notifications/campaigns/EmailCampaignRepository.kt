@@ -37,4 +37,20 @@ interface EmailCampaignRepository : JpaRepository<EmailCampaign, UUID> {
     @Modifying
     @Query("UPDATE EmailCampaign c SET c.deliveredCount = c.deliveredCount + 1 WHERE c.id = :id")
     fun incrementDeliveredCount(@Param("id") id: UUID): Int
+
+    /**
+     * Atomic +1 on `bounce_count`. Used by [EmailCampaignAutoPauseService]
+     * from the Postbox webhook hot path — must NOT block on a row lock
+     * held by another bounce/complaint event landing concurrently.
+     */
+    @Modifying
+    @Query("UPDATE EmailCampaign c SET c.bounceCount = c.bounceCount + 1 WHERE c.id = :id")
+    fun incrementBounceCount(@Param("id") id: UUID): Int
+
+    /**
+     * Atomic +1 on `complaint_count`. See [incrementBounceCount].
+     */
+    @Modifying
+    @Query("UPDATE EmailCampaign c SET c.complaintCount = c.complaintCount + 1 WHERE c.id = :id")
+    fun incrementComplaintCount(@Param("id") id: UUID): Int
 }
