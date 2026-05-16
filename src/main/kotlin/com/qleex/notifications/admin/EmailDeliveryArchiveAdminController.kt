@@ -306,7 +306,7 @@ data class EmailDeliveryDiffDto(
  */
 data class EmailDeliveryArchiveDto(
     val id: UUID,
-    val outboxEventId: UUID,
+    val outboxEventId: UUID?,
     val userId: UUID?,
     val channel: NotificationChannel,
     val eventType: String,

@@ -21,8 +21,15 @@ import java.util.UUID
 @Entity
 @Table(name = "notification_deliveries")
 class NotificationDelivery(
-    @Column(name = "outbox_event_id", nullable = false)
-    val outboxEventId: UUID,
+    /**
+     * V55 — nullable now. Campaign sends (PR-§11.5) bypass the outbox
+     * table and leave this null; the [campaignId] / [campaignSendId]
+     * pair is the source link instead. DB CHECK constraint
+     * `notification_deliveries_source_link_check` asserts that exactly
+     * one of (outbox_event_id, campaign_id) is non-null.
+     */
+    @Column(name = "outbox_event_id")
+    val outboxEventId: UUID?,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)

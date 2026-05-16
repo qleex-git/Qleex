@@ -9,7 +9,6 @@ import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.email.MarketingConsentGate
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.FailureClass
-import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.notifications.transport.ConfigurationSet
 import com.qleex.notifications.transport.OutgoingEmail
@@ -141,6 +140,7 @@ class EmailCampaignBatchProcessor(
             //       at elevated send rates the next pickPendingBatch could
             //       fire before the current batch's processSend TX commits
             //       (status still = PENDING) and re-pick the same row.
+            val batchTimerSample = io.micrometer.core.instrument.Timer.start(meterRegistry)
             val futures = pending.map { sendId ->
                 rateLimiter.acquire()
                 java.util.concurrent.CompletableFuture.runAsync(
@@ -149,6 +149,11 @@ class EmailCampaignBatchProcessor(
                 )
             }
             java.util.concurrent.CompletableFuture.allOf(*futures.toTypedArray()).join()
+            // Records the wall-clock duration of one (pickPendingBatch +
+            // executor-dispatch + allOf-join) cycle. p95 / p99 surface
+            // worker-stall situations (slow Postbox, DB lock contention) in
+            // Grafana before queue-depth blows up.
+            batchTimerSample.stop(meterRegistry.timer(METRIC_BATCH_LATENCY))
             batchCount++
             if (batchCount >= MAX_BATCHES_PER_INVOCATION) {
                 log.info(
@@ -310,21 +315,11 @@ class EmailCampaignBatchProcessor(
             "?token=" + unsubscribeTokenService.issue(user.id!!, SuppressionCategory.PROMO_CAMPAIGNS)
         val content = renderer.render(campaign, user.preferredLanguage, deliveryId, unsubscribeUrl)
 
-        val delivery = NotificationDelivery(
-            outboxEventId = UUID.randomUUID(), // synthetic — campaigns bypass outbox
-            user = user,
-            channel = NotificationChannel.EMAIL,
-            eventType = CAMPAIGN_EVENT_TYPE,
-            recipient = recipientEmail,
-            subject = content.subject,
-            htmlBody = content.htmlBody,
-            plainBody = content.plainBody,
-            // B3c — campaign linkage for webhook auto-pause routing
-            campaignId = campaign.id,
-            campaignSendId = send.id,
-            id = deliveryId,
-        )
-        deliveryRepository.save(delivery)
+        // The delivery row is persisted via raw native INSERT AFTER the
+        // provider call (see the note below for why JPA save/persist don't
+        // work for this fresh-id-with-no-existing-row scenario). The
+        // delivery_id is generated upfront so OutgoingEmail.tags carry it
+        // for webhook correlation.
 
         val outgoing = OutgoingEmail(
             deliveryId = deliveryId,
@@ -348,8 +343,65 @@ class EmailCampaignBatchProcessor(
             configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
             attachments = content.attachments,
         )
-        return emailDeliveryService.send(outgoing, CAMPAIGN_EVENT_TYPE)
+        val result = emailDeliveryService.send(outgoing, CAMPAIGN_EVENT_TYPE)
+        // Persist the delivery row WITH the final state via raw native INSERT.
+        //
+        // Why not `deliveryRepository.save(delivery)`: Spring Data routes save
+        // through `em.merge` when the id is non-null, and Hibernate 6's merge
+        // for a detached entity whose DB row doesn't yet exist throws
+        // `StaleObjectStateException("Row was already updated or deleted")`.
+        // Why not `em.persist(delivery)`: Hibernate 6 considers any entity
+        // with an explicitly-set id as "detached" and throws "Detached entity
+        // passed to persist". The booking-handler save path doesn't hit this
+        // because its delivery rows are reconciled with prior outbox-inserted
+        // rows. Campaign sends bypass outbox so we insert fresh — native SQL
+        // is the unambiguous one-statement path.
+        val (statusValue, failureClassValue, errorMessage, sentAt, failedAt, providerMessageId) = when (result) {
+            is DeliveryResult.Sent -> Tuple6(
+                com.qleex.notifications.enums.DeliveryStatus.SENT.name, null, null,
+                Instant.now(clock), null, result.providerMessageId,
+            )
+            is DeliveryResult.Failed -> Tuple6(
+                com.qleex.notifications.enums.DeliveryStatus.FAILED.name,
+                result.failureClass.name,
+                result.message.take(512),
+                null, Instant.now(clock), null,
+            )
+        }
+        em.createNativeQuery(
+            """
+            INSERT INTO notification_deliveries
+                (id, outbox_event_id, user_id, channel, event_type, recipient,
+                 status, failure_class, error_message, provider_message_id,
+                 attempts, max_attempts, created_at, sent_at, failed_at,
+                 subject, html_body, plain_body, campaign_id, campaign_send_id)
+            VALUES (CAST(? AS uuid), NULL, CAST(? AS uuid), 'EMAIL', ?, ?, ?, ?, ?, ?,
+                    1, 5, now(), ?, ?, ?, ?, ?, CAST(? AS uuid), CAST(? AS uuid))
+            """.trimIndent(),
+        ).apply {
+            setParameter(1, deliveryId.toString())
+            setParameter(2, user.id.toString())
+            setParameter(3, CAMPAIGN_EVENT_TYPE)
+            setParameter(4, recipientEmail)
+            setParameter(5, statusValue)
+            setParameter(6, failureClassValue)
+            setParameter(7, errorMessage)
+            setParameter(8, providerMessageId)
+            setParameter(9, sentAt?.let { java.sql.Timestamp.from(it) })
+            setParameter(10, failedAt?.let { java.sql.Timestamp.from(it) })
+            setParameter(11, content.subject)
+            setParameter(12, content.htmlBody)
+            setParameter(13, content.plainBody)
+            setParameter(14, campaign.id.toString())
+            setParameter(15, send.id.toString())
+        }.executeUpdate()
+        return result
     }
+
+    /** Local 6-tuple — Kotlin stdlib only has Pair/Triple. */
+    private data class Tuple6<A, B, C, D, E, F>(
+        val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F,
+    )
 
     private fun applyResult(campaign: EmailCampaign, send: EmailCampaignSend, result: DeliveryResult) {
         val now = Instant.now(clock)
@@ -360,6 +412,14 @@ class EmailCampaignBatchProcessor(
                 sendRepository.save(send)
                 campaignRepository.incrementDeliveredCount(campaign.id)
                 meterRegistry.counter(METRIC_SENT, "result", "sent").increment()
+                // Per-recipient decision log (PR-§11.5 §B3 observability):
+                // campaign_id + userId + decision, NO plaintext email per the
+                // PR-39 grep gate. Postbox provider-message-id is the only
+                // remaining identifier — useful for webhook correlation later.
+                log.info(
+                    "campaign.send: campaign={} userId={} decision=sent providerMessageId={}",
+                    campaign.id, send.user.id, result.providerMessageId,
+                )
             }
             is DeliveryResult.Failed -> {
                 val isRetryable = result.failureClass == FailureClass.TRANSIENT ||
@@ -370,11 +430,20 @@ class EmailCampaignBatchProcessor(
                     send.failedAt = now
                     send.lastError = result.message.take(500)
                     meterRegistry.counter(METRIC_SENT, "result", "failed").increment()
+                    log.info(
+                        "campaign.send: campaign={} userId={} decision=failed failureClass={} attempt={}",
+                        campaign.id, send.user.id, result.failureClass, send.attemptCount,
+                    )
                 } else {
                     // Stays PENDING; next batch pickup retries. No backoff
                     // here — Postbox rate-limit is the natural pacer.
                     send.lastError = result.message.take(500)
                     meterRegistry.counter(METRIC_SENT, "result", "retry").increment()
+                    log.info(
+                        "campaign.send: campaign={} userId={} decision=retry failureClass={} attempt={}/{}",
+                        campaign.id, send.user.id, result.failureClass, send.attemptCount,
+                        campaignsProperties.maxAttempts,
+                    )
                 }
                 sendRepository.save(send)
             }
@@ -428,6 +497,13 @@ class EmailCampaignBatchProcessor(
 
         /** Counter for per-recipient send outcomes. Tags: `result`. */
         const val METRIC_SENT: String = "notification.email.campaign.send"
+
+        /**
+         * Histogram of (pickPendingBatch + dispatch + allOf-join) wall-clock
+         * time per batch. p95/p99 surfaces worker stalls (slow Postbox, DB
+         * lock contention) in Grafana before queue-depth backs up.
+         */
+        const val METRIC_BATCH_LATENCY: String = "notification.email.campaign.batch_latency"
 
         /** [NotificationDelivery.eventType] for campaign sends. */
         const val CAMPAIGN_EVENT_TYPE: String = "EMAIL_CAMPAIGN_SEND"

@@ -90,6 +90,14 @@ class EmailCampaignBatchProcessorTest {
         whenever(userRepository.findById(eq(user.id!!))).thenReturn(Optional.of(user))
         whenever(unsubscribeTokenService.issue(any(), any())).thenReturn("token-abc")
         whenever(renderer.render(any(), any(), any(), any())).thenReturn(stubContent())
+        // Worker's native-INSERT for the delivery row goes via EntityManager;
+        // stub createNativeQuery to return a no-op Query so we don't blow up
+        // on the chained .setParameter/.executeUpdate calls in unit tests.
+        // Real INSERT behaviour is covered by EmailCampaignLifecycleIntegrationTest.
+        val noopQuery: jakarta.persistence.Query = mock()
+        whenever(noopQuery.setParameter(any<Int>(), any())).thenReturn(noopQuery)
+        whenever(noopQuery.executeUpdate()).thenReturn(1)
+        whenever(em.createNativeQuery(any<String>())).thenReturn(noopQuery)
     }
 
     @Test
