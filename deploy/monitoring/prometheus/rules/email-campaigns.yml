@@ -1,0 +1,183 @@
+# PR-§11.5 — alerts for admin email-marketing campaigns.
+#
+# Severity policy:
+#   - critical → page on-call (Alertmanager routes to email + Slack)
+#   - warning  → Slack #ops-watch, surfaces during business hours
+#   - info     → Grafana annotation only, no page
+#
+# Threshold rationale: see docs/runbooks/email-campaigns-bounce-storm.md
+# (the operator playbook for each alert).
+
+groups:
+  - name: email-campaigns-critical
+    interval: 30s
+    rules:
+      - alert: EmailCampaignAutoPauseFired
+        # Any auto-pause is a sender-reputation incident. The threshold
+        # logic in EmailCampaignAutoPauseService is already conservative
+        # (bounce 2 % / complaint 0.1 % over deliveredCount >=100); if
+        # it tripped, the campaign WAS damaging reputation, and the worker
+        # halted before the situation worsened.
+        #
+        # `for: 0m` → page immediately on the first occurrence. The
+        # `increase[5m] > 0` form catches counter-event semantics
+        # cleanly (single increment in a 5-min window is enough).
+        expr: |
+          sum(increase(notification_email_campaign_auto_pause_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          domain: email
+          runbook: email-campaigns-bounce-storm
+        annotations:
+          summary: 'Email campaign auto-PAUSED — sender-reputation incident'
+          description: |
+            One or more email campaigns hit the bounce or complaint
+            threshold and were force-paused. The blast already shipped
+            ≥pauseThresholdMinSends (default 100). DO NOT resume until
+            you have:
+              1. Identified the bad-address segment via
+                 `SELECT recipient, error_message FROM notification_deliveries
+                  WHERE campaign_id = '<uuid>' AND status='FAILED' ORDER BY failed_at DESC LIMIT 50`
+              2. Pruned PENDING sends to suppressed addresses (see runbook).
+              3. Verified Postbox reputation in YC console.
+            Runbook: docs/runbooks/email-campaigns-bounce-storm.md
+
+      - alert: EmailCampaignFailedUncaught
+        # `result=failed_uncaught` is set by EmailCampaignBatchProcessor.
+        # recordFailedAttempt when an exception escapes processSend (renderer
+        # misconfig, DB blip, native-INSERT FK violation). Healthy state
+        # is exactly 0 — any value means there's a bug or infra problem.
+        expr: |
+          sum(increase(notification_email_campaign_send_total{result="failed_uncaught"}[10m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          domain: email
+        annotations:
+          summary: 'Email campaign send threw an uncaught exception'
+          description: |
+            EmailCampaignBatchProcessor.processSend threw an exception
+            outside the consent / suppression / provider-result branches.
+            Likely culprits:
+              - Renderer template misconfigured (Thymeleaf key missing)
+              - deliveryRepository persist failed (FK constraint regression)
+              - UnsubscribeTokenService key missing/wrong size
+            Grep backend logs for `recordFailedAttempt also failed` and
+            stack traces. If sustained, set EMAIL_CAMPAIGNS_ENABLED=false
+            and investigate before re-enabling.
+
+  - name: email-campaigns-warning
+    interval: 1m
+    rules:
+      - alert: EmailCampaignComplaintRateHigh
+        # Per-campaign complaint rate. Yandex SLA: 0.3 %. Auto-pause
+        # threshold is 0.1 %. This warning fires at 0.05/s sustained 5m
+        # = ~15 complaints in 5 min — well before reaching auto-pause,
+        # giving the operator a chance to intervene manually.
+        expr: |
+          sum(rate(notification_email_campaign_complaint_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          domain: email
+          runbook: email-campaigns-bounce-storm
+        annotations:
+          summary: 'Campaign complaint rate elevated — investigate before auto-pause fires'
+          description: |
+            Per-second complaint rate has been above 0.05/s for 5 min.
+            Auto-pause threshold is 0.1 %; you have headroom but the
+            trend is bad. Common causes: spam-trip subject line, missing
+            unsubscribe link, audience filter pulled in non-opted users.
+            Pre-emptive actions:
+              - `/pause` the running campaign manually (avoid the
+                forensic mess of auto-pause).
+              - Inspect the subject + body in the admin UI preview.
+              - Cross-check audience for non-GRANTED users via the
+                /preview endpoint.
+
+      - alert: EmailCampaignBounceRateHigh
+        # Sustained high bounce rate. Auto-pause threshold is 2 %; this
+        # warning fires at 0.5/s sustained 5m so an operator can
+        # intervene before reputation drops.
+        expr: |
+          sum(rate(notification_email_campaign_bounce_total[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          domain: email
+          runbook: email-campaigns-bounce-storm
+        annotations:
+          summary: 'Campaign bounce rate elevated — list hygiene check needed'
+          description: |
+            Per-second bounce rate has been above 0.5/s for 5 min.
+            Auto-pause threshold is 2 %. Common causes: stale email
+            list, audience filter missed `deletion_finalized_at` flag,
+            user_auth_identities row exists but mailbox was closed.
+            Manual `/pause` recommended pending root-cause analysis.
+
+      - alert: EmailCampaignBatchLatencyHigh
+        # Worker stall indicator. p95 batch latency > 30s sustained 10m
+        # means either Postbox is slow, DB is locked, or the rate-limiter
+        # is throttling harder than expected.
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(notification_email_campaign_batch_latency_seconds_bucket[10m])) by (le)
+          ) > 30
+        for: 10m
+        labels:
+          severity: warning
+          domain: email
+        annotations:
+          summary: 'Campaign batch processor p95 latency > 30s'
+          description: |
+            p95 batch latency exceeded 30s for 10 min. The worker is not
+            keeping up — investigate:
+              - Postbox response times (YC console → Postbox → Metrics).
+              - Postgres lock contention (`pg_stat_activity` waiting events).
+              - campaignExecutor saturation (queue depth, thread pool stats).
+            Queue depth will follow the latency upward within minutes if
+            this persists.
+
+      - alert: EmailCampaignPendingQueueDepthHigh
+        # Worker backlog. 5k+ stale PENDING for 10m means a campaign
+        # picked but isn't draining. Could be PAUSED, could be stuck.
+        expr: |
+          notification_email_campaign_pending_queue_depth > 5000
+        for: 10m
+        labels:
+          severity: warning
+          domain: email
+        annotations:
+          summary: 'Campaign PENDING queue > 5000 sustained 10m'
+          description: |
+            Global PENDING queue across all campaigns has been above 5000
+            for 10 min. Check:
+              1. Is there a PAUSED campaign with leftover PENDING rows?
+                 (Expected — manual /resume needed.)
+              2. Is the scheduler ticking? Check
+                 `notification_email_campaign_scheduler_total{phase="start"}` rate.
+              3. Is the worker stalling per-send? Cross-check
+                 EmailCampaignBatchLatencyHigh.
+
+  - name: email-campaigns-info
+    interval: 1m
+    rules:
+      - alert: EmailCampaignSchedulerErrors
+        # Scheduler tick threw an exception. The retry loop catches and
+        # retries on next tick (30s later), so one-off errors are fine.
+        # Sustained = real bug.
+        expr: |
+          sum(rate(notification_email_campaign_scheduler_total{phase="error"}[10m])) > 0.05
+        for: 10m
+        labels:
+          severity: info
+          domain: email
+        annotations:
+          summary: 'Campaign scheduler errors sustained > 0.05/s for 10m'
+          description: |
+            EmailCampaignSchedulerJob.tick() is throwing more than 1 error
+            every 20s. Likely a transient DB issue (the @Transactional
+            SELECT FOR UPDATE SKIP LOCKED ran into a deadlock or
+            connection drop) or a bug. Check backend logs for
+            "scheduler tick failed" entries.

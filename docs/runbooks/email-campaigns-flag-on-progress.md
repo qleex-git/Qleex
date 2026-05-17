@@ -91,14 +91,51 @@ Open/Click tracking. If yes:
 
 ---
 
-## Phase C — Grafana + Alertmanager ⏳ in progress
+## Phase C — Grafana + Alertmanager ✅ done 2026-05-17 (next commit)
 
-⏳ Authoring the dashboard JSON + alert rules now (next commit).
+**Code-side complete.**
 
-🟦 **Needs Kirill** after the JSON lands:
-- Import into Grafana via `deploy/scripts/grafana-import.sh` (or
-  whatever the existing import mechanism is).
-- Wire Alertmanager route to `#alerts-email-prod` Slack channel.
+- `deploy/monitoring/grafana/dashboards/email-campaigns.json` — 7
+  panels: send outcomes (per-result rate), pending queue gauge,
+  auto-pause rate (red threshold at any value > 0), bounce + complaint
+  rate, batch latency p50/p95/p99, scheduler tick outcomes, consent
+  gate decisions. Linked to the bounce-storm + pause-resume runbooks.
+- `deploy/monitoring/prometheus/rules/email-campaigns.yml` — 6 alerts:
+  - **critical (page on-call)**: `EmailCampaignAutoPauseFired`,
+    `EmailCampaignFailedUncaught`
+  - **warning (Slack)**: `EmailCampaignComplaintRateHigh`,
+    `EmailCampaignBounceRateHigh`, `EmailCampaignBatchLatencyHigh`,
+    `EmailCampaignPendingQueueDepthHigh`
+  - **info**: `EmailCampaignSchedulerErrors`
+- Auto-loaded by Prometheus (`rule_files: /etc/prometheus/rules/*.yml`)
+  — no prometheus.yml change.
+- Severity routing already in `alertmanager.yml.tmpl`: critical →
+  Telegram-critical + email; warning → default; info → 4h email digest.
+
+**Bonus fix discovered during this work:** the `batch_latency` Timer
+was originally `meterRegistry.timer(name)` which doesn't emit histogram
+buckets → Prometheus `histogram_quantile()` would render empty in
+Grafana. Refactored to `Timer.builder(...).publishPercentileHistogram()
+.serviceLevelObjectives(1s, 10s, 30s, 60s)` registered as a `by lazy`
+field. p95 / p99 panels now work.
+
+🟦 **Needs Kirill** after this commit lands on prod:
+- **Grafana auto-imports** dashboards from
+  `deploy/monitoring/grafana/dashboards/` if your provisioning is set
+  up (check `deploy/monitoring/grafana/provisioning/dashboards/`).
+  Otherwise: `Grafana UI → Dashboards → Import → upload the JSON`.
+- **Prometheus picks up the new rules file** on the next SIGHUP /
+  reload. To verify: `docker compose exec prometheus promtool check
+  rules /etc/prometheus/rules/email-campaigns.yml` should print "SUCCESS:
+  1 rule files found".
+- **Alertmanager Telegram bot** is already wired per the existing
+  `alertmanager.yml.tmpl`. No new channel needed — `severity=critical`
+  campaign alerts route through the same path as other criticals
+  (T-Bank webhook IP mismatch, refund stale, etc.).
+- **Validate end-to-end** by manually firing a test alert: in staging
+  with campaigns ON, set `EMAIL_CAMPAIGNS_PAUSE_MIN_SENDS=1` + sched
+  a campaign with a known-bouncing address, watch Telegram-critical
+  fire `EmailCampaignAutoPauseFired`.
 
 ---
 
@@ -150,9 +187,11 @@ This is the consolidated "I need to do" list, in execution order:
 2. 🟦 **Push `UNSUBSCRIBE_HMAC_SECRET` to prod Lockbox** —
    `gen-secrets.sh --only ...` + `yc lockbox payload add-entry`. Cost:
    ≤ 10 min on a machine with yc CLI auth'd for prod.
-3. ⏳ **Wait for Phase C dashboard + alerts to land** (Claude is doing
-   this now).
-4. 🟦 **Import Grafana dashboard** + wire Alertmanager. Cost: ≤ 30 min.
+3. ✅ **Phase C dashboard + alerts landed** in the same commit chain.
+4. 🟦 **Verify Grafana auto-import** picked up `email-campaigns.json`
+   on the next prod deploy (or manual import). Reload Prometheus to
+   load `email-campaigns.yml`. Optionally fire an end-to-end test alert
+   from staging. Cost: ≤ 15 min.
 5. 🟦 **Phase D staging dry-run** — 9-step procedure. Cost: ≤ 1h.
 6. 🟦 **Yandex Postbox quota check in YC console** — Postbox → Limits.
    If higher than 10/s allowed, raise `EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND`

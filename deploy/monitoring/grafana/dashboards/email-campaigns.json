@@ -1,0 +1,168 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Bounce-storm runbook",
+      "url": "https://github.com/qleex-git/Qleex/blob/master/docs/runbooks/email-campaigns-bounce-storm.md",
+      "type": "link"
+    },
+    {
+      "title": "Pause/Resume runbook",
+      "url": "https://github.com/qleex-git/Qleex/blob/master/docs/runbooks/email-campaigns-pause-resume.md",
+      "type": "link"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Send outcomes (rate/sec)",
+      "description": "Per-recipient send results across all campaigns. SENT = provider accepted; CONSENT_DENIED / SUPPRESSED / NO_EMAIL = pre-flight skip; FAILED = provider rejected after maxAttempts; RETRY = transient failure, will retry; ERROR / FAILED_UNCAUGHT = renderer/DB exception (investigate via failed_uncaught alert).",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(notification_email_campaign_send_total[5m]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Pending queue depth (global gauge)",
+      "description": "Total email_campaign_sends rows in PENDING status across ALL campaigns. Sustained climb = worker stalled or campaign paused. Per-campaign view via SQL: `SELECT campaign_id, count(*) FROM email_campaign_sends WHERE status='PENDING' GROUP BY campaign_id`.",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "notification_email_campaign_pending_queue_depth"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1000 },
+              { "color": "red", "value": 5000 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Auto-pause events (rate)",
+      "description": "Rate of EMAIL_CAMPAIGN_AUTO_PAUSED audit events. Any value >0 is P1 — campaign tripped bounce/complaint threshold and was force-paused. Investigate via the bounce-storm runbook.",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(notification_email_campaign_auto_pause_total[5m]))",
+          "legendFormat": "auto-pause/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.0001 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Bounce + complaint rate",
+      "description": "Per-campaign bounce + complaint events, recorded from Postbox webhook hook. Yandex SLA: complaint ≤0.3%, configured threshold = 0.1%. Bounce threshold = 2.0%. Sustained values above the SLA mean sender reputation is degrading — investigate template / list hygiene NOW.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(notification_email_campaign_bounce_total[5m]))",
+          "legendFormat": "bounce/s"
+        },
+        {
+          "expr": "sum(rate(notification_email_campaign_complaint_total[5m]))",
+          "legendFormat": "complaint/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Batch latency (p50/p95/p99)",
+      "description": "Wall-clock per (pickPendingBatch + executor dispatch + allOf-join) cycle in the worker. p95 > 30s means worker is stalled — slow Postbox, DB lock contention, or under-sized rate-limiter. Queue depth will follow within minutes.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(notification_email_campaign_batch_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(notification_email_campaign_batch_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(notification_email_campaign_batch_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Scheduler tick outcomes",
+      "description": "EmailCampaignSchedulerJob's @Scheduled(fixedDelay=30s) tick. `phase=start` = picked a campaign, `phase=end` = batch processed cleanly, `phase=error` = unexpected exception. Error count > 0 sustained = scheduler is broken; check backend logs.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (phase) (rate(notification_email_campaign_scheduler_total[5m]))",
+          "legendFormat": "{{phase}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Marketing-consent gate decisions",
+      "description": "MarketingConsentGate decisions per send. `allowed` = GRANTED, passed to provider. `skipped_denied` / `skipped_undecided` = blocked at pre-flight. Spike in skipped_* with no corresponding campaign creation = audience filter is matching mostly ineligible users — refine.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(email_marketing_consent_gate_total{event=\"CAMPAIGN\"}[5m]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" },
+        "overrides": []
+      }
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["qleex", "email", "campaigns"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "title": "Qleex — Email Campaigns (§11.5)",
+  "uid": "qleex-email-campaigns"
+}

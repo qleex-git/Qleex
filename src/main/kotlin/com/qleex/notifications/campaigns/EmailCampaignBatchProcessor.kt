@@ -106,6 +106,25 @@ class EmailCampaignBatchProcessor(
     private lateinit var self: EmailCampaignBatchProcessor
 
     /**
+     * Pre-registered histogram timer for batch-cycle latency. Built once
+     * (vs `meterRegistry.timer(name)` per stop which returns a non-
+     * histogram timer) so Prometheus `histogram_quantile()` works. SLO
+     * buckets chosen for the worker's expected range.
+     */
+    private val batchLatencyTimer: io.micrometer.core.instrument.Timer by lazy {
+        io.micrometer.core.instrument.Timer.builder(METRIC_BATCH_LATENCY)
+            .description("Wall-clock per (pickPendingBatch + dispatch + join) cycle")
+            .publishPercentileHistogram()
+            .serviceLevelObjectives(
+                java.time.Duration.ofSeconds(1),
+                java.time.Duration.ofSeconds(10),
+                java.time.Duration.ofSeconds(30),
+                java.time.Duration.ofSeconds(60),
+            )
+            .register(meterRegistry)
+    }
+
+    /**
      * Process all pending sends for [campaignId] in one scheduler invocation.
      * Pulls batches until either drained or campaign transitions to a halt
      * state (CANCELLED / PAUSED). Caller is the scheduler — must be invoked
@@ -153,7 +172,14 @@ class EmailCampaignBatchProcessor(
             // executor-dispatch + allOf-join) cycle. p95 / p99 surface
             // worker-stall situations (slow Postbox, DB lock contention) in
             // Grafana before queue-depth blows up.
-            batchTimerSample.stop(meterRegistry.timer(METRIC_BATCH_LATENCY))
+            //
+            // `publishPercentileHistogram()` makes Prometheus
+            // `histogram_quantile()` work across replicas — without it the
+            // Timer emits only count + sum, and the Grafana p95/p99 panels
+            // would render empty. SLO buckets chosen for the worker's
+            // expected range: 1s = healthy small batch, 10s = healthy max
+            // batch (100 sends at 10/s rate-limit), 30s = warn, 60s = page.
+            batchTimerSample.stop(batchLatencyTimer)
             batchCount++
             if (batchCount >= MAX_BATCHES_PER_INVOCATION) {
                 log.info(
