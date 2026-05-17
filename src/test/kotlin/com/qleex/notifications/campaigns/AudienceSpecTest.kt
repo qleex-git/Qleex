@@ -81,6 +81,17 @@ class AudienceSpecTest {
     }
 
     @Test
+    fun `userIds list roundtrips through Jackson`() {
+        val ids = listOf(
+            java.util.UUID.fromString("11111111-1111-1111-1111-111111111111"),
+            java.util.UUID.fromString("22222222-2222-2222-2222-222222222222"),
+        )
+        val original = AudienceSpec(userIds = ids)
+        val back = mapper.readValue(mapper.writeValueAsString(original), AudienceSpec::class.java)
+        assertEquals(ids, back.userIds)
+    }
+
+    @Test
     fun `invalid Role enum value rejected`() {
         assertThrows(Exception::class.java) {
             mapper.readValue("""{"roles":["NOT_A_ROLE"]}""", AudienceSpec::class.java)

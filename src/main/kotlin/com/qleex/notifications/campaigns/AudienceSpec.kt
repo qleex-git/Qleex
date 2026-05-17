@@ -2,6 +2,7 @@ package com.qleex.notifications.campaigns
 
 import com.qleex.users.enums.Role
 import java.time.Instant
+import java.util.UUID
 
 /**
  * PR-§11.5 B2 — typed shape of `email_campaigns.audience_filter` JSONB.
@@ -32,6 +33,14 @@ import java.time.Instant
  *    "recently signed up".
  *  - [totalBookingsMin] — `COUNT(non-cancelled bookings) >= N`.
  *  - [registeredAfter] — `users.created_at > X`.
+ *  - [userIds] — explicit ID allow-list. When non-null, intersects with
+ *    the other filters: a user must match BOTH the criteria AND be in
+ *    this list. Primary use case is the prod canary rollout (a tiny
+ *    operator-curated list); secondary use is "re-send to N specific
+ *    addresses". An empty list is illegal — would produce zero
+ *    audience deterministically; the schedule path refuses with
+ *    EMAIL_CAMPAIGN_AUDIENCE_OVER_CAP=0 in that case (cleaner than
+ *    matching-nothing semantics).
  *
  * Field NOT in this spec but mentioned in the plan: `cities`. Dropped
  * because the [User] entity has no city binding — cities live on
@@ -44,6 +53,7 @@ data class AudienceSpec(
     val lastBookingAfter: Instant? = null,
     val totalBookingsMin: Int? = null,
     val registeredAfter: Instant? = null,
+    val userIds: List<UUID>? = null,
 ) {
     /**
      * Returns the effective role filter list: explicit non-empty value

@@ -243,6 +243,46 @@ class AudienceQueryServiceIntegrationTest : AbstractIntegrationTest() {
         assertTrue(audienceQueryService.sampleMaskedEmails(AudienceSpec.EMPTY).isEmpty())
     }
 
+    // ── userIds filter (canary use case) ─────────────────────────────────
+
+    @Test
+    fun `userIds filter narrows to explicit ID allow-list (intersects with other filters)`() {
+        val u1 = seedEligibleClient("k1@test.com")
+        val u2 = seedEligibleClient("k2@test.com")
+        val u3 = seedEligibleClient("k3@test.com")
+        seedEligibleClient("k4@test.com") // not in the allow-list — must be excluded
+
+        // Allow-list of 3. Audience query intersects with all eligibility gates
+        // — but here all 4 users are eligible, so filter alone narrows to 3.
+        val spec = AudienceSpec(userIds = listOf(u1, u2, u3))
+        assertEquals(3L, audienceQueryService.count(spec))
+
+        // Sample also respects the filter.
+        val sample = audienceQueryService.sampleMaskedEmails(spec, limit = 10)
+        assertEquals(3, sample.size)
+    }
+
+    @Test
+    fun `userIds + role filter is intersection, not union`() {
+        val client = seedEligibleClient("c@test.com", role = Role.CLIENT)
+        val master = seedEligibleClient("m@test.com", role = Role.MASTER)
+        // userIds includes both; roles=[CLIENT] narrows to just the client.
+        val spec = AudienceSpec(
+            roles = listOf(Role.CLIENT),
+            userIds = listOf(client, master),
+        )
+        assertEquals(1L, audienceQueryService.count(spec))
+    }
+
+    @Test
+    fun `userIds filter — ineligible user (DENIED consent) still excluded by hard gate`() {
+        val granted = seedEligibleClient("g@test.com")
+        val denied = seedEligibleClient("d@test.com", marketing = com.qleex.consent.enums.ConsentDecision.DENIED)
+        val spec = AudienceSpec(userIds = listOf(granted, denied))
+        // Hard eligibility gates (consent != GRANTED) override the allow-list.
+        assertEquals(1L, audienceQueryService.count(spec))
+    }
+
     // ── kitchen-sink — plan §11.5 cardinality fixture ────────────────────
 
     @Test

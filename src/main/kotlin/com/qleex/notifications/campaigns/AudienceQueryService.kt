@@ -188,6 +188,16 @@ class AudienceQueryService(
             params.add(it)
         }
 
+        spec.userIds?.let { ids ->
+            require(ids.isNotEmpty()) {
+                "userIds must be non-empty when set; use null to disable the filter"
+            }
+            // Same `text[]` literal trick as effectiveRoles — Postgres parses
+            // the {uuid1,uuid2} literal and we CAST to uuid[].
+            sql.append("\n  AND u.id = ANY(CAST(? AS uuid[]))")
+            params.add(ids.joinToString(prefix = "{", postfix = "}") { it.toString() })
+        }
+
         extraOrderBy?.let { sql.append('\n').append(it) }
         extraLimit?.let { sql.append("\nLIMIT ").append(it) }
 
