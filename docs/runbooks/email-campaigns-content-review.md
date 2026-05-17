@@ -371,12 +371,13 @@ The two-operator rule is now code-enforced:
 | Audit events | `EMAIL_CAMPAIGN_REVIEW_APPROVED`, `EMAIL_CAMPAIGN_REVIEW_REJECTED` |
 | Tests | 6 new unit tests + integration tests updated to call /approve before /schedule |
 | `EmailCampaignDto` | Surfaces `approvedByUserId`, `approvedAt`, `reviewNotes` to admin UI |
+| Admin UI | qleex-web `/admin/email-campaigns/` tree: list page + create-draft form + detail page with Approve / Reject / Schedule / Pause / Resume / Cancel / Delete buttons gated on status + approval. Shipped in qleex-web `7f0561e`. |
 
-Outstanding (admin UI side, not blocking the API surface):
-- Admin UI Approve / Reject buttons on the campaign detail view —
-  qleex-web frontend work; see qleex-web repo.
+Outstanding follow-ups (non-blocking):
 - Checklist-version stamping into `reviewNotes` at /approve time —
   small follow-up, not a P0.
+- Replace hand-typed `src/types/admin-email-campaigns.ts` with
+  generated types after the next `docs/openapi.json` regeneration.
 
 ---
 

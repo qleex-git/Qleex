@@ -276,6 +276,16 @@ This is the consolidated "I need to do" list, in execution order:
   runs 9 blocking checks (backend health, Lockbox secrets, Postbox
   identity, admin endpoint, Grafana dashboard, Prometheus rule group)
   before flipping the flag. Phase D step 0 references it.
+- ✅ **V56 two-operator technical enforcement** — `email_campaigns.approved_by_user_id`
+  column + `/approve` + `/reject` endpoints + new error codes
+  + audit events `EMAIL_CAMPAIGN_REVIEW_APPROVED` / `_REJECTED` +
+  6 new unit tests. `/schedule` rejects 409 `EMAIL_CAMPAIGN_NOT_APPROVED`;
+  `/approve` rejects 409 `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN`.
+- ✅ **Admin UI (qleex-web)** — `/admin/email-campaigns/` list +
+  create-draft + detail pages with Approve / Reject / Schedule / Pause
+  / Resume / Cancel / Delete buttons conditional on status + approval.
+  Friendly toast for the 409 codes above. 12 new vitest tests + 3
+  permission tests. Shipped in qleex-web commit `7f0561e`.
 
 ---
 
