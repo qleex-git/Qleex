@@ -555,6 +555,11 @@ class LifecycleEmailService(
             // failure-rate dashboards during the MJML → react-email migration soak window.
             // Existing dashboards filtering on only `template,reason` continue to work
             // (Micrometer / Prometheus tag-selection is additive).
+            //
+            // Cardinality guard: keep `reason = e.javaClass.simpleName` (NOT message).
+            // Total bounded cardinality = 34 templates × 2 engines × 2 locales × ~5
+            // exception classes ≈ 700 series. Switching to `e.message` would
+            // unbound the dimension and blow Prometheus.
             meterRegistry.counter(
                 "email.render.error",
                 "template", template,

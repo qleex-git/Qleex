@@ -88,17 +88,29 @@ class EmailEngineFlag(private val props: EmailEngineProperties) {
 }
 
 /**
- * Boot-time validator: fail fast on operator typos in
- * `app.email.engine-by-template.<name>`. A typo would silently default to the
- * global engine (no real harm, but the operator's intent is lost without any
- * signal). This validator throws at context refresh / startup so the
- * application doesn't boot with a misconfigured map.
+ * Boot-time validator: fail fast on configuration footguns that would
+ * otherwise produce silent runtime failures.
+ *
+ * Two checks:
+ *
+ *  1. **Unknown template names** in `app.email.engine-by-template.<name>`.
+ *     A typo would silently default to the global engine (no real harm, but
+ *     the operator's intent is lost without any signal).
+ *
+ *  2. **`REACT_EMAIL` activated before its classpath subtree exists**. If an
+ *     operator sets `EMAIL_ENGINE=react_email` (or an override to
+ *     `REACT_EMAIL`) BEFORE Phase 1 ships react-email output to
+ *     `templates/email-rx/`, every send through `EmailTemplateRenderer.render()`
+ *     throws `TemplateInputException` with no boot-time signal. This was
+ *     called out by a code-reviewer pass on commit 1a3c4d3 — see ADR 0012.
+ *     The check looks up the classpath marker; the directory exists iff
+ *     compileEmailTemplates has materialised a react-email build.
  *
  * Lives in the same package so `PurposeCategory.knownTemplates()` (internal
  * visibility) is accessible.
  */
 @Component
-class EmailEngineStartupValidator(private val props: EmailEngineProperties) {
+class EmailEngineStartupValidator(private val flag: EmailEngineFlag, private val props: EmailEngineProperties) {
     @PostConstruct
     fun validate() {
         val known = EmailTemplateRenderer.PurposeCategory.knownTemplates()
@@ -108,6 +120,21 @@ class EmailEngineStartupValidator(private val props: EmailEngineProperties) {
                 "Allowed values: see EmailTemplateRenderer.PurposeCategory TEMPLATE_CATEGORIES " +
                 "(or PurposeCategory.knownTemplates() in code). Fix the override map or " +
                 "add the template to TEMPLATE_CATEGORIES + EmailPreviewFixtures."
+        }
+
+        if (EmailEngine.REACT_EMAIL in flag.activeEngines()) {
+            // Classpath lookup: a trailing slash signals "directory". Returns null when
+            // the path is absent on the classpath. The fail-fast message names the env
+            // var operators most likely flipped, so the fix is obvious without grepping.
+            val marker = this::class.java.classLoader.getResource("templates/email-rx/")
+            check(marker != null) {
+                "app.email.engine=${flag.defaultEngine} (or engine-by-template override) " +
+                    "references REACT_EMAIL but classpath:/templates/email-rx/ does NOT " +
+                    "exist. Phase 1 of the ADR-0012 migration ships react-email build " +
+                    "output to that directory; activating the engine before Phase 1 " +
+                    "lands would throw TemplateInputException on every send. " +
+                    "Revert EMAIL_ENGINE to mjml (or remove the override) until Phase 1 ships."
+            }
         }
     }
 }

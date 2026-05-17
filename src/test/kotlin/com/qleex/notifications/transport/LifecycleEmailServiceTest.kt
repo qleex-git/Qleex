@@ -201,7 +201,8 @@ class LifecycleEmailServiceTest {
         assertTrue(ex.message!!.contains("template missing"))
         // ADR 0012 — counter now carries `engine` + `locale` tags too so engine-flag
         // dashboards can slice by template engine during the MJML → react-email migration
-        // soak window. Default flag → engine=mjml.
+        // soak window. Default flag → engine=mjml. Locale `en` round-trips through
+        // `Locale.forLanguageTag("en").toLanguageTag()` → "en" (no region promotion).
         assertEquals(
             1.0,
             meterRegistry.counter(
@@ -210,6 +211,36 @@ class LifecycleEmailServiceTest {
                 "reason", "IllegalStateException",
                 "engine", "mjml",
                 "locale", "en",
+            ).count(),
+        )
+    }
+
+    @Test
+    fun `render error counter uses 2-letter locale tag (ru) without region promotion`() {
+        // Defends the Prometheus tag dimension against Locale.forLanguageTag("ru-RU")
+        // style locales drifting in via a future caller — the `locale` tag must
+        // stay 2-letter so dashboards filtering on `locale="ru"` don't lose data
+        // to a separate `locale="ru-RU"` bucket. Reviewer-flagged MEDIUM on commit
+        // 1a3c4d3.
+        whenever(renderer.render(any())).thenThrow(IllegalStateException("template missing"))
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException::class.java) {
+            service.sendWelcome(
+                to = "user@example.com",
+                locale = Locale.forLanguageTag("ru"),
+                userDisplayName = "Алиса",
+                catalogUrl = "https://qleex.com/masters",
+            )
+            Unit
+        }
+        assertEquals(
+            1.0,
+            meterRegistry.counter(
+                "email.render.error",
+                "template", "account-welcome",
+                "reason", "IllegalStateException",
+                "engine", "mjml",
+                "locale", "ru",
             ).count(),
         )
     }
