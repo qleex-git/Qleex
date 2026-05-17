@@ -520,9 +520,19 @@ All detector triggers write to `audit_events` with structured metadata.
 ### 11.4 New-master drip
 - Master onboarding: Day 1 portfolio reminder, Day 3 service-setup, Day 7 schedule completion.
 
-### 11.5 Promo campaigns (operator-driven)
-- `/admin/email-campaigns` UI: audience selector (city, role, booking history) → preview → schedule send.
-- Significant infra: `email_campaigns` table, audience-query service, batch processor with throttling.
+### 11.5 Promo campaigns (operator-driven) — **DONE 2026-05-17**
+- `/admin/email-campaigns` UI: audience selector (role, booking history, userIds canary) → preview → schedule send.
+- Significant infra: `email_campaigns` + `email_campaign_sends` tables (V51), audience-query service, batch processor with Guava RateLimiter throttling.
+
+**Status 2026-05-17**: Code complete on backend (Qleex `cbaf531..b03f436`,
+11 commits) + frontend (qleex-web `7f0561e`). Implementation-grade plan
+in `~/.claude/plans/qleex-email-campaigns.md`. Full operator kit shipped:
+runbooks (flag-on-checklist, pause-resume, bounce-storm, snapshot,
+content-review, postbox-quota, flag-on-progress) + Grafana dashboard +
+7 Prometheus alerts + DPIA + k6 scenarios + V56 two-operator approval +
+pre-flight readiness script. Outstanding = ops only (tofu / Lockbox /
+Postbox quota / DPIA signatures / Phase D-G dry-runs); see
+`docs/runbooks/email-campaigns-flag-on-progress.md`.
 
 ETA Section 11: 25–40h. Defer until product-marketing function exists in the company.
 
