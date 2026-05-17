@@ -2,6 +2,26 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## TEMP — Infra ops run from Windows, not Mac (added 2026-05-17)
+
+Cloud ops (`tofu apply`, `yc lockbox`, SSH to prod VM 51.250.92.56) are done
+from the Windows machine where `yc` CLI is already authenticated and the
+tofu state is set up. The Mac is for code only.
+
+Do NOT propose `yc init` on Mac or try to run `tofu apply` from here — they
+will fail (no yc auth, no S3 backend creds, no staging tfvars yet). Prep
+the commands for Kirill to run from Windows git-bash instead.
+
+State on Mac (informational, in case of future consolidation): tofu 1.12.0
++ bash 5.3 + `~/.config/opentofu/tofurc` with Yandex network mirror already
+installed. yc binary is at `/Users/kirill/yandex-cloud/bin/yc` but the
+profile is empty.
+
+**Remove this section when:** Kirill has consolidated ops onto Mac (will say
+explicitly "переношу ops на mac" or similar), OR when the §11.5 email-
+campaigns flag-on roll-out is fully complete (Phase G done). Whichever
+comes first.
+
 ## Commands
 
 ```bash
