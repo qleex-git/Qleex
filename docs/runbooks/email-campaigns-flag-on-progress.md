@@ -224,9 +224,11 @@ This is the consolidated "I need to do" list, in execution order:
    load `email-campaigns.yml`. Optionally fire an end-to-end test alert
    from staging. Cost: ≤ 15 min.
 5. 🟦 **Phase D staging dry-run** — 9-step procedure. Cost: ≤ 1h.
-6. 🟦 **Yandex Postbox quota check in YC console** — Postbox → Limits.
-   If higher than 10/s allowed, raise `EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND`
-   in prod. Cost: ≤ 15 min.
+6. 🟦 **Yandex Postbox quota check in YC console** — full step-by-step
+   procedure now in `docs/runbooks/email-campaigns-postbox-quota.md`.
+   Record snapshot in `#ops-watch`, apply 0.5×Postbox-rate rule,
+   re-probe with 100-row internal test. Cost: ≤ 15 min for the check,
+   plus 1-3 business days IF you need a quota-increase ticket.
 7. 🟦 **Legal DPIA sign-off** — `docs/legal/dpia-email-campaigns.md`
    drafted; fill in placeholders + comission signatures. Cost:
    depends on legal turnaround.
@@ -247,8 +249,8 @@ This is the consolidated "I need to do" list, in execution order:
 
 - ✅ Task #3: Grafana dashboard JSON + Alertmanager rules (`b5ce214`).
 - ✅ Task #4: 152-ФЗ DPIA draft (`8f1e51f`).
-- ✅ Task #5: Marketing content review process draft (this commit).
-- ❌ Task #6: Yandex Postbox quota check procedure (instructions, not action).
+- ✅ Task #5: Marketing content review process draft (`91a3437`).
+- ✅ Task #6: Yandex Postbox quota check procedure (this commit).
 - ❌ Task #7: Final commit + push of all operational artifacts.
 
 ---
