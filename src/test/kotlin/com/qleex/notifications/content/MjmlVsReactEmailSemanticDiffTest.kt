@@ -1,0 +1,230 @@
+package com.qleex.notifications.content
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.springframework.context.support.ResourceBundleMessageSource
+import org.thymeleaf.spring6.SpringTemplateEngine
+import org.thymeleaf.templatemode.TemplateMode
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Migration contract — verifies that the react-email-rendered output for each
+ * template is semantically equivalent to the frozen MJML baseline (the
+ * `email-snapshots/` golden files from `EmailHtmlSnapshotTest`).
+ *
+ * **Lifecycle**: this test exists only for the duration of ADR-0012's
+ * Phase 0-3. The Phase 4 retirement commit DELETES this file alongside
+ * the MJML directory. Until then it is merge-blocking for every PR that
+ * adds a react-email-rendered template.
+ *
+ * # How it skips when react-email output isn't built yet
+ *
+ * Each (template × locale) dynamic test calls `Assumptions.assumeTrue(...)`
+ * on the presence of the corresponding `classpath:/templates/email-rx/<name>.html`
+ * file. Phase 0 ships the test scaffold with NO files in `email-rx/`, so
+ * every dynamic test resolves as SKIPPED. As Phase 1+ waves land each
+ * migrated template, the corresponding (template × locale) cell ACTIVATES
+ * and starts asserting parity. There is no "all-or-nothing" gate —
+ * incremental opt-in matches the per-template engine-override rollout.
+ *
+ * # What "semantic equivalence" means here
+ *
+ * `normalise(html)` (see below) strips:
+ *  - Insignificant whitespace (text node trim + attribute-value collapse).
+ *  - Attribute ordering (jsoup sorts alphabetically after the walk).
+ *  - HTML-entity differences (`&#39;` vs `'`, etc.) via `text()` extraction.
+ *  - Thymeleaf-bridge artefacts: `th:*` attributes (live in source HTML,
+ *    consumed by the runtime engine) AND any leftover sentinel substrings
+ *    of the form `__TH_*__` or `<!--TH:*-->` (these should never reach the
+ *    runtime, but tolerating them here lets the test focus on rendering
+ *    parity, not bridge-leak detection — that's the build-script's job).
+ *
+ * What we DO assert:
+ *  - Same set of element tags (preserve email-client layout).
+ *  - Same hierarchical structure (tables-within-tables for Outlook).
+ *  - Same per-element attribute set (style, width, height, role).
+ *  - Same text content (after entity decoding).
+ *
+ * If a future template produces a structurally-equivalent but
+ * visually-different output (e.g., react-email's `<Button>` wraps the
+ * label differently), the diff surfaces here and the wave author decides
+ * whether to accept the diff (update snapshot via `EmailHtmlSnapshotTest`
+ * SNAPSHOT_UPDATE=true workflow) or fix the component.
+ *
+ * # Why we don't reuse `EmailHtmlSnapshotTest`
+ *
+ * `EmailHtmlSnapshotTest` does BYTE-equal comparison against committed
+ * golden files. After cutover its golden files become the react-email
+ * output. This test does NORMALISED-equal comparison against the
+ * **pre-migration MJML** baseline — the guardrail that the migration
+ * isn't silently changing user-visible structure during the parallel-
+ * pipeline window. After Phase 4 retirement, `EmailHtmlSnapshotTest`
+ * remains as the steady-state contract; this test is removed.
+ */
+class MjmlVsReactEmailSemanticDiffTest {
+
+    private val renderer = buildReactEmailRenderer()
+    private val snapshotDir = File("src/test/resources/email-snapshots")
+
+    @TestFactory
+    fun `react-email render matches frozen MJML baseline (semantic DOM diff)`(): List<DynamicTest> {
+        val tests = mutableListOf<DynamicTest>()
+        for (template in EmailPreviewFixtures.ALL_TEMPLATES) {
+            for (langTag in listOf("ru", "en")) {
+                tests += DynamicTest.dynamicTest("$template / $langTag") {
+                    // SKIP-not-FAIL: classpath check for the react-email-built HTML.
+                    // Phase 0 ships zero files here; Phase 1+ adds them per wave.
+                    val rxResource = javaClass.classLoader.getResource("templates/email-rx/$template.html")
+                    assumeTrue(
+                        rxResource != null,
+                        "templates/email-rx/$template.html not yet built — Phase 1+ wave will activate this assertion.",
+                    )
+
+                    val baselineFile = File(snapshotDir, "$template-$langTag.html")
+                    assumeTrue(
+                        baselineFile.exists(),
+                        "MJML baseline missing: ${baselineFile.path}",
+                    )
+
+                    val locale = Locale.forLanguageTag(langTag)
+                    val deliveryId = UUID.fromString("11111111-2222-3333-4444-555555555555")
+                    val unsubscribeUrl = "https://qleex.com/api/v1/public/notifications/unsubscribe?token=test"
+                    val model = EmailPreviewFixtures.seedModel(template, locale, role = "CLIENT")
+
+                    val rxRendered = renderer.render(
+                        EmailTemplateRenderer.RenderInput(
+                            template = template,
+                            locale = locale,
+                            deliveryId = deliveryId,
+                            unsubscribeUrl = unsubscribeUrl,
+                            model = model,
+                        ),
+                    ).htmlBody
+
+                    val mjmlBaseline = baselineFile.readText()
+
+                    assertEquals(
+                        normalise(mjmlBaseline),
+                        normalise(rxRendered),
+                        "$template / $langTag: react-email output diverged semantically from frozen MJML baseline. " +
+                            "Run with SNAPSHOT_UPDATE=true to refresh the EmailHtmlSnapshotTest golden " +
+                            "if the divergence is intentional, then re-review THIS test's failure to " +
+                            "decide whether the structural change is acceptable.",
+                    )
+                }
+            }
+        }
+        return tests
+    }
+
+    /**
+     * Normalise an HTML document for semantic comparison. Order matters:
+     *   1. parse → jsoup canonicalises tag casing and quote styles
+     *   2. strip Thymeleaf-bridge artefacts (`th:*` attrs, sentinel substrings)
+     *   3. sort each element's attributes alphabetically
+     *   4. trim text + collapse internal whitespace runs
+     *   5. emit via outerHtml() with pretty-print off
+     */
+    private fun normalise(html: String): String {
+        val doc = Jsoup.parse(html)
+        doc.outputSettings()
+            .prettyPrint(false)
+            .indentAmount(0)
+            .outline(false)
+        stripBridgeArtefacts(doc)
+        canonicaliseAttributes(doc)
+        return doc.outerHtml()
+            // Collapse consecutive whitespace inside text nodes; jsoup keeps them as-is.
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex(">\\s+<"), "><")
+            .trim()
+    }
+
+    private fun stripBridgeArtefacts(doc: Document) {
+        doc.allElements.forEach { el ->
+            // Remove every th:* attribute — they're source-side directives consumed by
+            // the runtime engine, not part of the final HTML the recipient sees.
+            val toRemove = el.attributes().asList()
+                .map { it.key }
+                .filter { it.startsWith("th:") }
+            toRemove.forEach { el.removeAttr(it) }
+        }
+        // Sentinel substrings should never survive the build's post-process step;
+        // strip here so a leak doesn't break this test's invariant (the build's
+        // own grep step is the authoritative leak detector).
+        val sentinelRegex = Regex("(__TH_[A-Z_]+(?:__[A-Za-z0-9._,]+)*?__TH_END__)|(<!--TH:[a-zA-Z]+(?::[A-Za-z0-9._,]+)*-->)")
+        doc.allElements.forEach { el ->
+            el.textNodes().forEach { tn ->
+                tn.text(sentinelRegex.replace(tn.text(), ""))
+            }
+        }
+    }
+
+    private fun canonicaliseAttributes(doc: Document) {
+        doc.allElements.forEach { el -> sortAttributes(el) }
+    }
+
+    private fun sortAttributes(el: Element) {
+        val sorted = el.attributes().asList().sortedBy { it.key }
+        // Re-add in sorted order; jsoup preserves insertion order in outerHtml.
+        el.attributes().asList().forEach { el.removeAttr(it.key) }
+        sorted.forEach { el.attr(it.key, it.value) }
+    }
+
+    /**
+     * Render via the production-shape resolver but with `engineByTemplate` forcing
+     * REACT_EMAIL for every template — that's how this test simulates a fully-migrated
+     * world. The classpath `templates/email-rx/` lookup acts as the per-template
+     * "ready / not ready" signal (`assumeTrue` above).
+     */
+    private fun buildReactEmailRenderer(): EmailTemplateRenderer {
+        val htmlResolver = ClassLoaderTemplateResolver().apply {
+            prefix = "templates/"
+            suffix = ".html"
+            templateMode = TemplateMode.HTML
+            characterEncoding = "UTF-8"
+            isCacheable = false
+            order = 1
+            // ADR 0012 — both prefixes for the parallel-pipelines window.
+            resolvablePatterns = setOf("email/*", "email-rx/*")
+        }
+        val textResolver = ClassLoaderTemplateResolver().apply {
+            prefix = "templates/"
+            suffix = ""
+            templateMode = TemplateMode.TEXT
+            characterEncoding = "UTF-8"
+            isCacheable = false
+            order = 2
+            resolvablePatterns = setOf("email/*.txt", "email-rx/*.txt")
+        }
+        val messageSource = ResourceBundleMessageSource().apply {
+            setBasenames("messages/email/email", "messages/email/legal")
+            setDefaultEncoding("UTF-8")
+            setUseCodeAsDefaultMessage(false)
+            setFallbackToSystemLocale(false)
+        }
+        val engine = SpringTemplateEngine().apply {
+            addTemplateResolver(htmlResolver)
+            addTemplateResolver(textResolver)
+            setTemplateEngineMessageSource(messageSource)
+        }
+        // Force every template through REACT_EMAIL via a synthetic engine-by-template
+        // map covering all known templates. The `assumeTrue` in each dynamic test
+        // bypasses the assertion when the corresponding `email-rx/*.html` file isn't
+        // present on the classpath — so a forced override doesn't cause spurious
+        // TemplateInputException; the test simply skips.
+        val props = EmailEngineProperties().apply {
+            engineByTemplate = EmailPreviewFixtures.ALL_TEMPLATES.associateWith { EmailEngine.REACT_EMAIL }
+        }
+        val flag = EmailEngineFlag(props)
+        return EmailTemplateRenderer(engine, messageSource, flag)
+    }
+}

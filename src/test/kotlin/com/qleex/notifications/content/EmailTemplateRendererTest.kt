@@ -56,6 +56,55 @@ class EmailTemplateRendererTest {
 
                     assertFalse(result.subject.isBlank(), "$template / $langTag: subject is blank")
                     assertFalse(result.previewText.isBlank(), "$template / $langTag: preview is blank")
+
+                    // ADR 0012 — neither subject nor preview may carry Thymeleaf-bridge
+                    // sentinel residue (`__TH_*__`, `<!--TH:*-->`) or the legacy
+                    // `THYMELEAF:` prefix or Spring MessageSource's missing-key marker
+                    // `??key_locale??`. Subjects and previews are resolved server-side via
+                    // `MessageSource.getMessage("$template.subject")` — they don't traverse
+                    // React's render tree — so any sentinel here means an i18n key value
+                    // was authored wrong OR a future caller routed a literal placeholder
+                    // through the wrong code path. Either way, recipients would see the
+                    // raw sentinel in their inbox preview pane.
+                    val sentinelTokens = listOf("__TH_", "<!--TH:", "THYMELEAF:")
+                    val subjectLeaks = sentinelTokens.filter { result.subject.contains(it) }
+                    assertTrue(
+                        subjectLeaks.isEmpty(),
+                        "$template / $langTag: subject contains sentinel residue $subjectLeaks: '${result.subject}'",
+                    )
+                    val previewLeaks = sentinelTokens.filter { result.previewText.contains(it) }
+                    assertTrue(
+                        previewLeaks.isEmpty(),
+                        "$template / $langTag: preview contains sentinel residue $previewLeaks: '${result.previewText}'",
+                    )
+                    assertFalse(
+                        result.subject.contains(Regex("""\?\?[\w.-]+_\w+\?\?""")),
+                        "$template / $langTag: subject contains MessageSource missing-key marker (??...??)",
+                    )
+                    assertFalse(
+                        result.previewText.contains(Regex("""\?\?[\w.-]+_\w+\?\?""")),
+                        "$template / $langTag: preview contains MessageSource missing-key marker (??...??)",
+                    )
+
+                    // ADR 0012 — preheader presence: the i18n-resolved preview text MUST appear
+                    // somewhere in the rendered HTML body. MJML's `<mj-preview>` compiles to a
+                    // hidden `<div display:none;...>` containing the value; react-email's
+                    // `<Preheader>` component emits the same hidden-div pattern. Asserting on
+                    // substring presence keeps the test engine-agnostic across the migration.
+                    // Thymeleaf escapes HTML chars by default (`'` → `&#39;`, `&` → `&amp;`),
+                    // so compare against BOTH the raw and the entity-escaped form — same
+                    // dual-form pattern the subject `<title>` assertion above uses.
+                    val escapedPreview = result.previewText
+                        .replace("&", "&amp;")
+                        .replace("<", "&lt;")
+                        .replace(">", "&gt;")
+                        .replace("\"", "&quot;")
+                        .replace("'", "&#39;")
+                    assertTrue(
+                        result.htmlBody.contains(result.previewText) ||
+                            result.htmlBody.contains(escapedPreview),
+                        "$template / $langTag: preview text not found in rendered HTML body — preheader missing or i18n key drift. preview='${result.previewText}'",
+                    )
                     // Apostrophes / quotes in the subject get HTML-entity-escaped inside <title>
                     // (e.g. `tomorrow's` → `tomorrow&#39;s`). Compare against the escaped form so
                     // the title-matches-subject contract still holds across all 21 templates.
