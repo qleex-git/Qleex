@@ -176,7 +176,32 @@ Phase 1 implements 7 bridge functions + a leak detector + a fuzz test
 | Conditional show | `th:if="${paymentsEnabled}"` | `<Show when="paymentsEnabled">...` | emit `__TH_IF__paymentsEnabled__TH_END__` wrappers |
 | Conditional hide | `th:unless="${paymentsEnabled}"` | `<Hide when="paymentsEnabled">...` | emit `__TH_UNLESS__paymentsEnabled__TH_END__` wrappers |
 | Iteration | `th:each="x : ${xs}"` | `<Each items="xs" as="x">...` | emit `__TH_EACH__x__xs__TH_END__` wrappers |
-| Dynamic style | `th:style="..."` | `<DynStyle prop="color" k="brandColor" />` | emit `__TH_STYLE__color__brandColor__TH_END__` |
+
+**`th:style`** does NOT need a dedicated sentinel position. Audit
+found exactly one use, at `daily-summary.mjml:75`:
+
+```html
+<div th:each="b, bStat : ${bookings}"
+     th:style="${bStat.last} ? 'padding: 6px 0;'
+                             : 'padding: 6px 0; border-bottom: 1px solid #E8DFF5;'">
+```
+
+This is an iteration-conditional pick between two fixed style strings,
+not a generic dynamic-property bridge. The react-email translation
+uses native JSX style objects driven by the iteration metadata exposed
+by `<Each>`:
+
+```tsx
+<Each items="bookings" as="b" indexAs="bStat">
+  <div style={{
+    padding: '6px 0',
+    borderBottom: bStat.last ? 'none' : '1px solid #E8DFF5',
+  }}>
+```
+
+No sentinel needed — the conditional resolves at iteration time inside
+JSX. If a future template needs a generic `th:style` bridge, add the
+7th position then; the current six suffice.
 
 Sentinel format: HTML-comment for text-node positions (React cannot
 emit accidentally), underscore-bracketed for non-text positions
@@ -194,13 +219,60 @@ work is a separate infra plan.
 Rationale:
 - Yandex Mail web + Mail.ru default to "images blocked for new senders."
   CID attachment renders even when blocked; hosted does not.
-- Today we ship a single logo image. The change is small.
+- Today we ship a single logo image. The visual change is small.
 - Phase 1 GATE validates with images-off toggle: CID must render, hosted
   alt text must show.
 
 Hero / portfolio images (none today, but possible in marketing future)
 stay hosted because CID-attaching multi-MB hero images breaks the
 10 MB email cap.
+
+### CID wiring prerequisite (NOT a small change)
+
+Verified in Phase 0 audit: today `PostboxRawMessageBuilder` builds
+`multipart/mixed` for attachment paths and `EmailAttachment` has no
+`contentId` field. CID image references require `multipart/related`
+with `Content-ID` headers on each inline part. Without wiring,
+`<img src="cid:logo@qleex">` resolves to a broken icon in every client.
+
+Phase 1 must complete the following BEFORE the GATE test (these are
+implementation tasks, not Phase 2 work):
+
+1. **`EmailAttachment.kt`**: add `contentId: String?` field (null for
+   regular attachments; non-null marks the part as a CID-referencable
+   inline image).
+2. **`PostboxRawMessageBuilder.kt`**: detect when any attachment has a
+   non-null `contentId`. Switch the outer MIME structure from
+   `multipart/mixed` to `multipart/related` containing
+   `multipart/alternative { text/plain; text/html }` + each inline-CID
+   `image/*` part. Set `Content-ID: <${attachment.contentId}>` and
+   `Content-Disposition: inline; filename="..."` on each CID part.
+3. **`PostboxRawMessageBuilderTest.kt`**: regression test asserting
+   the MIME structure when a CID attachment is present, including the
+   `Content-ID` header byte-presence and the `multipart/related` outer
+   wrapper.
+4. **`Header.tsx` (Phase 2)**: emits `<img src="cid:qleex-logo" />`
+   when `Header` is rendered with `kind="cid"`, with the parent send
+   path attaching `EmailAttachment(filename="qleex-logo.png",
+   bytes=brandLogoBytes, contentId="qleex-logo", ...)`.
+5. **Brand logo bytes**: load once at startup (e.g., a
+   `@PostConstruct` bean reading the classpath resource at
+   `src/main/resources/static/email-assets/qleex-logo-violet.png`)
+   and inject as an attached part on every send that uses the Header
+   component.
+
+Risk: this is ~half a day of Spring + MIME work that the v4 plan
+hand-waved. If it slips, the CID-fallback ships in a follow-up commit
+within Phase 2; the Phase 1 GATE then validates hosted-only rendering
+with images-blocked on the pilot pair, accepting that broken-icon
+display is the current MJML behaviour too (parity preserved). Document
+in the Phase 1 GATE report whether CID landed in-Phase or deferred.
+
+Alternative if CID wiring proves too risky for Phase 1 timing: defer
+CID to a separate post-migration follow-up, accept current "hosted
+only, broken icon in Yandex Mail with images blocked" behaviour as
+the migration baseline (it matches today's MJML behaviour), and let
+the migration ship without changing the image strategy.
 
 ## Font fallback stacks
 

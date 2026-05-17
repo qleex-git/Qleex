@@ -119,7 +119,7 @@ All `th:*` attribute usages mapped (sorted alphabetically):
 | `th:each` | small | daily-summary, gift-card | NEW Phase 1 — iteration bridge |
 | `th:href` | many | most templates with CTA | EXISTING — `href="THYMELEAF:..."` → `th:href="${...}"` post-process |
 | `th:if` | many | conditional show | NEW Phase 1 |
-| `th:style` | small | dynamic style attr | NEW Phase 1 |
+| `th:style` | **1** | `daily-summary.mjml:75` (iteration-conditional pick between 2 fixed style strings) | NOT a sentinel position — subsumed by `<Each>` iteration metadata + native JSX style. See ADR 0012 |
 | `th:unless` | small | conditional hide | NEW Phase 1 |
 | `th:utext` | **1** | `gift-card-activated.mjml:66` | See §8 below |
 
@@ -134,9 +134,10 @@ Plus Thymeleaf inline expressions in text nodes:
 - **`[[${var}]]`** — context variable substitution. Used throughout
   for dynamic values (master name, time, etc.).
 
-**Implication: the Thymeleaf-bridge contract needs at minimum 7
-position types** (not 6 as v3/v4 of the plan said, not 2 as a naive
-read of "[[${var}]] and href" would suggest):
+**Implication: the Thymeleaf-bridge contract needs 6 sentinel
+positions** (not 6 in v3/v4 of the plan said exactly — but the
+position SET is different; the audit dropped `th:style` and added
+`th:each` + `th:unless` + the two `[[...]]` inline forms):
 
 1. `[[${var}]]` — text-node context variable
 2. `[[#{key}]]` — text-node i18n key
@@ -144,9 +145,11 @@ read of "[[${var}]] and href" would suggest):
 4. `th:if="${...}"` — conditional show
 5. `th:unless="${...}"` — conditional hide
 6. `th:each="x : ${xs}"` — iteration
-7. `th:style="..."` — dynamic style attribute
 
-Plus the `th:utext` special case (§8).
+`th:style` is NOT a sentinel position — its single use at
+`daily-summary.mjml:75` is iteration-conditional pick between two
+fixed style strings, which translates to native JSX style objects
+inside the `<Each>` iteration block (no sentinel needed).
 
 `th:utext` does NOT need a position; it must be removed by replacing
 with a React-native pattern (server-side splits multiline string into
