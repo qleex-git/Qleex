@@ -4,7 +4,9 @@
 **Surface:** Admin UI → Email Campaigns → Schedule
 **Master flag:** `app.email.campaigns.enabled` (env `EMAIL_CAMPAIGNS_ENABLED`)
 **Legal basis:** `docs/legal/dpia-email-campaigns.md` § 7 (two-operator rule)
-**Enforcement model:** organisational (procedural) — see "Status of technical enforcement" below for what is + isn't backed by code today.
+**Enforcement model:** technically enforced (V56). The `/schedule`
+endpoint refuses with 409 `EMAIL_CAMPAIGN_NOT_APPROVED` until
+`/approve` is called by a different ADMIN than the creator.
 
 ---
 
@@ -30,34 +32,25 @@ This document is the procedure both operators follow.
 
 ---
 
-## Status of technical enforcement (read this first)
-
-What is enforced by code TODAY:
+## Status of technical enforcement
 
 | Control | How |
 |---|---|
-| Only ADMIN role can create / schedule / pause campaigns | `@PreAuthorize("hasRole('ADMIN')")` on `EmailCampaignAdminController` |
+| Only ADMIN role can create / schedule / approve / reject / pause | `@PreAuthorize("hasAuthority('PERM_MANAGE_EMAIL_CAMPAIGNS')")` on `EmailCampaignAdminController` |
 | Master kill-switch | `app.email.campaigns.enabled` — entire surface 404s when OFF |
 | Consent gate on each send | `MarketingConsentGate.mayReceiveCampaign(userId)` in `EmailCampaignBatchProcessor.processSend` |
 | Suppression list per send | `EmailSuppressionService.isSuppressed(email)` in same path |
-| Audit trail | `EMAIL_CAMPAIGN_CREATED` / `_DRAFT_UPDATED` / `_DELETED` / `_SCHEDULED` / `_CANCELLED` / `_PAUSED` / `_RESUMED` / `_AUTO_PAUSED` / `_COMPLETED` — append-only, hash-chained (V25). Each row records `actor_id`. |
+| **Two-operator approval gate (V56)** | `EmailCampaign.approvedByUser` column + `/approve` + `/reject` endpoints. `/schedule` returns 409 `EMAIL_CAMPAIGN_NOT_APPROVED` if approval is missing. `/approve` returns 409 `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN` if approver == creator. |
+| Audit trail | `EMAIL_CAMPAIGN_CREATED` / `_DRAFT_UPDATED` / `_DELETED` / `_REVIEW_APPROVED` / `_REVIEW_REJECTED` / `_SCHEDULED` / `_CANCELLED` / `_PAUSED` / `_RESUMED` / `_AUTO_PAUSED` / `_COMPLETED` — append-only, hash-chained (V25). Each row records `actor_id`. |
 | Audience preview (sample of masked e-mails) | `POST /api/v1/admin/email-campaigns/{id}/preview` |
 | Image-host allowlist | `CampaignBodySanitizer.sanitize()` runs at send time and strips `<img>` tags whose host is not in `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` |
-| Auto-pause on bounce / complaint excess | `EmailCampaignAutoPauseService` |
+| Auto-pause on bounce / complaint excess | `EmailCampaignAutoPauseService` dual-check (lifetime ratio OR 5-min sliding window) |
 
-What is **NOT** enforced by code today (organisational only):
-
-| Control | Current state | Why it's still safe |
-|---|---|---|
-| Two distinct operators (A ≠ B) | No `approved_by_user_id` column; `/schedule` accepts a campaign from any ADMIN, including its creator | Audit trail names both `EMAIL_CAMPAIGN_CREATED` actor + `EMAIL_CAMPAIGN_SCHEDULED` actor — divergence detectable post-hoc. Run the SQL query in "Auditing the rule" below weekly. |
-| Approval audit event | `EMAIL_CAMPAIGN_SCHEDULED` serves as the de-facto approval event; no dedicated `EMAIL_CAMPAIGN_REVIEW_APPROVED` | The schedule action is logged with the approver's user id; that satisfies the audit requirement. |
-| Checklist-version enforcement | Operators read this file by trust; no API rejection on stale-checklist | Versioning lives in the file header + changelog; operators are expected to read both before each campaign. |
-
-Future technical enforcement (planned, see "Hardening roadmap" at the
-bottom): adds `approved_by_user_id` column + `/approve` + `/reject`
-endpoints + dedicated audit codes + checklist-version enforcement. Until
-then, the two-operator rule lives in this runbook + management
-expectations.
+The checklist version is still tracked in this file's header — operators
+are expected to walk through the current version before calling
+`/approve`. Future enhancement: stamp the version into the `reviewNotes`
+field at approval time so the audit chain records which checklist was
+applied.
 
 ---
 
@@ -217,93 +210,118 @@ The body MUST NOT mimic system mail:
 
 ---
 
-## Approval workflow (current, organisational)
+## Approval workflow
 
 ### Operator A submits
 
 ```bash
-# A creates the campaign — campaign starts in DRAFT.
-TOKEN=<admin JWT>
+TOKEN_A=<admin A JWT>
 curl -X POST 'https://qleex.com/api/v1/admin/email-campaigns' \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN_A" -H 'Content-Type: application/json' \
   -d '{
-    "name": "May 2026 newsletter",
-    "templateKey": "marketing-monthly-may-2026",
-    "audienceFilter": "{\"city\":\"Moscow\"}",
-    "scheduledAt": "2026-05-25T10:00:00Z"
+    "title": "May 2026 newsletter",
+    "subject": "Special offers this May",
+    "bodyHtml": "<p>...</p>",
+    "audienceFilter": "{\"roles\":[\"CLIENT\"]}"
   }'
-# response: { "id": "<uuid>", "status": "DRAFT", "createdByUserId": "A" }
+# response: { id, status: DRAFT, createdByUserId: A, approvedByUserId: null }
 
-# A previews the audience (also useful for B).
+# Preview audience (sanity check — A or B can call).
 curl -X POST 'https://qleex.com/api/v1/admin/email-campaigns/<id>/preview' \
-  -H "Authorization: Bearer $TOKEN"
-# response: { audienceSize, sampleMaskedEmails, capWarning, cap }
+  -H "Authorization: Bearer $TOKEN_A"
 
-# A walks through the 10-point checklist themselves (sanity check).
-# A pings Operator B (Slack #ops-watch, or in person) with the campaign id.
+# Ping Operator B (Slack #ops-watch) with the campaign id.
 ```
 
-### Operator B reviews + schedules (or asks for a fix)
+### Operator B reviews + approves
 
 ```bash
-# Schedule = approval. Run this ONLY after walking through the 10-point
-# checklist. The actor user-id recorded in EMAIL_CAMPAIGN_SCHEDULED
-# audit row must NOT match the createdByUserId from EMAIL_CAMPAIGN_CREATED.
+TOKEN_B=<admin B JWT>
+
+# /approve — required before /schedule. Server rejects 409 if B==A.
+curl -X POST 'https://qleex.com/api/v1/admin/email-campaigns/<id>/approve' \
+  -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
+  -d '{ "reason": "Checklist v2026-05-17 OK: items 1-10 verified." }'
+# response: 200, approvedByUserId=B, approvedAt=now, reviewNotes=...
+
+# Then schedule. Without /approve first → 409 EMAIL_CAMPAIGN_NOT_APPROVED.
 curl -X POST 'https://qleex.com/api/v1/admin/email-campaigns/<id>/schedule' \
   -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
-  -d '{ "scheduledAt": "2026-05-25T10:00:00Z" }'
+  -d '{ "scheduledAt": "2026-05-25T10:00:00Z", "reason": "Go ship" }'
 # response: 200, status → SCHEDULED
-
-# Ask for a fix — no API call. Reply in Slack thread or in the campaign's
-# notes field. A then updates the draft (PUT /api/v1/admin/email-campaigns/<id>)
-# and re-pings B.
 ```
 
-### Audit trail (current)
+### Operator B rejects (ask for a fix)
+
+```bash
+curl -X POST 'https://qleex.com/api/v1/admin/email-campaigns/<id>/reject' \
+  -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
+  -d '{ "reason": "Item 4 failed: missing List-Unsubscribe-Post header." }'
+# response: 200, approvedByUserId=null (cleared), reviewNotes=...
+# Campaign stays DRAFT. A reads reviewNotes, fixes via PUT, re-requests review.
+```
+
+### Audit trail
 
 Each campaign generates this chain of audit events (all append-only,
 hash-chained per V25):
 
 ```
-EMAIL_CAMPAIGN_CREATED       actor=A    metadata={name, templateKey, scheduledAt, audienceFilter}
-[optional EMAIL_CAMPAIGN_DRAFT_UPDATED  actor=A    metadata={changes}  …  repeated]
-EMAIL_CAMPAIGN_SCHEDULED     actor=B    metadata={scheduledAt, audienceSize}   ← de-facto approval
-[EMAIL_CAMPAIGN_PAUSED       actor=X    metadata={reason}  …  if any]
-EMAIL_CAMPAIGN_COMPLETED     actor=system   metadata={sentCount, failedCount}
+EMAIL_CAMPAIGN_CREATED         actor=A    metadata={title, audienceFilterLength}
+[EMAIL_CAMPAIGN_DRAFT_UPDATED  actor=A    metadata={changes}  …  repeated]
+[EMAIL_CAMPAIGN_REVIEW_REJECTED actor=B   metadata={rejectedBy, clearedPriorApprovedBy}  …  if any]
+EMAIL_CAMPAIGN_REVIEW_APPROVED actor=B    metadata={createdBy, approvedBy}
+EMAIL_CAMPAIGN_SCHEDULED       actor=B    metadata={scheduledAt, audienceSize}
+[EMAIL_CAMPAIGN_PAUSED         actor=X    metadata={reason}  …  if any]
+EMAIL_CAMPAIGN_COMPLETED       actor=system   metadata={sentCount, failedCount}
 ```
 
-For the two-operator rule to hold, `actor` on `_CREATED` ≠ `actor` on
-`_SCHEDULED`. That's the SQL audit you run.
+The integrity invariant: `EMAIL_CAMPAIGN_REVIEW_APPROVED.actor_id ≠ EMAIL_CAMPAIGN_CREATED.actor_id`
+for the same `entity_id`. The service enforces this at /approve time; the
+SQL audit query below catches any drift if a future code path bypasses
+the gate.
 
 ---
 
 ## Auditing the rule (run weekly)
 
+Two queries — one for the live invariant, one for the historical chain.
+
 ```sql
--- Find any campaign where the creator scheduled their own campaign
--- in the past 7 days. Output should be empty.
+-- (1) Direct live check: any DRAFT campaign whose approval column is
+-- somehow self-approved despite the service guard. Output should be
+-- empty; if not, investigate immediately — implies a code path that
+-- bypassed EmailCampaignService.approve().
+SELECT id, created_by_user_id, approved_by_user_id, approved_at
+FROM email_campaigns
+WHERE approved_by_user_id IS NOT NULL
+  AND approved_by_user_id = created_by_user_id;
+
+-- (2) Audit-chain integrity: every scheduled campaign in the past
+-- 7 days must have a REVIEW_APPROVED event by a different actor than
+-- CREATED. Output should be empty.
 --
--- Schema reference: audit_events(id, actor_id, action, entity_type,
--- entity_id, metadata, ip_address, user_agent, created_at, reason,
--- request_id) — V1__init.sql.
+-- Schema: audit_events(id, actor_id, action, entity_type, entity_id,
+-- metadata, ip_address, user_agent, created_at, reason, request_id)
+-- — V1__init.sql.
 SELECT
-    cre.entity_id   AS campaign_id,
-    cre.actor_id    AS created_by,
-    sch.actor_id    AS scheduled_by,
-    cre.created_at  AS created_at,
-    sch.created_at  AS scheduled_at
+    cre.entity_id    AS campaign_id,
+    cre.actor_id     AS created_by,
+    appr.actor_id    AS approved_by,
+    cre.created_at   AS created_at,
+    appr.created_at  AS approved_at
 FROM audit_events cre
-JOIN audit_events sch
-  ON sch.entity_id   = cre.entity_id
- AND sch.entity_type = 'EMAIL_CAMPAIGN'
- AND sch.action      = 'EMAIL_CAMPAIGN_SCHEDULED'
+JOIN audit_events appr
+  ON appr.entity_id   = cre.entity_id
+ AND appr.entity_type = 'EMAIL_CAMPAIGN'
+ AND appr.action      = 'EMAIL_CAMPAIGN_REVIEW_APPROVED'
 WHERE cre.action      = 'EMAIL_CAMPAIGN_CREATED'
   AND cre.entity_type = 'EMAIL_CAMPAIGN'
   AND cre.created_at >= now() - INTERVAL '7 days'
-  AND cre.actor_id    = sch.actor_id;
+  AND cre.actor_id    = appr.actor_id;
 ```
 
-Any row returned is a violation. Report to the responsible-for-PD
+Any row in either query is a violation. Report to the responsible-for-PD
 officer (S8) immediately.
 
 ---
@@ -338,22 +356,27 @@ Operator B must escalate to:
 
 ---
 
-## Hardening roadmap (future technical enforcement)
+## V56 implementation status (DONE)
 
-When operational maturity warrants it, ship a migration + endpoints +
-audit codes that move the two-operator rule from organisational to
-technical. Scope:
+The two-operator rule is now code-enforced:
 
-| Component | Change |
+| Component | What landed |
 |---|---|
-| Migration `V56__email_campaign_approval.sql` | Add `email_campaigns.approved_by_user_id UUID NULL` + index |
-| `EmailCampaignAdminController` | New `POST /{id}/approve` (records approver), `POST /{id}/reject` (records reason). `/schedule` rejects if `approved_by_user_id IS NULL` or `approved_by_user_id == created_by_user_id` |
-| `ErrorCode` | Add `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN`, `EMAIL_CAMPAIGN_NOT_APPROVED`, `EMAIL_CHECKLIST_VERSION_MISMATCH` |
-| `EmailCampaignService` | Audit `EMAIL_CAMPAIGN_REVIEW_APPROVED`, `_REVIEW_REJECTED` with checklist version |
-| Admin UI | Approve / Reject buttons in the campaign detail view |
+| Migration `V56__email_campaign_two_operator_approval.sql` | Adds `email_campaigns.approved_by_user_id UUID NULL` + `approved_at` + `review_notes` + partial index |
+| `EmailCampaign` entity | Three new fields wired |
+| `EmailCampaignAdminController` | `POST /{id}/approve` + `POST /{id}/reject` |
+| `EmailCampaignService.schedule` | Rejects 409 `EMAIL_CAMPAIGN_NOT_APPROVED` if `approvedByUser == null` |
+| `EmailCampaignService.approve` | Rejects 409 `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN` if approver == creator |
+| `ErrorCode` | `EMAIL_CAMPAIGN_NOT_APPROVED`, `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN` |
+| Audit events | `EMAIL_CAMPAIGN_REVIEW_APPROVED`, `EMAIL_CAMPAIGN_REVIEW_REJECTED` |
+| Tests | 6 new unit tests + integration tests updated to call /approve before /schedule |
+| `EmailCampaignDto` | Surfaces `approvedByUserId`, `approvedAt`, `reviewNotes` to admin UI |
 
-Until that PR lands, this runbook IS the two-operator rule. Treat it
-as a binding internal policy, not an aspiration.
+Outstanding (admin UI side, not blocking the API surface):
+- Admin UI Approve / Reject buttons on the campaign detail view —
+  qleex-web frontend work; see qleex-web repo.
+- Checklist-version stamping into `reviewNotes` at /approve time —
+  small follow-up, not a P0.
 
 ---
 

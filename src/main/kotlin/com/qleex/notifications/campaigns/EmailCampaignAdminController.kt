@@ -145,6 +145,45 @@ class EmailCampaignAdminController(
     }
 
     /**
+     * V56 two-operator review — APPROVE a DRAFT campaign.
+     *
+     * Operator B (the approver) signs off after walking through the
+     * 10-point content-review checklist
+     * (`docs/runbooks/email-campaigns-content-review.md`). The approver
+     * must NOT be the campaign's creator (409
+     * `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN` enforces it).
+     *
+     * After /approve succeeds, /schedule is unlocked. Until /approve
+     * is called, /schedule returns 409 `EMAIL_CAMPAIGN_NOT_APPROVED`.
+     */
+    @PostMapping("/{id}/approve")
+    fun approve(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: CampaignTransitionRequest,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.approve(id, request.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
+     * V56 two-operator review — REJECT a DRAFT campaign and ask for
+     * fixes. Clears any prior approval; the campaign stays in DRAFT
+     * with the rejection notes recorded for the author to address.
+     */
+    @PostMapping("/{id}/reject")
+    fun reject(
+        @AuthenticationPrincipal actor: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: CampaignTransitionRequest,
+    ): ResponseEntity<ApiResponse<EmailCampaignDto>> {
+        requireFeatureEnabled()
+        val campaign = service.reject(id, request.reason, actor)
+        return ResponseEntity.ok(ApiResponse.success(EmailCampaignDto.from(campaign)))
+    }
+
+    /**
      * PR-§11.5 B3 — soft-cancel a campaign. Allowed from DRAFT /
      * SCHEDULED / RUNNING / PAUSED. PENDING send rows are NOT deleted;
      * the worker treats CANCELLED as a hard-stop. Request body carries

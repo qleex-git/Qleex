@@ -197,6 +197,16 @@ class EmailCampaignService(
                 ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION,
             )
         }
+        // V56 two-operator gate: a DRAFT must be approved by someone OTHER
+        // than its creator before /schedule is allowed. See
+        // `docs/runbooks/email-campaigns-content-review.md` for the
+        // 10-point checklist Operator B walks through pre-approval.
+        if (campaign.approvedByUser == null || campaign.approvedAt == null) {
+            throw BusinessRuleException(
+                "Campaign ${campaign.id} is not approved. Operator B must call /approve after walking through the content-review checklist.",
+                ErrorCode.EMAIL_CAMPAIGN_NOT_APPROVED,
+            )
+        }
 
         val spec = parseAudienceSpec(campaign.audienceFilter)
         val audience = audienceQueryService.resolve(spec)
@@ -228,6 +238,101 @@ class EmailCampaignService(
                 ),
             ),
             reason = reason,
+        )
+        return saved
+    }
+
+    /**
+     * V56 two-operator review — APPROVE.
+     *
+     * Operator B (the approver) signs off on a DRAFT campaign after
+     * walking through the 10-point content-review checklist
+     * (`docs/runbooks/email-campaigns-content-review.md`). Sets
+     * `approved_by_user_id`, `approved_at`, `review_notes` and emits
+     * `EMAIL_CAMPAIGN_REVIEW_APPROVED`. After this call succeeds,
+     * `/schedule` is unlocked.
+     *
+     * Refuses with:
+     *  - `EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION` if status != DRAFT
+     *    (already-scheduled campaigns don't need re-approval).
+     *  - `EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN` if the approver's user
+     *    id matches the creator's — the two-operator rule's whole point.
+     */
+    @Transactional
+    fun approve(id: UUID, reviewNotes: String, actor: User): EmailCampaign {
+        val campaign = getForUpdate(id)
+        if (campaign.status != EmailCampaignStatus.DRAFT) {
+            throw BusinessRuleException(
+                "Cannot approve campaign in status ${campaign.status} — only DRAFT can be approved",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION,
+            )
+        }
+        val creatorId = campaign.createdByUser?.id
+        if (creatorId != null && creatorId == actor.id) {
+            throw BusinessRuleException(
+                "Self-approval forbidden: approver must differ from campaign creator (two-operator rule, plan §11.5 / DPIA § 7).",
+                ErrorCode.EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN,
+            )
+        }
+        campaign.approvedByUser = actor
+        campaign.approvedAt = Instant.now(clock)
+        campaign.reviewNotes = reviewNotes
+        campaign.updatedAt = Instant.now(clock)
+        val saved = campaignRepository.save(campaign)
+        auditService.log(
+            action = "EMAIL_CAMPAIGN_REVIEW_APPROVED",
+            actorId = actor.id,
+            entityType = "EMAIL_CAMPAIGN",
+            entityId = saved.id.toString(),
+            metadata = objectMapper.writeValueAsString(
+                mapOf(
+                    "createdBy" to creatorId?.toString(),
+                    "approvedBy" to actor.id.toString(),
+                ),
+            ),
+            reason = reviewNotes,
+        )
+        return saved
+    }
+
+    /**
+     * V56 two-operator review — REJECT.
+     *
+     * Operator B asks for fixes. Clears any prior approval (returns the
+     * campaign to needs-review) and stores the rejection notes on the
+     * campaign. Operator A is expected to address the notes and request
+     * a fresh review.
+     *
+     * Allowed only on DRAFT — already-scheduled campaigns are managed
+     * via /pause + /cancel.
+     */
+    @Transactional
+    fun reject(id: UUID, reviewNotes: String, actor: User): EmailCampaign {
+        val campaign = getForUpdate(id)
+        if (campaign.status != EmailCampaignStatus.DRAFT) {
+            throw BusinessRuleException(
+                "Cannot reject campaign in status ${campaign.status} — only DRAFT review can be rejected",
+                ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION,
+            )
+        }
+        val priorApprovedBy = campaign.approvedByUser?.id?.toString()
+        campaign.approvedByUser = null
+        campaign.approvedAt = null
+        campaign.reviewNotes = reviewNotes
+        campaign.updatedAt = Instant.now(clock)
+        val saved = campaignRepository.save(campaign)
+        auditService.log(
+            action = "EMAIL_CAMPAIGN_REVIEW_REJECTED",
+            actorId = actor.id,
+            entityType = "EMAIL_CAMPAIGN",
+            entityId = saved.id.toString(),
+            metadata = objectMapper.writeValueAsString(
+                mapOf(
+                    "rejectedBy" to actor.id.toString(),
+                    "clearedPriorApprovedBy" to priorApprovedBy,
+                ),
+            ),
+            reason = reviewNotes,
         )
         return saved
     }

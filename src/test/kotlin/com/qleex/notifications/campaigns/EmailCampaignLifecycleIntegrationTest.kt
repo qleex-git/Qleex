@@ -442,8 +442,17 @@ class EmailCampaignLifecycleIntegrationTest : AbstractIntegrationTest() {
         return userId
     }
 
-    private fun createDraft(admin: User, title: String = "Integration test campaign"): EmailCampaign =
-        campaignService.create(
+    /**
+     * Creates a DRAFT campaign AND immediately approves it via a
+     * disposable second admin so `service.schedule` (which since V56
+     * gates on `approved_by_user_id IS NOT NULL`) accepts it. The
+     * tests in this file aren't about the two-operator review flow
+     * itself — that's covered by `EmailCampaignServiceTest`. Hiding
+     * the approval step in the helper keeps test bodies focused on
+     * scheduling / worker / auto-pause / cancel behaviour.
+     */
+    private fun createDraft(admin: User, title: String = "Integration test campaign"): EmailCampaign {
+        val draft = campaignService.create(
             request = CreateEmailCampaignRequest(
                 title = title,
                 subject = "Test subject",
@@ -453,6 +462,30 @@ class EmailCampaignLifecycleIntegrationTest : AbstractIntegrationTest() {
             actor = admin,
             actorEmail = "admin-${admin.id}@test.com",
         )
+        val approver = seedSecondAdmin()
+        return campaignService.approve(draft.id, "integration test auto-approval", approver)
+    }
+
+    /**
+     * Seeds a per-test secondary admin so the two-operator approval
+     * gate passes (approver != creator). Identity row is required by
+     * `CampaignActorEmailResolver` if downstream service ever resolves
+     * the approver's email; cheap to maintain.
+     */
+    private fun seedSecondAdmin(): User {
+        val approver = userRepository.save(
+            User(role = Role.ADMIN, accountContext = AccountContext.CLIENT, name = "Test Approver"),
+        )
+        jdbc.update(
+            """
+            INSERT INTO user_auth_identities
+                (id, user_id, provider, provider_user_id, verified, created_at)
+            VALUES (?, ?, 'EMAIL', 'approver-${approver.id}@test.com', TRUE, now())
+            """.trimIndent(),
+            UUID.randomUUID(), approver.id,
+        )
+        return approver
+    }
 
     private fun createCampaignDelivery(
         campaignId: UUID,

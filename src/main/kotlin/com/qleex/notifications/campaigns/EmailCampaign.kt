@@ -86,6 +86,19 @@ class EmailCampaign(
     @Column(name = "created_by_role_snapshot", nullable = false)
     var createdByRoleSnapshot: String,
 
+    // V56 — two-operator approval. NULL on DRAFT means "needs review".
+    // `/approve` sets all three. `/reject` clears them + sets review_notes.
+    // `/schedule` rejects 409 if approved_by_user_id is NULL.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "approved_by_user_id")
+    var approvedByUser: User? = null,
+
+    @Column(name = "approved_at")
+    var approvedAt: Instant? = null,
+
+    @Column(name = "review_notes", columnDefinition = "TEXT")
+    var reviewNotes: String? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

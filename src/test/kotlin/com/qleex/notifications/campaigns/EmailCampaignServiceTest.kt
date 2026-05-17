@@ -400,6 +400,97 @@ class EmailCampaignServiceTest {
         assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_AUDIENCE_FILTER, ex.errorCode)
     }
 
+    // ── two-operator approval (V56) ──────────────────────────────────────
+
+    @Test
+    fun `approve — sets approvedByUser + approvedAt + reviewNotes + audits`() {
+        val c = newDraft().apply { createdByUser = admin }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        val approver = testUser(id = UUID.fromString("22222222-2222-2222-2222-222222222222"), role = Role.ADMIN)
+
+        val approved = service.approve(c.id, "checklist v2026-05-17 passes", approver)
+
+        assertEquals(approver.id, approved.approvedByUser?.id)
+        assertEquals(Instant.parse("2026-05-16T12:00:00Z"), approved.approvedAt)
+        assertEquals("checklist v2026-05-17 passes", approved.reviewNotes)
+        verifyAuditedAction("EMAIL_CAMPAIGN_REVIEW_APPROVED")
+    }
+
+    @Test
+    fun `approve — self-approval refused with EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN`() {
+        // creator == approver — two-operator rule prohibits this.
+        val c = newDraft().apply { createdByUser = admin }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.approve(c.id, "I approve my own work", admin)
+        }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN, ex.errorCode)
+    }
+
+    @Test
+    fun `approve — non-DRAFT campaign refused`() {
+        for (s in setOf(EmailCampaignStatus.SCHEDULED, EmailCampaignStatus.RUNNING, EmailCampaignStatus.COMPLETED)) {
+            val c = newDraft().apply { status = s; createdByUser = admin }
+            whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+            val approver = testUser(id = UUID.fromString("33333333-3333-3333-3333-333333333333"), role = Role.ADMIN)
+            val ex = assertThrows(BusinessRuleException::class.java) {
+                service.approve(c.id, "approval after-the-fact", approver)
+            }
+            assertEquals(ErrorCode.EMAIL_CAMPAIGN_INVALID_STATE_TRANSITION, ex.errorCode, "status=$s must refuse /approve")
+        }
+    }
+
+    @Test
+    fun `reject — clears prior approval + records reviewNotes + audits`() {
+        val approver = testUser(id = UUID.fromString("44444444-4444-4444-4444-444444444444"), role = Role.ADMIN)
+        val c = newDraft().apply {
+            createdByUser = admin
+            approvedByUser = approver
+            approvedAt = Instant.parse("2026-05-16T11:00:00Z")
+            reviewNotes = "prior approval"
+        }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        val rejector = testUser(id = UUID.fromString("55555555-5555-5555-5555-555555555555"), role = Role.ADMIN)
+
+        val rejected = service.reject(c.id, "subject line too aggressive — please revise", rejector)
+
+        assertEquals(null, rejected.approvedByUser, "prior approval must be cleared")
+        assertEquals(null, rejected.approvedAt)
+        assertEquals("subject line too aggressive — please revise", rejected.reviewNotes)
+        verifyAuditedAction("EMAIL_CAMPAIGN_REVIEW_REJECTED")
+    }
+
+    @Test
+    fun `schedule — refuses unapproved DRAFT with EMAIL_CAMPAIGN_NOT_APPROVED`() {
+        val c = newDraft().apply { createdByUser = admin }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        val future = Instant.parse("2026-05-20T10:00:00Z")
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.schedule(c.id, future, "skip review attempt", admin)
+        }
+        assertEquals(ErrorCode.EMAIL_CAMPAIGN_NOT_APPROVED, ex.errorCode)
+    }
+
+    @Test
+    fun `schedule — approved DRAFT proceeds normally`() {
+        val approver = testUser(id = UUID.fromString("66666666-6666-6666-6666-666666666666"), role = Role.ADMIN)
+        val c = newDraft().apply {
+            createdByUser = admin
+            approvedByUser = approver
+            approvedAt = Instant.parse("2026-05-16T11:00:00Z")
+            reviewNotes = "approved"
+        }
+        whenever(campaignRepository.findByIdForUpdate(eq(c.id))).thenReturn(c)
+        whenever(audienceQueryService.resolve(any())).thenReturn(emptyList())
+        val future = Instant.parse("2026-05-20T10:00:00Z")
+
+        val scheduled = service.schedule(c.id, future, "go ship", approver)
+
+        assertEquals(EmailCampaignStatus.SCHEDULED, scheduled.status)
+    }
+
     private fun newDraft(): EmailCampaign = EmailCampaign(
         title = "Test campaign",
         subject = "Test subject",

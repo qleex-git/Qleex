@@ -89,6 +89,12 @@ data class EmailCampaignDto(
     val complaintCount: Long,
     val createdByEmail: String,
     val createdByRole: String,
+    /** V56 — UUID of the approver. NULL = "needs review". */
+    val approvedByUserId: UUID?,
+    /** V56 — timestamp of the most recent approval. NULL = "needs review". */
+    val approvedAt: Instant?,
+    /** V56 — operator-supplied notes from /approve or /reject (latest). */
+    val reviewNotes: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
 ) {
@@ -109,6 +115,9 @@ data class EmailCampaignDto(
             complaintCount = c.complaintCount,
             createdByEmail = c.createdByEmailSnapshot,
             createdByRole = c.createdByRoleSnapshot,
+            approvedByUserId = c.approvedByUser?.id,
+            approvedAt = c.approvedAt,
+            reviewNotes = c.reviewNotes,
             createdAt = c.createdAt,
             updatedAt = c.updatedAt,
         )
