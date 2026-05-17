@@ -146,6 +146,18 @@ app:
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
   email:
+    # ADR 0012 — template-engine flag for the MJML → react-email migration.
+    # `mjml` reads `classpath:/templates/email/<name>.html` (current); `react_email`
+    # reads `classpath:/templates/email-rx/<name>.html` (Phase 1+ output). Default stays
+    # mjml through Phase 3; the cutover commit flips this in application-prod.yml.
+    # The engine-by-template override map allows surgical per-template flips for staged
+    # rollout AND for surgical rollback after cutover — config-reload, no redeploy.
+    engine: ${EMAIL_ENGINE:mjml}
+    engine-by-template: {}
+      # Example — Phase 3.1 wave opts otp-login into react-email while default stays mjml:
+      # otp-login: react_email
+      # Example — post-cutover surgical rollback of one template back to mjml:
+      # daily-summary: mjml
     # Yandex Cloud Postbox transport. Defaults are safe for prod; test/local profiles override
     # in their respective application-*.yml + EmailFeatureFlag routes everything to
     # MockEmailProvider when the flag is empty.

@@ -310,30 +310,49 @@ integration is `tokens.ts` only (cheap, high payoff).
 
 ## Audit-event additions
 
-Kotlin-only changes to `DomainEventType`:
+**Correction vs draft**: do NOT add `EMAIL_ENGINE_FLIPPED` to
+`DomainEventType`. The repo's convention (see ADR 0011 §A vs §B
+discussion) is that `DomainEventType` is the **outbox-event** taxonomy
+— rows in it trigger handler invocations. Engine flips are
+audit-only, never outbox-routed. Adding them would force every
+`DomainEventType.values()` consumer to handle a value with no handler.
+
+Project pattern verified across 15+ call sites: audit actions are
+passed as inline string literals to `AuditService.log(action: String, ...)`.
+Examples: `"EARNINGS_EXPORT"`, `"AUTOPAY_ATTEMPTED"`,
+`"TRUSTED_DEVICE_ADDED"`, `"CARD_ACTIVATED"`. No central enum.
+
+Migration uses the same pattern. For searchability, the action
+constants live on `EmailEngineFlag.Companion`:
 
 ```kotlin
-EMAIL_ENGINE_FLIPPED,        // engine config refresh changed `app.email.engine`
-EMAIL_TEMPLATE_OVERRIDE_CHANGED,  // engine override map for one template changed
+companion object {
+  const val ACTION_ENGINE_FLIPPED = "EMAIL_ENGINE_FLIPPED"
+  const val ACTION_TEMPLATE_OVERRIDE_CHANGED = "EMAIL_TEMPLATE_OVERRIDE_CHANGED"
+}
 ```
-
-No Flyway migration. `audit_events.action` is free-form TEXT.
 
 Emission via `AuditService.log(...)` with `metadata` carrying the
 diff as JSON:
 
 ```kotlin
 auditService.log(
-  action = DomainEventType.EMAIL_ENGINE_FLIPPED.name,
-  actorId = currentUserId,
+  action = EmailEngineFlag.ACTION_ENGINE_FLIPPED,
+  actorId = operatorUserId,
   entityType = "email_template_engine",
   entityId = templateName ?: "*",
   metadata = """{"old":"MJML","new":"REACT_EMAIL"}""",
-  // ...
 )
 ```
 
-V25 audit hash chain integrity is preserved (existing append path).
+`audit_events.action` is free-form TEXT (no CHECK constraint per
+`V1__init.sql:5`) so no Flyway migration is needed. V25 audit hash
+chain integrity is preserved (existing append path).
+
+**Phase 0 scope**: only the action constants land. Actual emission
+wiring (at config refresh / admin endpoint flip) lands in the Phase 3
+cutover commit. Until then the flag is read-only and operator-driven
+via env vars + redeploy.
 
 ## Off-ramp
 

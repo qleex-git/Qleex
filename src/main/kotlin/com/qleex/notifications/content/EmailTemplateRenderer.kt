@@ -40,6 +40,13 @@ import java.util.UUID
 class EmailTemplateRenderer(
     private val emailTemplateEngine: SpringTemplateEngine,
     private val emailMessageSource: MessageSource,
+    // ADR 0012 — default value lets the 11 manual test harnesses (which `new`
+    // EmailTemplateRenderer with two positional args) continue to work without
+    // each carrying a stub flag. Spring's constructor-injection uses the primary
+    // constructor with ALL params resolved from context, so production always
+    // gets the real `@Component`-registered flag; the default only fires in
+    // tests where DI isn't in play. Both branches resolve to MJML by default.
+    private val engineFlag: EmailEngineFlag = EmailEngineFlag(EmailEngineProperties()),
 ) {
     fun render(input: RenderInput): EmailContent {
         val locale = input.locale
@@ -72,8 +79,16 @@ class EmailTemplateRenderer(
         ctx.setVariable("subject", subject)
         ctx.setVariable("previewText", previewText)
 
-        val htmlBody = emailTemplateEngine.process("email/$template", ctx)
-        val plainBody = emailTemplateEngine.process("email/$template.txt", ctx)
+        // ADR 0012 — engine flag routes between the MJML output at `templates/email/<name>.html`
+        // and the react-email output at `templates/email-rx/<name>.html`. Per-template override
+        // (`app.email.engine-by-template.<name>=react_email`) wins over the global default.
+        // Both subtrees ship .txt companions; the engine prefix applies to both.
+        val pathPrefix = when (engineFlag.resolve(template)) {
+            EmailEngine.MJML -> "email"
+            EmailEngine.REACT_EMAIL -> "email-rx"
+        }
+        val htmlBody = emailTemplateEngine.process("$pathPrefix/$template", ctx)
+        val plainBody = emailTemplateEngine.process("$pathPrefix/$template.txt", ctx)
 
         val unsubscribeMailto = "mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template"
         val headers = mapOf(

@@ -199,12 +199,17 @@ class LifecycleEmailServiceTest {
         // assertion failure rather than an opaque NPE if ex.message is ever null.
         org.junit.jupiter.api.Assertions.assertNotNull(ex.message)
         assertTrue(ex.message!!.contains("template missing"))
+        // ADR 0012 — counter now carries `engine` + `locale` tags too so engine-flag
+        // dashboards can slice by template engine during the MJML → react-email migration
+        // soak window. Default flag → engine=mjml.
         assertEquals(
             1.0,
             meterRegistry.counter(
                 "email.render.error",
                 "template", "account-welcome",
                 "reason", "IllegalStateException",
+                "engine", "mjml",
+                "locale", "en",
             ).count(),
         )
     }

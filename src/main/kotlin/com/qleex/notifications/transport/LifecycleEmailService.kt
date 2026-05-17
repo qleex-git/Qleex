@@ -47,6 +47,11 @@ class LifecycleEmailService(
     private val legal: LegalProperties,
     private val postboxProperties: PostboxProperties,
     private val meterRegistry: io.micrometer.core.instrument.MeterRegistry,
+    // ADR 0012 — see EmailTemplateRenderer for the default-value rationale.
+    private val engineFlag: com.qleex.notifications.content.EmailEngineFlag =
+        com.qleex.notifications.content.EmailEngineFlag(
+            com.qleex.notifications.content.EmailEngineProperties(),
+        ),
 ) {
     /**
      * [to] is the recipient email. The user's preferred [locale] drives both subject and
@@ -546,10 +551,16 @@ class LifecycleEmailService(
                 ),
             )
         } catch (e: Exception) {
+            // ADR 0012 — extended with `engine` + `locale` tags to support per-engine
+            // failure-rate dashboards during the MJML → react-email migration soak window.
+            // Existing dashboards filtering on only `template,reason` continue to work
+            // (Micrometer / Prometheus tag-selection is additive).
             meterRegistry.counter(
                 "email.render.error",
                 "template", template,
                 "reason", e.javaClass.simpleName,
+                "engine", engineFlag.resolve(template).name.lowercase(),
+                "locale", locale.toLanguageTag(),
             ).increment()
             throw e
         }
