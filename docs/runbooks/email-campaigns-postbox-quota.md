@@ -239,8 +239,12 @@ spikes, and the response is similar:
 
 - **First-time Postbox provisioning** → `infra/terraform/environments/<env>/postbox.tf`
   + `infra/terraform/modules/postbox/`.
-- **Postbox webhook signature troubleshooting** → `docs/runbooks/postbox-webhook-debug.md`
-  (if it exists; otherwise the email-management module README).
+- **First-time Postbox provisioning steps + sesv2 CLI flow** →
+  `docs/ops-checklists/postbox.md` (existing checklist).
+- **Postbox webhook signature debugging** — read
+  `src/main/kotlin/com/qleex/notifications/transport/postbox/PostboxWebhookSignatureVerifier.kt`
+  + run `./gradlew test --tests "*PostboxWebhook*"` for repro patterns;
+  no dedicated runbook yet.
 - **DKIM / SPF / DMARC DNS setup** → handled at sender-domain
   verification time; covered in the initial Postbox apply.
 

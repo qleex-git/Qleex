@@ -71,10 +71,15 @@ groups:
     interval: 1m
     rules:
       - alert: EmailCampaignComplaintRateHigh
-        # Per-campaign complaint rate. Yandex SLA: 0.3 %. Auto-pause
-        # threshold is 0.1 %. This warning fires at 0.05/s sustained 5m
-        # = ~15 complaints in 5 min — well before reaching auto-pause,
-        # giving the operator a chance to intervene manually.
+        # Sustained absolute complaint signal. Auto-pause threshold is
+        # ratio-based (`complaint_count / delivered_count > 0.1 %` once
+        # delivered_count >= pauseThresholdMinSends, default 100). This
+        # alert is volume-based — it fires whenever complaints arrive at
+        # >0.05/s for 5m (~15 complaints), regardless of percentage.
+        # Whether this precedes or trails auto-pause depends on send
+        # volume: at slow drip (≤100 sends/h) it precedes; at high
+        # throughput it may trail. Either way, sustained complaint flow
+        # is worth manual investigation.
         expr: |
           sum(rate(notification_email_campaign_complaint_total[5m])) > 0.05
         for: 5m
@@ -83,12 +88,14 @@ groups:
           domain: email
           runbook: email-campaigns-bounce-storm
         annotations:
-          summary: 'Campaign complaint rate elevated — investigate before auto-pause fires'
+          summary: 'Campaign complaint volume elevated — investigate'
           description: |
-            Per-second complaint rate has been above 0.05/s for 5 min.
-            Auto-pause threshold is 0.1 %; you have headroom but the
-            trend is bad. Common causes: spam-trip subject line, missing
-            unsubscribe link, audience filter pulled in non-opted users.
+            Complaint webhook events have been arriving at >0.05/s for
+            5 min (~15 complaints over the window). Auto-pause is
+            ratio-based (0.1 % of delivered), so whether this alert
+            precedes or trails auto-pause depends on send volume.
+            Common causes: spam-trip subject line, missing unsubscribe
+            link, audience filter pulled in non-opted users.
             Pre-emptive actions:
               - `/pause` the running campaign manually (avoid the
                 forensic mess of auto-pause).
@@ -97,9 +104,12 @@ groups:
                 /preview endpoint.
 
       - alert: EmailCampaignBounceRateHigh
-        # Sustained high bounce rate. Auto-pause threshold is 2 %; this
-        # warning fires at 0.5/s sustained 5m so an operator can
-        # intervene before reputation drops.
+        # Sustained absolute bounce signal. Auto-pause threshold is
+        # ratio-based (`bounce_count / delivered_count > 2 %`, with
+        # delivered_count >= 100 min-sends). This alert is volume-based:
+        # fires whenever bounces arrive at >0.5/s for 5m (~150
+        # bounces). Same precede-or-trail relationship to auto-pause as
+        # the complaint rule above.
         expr: |
           sum(rate(notification_email_campaign_bounce_total[5m])) > 0.5
         for: 5m
@@ -108,12 +118,15 @@ groups:
           domain: email
           runbook: email-campaigns-bounce-storm
         annotations:
-          summary: 'Campaign bounce rate elevated — list hygiene check needed'
+          summary: 'Campaign bounce volume elevated — list hygiene check needed'
           description: |
-            Per-second bounce rate has been above 0.5/s for 5 min.
-            Auto-pause threshold is 2 %. Common causes: stale email
-            list, audience filter missed `deletion_finalized_at` flag,
-            user_auth_identities row exists but mailbox was closed.
+            Bounce webhook events have been arriving at >0.5/s for 5
+            min (~150 bounces over the window). Auto-pause is
+            ratio-based (2 % of delivered), so whether this alert
+            precedes or trails auto-pause depends on send volume.
+            Common causes: stale email list, audience filter missed
+            `deletion_finalized_at` flag, user_auth_identities row
+            exists but mailbox was closed.
             Manual `/pause` recommended pending root-cause analysis.
 
       - alert: EmailCampaignBatchLatencyHigh

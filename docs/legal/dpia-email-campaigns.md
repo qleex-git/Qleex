@@ -96,14 +96,14 @@ related_documents:
 
 ```
 ADMIN UI (admin.qleex.com)
-    │ POST /api/v1/admin/email/campaigns
+    │ POST /api/v1/admin/email-campaigns
     ▼
-EmailCampaignController ──▶ EmailCampaignService
+EmailCampaignAdminController ──▶ EmailCampaignService
     │                            │ создаёт snapshot аудитории (SELECT ... INSERT INTO email_campaign_sends)
     ▼                            │ статус PENDING
 EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
     │ SELECT FOR UPDATE SKIP LOCKED ─▶ EmailCampaignBatchProcessor
-    │                                  │ MarketingConsentGate.requireConsent(userId, event=CAMPAIGN)
+    │                                  │ MarketingConsentGate.mayReceiveCampaign(userId)
     │                                  │ SuppressionList.isSuppressed(email)?
     │                                  │ EmailTemplateRenderer.render(...)
     │                                  ▼
@@ -163,7 +163,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 
 Распространение рекламы по сетям электросвязи (включая e-mail) допускается только при предварительном согласии абонента или адресата. Подсистема реализует **строгий opt-in** (никакого «согласие по умолчанию», никакого «согласие через ToS»):
 
-- При отправке каждого сообщения **обязательная проверка** `marketing_consents.status == GRANTED` через `MarketingConsentGate.requireConsent(userId, event=CAMPAIGN)`.
+- При отправке каждого сообщения **обязательная проверка** `marketing_consents.status == GRANTED` через `MarketingConsentGate.mayReceiveCampaign(userId)`.
 - При отзыве согласия (`WITHDRAWN`) сообщения **прекращаются немедленно** — на момент следующей попытки отправки в батче гейт отклоняет subject.
 - Любое сообщение маркетингового характера, направленное без `GRANTED`-статуса согласия, является **нарушением 38-ФЗ ст.18 ч.1** с штрафом до 500 000 ₽ за факт (КоАП ст.14.3 ч.1) — поэтому реализован двойной слой защиты (`MarketingConsentGate` на отправку + аудит).
 
@@ -196,7 +196,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 | R-05 | Утрата репутации отправителя из-за всплеска жалоб | Средняя | Высокая | (а) auto-pause при превышении 2% bounce или 0,1% complaint; (б) Prometheus alerts на 50% от auto-pause порога (см. `docs/runbooks/email-campaigns-bounce-storm.md`); (в) rate-limiter на отправку |
 | R-06 | Раскрытие сведений о факте подписки на рекламу в логах | Низкая | Низкая | (а) рендер шаблонов происходит без сохранения тела письма после отправки (см. PR-29 retention); (б) логи не содержат тела письма; (в) только метаданные доставки |
 | R-07 | Использование платёжных / биометрических ПДн в шаблонах | Низкая | Высокая | (а) шаблоны проходят review (организационное двойное утверждение, см. § 7); (б) технически в `email-src/` нет переменных для таких полей; (в) аудит-лог `EMAIL_CAMPAIGN_SCHEDULED` (актор B); техническое усиление до `EMAIL_CAMPAIGN_REVIEW_APPROVED` — запланировано |
-| R-08 | Передача e-mail-адресов третьим лицам в составе шаблонной картинки (трекинг-пиксели сторонних сетей) | Низкая | Средняя | (а) `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` — fail-closed allowlist (`qleex.com,cdn.qleex.com`); (б) запрет внешних URL в `EmailTemplateRenderer.validateImageHosts()` |
+| R-08 | Передача e-mail-адресов третьим лицам в составе шаблонной картинки (трекинг-пиксели сторонних сетей) | Низкая | Средняя | (а) `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` — fail-closed allowlist (`qleex.com,cdn.qleex.com`); (б) фильтрация HTML на этапе sanitize через `CampaignBodySanitizer.sanitize` (приватный шаг `enforceImageHostAllowlist`) — `<img>`-теги вне allowlist удаляются перед отправкой |
 | R-09 | Sender-reputation damage спам-ловушками | Средняя | Высокая | (а) list-hygiene check на старте каждой кампании (subject с активностью за период); (б) автоматическая фильтрация известных spam-trap доменов; (в) auto-pause |
 | R-10 | Неконсентная обработка после `WITHDRAWN`-состояния | Низкая | Средняя | Сохраняется только сам факт отписки (1 год) для предотвращения повторной отправки; никакие иные ПДн отписавшегося не используются |
 
@@ -256,9 +256,9 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 
 1. **Оператор A** (роль ADMIN, как правило — маркетолог) создаёт черновик шаблона + текст кампании + сегмент аудитории (`POST /api/v1/admin/email-campaigns`).
 2. **Оператор B** (роль ADMIN, не совпадающая с А) проверяет шаблон по чек-листу (§ 7.2) и нажимает «Запланировать» в админ-панели (`POST /api/v1/admin/email-campaigns/{id}/schedule`).
-3. Создание и планировка — раздельные действия, каждое из которых журналируется в `audit_events` (`EMAIL_CAMPAIGN_CREATED` и `EMAIL_CAMPAIGN_SCHEDULED`) с указанием `actor_user_id`.
+3. Создание и планировка — раздельные действия, каждое из которых журналируется в `audit_events` (`EMAIL_CAMPAIGN_CREATED` и `EMAIL_CAMPAIGN_SCHEDULED`) с указанием `actor_id`.
 
-**Текущая модель enforcement — организационная** (procedural). В audit chain v25 запись о планировке (`EMAIL_CAMPAIGN_SCHEDULED.actor_user_id`) НЕ ДОЛЖНА совпадать с записью о создании (`EMAIL_CAMPAIGN_CREATED.actor_user_id`) той же кампании. Обнаружение совпадения = нарушение правила. Еженедельная аудиторская SQL-проверка — в `docs/runbooks/email-campaigns-content-review.md`.
+**Текущая модель enforcement — организационная** (procedural). В audit chain v25 запись о планировке (`EMAIL_CAMPAIGN_SCHEDULED.actor_id`) НЕ ДОЛЖНА совпадать с записью о создании (`EMAIL_CAMPAIGN_CREATED.actor_id`) той же кампании. Обнаружение совпадения = нарушение правила. Еженедельная аудиторская SQL-проверка — в `docs/runbooks/email-campaigns-content-review.md`.
 
 **Планируемое техническое усиление** (после операционной зрелости): миграция `email_campaigns.approved_by_user_id` + эндпоинты `/approve` / `/reject` + аудит-коды `EMAIL_CAMPAIGN_REVIEW_APPROVED` / `_REJECTED` + проверка `approved_by_user_id != created_by_user_id` на уровне сервиса. Дорожная карта — в указанном runbook.
 

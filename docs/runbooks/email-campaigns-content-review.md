@@ -38,11 +38,11 @@ What is enforced by code TODAY:
 |---|---|
 | Only ADMIN role can create / schedule / pause campaigns | `@PreAuthorize("hasRole('ADMIN')")` on `EmailCampaignAdminController` |
 | Master kill-switch | `app.email.campaigns.enabled` — entire surface 404s when OFF |
-| Consent gate on each send | `MarketingConsentGate.requireConsent(userId, event=CAMPAIGN)` in `EmailCampaignBatchProcessor.processSend` |
+| Consent gate on each send | `MarketingConsentGate.mayReceiveCampaign(userId)` in `EmailCampaignBatchProcessor.processSend` |
 | Suppression list per send | `EmailSuppressionService.isSuppressed(email)` in same path |
-| Audit trail | `EMAIL_CAMPAIGN_CREATED` / `_DRAFT_UPDATED` / `_DELETED` / `_SCHEDULED` / `_CANCELLED` / `_PAUSED` / `_RESUMED` / `_AUTO_PAUSED` / `_COMPLETED` — append-only, hash-chained (V25). Each row records `actor_user_id`. |
+| Audit trail | `EMAIL_CAMPAIGN_CREATED` / `_DRAFT_UPDATED` / `_DELETED` / `_SCHEDULED` / `_CANCELLED` / `_PAUSED` / `_RESUMED` / `_AUTO_PAUSED` / `_COMPLETED` — append-only, hash-chained (V25). Each row records `actor_id`. |
 | Audience preview (sample of masked e-mails) | `POST /api/v1/admin/email-campaigns/{id}/preview` |
-| Image-host allowlist | `EmailTemplateRenderer.validateImageHosts()` at render time, fed by `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` |
+| Image-host allowlist | `CampaignBodySanitizer.sanitize()` runs at send time and strips `<img>` tags whose host is not in `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` |
 | Auto-pause on bounce / complaint excess | `EmailCampaignAutoPauseService` |
 
 What is **NOT** enforced by code today (organisational only):
@@ -83,7 +83,7 @@ the actor as `approved_by` in practice. As long as Operator B is the
 one to call `/schedule`, the audit trail demonstrates the two-operator
 rule was followed. If Operator A schedules their own campaign:
 
-- Audit shows the same `actor_user_id` on both `EMAIL_CAMPAIGN_CREATED`
+- Audit shows the same `actor_id` on both `EMAIL_CAMPAIGN_CREATED`
   and `EMAIL_CAMPAIGN_SCHEDULED` for that campaign.
 - The SQL audit query at the bottom of this file flags the violation.
 - The responsible-for-PD officer (S8) escalates per "Escalation
@@ -103,10 +103,11 @@ failure → reject (ask Operator A to fix, do NOT click Schedule).**
 - [ ] If the campaign targets a city / segment, spot-check 5 random
       sample rows to confirm they match the filter.
 - [ ] **Verify the consent gate is going to be evaluated on send** —
-      `MarketingConsentGate.requireConsent` is unconditional in
-      `EmailCampaignBatchProcessor.processSend`, so any consent-revoked
-      user in the audience will be silently skipped with
-      `result=consent_denied`. Sample-check via `consent_audit_log`
+      `MarketingConsentGate.mayReceiveCampaign(userId)` is called
+      unconditionally inside `EmailCampaignBatchProcessor.processSend`;
+      it returns false when consent is `DENIED` or `UNDECIDED`
+      (38-ФЗ STRICT tier — default-no). Any such user is silently
+      skipped with `result=consent_denied`. Sample-check via `consent_audit_log`
       (`ConsentAuditAction` enum: `INITIAL` / `UPDATE` / `REVOKE_ALL`)
       if you have a suspect user.
 - [ ] **Reject** if `audienceSize > EMAIL_CAMPAIGNS_AUDIENCE_CAP` (the
@@ -132,9 +133,10 @@ failure → reject (ask Operator A to fix, do NOT click Schedule).**
 - [ ] Every `<img src="...">` host MUST be in
       `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` (current prod default:
       `qleex.com,cdn.qleex.com`).
-- [ ] The renderer enforces this at send time (`EmailTemplateRenderer.
-      validateImageHosts()`) — so a violation here is a "your campaign
-      will fail to send" indicator, but still catch it pre-approval.
+- [ ] `CampaignBodySanitizer.sanitize()` strips offending `<img>` tags
+      at send time — so a violation here means the image silently
+      disappears from the delivered email, but still catch it
+      pre-approval (broken visual layout = bad UX).
 - [ ] **Reject** if any third-party image (especially trackers like
       Facebook Pixel, Google Analytics beacons) is present.
 
@@ -280,19 +282,25 @@ For the two-operator rule to hold, `actor` on `_CREATED` ≠ `actor` on
 ```sql
 -- Find any campaign where the creator scheduled their own campaign
 -- in the past 7 days. Output should be empty.
+--
+-- Schema reference: audit_events(id, actor_id, action, entity_type,
+-- entity_id, metadata, ip_address, user_agent, created_at, reason,
+-- request_id) — V1__init.sql.
 SELECT
-    cre.entity_id      AS campaign_id,
-    cre.actor_user_id  AS created_by,
-    sch.actor_user_id  AS scheduled_by,
-    cre.created_at     AS created_at,
-    sch.created_at     AS scheduled_at
+    cre.entity_id   AS campaign_id,
+    cre.actor_id    AS created_by,
+    sch.actor_id    AS scheduled_by,
+    cre.created_at  AS created_at,
+    sch.created_at  AS scheduled_at
 FROM audit_events cre
 JOIN audit_events sch
-  ON sch.entity_id = cre.entity_id
- AND sch.action    = 'EMAIL_CAMPAIGN_SCHEDULED'
-WHERE cre.action = 'EMAIL_CAMPAIGN_CREATED'
+  ON sch.entity_id   = cre.entity_id
+ AND sch.entity_type = 'EMAIL_CAMPAIGN'
+ AND sch.action      = 'EMAIL_CAMPAIGN_SCHEDULED'
+WHERE cre.action      = 'EMAIL_CAMPAIGN_CREATED'
+  AND cre.entity_type = 'EMAIL_CAMPAIGN'
   AND cre.created_at >= now() - INTERVAL '7 days'
-  AND cre.actor_user_id = sch.actor_user_id;
+  AND cre.actor_id    = sch.actor_id;
 ```
 
 Any row returned is a violation. Report to the responsible-for-PD
