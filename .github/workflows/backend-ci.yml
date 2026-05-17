@@ -116,6 +116,17 @@ jobs:
             exit 1
           fi
 
+      - name: Email snapshots PII guard
+        # The 68 golden snapshots in src/test/resources/email-snapshots/ are
+        # committed and reviewed in PR diffs. A bad fixture could bake a real
+        # phone / email / card / UUID into one. This step greps the committed
+        # snapshots and fails if any leak past the EmailPreviewFixtures
+        # allow-list (masked phones, qleex.com/example.com domains, the
+        # fixture seed UUID 00000000-...).
+        # Migration follow-up: extends to templates/email-rx/ once Phase 3
+        # waves land.
+        run: bash scripts/check-email-snapshots-no-pii.sh
+
       - name: Stale feature flags guard
         # Reconciles `flags.isEnabled("X")` / `flags.variant("X")` calls
         # against the inventory in docs/feature-flags.md. Catches:
