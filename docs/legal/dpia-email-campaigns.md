@@ -213,7 +213,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 | Мера | Реализация в Подсистеме |
 |---|---|
 | Управление доступом (УПД) | Только ADMIN-роль; @PreAuthorize на всех админ-эндпоинтах; CookieJWT + 2FA; access-токен 15 мин |
-| Регистрация событий безопасности (РСБ) | Аудит-события: `EMAIL_CAMPAIGN_CREATED`, `EMAIL_CAMPAIGN_DRAFT_UPDATED`, `EMAIL_CAMPAIGN_DELETED`, `EMAIL_CAMPAIGN_SCHEDULED` (de-facto одобрение Оператором B), `EMAIL_CAMPAIGN_PAUSED`, `EMAIL_CAMPAIGN_RESUMED`, `EMAIL_CAMPAIGN_CANCELLED`, `EMAIL_CAMPAIGN_AUTO_PAUSED`, `EMAIL_CAMPAIGN_COMPLETED`, `MARKETING_CONSENT_GRANTED`, `MARKETING_CONSENT_WITHDRAWN`. Append-only, hash-chained (V25). |
+| Регистрация событий безопасности (РСБ) | (а) Действия с кампаниями — в таблице `audit_events` (V25 hash chain, append-only): `EMAIL_CAMPAIGN_CREATED`, `EMAIL_CAMPAIGN_DRAFT_UPDATED`, `EMAIL_CAMPAIGN_DELETED`, `EMAIL_CAMPAIGN_SCHEDULED` (de-facto одобрение Оператором B), `EMAIL_CAMPAIGN_PAUSED`, `EMAIL_CAMPAIGN_RESUMED`, `EMAIL_CAMPAIGN_CANCELLED`, `EMAIL_CAMPAIGN_AUTO_PAUSED`, `EMAIL_CAMPAIGN_COMPLETED`. (б) Изменения состояния маркетингового согласия субъекта — в отдельной таблице `consent_audit_log` со значениями `ConsentAuditAction.{INITIAL, UPDATE, REVOKE_ALL}`. Обе таблицы append-only. |
 | Защита машинных носителей (ЗНИ) | БД PostgreSQL — disk encryption Yandex Cloud (LUKS); резервные копии — Yandex Object Storage с SSE-KMS |
 | Защита среды виртуализации (ЗСВ) | YC Compute с разделением VPC; Lockbox для секретов (UNSUBSCRIBE_HMAC_SECRET) |
 | Антивирусная защита (АВЗ) | Не применимо к Подсистеме (отсутствует приём пользовательских файлов в этом процессе) |
@@ -322,7 +322,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 
 1. **В каждом письме** — заголовок `List-Unsubscribe: <https://qleex.com/unsubscribe?token=...>, <mailto:unsubscribe@qleex.com>` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058). HMAC-токен подписан `UNSUBSCRIBE_HMAC_SECRET` (Lockbox).
 2. **В настройках профиля** — переключатель «Получать рекламные сообщения», синхронный effect.
-3. **Обращение в поддержку** — ручное проведение `MARKETING_CONSENT_WITHDRAWN` оператором с записью в аудит-лог.
+3. **Обращение в поддержку** — оператор вручную обновляет статус согласия субъекта; изменение фиксируется в таблице `consent_audit_log` (`ConsentAuditAction.REVOKE_ALL` или `UPDATE`).
 
 Срок исполнения отзыва — **немедленный** (consent gate в момент отправки).
 

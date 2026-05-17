@@ -106,8 +106,9 @@ failure → reject (ask Operator A to fix, do NOT click Schedule).**
       `MarketingConsentGate.requireConsent` is unconditional in
       `EmailCampaignBatchProcessor.processSend`, so any consent-revoked
       user in the audience will be silently skipped with
-      `result=consent_denied`. Sample-check via `MARKETING_CONSENT_GRANTED`
-      / `WITHDRAWN` audit history if you have a suspect.
+      `result=consent_denied`. Sample-check via `consent_audit_log`
+      (`ConsentAuditAction` enum: `INITIAL` / `UPDATE` / `REVOKE_ALL`)
+      if you have a suspect user.
 - [ ] **Reject** if `audienceSize > EMAIL_CAMPAIGNS_AUDIENCE_CAP` (the
       `capWarning` flag will be `true` in the preview response). The
       `/schedule` call will refuse with **409 `EMAIL_CAMPAIGN_AUDIENCE_OVER_CAP`**

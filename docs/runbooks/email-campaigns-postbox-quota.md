@@ -132,12 +132,16 @@ sudo -i
 cd /opt/qleex
 sudo docker compose -f docker-compose.prod.yml up -d --force-recreate backend
 sudo docker compose -f docker-compose.prod.yml logs -f --tail=200 backend
-# Verify the new value applied:
-sudo docker compose -f docker-compose.prod.yml exec backend curl -s \
-  http://localhost:8080/actuator/configprops | jq \
-  '.contexts.application.beans["app.email.campaigns-com.qleex.notifications.campaigns.EmailCampaignsProperties"].properties.sendRatePerSecond'
-# expect: 50
 ```
+
+Prod actuator exposure is `health,info,metrics,prometheus,flyway` only
+(see `application-prod.yml`), so `/actuator/configprops` and
+`/actuator/env` are NOT available — don't try them. Verification of the
+applied value is done at first-campaign-send time by watching the
+Prometheus rate of `notification_email_campaign_send_total{result="sent"}`
+in Grafana → "Send outcomes" panel: it should plateau at the configured
+`EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND` value (within ±1 ops/s; the Guava
+RateLimiter is a token-bucket so steady-state ≈ configured rate).
 
 Then re-record in Slack:
 
