@@ -82,7 +82,7 @@ gen_password() {
 # half the generation block before discovering an unknown name, and
 # avoids `set -u` issues when reading from an empty associative array
 # at the output stage.
-KNOWN_NAMES=(JWT_SECRET OTP_PEPPER DATABASE_PASSWORD REDIS_PASSWORD GRAFANA_PASSWORD PGADMIN_PASSWORD)
+KNOWN_NAMES=(JWT_SECRET OTP_PEPPER UNSUBSCRIBE_HMAC_SECRET DATABASE_PASSWORD REDIS_PASSWORD GRAFANA_PASSWORD PGADMIN_PASSWORD)
 if [ -n "$ONLY" ]; then
   match=""
   for k in "${KNOWN_NAMES[@]}"; do
@@ -107,6 +107,13 @@ if [ -z "$ONLY" ] || [ "$ONLY" = "OTP_PEPPER" ]; then
   # SHA-256 input — 32 bytes is exactly one block; longer wastes nothing
   # but doesn't help.
   SECRETS[OTP_PEPPER]=$(gen_b64 32)
+fi
+
+if [ -z "$ONLY" ] || [ "$ONLY" = "UNSUBSCRIBE_HMAC_SECRET" ]; then
+  # PR-§11.5 — RFC 8058 List-Unsubscribe HMAC-SHA256 signing key.
+  # 48 bytes base64 — comfortably above UnsubscribeProperties' ≥32-byte
+  # minimum. Mirrors JWT_SECRET sizing.
+  SECRETS[UNSUBSCRIBE_HMAC_SECRET]=$(gen_b64 48)
 fi
 
 if [ -z "$ONLY" ] || [ "$ONLY" = "DATABASE_PASSWORD" ]; then
@@ -157,7 +164,7 @@ if [ -n "$ENV_FILE" ]; then
   echo "# Treat as sensitive; never commit." >> "$ENV_FILE"
 fi
 
-for key in JWT_SECRET OTP_PEPPER DATABASE_PASSWORD REDIS_PASSWORD GRAFANA_PASSWORD PGADMIN_PASSWORD; do
+for key in JWT_SECRET OTP_PEPPER UNSUBSCRIBE_HMAC_SECRET DATABASE_PASSWORD REDIS_PASSWORD GRAFANA_PASSWORD PGADMIN_PASSWORD; do
   if [ -n "${SECRETS[$key]:-}" ]; then
     write_line "$key" "${SECRETS[$key]}"
   fi

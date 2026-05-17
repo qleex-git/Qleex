@@ -83,6 +83,14 @@ app:
     access-key: ${S3_ACCESS_KEY}
     secret-key: ${S3_SECRET_KEY}
     cors-origins: ${S3_CORS_ORIGINS:https://qleex.com,https://master.qleex.com,https://admin.qleex.com,https://support.qleex.com}
+  # PR-§11.5 — campaign image-host allow-list, prod fail-closed default.
+  # The base application.yml defaults to "" (open). Production MUST restrict
+  # to qleex.com subdomains so a compromised ADMIN can't embed
+  # `<img src="https://attacker.com/track">` for IP/UA exfiltration of
+  # the recipient cohort. Env-var override available for emergencies.
+  email:
+    campaigns:
+      allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}
 
 logging:
   level:

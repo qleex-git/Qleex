@@ -21,6 +21,7 @@
 |---------------------------------|------------------------------------------------------|-----------------------------------|---------------|
 | `JWT_SECRET`                    | Lockbox `qleex-${env}-app-env`                       | terraform taint + dual-key deploy | 31 дней       |
 | `OTP_PEPPER`                    | Lockbox `qleex-${env}-app-env`                       | terraform taint + restart         | минуты (OTP TTL = 5 мин) |
+| `UNSUBSCRIBE_HMAC_SECRET`       | Lockbox `qleex-${env}-app-env`                       | terraform taint + restart         | до 30 дней (TTL link) |
 | `DATABASE_PASSWORD`             | Lockbox `qleex-${env}-app-env`                       | terraform taint + rolling restart | none (atomic)  |
 | `REDIS_PASSWORD`                | Lockbox `qleex-${env}-app-env`                       | terraform taint + rolling restart | none (atomic)  |
 | `S3_{ACCESS,SECRET}_KEY` (media)| Lockbox `qleex-${env}-app-env`                       | terraform taint + 24h overlap     | 24 часа       |
@@ -47,6 +48,7 @@ bash deploy/scripts/gen-secrets.sh --env-file ./.env.bootstrap
 # Or just one secret to stdout for paste-into-Lockbox:
 bash deploy/scripts/gen-secrets.sh --only JWT_SECRET
 bash deploy/scripts/gen-secrets.sh --only OTP_PEPPER
+bash deploy/scripts/gen-secrets.sh --only UNSUBSCRIBE_HMAC_SECRET
 ```
 
 Externally-issued secrets (bot tokens, T-Bank password, SMTP password,
@@ -180,6 +182,47 @@ sudo docker compose -f /opt/qleex/docker-compose.prod.yml up -d --no-deps --forc
 
 Side-effect: все unverified OTP коды от предыдущего pepperа перестают
 проходить verify — клиенты повторно запросят `phone/request`. Acceptable.
+
+---
+
+## UNSUBSCRIBE_HMAC_SECRET — таинт + рестарт (PR-§11.5)
+
+`UNSUBSCRIBE_HMAC_SECRET` подписывает RFC 8058 one-click unsubscribe
+токены (`UnsubscribeTokenService`). Используется во ВСЕХ маркетинг-
+письмах: rebook-reminder, daily-summary, birthday, aftercare-tips,
+abandoned-booking, **PR-§11.5 admin campaigns**. Каждая отправка
+embeddит токен с TTL 30 дней (`app.unsubscribe.token-ttl-days`).
+
+**Ротация инвалидирует все in-flight ссылки** — пользователь, кликающий
+по `List-Unsubscribe` URL из письма старее, чем момент ротации,
+получит 400 (invalid signature). Webhook-path (`Postbox emits
+Unsubscribe webhook`) продолжает работать — он использует
+provider-message-id, не токен.
+
+```bash
+cd infra/terraform/environments/${env}
+tofu taint random_password.unsubscribe_hmac_secret
+tofu apply
+ssh ubuntu@$(tofu output -raw vm_external_ip)
+sudo /opt/qleex/deploy/scripts/fetch-secrets.sh --env ${env}
+sudo docker compose -f /opt/qleex/docker-compose.prod.yml up -d --no-deps --force-recreate backend
+```
+
+**Когда ротировать:**
+- Регулярная: раз в год (`KMS_ROTATION_PERIOD` уже rotаирует KMS-ключ
+  Lockbox-а; secret value пере-генерация — отдельный жест).
+- Emergency: secret попал в логи / GitHub / Slack screenshot. Грейс-
+  окно ≈ 30 дней (max TTL link); планировать ротацию в low-marketing
+  окно (низкая активность кампаний).
+- Dual-key поддержка не реализована (в отличие от JWT_SECRET) — секрет
+  ровно один. Принимается один-секрет-зараз trade-off: marketing
+  unsubscribe ссылки менее критичны чем JWT auth, и blast-radius
+  ограничен 30-дневным TTL.
+
+Side-effect: пользователь, нажавший на List-Unsubscribe из старого
+письма, увидит "ссылка устарела". Mitigation — клиент может зайти
+в `/settings/notifications` и opt-out руками. Документация письма
+ссылается на этот fallback.
 
 ---
 

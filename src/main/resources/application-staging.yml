@@ -62,6 +62,12 @@ app:
     # override still works for emergency disable: EMAIL_MANAGEMENT_ENABLED=false.
     management:
       enabled: ${EMAIL_MANAGEMENT_ENABLED:true}
+    # PR-§11.5 — staging fail-closed default. The base application.yml
+    # defaults to "" (open, allow any host) which is fine for unit tests
+    # but unsafe for any real-recipient environment. Restrict to qleex.com
+    # subdomains unless explicitly overridden.
+    campaigns:
+      allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com,staging.qleex.com}
 
 logging:
   level:

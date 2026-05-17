@@ -8,6 +8,15 @@ resource "random_password" "otp_pepper" {
   special = false
 }
 
+# PR-§11.5 — RFC 8058 List-Unsubscribe HMAC signing key.
+# 48 bytes base64 → ~64 chars; ≥32 bytes required by UnsubscribeProperties.
+# Special chars excluded so the value survives docker-compose env
+# substitution + JDBC URL escaping unchanged (matches JWT_SECRET pattern).
+resource "random_password" "unsubscribe_hmac_secret" {
+  length  = 64
+  special = false
+}
+
 # One Lockbox bundle per environment. The VM's SA already has
 # lockbox.payloadViewer at the folder level (granted in the vm module),
 # so it can read this secret without an explicit per-secret binding.
@@ -22,8 +31,9 @@ module "app_env" {
   entries = merge(
     {
       # Auto-generated app secrets — rotate by tainting the random_password resources.
-      JWT_SECRET = random_password.jwt_secret.result
-      OTP_PEPPER = random_password.otp_pepper.result
+      JWT_SECRET               = random_password.jwt_secret.result
+      OTP_PEPPER               = random_password.otp_pepper.result
+      UNSUBSCRIBE_HMAC_SECRET  = random_password.unsubscribe_hmac_secret.result
 
       # PostgreSQL
       DATABASE_URL      = module.pg.connection_url
