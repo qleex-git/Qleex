@@ -1,0 +1,189 @@
+# Email Campaigns — Flag-on Progress Tracker
+
+**Status:** in progress (started 2026-05-17)
+**Owner:** ops (Kirill) + backend (Claude)
+**Tracks:** the per-task progress through
+[`email-campaigns-flag-on-checklist.md`](email-campaigns-flag-on-checklist.md).
+
+This is a **living doc** updated as each task completes. The static
+checklist is the procedure; this doc is the journey. Records:
+- ✅ done — what landed + commit ref
+- ⏳ in-progress — current state + blocker
+- ❌ todo — not started
+- 🟦 needs-Kirill — explicit human action required (cloud / legal / marketing)
+
+When flag-on is complete and observed for 7+ days clean, archive this
+file under `docs/postmortems/email-campaigns-launch.md`.
+
+---
+
+## Phase A — Env vars (BLOCKING)
+
+### A.1 — `UNSUBSCRIBE_HMAC_SECRET` ✅ done 2026-05-17 (`cbaf531`)
+
+**Code-side complete.** Everything wired:
+- `infra/terraform/environments/staging/secrets.tf` — `random_password
+  "unsubscribe_hmac_secret"` resource + entry in `app_env` Lockbox
+  bundle. Auto-generated on next `tofu apply`.
+- `deploy/scripts/gen-secrets.sh` — `--only UNSUBSCRIBE_HMAC_SECRET`
+  generates a 48-byte base64 value.
+- `docs/secrets-rotation.md` — inventory row + per-secret playbook
+  ("UNSUBSCRIBE_HMAC_SECRET — таинт + рестарт"). Grace: up to 30 days
+  (= unsubscribe link TTL).
+- `docs/env.prod.example` + `docs/env.staging.example` — documented.
+- `application.yml` — `${UNSUBSCRIBE_HMAC_SECRET:}` reference (already
+  there pre-§11.5).
+
+🟦 **Needs Kirill:**
+
+| Env | Action | When |
+|---|---|---|
+| Staging | `cd infra/terraform/environments/staging && tofu apply` — secret auto-generated + pushed to Lockbox `qleex-staging-app-env`. | Next staging apply (whenever). |
+| Prod | Generate via `bash deploy/scripts/gen-secrets.sh --only UNSUBSCRIBE_HMAC_SECRET` → `yc lockbox payload add-entry --secret-name qleex-prod-app-env --key UNSUBSCRIBE_HMAC_SECRET --value <48-byte-base64>` → `ssh ubuntu@<prod-vm>` → `sudo /opt/qleex/deploy/scripts/fetch-secrets.sh --env prod` → `sudo docker compose -f /opt/qleex/docker-compose.prod.yml up -d --force-recreate backend`. | Before Phase D staging dry-run (because campaigns-OFF doesn't need it, but campaigns-ON does — and email-management ALREADY needs it). |
+
+⚠️ `gen-secrets.sh` uses `declare -A` (bash 4+); macOS default bash 3.2
+can't run it. Use a Linux VM, CI, or `brew install bash` + run
+`/opt/homebrew/bin/bash deploy/scripts/gen-secrets.sh ...`.
+
+### A.2 — `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` ✅ done 2026-05-17 (`cbaf531`)
+
+**Fail-closed defaults baked into profile YMLs**, so even if Kirill
+forgets to set the env var, production starts with a safe value.
+
+- `application-prod.yml` — `${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}`
+- `application-staging.yml` — `${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com,staging.qleex.com}`
+- Base `application.yml` keeps empty (allow-any) for unit-test convenience.
+
+🟦 **Needs Kirill:** Nothing immediately. If you later want to allow
+an external CDN (e.g. partner image hosting), set
+`EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS=qleex.com,cdn.qleex.com,partner.com`
+in `.env.prod` or via `yc lockbox payload add-entry`.
+
+### A.3 — Other `EMAIL_CAMPAIGNS_*` tunables ❌ todo
+
+The env.prod.example documents all 6 tunables (audience-cap, send-rate-
+per-second, bounce/complaint pause thresholds, pause-min-sends,
+max-attempts) but they're all OPTIONAL with sane defaults. Default
+behaviour:
+- `EMAIL_CAMPAIGNS_ENABLED=false` (master flag OFF)
+- `audience-cap=10000`, `send-rate-per-second=10`
+- `bounce-pause-pct=2.0`, `complaint-pause-pct=0.1`
+- `pause-min-sends=100`, `max-attempts=3`
+
+🟦 **Needs Kirill** (only when ready to enable flag):
+1. Flip `EMAIL_CAMPAIGNS_ENABLED=true` in target env.
+2. Optionally tune `send-rate-per-second` after Postbox quota check
+   (Phase 6 in this file).
+
+---
+
+## Phase B — Yandex Postbox config sets ❌ todo (deferred to v2)
+
+Campaigns currently use `TRANSACTIONAL_UNTRACKED` (no Open/Click).
+A dedicated `broadcast-tracked` set is a v2 follow-up — see
+[`email-campaigns-flag-on-checklist.md` Phase B](email-campaigns-flag-on-checklist.md).
+
+🟦 **Needs Kirill:** Decide post-launch whether marketing wants
+Open/Click tracking. If yes:
+- Provision new config set via Terraform.
+- Re-run security review (analytics consent gate).
+- New V56 column on `email_campaigns` for per-campaign tracking flag.
+
+---
+
+## Phase C — Grafana + Alertmanager ⏳ in progress
+
+⏳ Authoring the dashboard JSON + alert rules now (next commit).
+
+🟦 **Needs Kirill** after the JSON lands:
+- Import into Grafana via `deploy/scripts/grafana-import.sh` (or
+  whatever the existing import mechanism is).
+- Wire Alertmanager route to `#alerts-email-prod` Slack channel.
+
+---
+
+## Phase D — Staging dry-run ❌ todo (BLOCKED on Phase A + C)
+
+🟦 **Needs Kirill** when Phase A.1 + Phase C are done:
+1. `tofu apply` staging (gets UNSUBSCRIBE_HMAC_SECRET into Lockbox).
+2. `EMAIL_CAMPAIGNS_ENABLED=true` on staging.
+3. Walk through the 9-step Phase D procedure in the checklist runbook.
+
+---
+
+## Phase E — Prod canary ❌ todo (BLOCKED on Phase D pass)
+
+🟦 **Needs Kirill** when Phase D shows 24h clean:
+1. Same `tofu apply` for prod + Lockbox secret push.
+2. `EMAIL_CAMPAIGNS_ENABLED=true` on prod.
+3. Create canary campaign with `userIds = [5 internal addresses]`
+   (the `AudienceSpec.userIds` filter added 2026-05-17 makes this
+   no-hack — just supply the IDs in the audience_filter JSON).
+4. Observe 24h.
+
+---
+
+## Phase F — First real campaign ❌ todo (BLOCKED on Phase E 7-day clean)
+
+🟦 **Needs Kirill** AND **marketing** AND **legal**:
+1. Phase D + E + 7 consecutive clean days.
+2. Marketing content review per the (yet-to-be-written) content review
+   process (this file's Phase 5 / task #5 in our task list).
+3. Legal DPIA sign-off (task #4).
+4. Schedule ≤500-recipient campaign. Audit + monitor.
+
+---
+
+## Phase G — Scale-up ❌ todo
+
+🟦 **Needs Kirill** progressively after each 7-day clean window:
+500 → 2000 → 5000 → 10000. Above 10k requires a separate plan.
+
+---
+
+## Reference items needing Kirill (rolled up from all phases above)
+
+This is the consolidated "I need to do" list, in execution order:
+
+1. 🟦 **Tofu apply staging** — auto-generates `UNSUBSCRIBE_HMAC_SECRET`
+   into Lockbox. Cost: ≤ 5 min.
+2. 🟦 **Push `UNSUBSCRIBE_HMAC_SECRET` to prod Lockbox** —
+   `gen-secrets.sh --only ...` + `yc lockbox payload add-entry`. Cost:
+   ≤ 10 min on a machine with yc CLI auth'd for prod.
+3. ⏳ **Wait for Phase C dashboard + alerts to land** (Claude is doing
+   this now).
+4. 🟦 **Import Grafana dashboard** + wire Alertmanager. Cost: ≤ 30 min.
+5. 🟦 **Phase D staging dry-run** — 9-step procedure. Cost: ≤ 1h.
+6. 🟦 **Yandex Postbox quota check in YC console** — Postbox → Limits.
+   If higher than 10/s allowed, raise `EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND`
+   in prod. Cost: ≤ 15 min.
+7. 🟦 **Legal DPIA sign-off** — review the draft Claude writes in task
+   #4, get legal approval. Cost: depends on legal turnaround.
+8. 🟦 **Marketing content review process formalisation** — review
+   the draft Claude writes in task #5, sign off on the 2-person rule.
+   Cost: depends on internal alignment.
+9. 🟦 **Phase E prod canary** — 5 internal addresses + 24h observation.
+   Cost: ≤ 2h active + 24h passive.
+10. 🟦 **Phase F first real campaign ≤500** — joint with marketing.
+11. 🟦 **Phase G scale-up** progressively over weeks.
+
+---
+
+## What Claude is doing in parallel (no Kirill needed)
+
+- ⏳ Task #3: Grafana dashboard JSON + Alertmanager rules.
+- ❌ Task #4: 152-ФЗ DPIA draft.
+- ❌ Task #5: Marketing content review process draft.
+- ❌ Task #6: Yandex Postbox quota check procedure (instructions, not action).
+- ❌ Task #7: Final commit + push of all operational artifacts.
+
+---
+
+## Related
+
+- `email-campaigns-flag-on-checklist.md` — the static procedure (what to do).
+- `email-campaigns-pause-resume.md` — operational ops controls.
+- `email-campaigns-bounce-storm.md` — recovery procedure.
+- `email-campaigns-snapshot.md` — audience snapshot semantics.
+- `docs/adr/0011-marketing-consent-gate-campaign-extension.md` — consent gate design.
+- `docs/secrets-rotation.md` — secret rotation playbook (now includes UNSUBSCRIBE_HMAC_SECRET).
