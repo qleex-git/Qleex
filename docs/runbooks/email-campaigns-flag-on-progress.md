@@ -61,19 +61,21 @@ in `.env.prod` or via `yc lockbox payload add-entry`.
 
 ### A.3 — Other `EMAIL_CAMPAIGNS_*` tunables ❌ todo
 
-The env.prod.example documents all 6 tunables (audience-cap, send-rate-
+The env.prod.example documents all 7 tunables (audience-cap, send-rate-
 per-second, bounce/complaint pause thresholds, pause-min-sends,
-max-attempts) but they're all OPTIONAL with sane defaults. Default
-behaviour:
+pause-window-min, max-attempts) but they're all OPTIONAL with sane
+defaults. Default behaviour:
 - `EMAIL_CAMPAIGNS_ENABLED=false` (master flag OFF)
 - `audience-cap=10000`, `send-rate-per-second=10`
 - `bounce-pause-pct=2.0`, `complaint-pause-pct=0.1`
-- `pause-min-sends=100`, `max-attempts=3`
+- `pause-min-sends=100`, `pause-window-min=5`, `max-attempts=3`
 
 🟦 **Needs Kirill** (only when ready to enable flag):
 1. Flip `EMAIL_CAMPAIGNS_ENABLED=true` in target env.
 2. Optionally tune `send-rate-per-second` after Postbox quota check
    (Phase 6 in this file).
+3. Optionally tune `pause-window-min` (0 disables sliding window —
+   keep 5 for default reactive auto-pause).
 
 ---
 
@@ -143,8 +145,10 @@ field. p95 / p99 panels now work.
 
 🟦 **Needs Kirill** when Phase A.1 + Phase C are done:
 1. `tofu apply` staging (gets UNSUBSCRIBE_HMAC_SECRET into Lockbox).
-2. `EMAIL_CAMPAIGNS_ENABLED=true` on staging.
-3. Walk through the 9-step Phase D procedure in the checklist runbook.
+2. Run `deploy/scripts/check-email-campaigns-readiness.sh staging` —
+   must exit 0 before flipping the flag.
+3. `EMAIL_CAMPAIGNS_ENABLED=true` on staging.
+4. Walk through the 9-step Phase D procedure in the checklist runbook.
 
 ---
 
@@ -250,8 +254,28 @@ This is the consolidated "I need to do" list, in execution order:
 - ✅ Task #3: Grafana dashboard JSON + Alertmanager rules (`b5ce214`).
 - ✅ Task #4: 152-ФЗ DPIA draft (`8f1e51f`).
 - ✅ Task #5: Marketing content review process draft (`91a3437`).
-- ✅ Task #6: Yandex Postbox quota check procedure (this commit).
-- ❌ Task #7: Final commit + push of all operational artifacts.
+- ✅ Task #6: Yandex Postbox quota check procedure (`9769638`).
+- ✅ Task #7: Re-audit fixes (083ca93 + e978d30).
+
+### Plan-vs-code gap closure (2026-05-17 evening)
+
+- ✅ **5-min sliding-window auto-pause** — plan said this was supposed
+  to exist; the original implementation only did lifetime ratio. Added
+  `pauseThresholdWindowMinutes` config (default 5, 0 = disabled),
+  `EmailCampaignSendRepository.countWindowEvents`, and dual-check
+  (lifetime OR window) in `EmailCampaignAutoPauseService`. 4 new unit
+  tests + audit-log records the `trigger` field so investigators know
+  which check fired.
+- ✅ **k6 send-rate scenario** — plan's "Send rate matches configured
+  rate ±10 % under k6 load" had no automation. Added
+  `load-tests/k6/scenarios/campaign-send-rate.js` that schedules a
+  campaign, polls `/actuator/prometheus`, and asserts the observed
+  rate plateaus within ±10 % of `EXPECTED_RATE` for ≥80 % of
+  post-warmup samples.
+- ✅ **Pre-flight readiness script** — `deploy/scripts/check-email-campaigns-readiness.sh`
+  runs 9 blocking checks (backend health, Lockbox secrets, Postbox
+  identity, admin endpoint, Grafana dashboard, Prometheus rule group)
+  before flipping the flag. Phase D step 0 references it.
 
 ---
 

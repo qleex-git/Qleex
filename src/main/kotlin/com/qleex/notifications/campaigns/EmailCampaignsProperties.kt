@@ -56,6 +56,22 @@ data class EmailCampaignsProperties(
     @field:Min(1)
     val pauseThresholdMinSends: Int = 100,
 
+    /**
+     * Sliding-window for the "recent-rate" auto-pause check, in minutes.
+     * The auto-pauser fires if EITHER:
+     *  - lifetime ratio (`count / deliveredCount`) > threshold AND lifetime
+     *    delivered ≥ [pauseThresholdMinSends] (catches drift), OR
+     *  - window ratio (`count_in_window / (sent_in_window + bounce_in_window
+     *    + complaint_in_window)`) > threshold AND window total ≥
+     *    [pauseThresholdMinSends] (catches surges that the lifetime check
+     *    smooths over for large campaigns).
+     *
+     * Set to `0` to disable the window check and keep only the historical
+     * lifetime semantic. Default `5` matches plan §11.5.
+     */
+    @field:Min(0)
+    val pauseThresholdWindowMinutes: Int = 5,
+
     /** Per-recipient retry ceiling before marking FAILED. */
     @field:Min(1)
     val maxAttempts: Int = 3,

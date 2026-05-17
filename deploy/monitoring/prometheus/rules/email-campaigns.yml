@@ -14,10 +14,11 @@ groups:
     rules:
       - alert: EmailCampaignAutoPauseFired
         # Any auto-pause is a sender-reputation incident. The threshold
-        # logic in EmailCampaignAutoPauseService is already conservative
-        # (bounce 2 % / complaint 0.1 % over deliveredCount >=100); if
-        # it tripped, the campaign WAS damaging reputation, and the worker
-        # halted before the situation worsened.
+        # logic in EmailCampaignAutoPauseService is dual-checked: fires
+        # if EITHER lifetime ratio (bounce 2 % / complaint 0.1 % over
+        # deliveredCount ≥ 100) OR 5-min sliding-window ratio over the
+        # same window's total ≥ 100 exceeds the threshold. The audit-log
+        # `trigger` field records which check fired.
         #
         # `for: 0m` → page immediately on the first occurrence. The
         # `increase[5m] > 0` form catches counter-event semantics

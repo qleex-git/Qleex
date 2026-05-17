@@ -55,6 +55,9 @@ class EmailCampaignAutoPauseServiceTest {
         whenever(sendRepository.findById(eq(send.id))).thenReturn(Optional.of(send))
         whenever(sendRepository.save(any<EmailCampaignSend>())).thenAnswer { it.arguments[0] as EmailCampaignSend }
         whenever(campaignRepository.save(any<EmailCampaign>())).thenAnswer { it.arguments[0] as EmailCampaign }
+        // Default window check returns zeros — individual tests override
+        // when exercising the sliding-window path.
+        whenever(sendRepository.countWindowEvents(any(), any())).thenReturn(WindowEventCounts(0, 0, 0))
     }
 
     @Test
@@ -170,6 +173,67 @@ class EmailCampaignAutoPauseServiceTest {
         val delivery = makeDelivery(campaignId = campaign.id, campaignSendId = send.id)
         service.onBounce(delivery)
         assertEquals(EmailCampaignStatus.COMPLETED, campaign.status)
+    }
+
+    @Test
+    fun `window check — fires when lifetime ratio is clean but recent surge is over threshold`() {
+        // Lifetime: 10 000 sent, 50 bounces → 0.5 % — way under 2 %.
+        // Window: in the last 5 min, 90 sent + 10 bounce → ratio 10/100 = 10 %.
+        // Lifetime check would silently allow this surge.
+        campaign.deliveredCount = 10_000
+        campaign.bounceCount = 50
+        whenever(sendRepository.countWindowEvents(eq(campaign.id), any()))
+            .thenReturn(WindowEventCounts(sent = 90, bounce = 10, complaint = 0))
+
+        service.onBounce(makeDelivery(campaignId = campaign.id, campaignSendId = send.id))
+
+        assertEquals(EmailCampaignStatus.PAUSED, campaign.status)
+    }
+
+    @Test
+    fun `window check — does NOT fire when window total under minSends gate`() {
+        // Window has 50 events total — under 100 min. No pause regardless of ratio.
+        // Lifetime also under min-sends → both checks decline.
+        campaign.deliveredCount = 50
+        campaign.bounceCount = 25 // 50 % lifetime ratio but under min-sends
+        whenever(sendRepository.countWindowEvents(eq(campaign.id), any()))
+            .thenReturn(WindowEventCounts(sent = 25, bounce = 25, complaint = 0))
+
+        service.onBounce(makeDelivery(campaignId = campaign.id, campaignSendId = send.id))
+
+        assertEquals(EmailCampaignStatus.RUNNING, campaign.status)
+    }
+
+    @Test
+    fun `window check — disabled when pauseThresholdWindowMinutes is 0 → lifetime-only`() {
+        val disabledProps = EmailCampaignsProperties(pauseThresholdWindowMinutes = 0)
+        val disabledService = EmailCampaignAutoPauseService(
+            campaignRepository, sendRepository, auditService, objectMapper,
+            meterRegistry, clock, disabledProps,
+        )
+        // Lifetime clean, window dirty. With window disabled → no pause.
+        campaign.deliveredCount = 10_000
+        campaign.bounceCount = 50 // 0.5 % lifetime
+        whenever(sendRepository.countWindowEvents(eq(campaign.id), any()))
+            .thenReturn(WindowEventCounts(sent = 90, bounce = 10, complaint = 0))
+
+        disabledService.onBounce(makeDelivery(campaignId = campaign.id, campaignSendId = send.id))
+
+        assertEquals(EmailCampaignStatus.RUNNING, campaign.status)
+    }
+
+    @Test
+    fun `window check — complaint surge in window pauses below SLA-strict 0_1pct`() {
+        // Window: 10 000 sent + 12 complaints → 12/10012 = 0.12 % > 0.1 %.
+        // Lifetime kept clean to prove window-only firing.
+        campaign.deliveredCount = 100_000
+        campaign.complaintCount = 10 // 0.01 % lifetime — well under 0.1 %
+        whenever(sendRepository.countWindowEvents(eq(campaign.id), any()))
+            .thenReturn(WindowEventCounts(sent = 10_000, bounce = 0, complaint = 12))
+
+        service.onComplaint(makeDelivery(campaignId = campaign.id, campaignSendId = send.id))
+
+        assertEquals(EmailCampaignStatus.PAUSED, campaign.status)
     }
 
     private fun makeDelivery(campaignId: UUID?, campaignSendId: UUID?): NotificationDelivery {

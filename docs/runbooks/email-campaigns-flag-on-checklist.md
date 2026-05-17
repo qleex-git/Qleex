@@ -82,6 +82,15 @@ inside the dashboard description.
 
 ## Phase D — Staging dry-run (BLOCKING)
 
+0. **Pre-flight readiness check**:
+   ```bash
+   ADMIN_TOKEN=<jwt> \
+   GRAFANA_API_TOKEN=<token> \
+   bash deploy/scripts/check-email-campaigns-readiness.sh staging
+   ```
+   Must exit 0. Any FAIL = stop and fix before continuing. Warns are
+   informational (e.g. Lockbox UNSUBSCRIBE_HMAC_SECRET present, Grafana
+   dashboard provisioned, Prometheus rule group loaded).
 1. Set `EMAIL_CAMPAIGNS_ENABLED=true` on staging.
 2. Verify:
    - `GET /api/v1/admin/email-campaigns` returns 200 (not 404) for ADMIN.
@@ -109,24 +118,37 @@ drains current chunk then halts on the next status check.
 ## Phase E — Prod canary (≤ 5 recipients, internal team only)
 
 1. Lockbox: confirm all Phase A env vars set in prod.
-2. Pre-flight: run k6 on staging if not already done:
+2. Pre-flight on staging:
    ```bash
+   # Readiness script (Phase D step 0 prerequisite, re-run for prod):
+   ADMIN_TOKEN=<jwt> GRAFANA_API_TOKEN=<token> \
+   bash deploy/scripts/check-email-campaigns-readiness.sh prod
+
+   # Preview latency benchmark:
    BASE_URL=https://staging.qleex.com \
    ADMIN_TOKEN=<jwt> \
    CAMPAIGN_ID=<uuid> \
    k6 run load-tests/k6/scenarios/campaign-preview.js
+
+   # Send-rate plateau validation (against MockEmailProvider or sandbox):
+   BASE_URL=https://staging.qleex.com \
+   ADMIN_TOKEN=<jwt> \
+   CAMPAIGN_ID=<draft-uuid-with-audience-≥10*expected-rate> \
+   EXPECTED_RATE=10 \
+   k6 run load-tests/k6/scenarios/campaign-send-rate.js
    ```
-   Assert `p95 < 1000ms` per thresholds.
+   Preview k6 asserts `p95 < 1000ms`. Send-rate k6 asserts plateau
+   within ±10 % of `EXPECTED_RATE` for ≥80 % of post-warmup samples.
 3. Set `EMAIL_CAMPAIGNS_ENABLED=true` in prod.
 4. Create a canary campaign:
    - Title: `[CANARY] Test deliverability — <date>`
    - Body: simple HTML with "Hello {{name}}, this is a deliverability
      test. Reply STOP to opt out." (no template placeholders — campaign
      body is operator-authored raw HTML).
-   - Filter: `{"roles":["CLIENT"]}` PLUS a list-restriction to 5 internal
-     test addresses (you'll need to add a `userIds: List<UUID>?` field
-     to `AudienceSpec` for this — currently it filters by attributes,
-     not explicit IDs. **TODO: add `userIds` filter pre-canary.**)
+   - Filter: `{"userIds":["<uuid-1>","<uuid-2>","..."]}` — 5 internal
+     test addresses listed explicitly (the `userIds` field on
+     `AudienceSpec` short-circuits attribute filters; see
+     `AudienceSpec.kt` + the `bf0fd67` commit).
 5. Observe 24h:
    - Open rate via mailbox inspection (you'll need to manually check
      5 inboxes — Open events are NOT auto-tracked because campaigns

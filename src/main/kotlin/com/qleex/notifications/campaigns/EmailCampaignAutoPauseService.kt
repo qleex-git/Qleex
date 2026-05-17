@@ -97,25 +97,34 @@ class EmailCampaignAutoPauseService(
      * before [EmailCampaignsProperties.pauseThresholdMinSends] sends so a
      * 1/10 bounce ratio doesn't trip at 10 %.
      *
+     * Pauses if EITHER:
+     *  - **lifetime** ratio (`count / deliveredCount`) > threshold AND
+     *    `deliveredCount >= pauseThresholdMinSends` (catches drift), OR
+     *  - **window** ratio (over `pauseThresholdWindowMinutes`) > threshold
+     *    AND window total ≥ `pauseThresholdMinSends` (catches surges
+     *    that the lifetime smoothing hides — e.g. clean 10 000 sends then
+     *    sudden 200 bounces).
+     *
+     * Window check is skipped if `pauseThresholdWindowMinutes` is 0
+     * (operator opt-out, lifetime semantic only).
+     *
      * The transition is RUNNING/SCHEDULED → PAUSED only — terminal states
      * stay. Idempotent: if another thread already paused the campaign,
-     * the JPQL UPDATE matches 0 rows and we no-op.
+     * the save returns the same final state (re-running this method on a
+     * PAUSED campaign no-ops on the status guard at the top).
      */
     private fun evaluateAndMaybePause(campaignId: UUID, reason: AutoPauseReason) {
         val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return
         if (campaign.status != EmailCampaignStatus.RUNNING && campaign.status != EmailCampaignStatus.SCHEDULED) {
             return
         }
-        val delivered = campaign.deliveredCount
-        if (delivered < campaignsProperties.pauseThresholdMinSends) {
-            return
+        val thresholdPct = when (reason) {
+            AutoPauseReason.BOUNCE -> campaignsProperties.bouncePauseThresholdPercent
+            AutoPauseReason.COMPLAINT -> campaignsProperties.complaintPauseThresholdPercent
         }
-        val (count, thresholdPct) = when (reason) {
-            AutoPauseReason.BOUNCE -> campaign.bounceCount to campaignsProperties.bouncePauseThresholdPercent
-            AutoPauseReason.COMPLAINT -> campaign.complaintCount to campaignsProperties.complaintPauseThresholdPercent
-        }
-        val currentPct = (count.toDouble() / delivered.toDouble()) * 100.0
-        if (currentPct < thresholdPct) return
+        val lifetime = lifetimeCheck(campaign, reason, thresholdPct)
+        val window = windowCheck(campaignId, reason, thresholdPct)
+        val trip = lifetime ?: window ?: return
 
         val from = campaign.status
         campaign.status = EmailCampaignStatus.PAUSED
@@ -125,6 +134,7 @@ class EmailCampaignAutoPauseService(
         meterRegistry.counter(
             METRIC_AUTO_PAUSE,
             "reason", reason.name.lowercase(),
+            "trigger", trip.trigger,
         ).increment()
 
         auditService.log(
@@ -136,18 +146,78 @@ class EmailCampaignAutoPauseService(
                 mapOf(
                     "reason" to reason.name,
                     "from" to from.name,
-                    "delivered" to delivered,
-                    "count" to count,
-                    "percent" to currentPct,
+                    "trigger" to trip.trigger,
+                    "delivered" to trip.denominator,
+                    "count" to trip.numerator,
+                    "percent" to trip.percent,
                     "threshold" to thresholdPct,
+                    "windowMinutes" to campaignsProperties.pauseThresholdWindowMinutes,
                 ),
             ),
         )
         log.warn(
-            "campaign={} AUTO-PAUSED reason={} delivered={} count={} pct={}% threshold={}%",
-            campaignId, reason, delivered, count, currentPct, thresholdPct,
+            "campaign={} AUTO-PAUSED reason={} trigger={} denom={} count={} pct={}% threshold={}%",
+            campaignId, reason, trip.trigger, trip.denominator, trip.numerator, trip.percent, thresholdPct,
         )
     }
+
+    /**
+     * Lifetime ratio of `count / deliveredCount` since campaign start.
+     * Returns the [TripDecision] if the campaign trips, null otherwise
+     * (insufficient sends or under-threshold).
+     */
+    private fun lifetimeCheck(
+        campaign: EmailCampaign,
+        reason: AutoPauseReason,
+        thresholdPct: Double,
+    ): TripDecision? {
+        val delivered = campaign.deliveredCount
+        if (delivered < campaignsProperties.pauseThresholdMinSends) return null
+        val count = when (reason) {
+            AutoPauseReason.BOUNCE -> campaign.bounceCount
+            AutoPauseReason.COMPLAINT -> campaign.complaintCount
+        }
+        val pct = (count.toDouble() / delivered.toDouble()) * 100.0
+        if (pct < thresholdPct) return null
+        return TripDecision(trigger = "lifetime", numerator = count.toLong(), denominator = delivered.toLong(), percent = pct)
+    }
+
+    /**
+     * Sliding-window ratio inside the last
+     * [EmailCampaignsProperties.pauseThresholdWindowMinutes] minutes. Returns
+     * the [TripDecision] if it trips, null otherwise (disabled, insufficient
+     * window evidence, or under-threshold).
+     */
+    private fun windowCheck(
+        campaignId: UUID,
+        reason: AutoPauseReason,
+        thresholdPct: Double,
+    ): TripDecision? {
+        val minutes = campaignsProperties.pauseThresholdWindowMinutes
+        if (minutes <= 0) return null
+        val since = Instant.now(clock).minus(java.time.Duration.ofMinutes(minutes.toLong()))
+        val counts = sendRepository.countWindowEvents(campaignId, since)
+        if (counts.total < campaignsProperties.pauseThresholdMinSends) return null
+        val numer = when (reason) {
+            AutoPauseReason.BOUNCE -> counts.bounce
+            AutoPauseReason.COMPLAINT -> counts.complaint
+        }
+        val pct = (numer.toDouble() / counts.total.toDouble()) * 100.0
+        if (pct < thresholdPct) return null
+        return TripDecision(trigger = "window_${minutes}m", numerator = numer, denominator = counts.total, percent = pct)
+    }
+
+    /**
+     * Encapsulates which check fired + the supporting numbers for the
+     * audit-log metadata. `trigger` is one of `"lifetime"` or
+     * `"window_<N>m"`.
+     */
+    private data class TripDecision(
+        val trigger: String,
+        val numerator: Long,
+        val denominator: Long,
+        val percent: Double,
+    )
 
     private enum class AutoPauseReason { BOUNCE, COMPLAINT }
 
