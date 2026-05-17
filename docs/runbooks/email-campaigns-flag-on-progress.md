@@ -91,7 +91,7 @@ Open/Click tracking. If yes:
 
 ---
 
-## Phase C — Grafana + Alertmanager ✅ done 2026-05-17 (next commit)
+## Phase C — Grafana + Alertmanager ✅ done 2026-05-17 (`b5ce214`)
 
 **Code-side complete.**
 
@@ -160,13 +160,44 @@ field. p95 / p99 panels now work.
 
 ---
 
+## Phase D-pre — Legal DPIA ✅ drafted 2026-05-17 (this commit)
+
+**Code-side complete.** Draft DPIA lives at
+[`docs/legal/dpia-email-campaigns.md`](../legal/dpia-email-campaigns.md)
+— v1.0 frontmatter-stamped, mirrors the convention of S5/S7/S9 internal
+legal docs (Russian, 152-ФЗ + 38-ФЗ + Приказ РКН № 178 references).
+
+Sections covered:
+1. Сведения об операторе и составе оценочной комиссии (placeholders for
+   {{operator_legal_name}}, {{operator_director}}, {{operator_responsible_officer}}
+   etc. — same placeholder convention as the other internal docs).
+2. Описание процесса обработки (architecture, data flow diagram, recipients).
+3. Цели и принцип минимизации.
+4. Правовое основание (152-ФЗ ст.6 ч.1 п.1, ст.9, ст.15 + 38-ФЗ ст.18 strict opt-in).
+5. Оценка рисков для прав и свобод субъектов (R-01 → R-10 with compensation measures).
+6. Применённые технические и организационные меры (Приказ ФСТЭК № 21 mapping).
+7. Процедура утверждения маркетингового контента (two-operator rule — 10-point checklist).
+8. Срок хранения ПДн.
+9. Информирование субъектов и реализация их прав (RFC 8058 unsubscribe, 3 channels).
+10. Соответствие требованиям трансграничной передачи (нет — Postbox в РФ).
+11. Заключение комиссии.
+12. Подписи.
++ Приложение А (журнал изменений).
+
+🟦 **Needs Kirill / Legal:**
+1. Заполнить placeholders в § 1 (operator legal name, INN, OGRN, address;
+   composition of comission).
+2. Provide a separate ДПД (приказ о создании комиссии) если ещё нет.
+3. Sign + scan + store as PDF alongside the other Sxx-numbered files.
+4. Renew annually (effective_date + 1 year).
+
 ## Phase F — First real campaign ❌ todo (BLOCKED on Phase E 7-day clean)
 
 🟦 **Needs Kirill** AND **marketing** AND **legal**:
 1. Phase D + E + 7 consecutive clean days.
 2. Marketing content review per the (yet-to-be-written) content review
    process (this file's Phase 5 / task #5 in our task list).
-3. Legal DPIA sign-off (task #4).
+3. Legal DPIA sign-off (task #4 — draft landed, awaiting placeholder fill + signatures).
 4. Schedule ≤500-recipient campaign. Audit + monitor.
 
 ---
@@ -196,8 +227,9 @@ This is the consolidated "I need to do" list, in execution order:
 6. 🟦 **Yandex Postbox quota check in YC console** — Postbox → Limits.
    If higher than 10/s allowed, raise `EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND`
    in prod. Cost: ≤ 15 min.
-7. 🟦 **Legal DPIA sign-off** — review the draft Claude writes in task
-   #4, get legal approval. Cost: depends on legal turnaround.
+7. 🟦 **Legal DPIA sign-off** — `docs/legal/dpia-email-campaigns.md`
+   drafted; fill in placeholders + comission signatures. Cost:
+   depends on legal turnaround.
 8. 🟦 **Marketing content review process formalisation** — review
    the draft Claude writes in task #5, sign off on the 2-person rule.
    Cost: depends on internal alignment.
@@ -210,8 +242,8 @@ This is the consolidated "I need to do" list, in execution order:
 
 ## What Claude is doing in parallel (no Kirill needed)
 
-- ⏳ Task #3: Grafana dashboard JSON + Alertmanager rules.
-- ❌ Task #4: 152-ФЗ DPIA draft.
+- ✅ Task #3: Grafana dashboard JSON + Alertmanager rules (`b5ce214`).
+- ✅ Task #4: 152-ФЗ DPIA draft (this commit).
 - ❌ Task #5: Marketing content review process draft.
 - ❌ Task #6: Yandex Postbox quota check procedure (instructions, not action).
 - ❌ Task #7: Final commit + push of all operational artifacts.
