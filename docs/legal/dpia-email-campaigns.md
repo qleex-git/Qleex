@@ -19,6 +19,7 @@ related_documents:
   - "docs/adr/0011-marketing-consent-gate-campaign-extension.md (архитектурное решение)"
   - "docs/runbooks/email-campaigns-flag-on-checklist.md (процедура запуска)"
   - "docs/runbooks/email-campaigns-bounce-storm.md (реагирование на инциденты)"
+  - "docs/runbooks/email-campaigns-content-review.md (процедура двухоператорной проверки контента)"
 ---
 
 # Оценка воздействия на персональные данные (DPIA)
@@ -194,7 +195,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 | R-04 | Атака повторной отправки через webhook (forged events) | Средняя | Низкая | (а) HMAC-SHA256 проверка подписи `X-Postbox-Signature`; (б) replay window ±5 мин; (в) 7-дневная таблица дедупликации событий |
 | R-05 | Утрата репутации отправителя из-за всплеска жалоб | Средняя | Высокая | (а) auto-pause при превышении 2% bounce или 0,1% complaint; (б) Prometheus alerts на 50% от auto-pause порога (см. `docs/runbooks/email-campaigns-bounce-storm.md`); (в) rate-limiter на отправку |
 | R-06 | Раскрытие сведений о факте подписки на рекламу в логах | Низкая | Низкая | (а) рендер шаблонов происходит без сохранения тела письма после отправки (см. PR-29 retention); (б) логи не содержат тела письма; (в) только метаданные доставки |
-| R-07 | Использование платёжных / биометрических ПДн в шаблонах | Низкая | Высокая | (а) шаблоны проходят review (двойное утверждение, см. § 7); (б) технически в `email-src/` нет переменных для таких полей; (в) аудит-лог `EMAIL_TEMPLATE_REVIEW_APPROVED` |
+| R-07 | Использование платёжных / биометрических ПДн в шаблонах | Низкая | Высокая | (а) шаблоны проходят review (организационное двойное утверждение, см. § 7); (б) технически в `email-src/` нет переменных для таких полей; (в) аудит-лог `EMAIL_CAMPAIGN_SCHEDULED` (актор B); техническое усиление до `EMAIL_CAMPAIGN_REVIEW_APPROVED` — запланировано |
 | R-08 | Передача e-mail-адресов третьим лицам в составе шаблонной картинки (трекинг-пиксели сторонних сетей) | Низкая | Средняя | (а) `EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS` — fail-closed allowlist (`qleex.com,cdn.qleex.com`); (б) запрет внешних URL в `EmailTemplateRenderer.validateImageHosts()` |
 | R-09 | Sender-reputation damage спам-ловушками | Средняя | Высокая | (а) list-hygiene check на старте каждой кампании (subject с активностью за период); (б) автоматическая фильтрация известных spam-trap доменов; (в) auto-pause |
 | R-10 | Неконсентная обработка после `WITHDRAWN`-состояния | Низкая | Средняя | Сохраняется только сам факт отписки (1 год) для предотвращения повторной отправки; никакие иные ПДн отписавшегося не используются |
@@ -212,7 +213,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 | Мера | Реализация в Подсистеме |
 |---|---|
 | Управление доступом (УПД) | Только ADMIN-роль; @PreAuthorize на всех админ-эндпоинтах; CookieJWT + 2FA; access-токен 15 мин |
-| Регистрация событий безопасности (РСБ) | Аудит-события: `EMAIL_CAMPAIGN_CREATED`, `EMAIL_CAMPAIGN_PAUSED`, `EMAIL_CAMPAIGN_RESUMED`, `EMAIL_CAMPAIGN_CANCELLED`, `EMAIL_CAMPAIGN_AUTO_PAUSED`, `EMAIL_CAMPAIGN_SEND_REQUESTED`, `MARKETING_CONSENT_GRANTED`, `MARKETING_CONSENT_WITHDRAWN`. Append-only, hash-chained (V25). |
+| Регистрация событий безопасности (РСБ) | Аудит-события: `EMAIL_CAMPAIGN_CREATED`, `EMAIL_CAMPAIGN_DRAFT_UPDATED`, `EMAIL_CAMPAIGN_DELETED`, `EMAIL_CAMPAIGN_SCHEDULED` (de-facto одобрение Оператором B), `EMAIL_CAMPAIGN_PAUSED`, `EMAIL_CAMPAIGN_RESUMED`, `EMAIL_CAMPAIGN_CANCELLED`, `EMAIL_CAMPAIGN_AUTO_PAUSED`, `EMAIL_CAMPAIGN_COMPLETED`, `MARKETING_CONSENT_GRANTED`, `MARKETING_CONSENT_WITHDRAWN`. Append-only, hash-chained (V25). |
 | Защита машинных носителей (ЗНИ) | БД PostgreSQL — disk encryption Yandex Cloud (LUKS); резервные копии — Yandex Object Storage с SSE-KMS |
 | Защита среды виртуализации (ЗСВ) | YC Compute с разделением VPC; Lockbox для секретов (UNSUBSCRIBE_HMAC_SECRET) |
 | Антивирусная защита (АВЗ) | Не применимо к Подсистеме (отсутствует приём пользовательских файлов в этом процессе) |
@@ -247,17 +248,19 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 
 ## 7. Процедура утверждения маркетингового контента (two-operator rule)
 
-> Подробная процедура — `docs/runbooks/email-campaigns-content-review.md`. Здесь — нормативная сжатая версия.
+> Подробная процедура — `docs/runbooks/email-campaigns-content-review.md` (включая текущее организационное enforcement, аудит-SQL-запрос для еженедельной проверки правила и дорожную карту технического усиления). Здесь — нормативная сжатая версия.
 
 ### 7.1. Two-operator rule
 
 **Никакая маркетинговая кампания не может быть отправлена одним лицом.** Минимальный путь:
 
-1. **Оператор A** (роль ADMIN, как правило — маркетолог) создаёт черновик шаблона + текст кампании + сегмент аудитории.
-2. **Оператор B** (роль ADMIN, не совпадающая с А) проверяет шаблон по чек-листу (§ 7.2) и нажимает «Одобрить» в админ-панели.
-3. Только после одобрения возможна планировка отправки (`POST /api/v1/admin/email/campaigns/{id}/schedule`).
+1. **Оператор A** (роль ADMIN, как правило — маркетолог) создаёт черновик шаблона + текст кампании + сегмент аудитории (`POST /api/v1/admin/email-campaigns`).
+2. **Оператор B** (роль ADMIN, не совпадающая с А) проверяет шаблон по чек-листу (§ 7.2) и нажимает «Запланировать» в админ-панели (`POST /api/v1/admin/email-campaigns/{id}/schedule`).
+3. Создание и планировка — раздельные действия, каждое из которых журналируется в `audit_events` (`EMAIL_CAMPAIGN_CREATED` и `EMAIL_CAMPAIGN_SCHEDULED`) с указанием `actor_user_id`.
 
-Технически это enforced через флаг `email_campaigns.approved_by_user_id` в таблице кампаний — поле обязательно к заполнению перед переходом из `DRAFT` в `SCHEDULED`, и должно отличаться от `created_by_user_id`.
+**Текущая модель enforcement — организационная** (procedural). В audit chain v25 запись о планировке (`EMAIL_CAMPAIGN_SCHEDULED.actor_user_id`) НЕ ДОЛЖНА совпадать с записью о создании (`EMAIL_CAMPAIGN_CREATED.actor_user_id`) той же кампании. Обнаружение совпадения = нарушение правила. Еженедельная аудиторская SQL-проверка — в `docs/runbooks/email-campaigns-content-review.md`.
+
+**Планируемое техническое усиление** (после операционной зрелости): миграция `email_campaigns.approved_by_user_id` + эндпоинты `/approve` / `/reject` + аудит-коды `EMAIL_CAMPAIGN_REVIEW_APPROVED` / `_REJECTED` + проверка `approved_by_user_id != created_by_user_id` на уровне сервиса. Дорожная карта — в указанном runbook.
 
 ### 7.2. Чек-лист обязательной проверки
 
@@ -278,7 +281,7 @@ EmailCampaignSchedulerJob (@Scheduled fixedDelay=30s)
 
 ### 7.3. Журналирование одобрения
 
-Действие одобрения фиксируется в аудит-логе как `EMAIL_TEMPLATE_REVIEW_APPROVED` с указанием `template_id`, `campaign_id`, `approved_by`, `approval_checklist_version`. Запись append-only, hash-chained (V25).
+В текущей модели одобрение de-facto фиксируется в `EMAIL_CAMPAIGN_SCHEDULED` (actor — Оператор B, переводящий кампанию в `SCHEDULED`). После технического усиления (см. § 7.1) одобрение получит отдельный код `EMAIL_CAMPAIGN_REVIEW_APPROVED` с `template_id`, `campaign_id`, `approved_by`, `approval_checklist_version`. Все записи append-only, hash-chained (V25).
 
 ### 7.4. Эскалация
 

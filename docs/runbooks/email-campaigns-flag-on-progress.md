@@ -230,9 +230,12 @@ This is the consolidated "I need to do" list, in execution order:
 7. 🟦 **Legal DPIA sign-off** — `docs/legal/dpia-email-campaigns.md`
    drafted; fill in placeholders + comission signatures. Cost:
    depends on legal turnaround.
-8. 🟦 **Marketing content review process formalisation** — review
-   the draft Claude writes in task #5, sign off on the 2-person rule.
-   Cost: depends on internal alignment.
+8. 🟦 **Marketing content review process formalisation** —
+   `docs/runbooks/email-campaigns-content-review.md` drafted.
+   Sign off on the 2-person rule with marketing lead + IS officer +
+   responsible-for-PD officer. Decide whether to ship the hardening
+   roadmap (V56 migration + /approve + /reject endpoints) before or
+   after first real campaign. Cost: depends on internal alignment.
 9. 🟦 **Phase E prod canary** — 5 internal addresses + 24h observation.
    Cost: ≤ 2h active + 24h passive.
 10. 🟦 **Phase F first real campaign ≤500** — joint with marketing.
@@ -243,8 +246,8 @@ This is the consolidated "I need to do" list, in execution order:
 ## What Claude is doing in parallel (no Kirill needed)
 
 - ✅ Task #3: Grafana dashboard JSON + Alertmanager rules (`b5ce214`).
-- ✅ Task #4: 152-ФЗ DPIA draft (this commit).
-- ❌ Task #5: Marketing content review process draft.
+- ✅ Task #4: 152-ФЗ DPIA draft (`8f1e51f`).
+- ✅ Task #5: Marketing content review process draft (this commit).
 - ❌ Task #6: Yandex Postbox quota check procedure (instructions, not action).
 - ❌ Task #7: Final commit + push of all operational artifacts.
 
