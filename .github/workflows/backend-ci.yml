@@ -56,6 +56,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup @qleex/email-components auth
+        uses: ./.github/actions/setup-email-components-auth
+        with:
+          token: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
+
       - name: Guard against old/wrong domain references
         run: |
           FOUND=0
@@ -357,6 +362,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup @qleex/email-components auth
+        uses: ./.github/actions/setup-email-components-auth
+        with:
+          token: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
 
       - name: Setup JDK 23
         uses: actions/setup-java@v4

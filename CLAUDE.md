@@ -22,6 +22,29 @@ explicitly "переношу ops на mac" or similar), OR when the §11.5 email
 campaigns flag-on roll-out is fully complete (Phase G done). Whichever
 comes first.
 
+## Email templating — shared package (added 2026-05-18, ADR 0012 Phase 5)
+
+Brand tokens + react-email components + Thymeleaf bridge live in the
+**private** repo `qleex-git/email-components`, consumed via SHA-pinned
+`git+https://` dependency in this repo's `package.json`. Component sources
+are NOT in `src/main/resources/email-src-rx/_components/` anymore — only
+top-level template `.tsx` files remain. Imports look like:
+
+```tsx
+import { Button, Layout, LegalFooter } from '@qleex/email-components';
+import { I18n, Var, TH, Show, Raw } from '@qleex/email-components/bridge';
+import { colors, layout } from '@qleex/email-components/tokens';
+```
+
+**To change a brand colour or component**: edit the shared repo, bump the
+SHA-pin in BOTH `qleex-git/Qleex` and `qleex-git/qleex-web` together. See
+`docs/runbooks/email-components-upgrade.md` for the coordinated procedure.
+
+**CI auth**: requires `EMAIL_COMPONENTS_TOKEN` secret (fine-grained PAT,
+Contents:read on `qleex-git/email-components`). Composite action at
+`.github/actions/setup-email-components-auth/` wires it into npm. Setup
+instructions in the runbook above.
+
 ## Commands
 
 ```bash

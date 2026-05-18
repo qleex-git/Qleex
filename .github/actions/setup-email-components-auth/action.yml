@@ -1,0 +1,65 @@
+# Configures git for the private `@qleex/email-components` dep.
+#
+# The package is installed via `git+https://github.com/qleex-git/email-components.git#<sha>`
+# (see qleex-git/Qleex package.json + ADR 0012 §Phase 5 distribution decision).
+# In GitHub Actions, the auto-provided GITHUB_TOKEN only has access to the
+# current repo by default — so cross-org-repo git+https fails with HTTP 404
+# unless we configure git to use a token that DOES have read access to
+# qleex-git/email-components.
+#
+# Setup (one-time, by repo admin):
+#   1. Create a fine-grained personal-access token at
+#      https://github.com/settings/personal-access-tokens/new
+#      Repository access: select `qleex-git/email-components` only.
+#      Permissions: Contents → Read-only.
+#      Expiration: 1 year (calendar reminder to rotate).
+#   2. Add it as a secret in this repo + qleex-git/qleex-web:
+#      Settings → Secrets and variables → Actions → New repository secret
+#      Name: EMAIL_COMPONENTS_TOKEN
+#      Value: <PAT>
+#   3. Calendar reminder: re-issue + re-add the PAT before its expiry.
+#
+# This action wires the token via `url.insteadOf` so npm's spawned git
+# inherits the credentials transparently — no package.json changes needed.
+
+name: Setup @qleex/email-components auth
+description: Configure git credentials for the private @qleex/email-components dep
+inputs:
+  token:
+    description: Fine-grained PAT with Contents:read on qleex-git/email-components
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Validate token is set
+      shell: bash
+      env:
+        EMAIL_COMPONENTS_TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -z "$EMAIL_COMPONENTS_TOKEN" ]; then
+          echo "::error::EMAIL_COMPONENTS_TOKEN secret is missing. See .github/actions/setup-email-components-auth/action.yml for setup steps."
+          exit 1
+        fi
+
+    - name: Configure git url.insteadOf for token-based HTTPS auth
+      shell: bash
+      env:
+        EMAIL_COMPONENTS_TOKEN: ${{ inputs.token }}
+      run: |
+        # `x-access-token` is the conventional username for GitHub PATs in
+        # URL form (works for both classic and fine-grained PATs). The
+        # `url.insteadOf` rewrite is scoped to this single repo URL — we
+        # do NOT broadcast the token onto the whole github.com host.
+        git config --global \
+          "url.https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.insteadOf" \
+          "https://github.com/qleex-git/email-components"
+
+    - name: Sanity-check git resolution (no network call)
+      shell: bash
+      run: |
+        # Print the resolved URL with the token MASKED. If the insteadOf
+        # rewrite is broken (typo, missing global config), this will show
+        # the bare github.com URL and the npm install will fail with HTTP
+        # 404 a few minutes later — easier to debug here.
+        git config --global --get-regexp '^url\..*\.insteadOf$' | \
+          sed 's/x-access-token:[^@]*@/x-access-token:***@/g'

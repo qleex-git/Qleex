@@ -891,34 +891,84 @@ When green for 14 days:
 
 ## Phase 5 — Shared package with qleex-web (3-4 days, post-Phase 4)
 
+> **STATUS (2026-05-18): DONE ahead of plan.** Executed BEFORE Phase 4
+> per user instruction "давай делать phase 5 сначала на топ уровне".
+> Plan said "post-Phase 4" but components were already stable through
+> Wave 3.6 (commits `cbaf531..3fad86e` in Qleex), so the boundary shift
+> was safe. Acceptance criteria met; CI auth follow-up needed before
+> any master merge.
+>
+> Commits landed:
+> - `qleex-git/email-components` master `5b978f0` → `7b12372` (v0.1.0 tag)
+> - `qleex-git/Qleex` mac-dev `daffead..7dc083a` (3 commits: extract +
+>   adopt + SHA-bump)
+> - `qleex-git/qleex-web` mac-dev `7f0561e..c1d3cd0` (1 commit: tokens
+>   adoption in `global-error.tsx`)
+
 ### 5.1 — Distribution decision (per Phase 0 ADR)
 
-- NEW repo `qleex-git/email-components`.
-- Package name `@qleex/email-components`.
-- Distribution: **git-URL SHA-pinned** (`npm install git+ssh://git@github.com:qleex-git/email-components.git#<sha>`).
-- NOT npm public registry (sanctions exposure).
-- NOT GH Packages alone (single-registry runtime dep).
-- Vendored fallback: each consumer repo has `vendor/email-components/`
-  pinned to a known-good SHA for emergency build.
+- ✓ NEW repo `qleex-git/email-components`.
+- ✓ Package name `@qleex/email-components`.
+- ✓ Distribution: **git-URL SHA-pinned** — **`git+https://`** form chosen
+  over `git+ssh://` because gh CLI on Mac defaults to HTTPS credential
+  helper; SSH would have required per-developer SSH-key setup. CI uses
+  the same HTTPS form with a fine-grained PAT (see CI auth section).
+- ✓ NOT npm public registry (sanctions exposure).
+- ✓ NOT GH Packages alone (single-registry runtime dep).
+- **Repo visibility: PRIVATE** (user decision 2026-05-18) — adds CI
+  auth complexity but eliminates brand-impersonation risk surface.
+- **Vendored fallback at `vendor/email-components/`: DEFERRED to Phase
+  5b** — current emergency-recovery path is to clone the repo + use
+  `npm install file:../email-components`. Document this in a follow-up.
 
-### 5.2 — Migration
+### 5.2 — Migration (DONE)
 
-1. Move `_components/` + `tokens.ts` from Qleex into new repo.
-2. `peerDependencies` on `react`, `@react-email/components`.
-3. v0.1.0 tag.
-4. Qleex `package.json` swaps local path for git-URL SHA-pin.
-5. qleex-web installs the dep; **initial integration is `tokens.ts`
-   only** (cheap; high payoff). Component imports come later.
-6. Runbook `docs/runbooks/email-components-upgrade.md` documents
-   coordinated bump procedure.
+1. ✓ Moved `_components/` + `tokens.ts` + `thymeleaf-bridge.tsx` (the
+   bridge was needed by LegalFooter so it had to come along) from Qleex
+   into the new repo.
+2. ✓ `peerDependencies` on `react ^18 || ^19` (widened during Phase 5.3
+   to match react-email/components own range — qleex-web is React 19.2.3)
+   + `@react-email/components >=0.0.32` (optional — tokens-only consumers
+   like qleex-web don't need it installed).
+3. ✓ v0.1.0 tag at `5b978f0` (initial); v0.1.0 ref moved at `7b12372`
+   after the React-19 widening (see git history). Future bumps follow
+   manual semver per the runbook.
+4. ✓ Qleex `package.json` uses
+   `git+https://github.com/qleex-git/email-components.git#<sha>`.
+5. ✓ qleex-web installs the dep; initial integration is
+   `src/app/global-error.tsx` consuming `colors.violet`, `colors.dark`,
+   `colors.textSecondary`, `colors.warmWhite`, `colors.surfaceAccent`
+   (5 brand-hex literals replaced). global-error was the natural target —
+   it's the only TypeScript file in qleex-web that hardcodes brand hexes
+   (it can't depend on globals.css because it renders when the app
+   router is broken).
+6. ✓ Runbook `docs/runbooks/email-components-upgrade.md` documents the
+   coordinated bump procedure + CI PAT setup + rotation cadence.
 
-### 5.3 — Acceptance
+### 5.3 — Acceptance (PASSED)
 
-- `./gradlew compileEmailTemplates` produces identical output to end
-  of Phase 4.
-- qleex-web `npm run lint` + `npx tsc --noEmit` + `npx vitest run` +
-  `npm run build` green.
-- 1 qleex-web page consumes `tokens.ts`.
+- ✓ `./gradlew compileEmailTemplates` produces **byte-identical** output
+  to Phase 3 final (`git diff --stat templates/email-rx/` empty after
+  `--rerun-tasks`). The extraction is purely a source-level boundary
+  shift; runtime behaviour unchanged.
+- ✓ qleex-web `npm run lint` + `npx tsc --noEmit` + `npx vitest run`
+  (343 files / 2988 tests) + `npm run build` green.
+- ✓ 1 qleex-web page consumes `tokens.ts` (`global-error.tsx`).
+
+### 5.4 — CI auth follow-ups (REMAINING)
+
+Status before any master merge of mac-dev:
+- `EMAIL_COMPONENTS_TOKEN` secret needs to be added in BOTH
+  `qleex-git/Qleex` and `qleex-git/qleex-web` repo settings. Kirill
+  creates the fine-grained PAT manually via GitHub UI — instructions
+  in `docs/runbooks/email-components-upgrade.md`.
+- Composite action at
+  `.github/actions/setup-email-components-auth/` is wired into 3 Qleex
+  workflows (backend-ci × 2 jobs, codeql-backend) + 6 qleex-web
+  workflows (frontend-ci build job, codeql-frontend, bundle-analyzer,
+  lighthouse-pr, e2e, synthetic).
+- Without the secret, those CI jobs will fail at the auth step's
+  validation check with a clear error pointing at the runbook.
 
 ---
 
