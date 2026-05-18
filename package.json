@@ -2,14 +2,19 @@
   "name": "qleex-email-templates",
   "version": "1.0.0",
   "private": true,
-  "description": "MJML email-template build toolchain for the Qleex backend. Driven by Gradle (gradle-node-plugin) — never invoked directly in CI.",
+  "description": "MJML + react-email build toolchain for the Qleex backend. Driven by Gradle (gradle-node-plugin) — never invoked directly in CI. ADR 0012 — both engines coexist on disk through Phase 3; Phase 4 retires MJML.",
   "scripts": {
     "build:email": "node scripts/build-email-templates.js"
   },
   "dependencies": {
     "html-validate": "9.7.1",
     "juice": "11.0.1",
-    "mjml": "4.15.3"
+    "mjml": "4.15.3",
+    "@react-email/components": "0.0.32",
+    "@react-email/render": "1.0.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tsx": "4.19.2"
   },
   "engines": {
     "node": ">=20"

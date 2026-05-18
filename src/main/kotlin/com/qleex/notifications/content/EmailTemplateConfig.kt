@@ -78,7 +78,11 @@ class EmailTemplateConfig {
         resolver.characterEncoding = "UTF-8"
         resolver.isCacheable = true
         resolver.order = 2
-        resolver.resolvablePatterns = setOf("email/*.txt", "email-rx/*.txt")
+        // Plain-text companions live ONLY under `templates/email/` (engine-independent —
+        // hand-written by template authors, never generated). The renderer always asks for
+        // `email/<name>.txt` regardless of which engine handled the HTML body. See
+        // EmailTemplateRenderer.render KDoc for the rationale.
+        resolver.resolvablePatterns = setOf("email/*.txt")
         return resolver
     }
 

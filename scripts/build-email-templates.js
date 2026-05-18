@@ -1,16 +1,36 @@
 #!/usr/bin/env node
 /**
- * Compile MJML sources → email-safe HTML with inline CSS.
+ * Compile MJML + react-email sources → email-safe HTML with inline CSS.
+ *
+ * Two branches gated by file extension (ADR 0012 — parallel pipelines through
+ * Phase 3, MJML retired in Phase 4):
  *
  *   src/main/resources/email-src/<name>.mjml
  *     ↓ mjml() — compile to a single HTML string with table-based layout
+ *     ↓ post-process THYMELEAF:href → th:href="${var}"
  *     ↓ juice() — inline every <style> rule into element style="" attributes (Gmail strips
  *                 <style>; tested 2026)
  *     ↓ html-validate — fail on missing alt, broken markup, etc.
+ *     ↓ size cap + .txt sibling check
  *   src/main/resources/templates/email/<name>.html
  *
- * Files starting with `_` (e.g. `_layout.mjml`, `_partials/header.mjml`) are partials —
- * they are <mj-include>'d by the top-level templates and never compiled standalone.
+ *   src/main/resources/email-src-rx/<name>.tsx
+ *     ↓ react-email render() — server-side React render to HTML string
+ *     ↓ post-process Thymeleaf-bridge sentinels (6 positions, see _lib/thymeleaf-bridge.ts)
+ *     ↓ juice() — same inline-CSS step (react-email's pretty:false output keeps some
+ *                  <style> blocks for @media; juice harmonises with the MJML branch)
+ *     ↓ html-validate — same gate
+ *     ↓ size cap + .txt sibling check (txt always at templates/email/<name>.txt — engine-
+ *                                       independent, never regenerated)
+ *   src/main/resources/templates/email-rx/<name>.html
+ *
+ * Files starting with `_` (e.g. `_layout.mjml`, `_partials/header.mjml`, `_lib/*.tsx`,
+ * `_components/*.tsx`) are partials — included from top-level templates and never
+ * compiled standalone.
+ *
+ * If `email-src-rx/` doesn't exist, the .tsx branch silently no-ops (current Phase 0
+ * state). When Phase 1+ ships react-email TSX sources, both branches run; the engine
+ * flag chooses which output Spring reads at send time.
  *
  * Driven by Gradle (`./gradlew compileEmailTemplates`); the npm script is for ad-hoc dev.
  */
@@ -23,12 +43,22 @@ const { HtmlValidate, formatterFactory } = require('html-validate');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(REPO_ROOT, 'src/main/resources/email-src');
 const OUT_DIR = path.join(REPO_ROOT, 'src/main/resources/templates/email');
+const SRC_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/email-src-rx');
+const OUT_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/templates/email-rx');
 
 function listTopLevelMjml(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.mjml') && !e.name.startsWith('_'))
+    .map((e) => path.join(dir, e.name));
+}
+
+function listTopLevelTsx(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith('.tsx') && !e.name.startsWith('_'))
     .map((e) => path.join(dir, e.name));
 }
 
@@ -110,6 +140,98 @@ function compileOne(srcPath) {
   return inlined;
 }
 
+/**
+ * Render a react-email .tsx source to HTML by spawning a `tsx`-launched helper
+ * process. The helper dynamic-imports the .tsx component, invokes
+ * `@react-email/render`, and writes the resulting HTML to stdout. The helper
+ * runs in a separate process so the build script doesn't need to register a
+ * TS loader in its own runtime (CommonJS, no top-level await).
+ *
+ * Costs: ~200-500 ms per template (tsx startup + module load). For 34
+ * templates that's ~10-15 s — acceptable for a build-time step.
+ */
+function compileOneTsx(srcPath) {
+  const { execFileSync } = require('node:child_process');
+  const tsxBin = path.join(REPO_ROOT, 'node_modules/.bin/tsx');
+  if (!fs.existsSync(tsxBin)) {
+    throw new Error(
+      `tsx not installed at ${tsxBin}. Run \`./gradlew npmInstall\` or \`npm install\` ` +
+        `to bring in the react-email + tsx dependencies.`,
+    );
+  }
+  const helperPath = path.join(REPO_ROOT, 'scripts/render-tsx-template.ts');
+  if (!fs.existsSync(helperPath)) {
+    throw new Error(`render-tsx-template.ts helper missing at ${helperPath}.`);
+  }
+  let rawHtml;
+  try {
+    rawHtml = execFileSync(tsxBin, [helperPath, srcPath], {
+      encoding: 'utf8',
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'inherit'],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (e) {
+    throw new Error(
+      `react-email render failed for ${path.basename(srcPath)}: ${e.message}`,
+    );
+  }
+  // ADR 0012 — Thymeleaf-bridge post-process lives here. Sentinel substitutions
+  // for the 6 positions (text/i18n via HTML-comment, attr/style/url/each/conditional
+  // via underscore-bracketed) land in Phase 1.2; this pass is currently a no-op
+  // so the .tsx branch wires end-to-end without any TSX templates yet.
+  const withBridges = applyThymeleafBridge(rawHtml, srcPath);
+  // Re-apply the same legacy href substitution the MJML branch uses so a .tsx
+  // template emitting `href="THYMELEAF:ctaUrl"` (via the bridge in Phase 1.2)
+  // produces the same Thymeleaf attribute pair as MJML output.
+  const withThHref = withBridges.replace(
+    /href="THYMELEAF:([A-Za-z][A-Za-z0-9_]*)"/g,
+    (_, varName) => `href="#" th:href="\${${varName}}"`,
+  );
+  if (withThHref.includes('href="THYMELEAF:') || withThHref.includes("href='THYMELEAF:")) {
+    throw new Error(
+      `Post-process failed in ${path.basename(srcPath)}: 'THYMELEAF:' placeholder survived ` +
+        `the regex replace. Same fix as the MJML branch — see scripts/build-email-templates.js`,
+    );
+  }
+  // Inline <style> blocks for parity with the MJML branch's juice pass.
+  // Empirical observation (ADR 0012 §1.1.bis): react-email's render({pretty:false})
+  // emits some inline styles already but keeps @media blocks intact. Juice
+  // preserves @media (preserveMediaQueries: true) so dark-mode CSS survives,
+  // and inlines anything still in <style> that react-email left behind.
+  const inlined = juice(withThHref, {
+    preserveMediaQueries: true,
+    preserveFontFaces: true,
+    preserveImportant: true,
+    inlinePseudoElements: false,
+  });
+  return inlined;
+}
+
+/**
+ * Placeholder Thymeleaf-bridge post-process. Phase 1.2 replaces this with
+ * the 6-position substitution from `src/main/resources/email-src-rx/_lib/thymeleaf-bridge.ts`
+ * + a fail-fast leak check on `__TH_*__` and `<!--TH:*-->` residue.
+ *
+ * Today: pass-through. Required so the .tsx branch can build end-to-end
+ * before the bridge contract lands — but the moment any template starts
+ * using the bridge, this function MUST do the substitution or the output
+ * ships sentinels.
+ */
+function applyThymeleafBridge(html, srcPath) {
+  // ADR 0012 invariant — fail loud if any sentinel marker reaches here without
+  // a substitution implementation. Catches accidental Phase 1.2 omission.
+  const leakRegex = /__TH_[A-Z_]+|<!--TH:/;
+  if (leakRegex.test(html)) {
+    throw new Error(
+      `Thymeleaf-bridge sentinel found in ${path.basename(srcPath)} but the ` +
+        `post-process substitution is not yet implemented (Phase 1.2). ` +
+        `Either revert the bridge usage or land Phase 1.2 first.`,
+    );
+  }
+  return html;
+}
+
 async function validateMarkup(html, name, htmlValidate) {
   const report = await htmlValidate.validateString(html);
   if (!report.valid) {
@@ -166,17 +288,20 @@ function checkSize(html, name) {
 }
 
 // PR-22 plan §13.4 — every compiled HTML template MUST have a sibling .txt
-// file under templates/email/. The plain-text part is delivered alongside
-// HTML via multipart/alternative; mail clients without HTML rendering
-// (text-only readers, some accessibility tools, some legacy desktop clients)
-// fall back to the .txt body. A missing .txt produces a blank message body
-// for those users — a silent UX regression not caught by html-validate.
+// file. The plain-text part is delivered alongside HTML via multipart/alternative;
+// mail clients without HTML rendering (text-only readers, some accessibility
+// tools, some legacy desktop clients) fall back to the .txt body. A missing
+// .txt produces a blank message body for those users — a silent UX regression
+// not caught by html-validate.
+//
+// ADR 0012 — txt companions live ONLY at templates/email/<name>.txt (engine-
+// independent, hand-written, never generated). The react-email branch checks
+// the same canonical location so the runtime renderer can read the same .txt
+// regardless of which engine produced the HTML.
 function checkPlainTextCompanion(name) {
   const base = name.replace(/\.html$/, '');
   const txtPath = path.join(OUT_DIR, `${base}.txt`);
   if (!fs.existsSync(txtPath)) {
-    // PR-22 review-fix LOW-3: use txtPath directly so the message stays
-    // accurate if OUT_DIR ever moves (e.g. a multi-module refactor).
     process.stderr.write(
       `missing companion ${name}: expected ${txtPath} to exist. Every compiled template needs a ` +
         `hand-written plain-text body for the multipart/alternative fallback (text-only mail ` +
@@ -209,45 +334,76 @@ async function main() {
     },
   });
 
-  const sources = listTopLevelMjml(SRC_DIR);
-  if (sources.length === 0) {
+  // Branch 1: MJML sources (existing pipeline).
+  const mjmlSources = listTopLevelMjml(SRC_DIR);
+  let mjmlOk = 0;
+  let mjmlFail = 0;
+  if (mjmlSources.length === 0) {
     process.stderr.write(`No MJML sources found in ${SRC_DIR}\n`);
-    process.exit(0); // not an error — task may run before templates exist (early dev)
-  }
-
-  let okCount = 0;
-  let failCount = 0;
-  for (const src of sources) {
-    const name = path.basename(src).replace(/\.mjml$/, '.html');
-    const outPath = path.join(OUT_DIR, name);
-    try {
-      const html = compileOne(src);
-      // Run all gates BEFORE writing the .html. PR-22 review-fix BLOCKER-1:
-      // writing the .html and THEN failing on missing .txt left an orphan
-      // partial-state .html in the source tree — a `git commit -a` between
-      // run-1 (write+fail) and run-2 (companion-add+pass) would land a
-      // template-without-companion in source control. Pre-write check
-      // means the .html is only written when ALL gates pass.
-      const checks = [
-        await validateMarkup(html, name, htmlValidate),
-        checkSize(html, name),
-        checkPlainTextCompanion(name),
-      ];
-      if (!checks.every(Boolean)) {
-        failCount++;
-        continue;
+  } else {
+    for (const src of mjmlSources) {
+      const name = path.basename(src).replace(/\.mjml$/, '.html');
+      const outPath = path.join(OUT_DIR, name);
+      try {
+        const html = compileOne(src);
+        const checks = [
+          await validateMarkup(html, name, htmlValidate),
+          checkSize(html, name),
+          checkPlainTextCompanion(name),
+        ];
+        if (!checks.every(Boolean)) {
+          mjmlFail++;
+          continue;
+        }
+        fs.writeFileSync(outPath, html, 'utf8');
+        process.stdout.write(`  ✓ ${name}\n`);
+        mjmlOk++;
+      } catch (e) {
+        process.stderr.write(`  ✗ ${name}: ${e.message}\n`);
+        mjmlFail++;
       }
-      fs.writeFileSync(outPath, html, 'utf8');
-      process.stdout.write(`  ✓ ${name}\n`);
-      okCount++;
-    } catch (e) {
-      process.stderr.write(`  ✗ ${name}: ${e.message}\n`);
-      failCount++;
     }
+    process.stdout.write(`\nMJML compile: ${mjmlOk} ok, ${mjmlFail} failed\n`);
   }
 
-  process.stdout.write(`\nMJML compile: ${okCount} ok, ${failCount} failed\n`);
-  if (failCount > 0) process.exit(1);
+  // Branch 2: react-email TSX sources (ADR 0012).
+  // No-op when email-src-rx/ doesn't exist OR holds no top-level .tsx — current
+  // Phase 0 state. Activates as Phase 1.4+ waves add .tsx files alongside the
+  // MJML sources.
+  const tsxSources = listTopLevelTsx(SRC_DIR_RX);
+  let tsxOk = 0;
+  let tsxFail = 0;
+  if (tsxSources.length > 0) {
+    fs.mkdirSync(OUT_DIR_RX, { recursive: true });
+    process.stdout.write(`\nreact-email compile (${tsxSources.length} templates)...\n`);
+    for (const src of tsxSources) {
+      const name = path.basename(src).replace(/\.tsx$/, '.html');
+      const outPath = path.join(OUT_DIR_RX, name);
+      try {
+        const html = compileOneTsx(src);
+        const checks = [
+          await validateMarkup(html, name, htmlValidate),
+          checkSize(html, name),
+          checkPlainTextCompanion(name),
+        ];
+        if (!checks.every(Boolean)) {
+          tsxFail++;
+          continue;
+        }
+        fs.writeFileSync(outPath, html, 'utf8');
+        process.stdout.write(`  ✓ ${name}\n`);
+        tsxOk++;
+      } catch (e) {
+        process.stderr.write(`  ✗ ${name}: ${e.message}\n`);
+        tsxFail++;
+      }
+    }
+    process.stdout.write(`\nreact-email compile: ${tsxOk} ok, ${tsxFail} failed\n`);
+  }
+
+  const totalFail = mjmlFail + tsxFail;
+  if (totalFail > 0) process.exit(1);
+  if (mjmlOk === 0 && tsxOk === 0) process.exit(0); // early-dev: no templates at all
 }
 
 main().catch((e) => {
