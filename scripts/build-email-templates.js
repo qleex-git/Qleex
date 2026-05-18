@@ -39,9 +39,22 @@
  */
 const fs = require('fs');
 const path = require('path');
-const mjml2html = require('mjml');
-const juice = require('juice');
 const { HtmlValidate, formatterFactory } = require('html-validate');
+
+// MJML + juice are LAZY-required inside compileOne (the .mjml branch).
+// Pre-Phase-4 the requires fire every build; post-Phase-4 the .mjml branch
+// never runs and the packages can be removed from package.json without
+// crashing the script's module-load. The retire script
+// (deploy/scripts/phase4-mjml-retire.sh) drops both packages in step D
+// and runs ./gradlew compileEmailTemplates in step F to verify — eager
+// top-level requires would MODULE_NOT_FOUND at that step and abort the
+// retire mid-procedure.
+let mjml2html; // initialised on first .mjml compile
+let juice;     // initialised on first .mjml compile
+function loadMjmlDeps() {
+    if (!mjml2html) mjml2html = require('mjml');
+    if (!juice) juice = require('juice');
+}
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(REPO_ROOT, 'src/main/resources/email-src');
@@ -66,6 +79,7 @@ function listTopLevelTsx(dir) {
 }
 
 function compileOne(srcPath) {
+  loadMjmlDeps();
   const raw = fs.readFileSync(srcPath, 'utf8');
   const result = mjml2html(raw, {
     filePath: srcPath,

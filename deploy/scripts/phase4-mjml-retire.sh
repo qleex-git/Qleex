@@ -54,7 +54,10 @@ for arg in "$@"; do
         --skip-precheck)  SKIP_PRECHECK=1 ;;
         --skip-verify)    SKIP_VERIFY=1 ;;
         -h|--help)
-            sed -n '1,/^set -euo/{ /^#/p; }' "$0" | sed 's/^# //; s/^#//'
+            # Start at line 2 to skip the `#!` shebang (line 1 also matches
+            # /^#/ but `s/^# //` doesn't apply to `#!` so the shebang would
+            # leak as `!/usr/bin/env bash` without this exclusion).
+            sed -n '2,/^set -euo/{ /^#/p; }' "$0" | sed 's/^# //; s/^#//'
             exit 0 ;;
         *)
             echo "Unknown flag: $arg" >&2
@@ -105,8 +108,18 @@ else
     pass "Git working tree clean."
 
     # A.2 — engine flag is REACT_EMAIL in application-prod.yml (Phase 3 cutover landed)
-    PROD_ENGINE=$(grep -E '^\s*engine:' src/main/resources/application-prod.yml 2>/dev/null | head -1 | awk -F': ' '{print $2}' | tr -d ' ' || echo "")
-    if [[ "$PROD_ENGINE" == "react_email" || "$PROD_ENGINE" == *"REACT_EMAIL"* ]]; then
+    # Parse pipeline strips: leading whitespace, key+colon, trailing inline
+    # comments (`# cutover`), surrounding quotes (both " and '), and remaining
+    # whitespace. Tolerant of `engine: react_email`, `engine: "react_email"`,
+    # `engine: 'react_email'`, `engine: react_email  # cutover` — all valid
+    # YAML forms operators commonly write.
+    PROD_ENGINE=$(grep -E '^[[:space:]]*engine:' src/main/resources/application-prod.yml 2>/dev/null \
+        | head -1 \
+        | awk -F': ' '{print $2}' \
+        | sed 's/#.*//' \
+        | tr -d ' "'"'" \
+        || echo "")
+    if [[ "$PROD_ENGINE" == "react_email" || "$PROD_ENGINE" == "REACT_EMAIL" ]]; then
         pass "application-prod.yml engine: $PROD_ENGINE (Phase 3 cutover landed)."
     elif [[ -z "$PROD_ENGINE" ]]; then
         fail "application-prod.yml has NO 'engine:' key — Phase 3 cutover NOT landed yet. Phase 4 cannot proceed."
@@ -179,7 +192,14 @@ op "sed -i.bak 's|EmailEngine.REACT_EMAIL -> \"email-rx\"|EmailEngine.REACT_EMAI
 # C.2 — EmailTemplateConfig.kt: drop the email-rx/* resolvable pattern.
 #       Both `email/*` and `email-rx/*` are listed today; post-retire only
 #       `email/*` survives (the rename absorbed the second).
-op "sed -i.bak 's|setOf(\"email/\\*\", \"email-rx/\\*\")|setOf(\"email/*\")|' src/main/kotlin/com/qleex/notifications/content/EmailTemplateConfig.kt"
+#
+#       Note: `*` in `email/*` IS a regex quantifier in BRE / ERE (matches
+#       zero-or-more `/`). The literal-asterisk match in the Kotlin source
+#       requires escaping the `*` in the sed pattern. Without the backslash
+#       sed silently no-ops + leaves the file unchanged + the operator
+#       reviews a clean diff. Pinned by review-fix HIGH-1 of the script's
+#       2026-05-18 audit.
+op "sed -i.bak 's|setOf(\"email/\\*\", \"email-rx/\\*\")|setOf(\"email/\\*\")|' src/main/kotlin/com/qleex/notifications/content/EmailTemplateConfig.kt"
 
 # C.3 — EmailEngineFlag.kt: classpath marker check looks for `templates/email-rx/`
 #       to verify the directory exists before booting with REACT_EMAIL. After
@@ -190,18 +210,33 @@ op "sed -i.bak 's|setOf(\"email/\\*\", \"email-rx/\\*\")|setOf(\"email/*\")|' sr
 #       a non-existent directory.
 op "sed -i.bak 's|templates/email-rx/|templates/email/|g' src/main/kotlin/com/qleex/notifications/content/EmailEngineFlag.kt"
 
-# C.4 — scripts/build-email-templates.js: drop the .mjml branch.
-#       The script currently has a file-extension gate (`.mjml` vs `.tsx`)
-#       routed through separate compilation paths. Post-retire, only `.tsx`
-#       remains. The sed cannot delete a multi-line function safely; we
-#       emit an operator-checklist item to do this surgically by hand.
-warn "build-email-templates.js MJML branch removal is NOT automated — see operator checklist below."
+# C.4 — scripts/build-email-templates.js: rewire SRC_DIR_RX + OUT_DIR_RX
+#       constants to the renamed paths. After step B, the original
+#       `email-src-rx/` and `templates/email-rx/` directories don't exist;
+#       the build script's `listTopLevelTsx(SRC_DIR_RX)` would silently
+#       return `[]` and compileEmailTemplates would produce ZERO output
+#       (review-fix HIGH-2 of the 2026-05-18 audit).
+#
+#       Strategy: point both _RX constants at the same paths as the non-_RX
+#       constants. After this sed, `listTopLevelMjml(SRC_DIR)` finds 0
+#       .mjml files (rename absorbed them) and silently no-ops; the .tsx
+#       pipeline reads from the same dir and works correctly. The `mjml`/
+#       `juice` lazy-require in build-email-templates.js (pre-Phase-4 prep
+#       commit) ensures the missing packages don't crash module-load.
+#
+#       The .mjml branch's compileOne() function stays in the source as
+#       dead-but-harmless code — Phase 4b retire cleans it up along with
+#       EmailEngineFlag plumbing. Avoiding multi-line JS edits via sed here
+#       reduces the risk of partial-edit corruption.
+op "sed -i.bak \"s|'src/main/resources/email-src-rx'|'src/main/resources/email-src'|\" scripts/build-email-templates.js"
+op "sed -i.bak \"s|'src/main/resources/templates/email-rx'|'src/main/resources/templates/email'|\" scripts/build-email-templates.js"
 
 # C.5 — Remove the .bak files sed created (Linux + macOS sed both need this
 #       for in-place edits without losing portability).
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailTemplateRenderer.kt.bak"
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailTemplateConfig.kt.bak"
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailEngineFlag.kt.bak"
+op "rm -f scripts/build-email-templates.js.bak"
 
 # ───── D. NPM DEPS ──────────────────────────────────────────────────────
 section "D. NPM DEPS"
@@ -247,12 +282,15 @@ fi
 section "G. OPERATOR CHECKLIST (manual review before commit)"
 
 cat <<'EOF'
-  ☐ build-email-templates.js — surgically remove the .mjml branch:
-      grep -n 'mjml\|MJML\|email-src/\|templates/email/' scripts/build-email-templates.js
-      Remove the .mjml file-extension gate, the SRC_DIR / OUT_DIR pair that
-      pointed at templates/email/ (now the react-email steady-state path —
-      should remain), and the juice-inlining + html-minifier code paths
-      that were MJML-only. Keep the .tsx pipeline intact.
+  ☐ build-email-templates.js — the .mjml branch's compileOne() function +
+      the lazy-load mjml/juice requires + the listTopLevelMjml() loop are
+      now DEAD CODE (rename absorbed the .mjml source dir; no .mjml files
+      to find). The retire script automatically rewired the SRC_DIR_RX +
+      OUT_DIR_RX path constants. Optional cleanup: remove the dead .mjml
+      pipeline code surgically. Defer to Phase 4b alongside the
+      EmailEngineFlag plumbing removal — keeping the dead code 30 days
+      preserves the ability to flip back to MJML via a `git revert` of
+      Phase 4 + repopulating email-src/ from history.
 
   ☐ CLAUDE.md — search for "MJML" mentions + replace with "react-email" in
       doc-level prose. Update the "## TEMP — Infra ops run from Windows"
