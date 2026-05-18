@@ -1,0 +1,144 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "title": "Email Migration Soak (ADR-0012)",
+  "tags": ["email", "migration", "adr-0012"],
+  "links": [
+    {
+      "title": "Migration plan",
+      "url": "https://github.com/qleex-git/Qleex/blob/master/docs/plans/react-email-migration.md",
+      "type": "link"
+    },
+    {
+      "title": "ADR 0012",
+      "url": "https://github.com/qleex-git/Qleex/blob/master/docs/adr/0012-react-email-migration.md",
+      "type": "link"
+    },
+    {
+      "title": "Migration baseline",
+      "url": "https://github.com/qleex-git/Qleex/blob/master/docs/email-migration-baseline.md",
+      "type": "link"
+    },
+    {
+      "title": "Status endpoint",
+      "url": "/api/v1/admin/email-migration-status",
+      "type": "link"
+    }
+  ],
+  "panels": [
+    {
+      "title": "Render-error rate by engine (5m)",
+      "description": "Rate of email.render.error per engine. Phase 4 retirement requires this to be 0 across the entire 14-day soak window for both engines. Reviewer-flagged HIGH (cb6841a): if EMAIL_ENGINE=react_email is set before email-rx/ ships, every send throws TemplateInputException and lands here — startup validator should have caught it first, but the alert is the runtime backstop.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (engine) (rate(email_render_error_total[5m]))",
+          "legendFormat": "engine={{engine}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.0001 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Render-error breakdown (template × engine × reason)",
+      "description": "Top render errors for the soak window. Drill-in when the green panel above turns red. Phase 0 baseline = 0 across the board; any non-zero series merits investigation.",
+      "type": "table",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "topk(20, sum by (template, engine, locale, reason) (increase(email_render_error_total[24h])))",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "title": "Sends per engine (5m)",
+      "description": "Rate of successful sends by engine. Helps verify the cutover lands cleanly: REACT_EMAIL series should ramp as per-template overrides flip; MJML series should drop to 0 by Phase 4. Sourced from the existing email send counter.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (engine) (rate(notification_email_template_total{status=\"SENT\"}[5m]))",
+          "legendFormat": "engine={{engine}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "ops" }
+      }
+    },
+    {
+      "title": "Templates per engine (current state)",
+      "description": "Stat snapshot of how many of the 34 templates currently route via each engine. Sourced from /api/v1/admin/email-migration-status. NOTE: scrape this from the endpoint via Prometheus push-gateway or a small sidecar; the JSON-API integration isn't built yet — Phase 1+ work.",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "email_migration_templates_on_engine{engine=\"REACT_EMAIL\"}",
+          "legendFormat": "react-email"
+        },
+        {
+          "expr": "email_migration_templates_on_engine{engine=\"MJML\"}",
+          "legendFormat": "mjml"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "blue", "value": null }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Phase 4 readiness",
+      "description": "Boolean gauge — 1 = ready, 0 = blocked. Goes green when (a) default engine = REACT_EMAIL, (b) no per-template MJML overrides active, AND simultaneously the three Prometheus / GitHub conditions hold (render-error=0 over 14d, bounce-rate delta ≤ +1pp, zero email-render-regression issues). The Phase 4 retirement PR description must paste a screenshot of this panel showing 14 consecutive green days.",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 8 },
+      "targets": [
+        {
+          "expr": "email_migration_phase4_ready",
+          "legendFormat": "ready"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "BLOCKED" }, "1": { "text": "READY" } } }
+          ]
+        }
+      }
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "time": { "from": "now-7d", "to": "now" },
+  "version": 1,
+  "weekStart": ""
+}
