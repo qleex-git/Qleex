@@ -924,6 +924,42 @@ When green for 14 days:
 
 ---
 
+## Phase 4b — Retire EmailEngineFlag plumbing (30 days post-Phase-4)
+
+> **STATUS (2026-05-18): script ready, blocked on Phase 4 + 30-day window.**
+> `deploy/scripts/phase4b-engine-flag-retire.sh` prepared. Sister to the
+> Phase 4 script; closes the loop on the migration's engine-selector
+> architecture once the 30-day paranoia rollback window expires.
+>
+> What the script automates:
+> - `git rm` of EmailEngineFlag.kt (enum + Properties + Flag + Validator),
+>   EmailEngineAuditEmitter.kt (Phase 6.6), EmailMigrationStatusController.kt,
+>   EmailEngineAuditEmitterTest.kt
+> - `git rm` of the email-migration Grafana dashboard + cutover runbook
+> - 4 single-line sed-patches removing `engine` Micrometer tags + test seeds
+> - awk block-delete of `app.email.engine` + `engine-by-template` in
+>   application.yml
+> - sed-delete of `engine: react_email` in application-prod.yml
+>
+> What the script does NOT automate (operator checklist):
+> - The 4-line `when(engineFlag.resolve(template))` block in
+>   EmailTemplateRenderer.kt — line numbers WILL drift over 30 days; sed
+>   targeting is too fragile.
+> - Constructor + import cleanup in EmailTemplateRenderer / LifecycleEmailService
+>   / YandexPostboxEmailProvider (remove `engineFlag` param + import).
+> - Prose updates to CLAUDE.md / runbooks / plan doc.
+>
+> Script's verify step EXPECTS compileKotlin to fail post-sed (the checklist
+> edits haven't applied yet) and reports the fail as PASS — operator applies
+> checklist, then runs verify manually. Documented inline + in
+> `docs/runbooks/phase4b-engine-flag-retire.md`.
+>
+> Dry-run today correctly fails A.2 precheck because Phase 4 hasn't run
+> (email-src-rx/ still exists). When Phase 4 lands, this script's precheck
+> flips green.
+
+---
+
 ## Phase 5 — Shared package with qleex-web (3-4 days, post-Phase 4)
 
 > **STATUS (2026-05-18): DONE ahead of plan.** Executed BEFORE Phase 4
