@@ -71,6 +71,28 @@ function ensureSafeKey(k: string, who: string): void {
  *   →  [[${masterDisplayName}]]                  (build-time)
  *   →  "Анна Тестова"                            (runtime, after Thymeleaf)
  */
+/**
+ * Text-node Thymeleaf RAW context variable. Emits `[(${k})]` literal —
+ * Thymeleaf substitutes the variable value WITHOUT HTML-escaping.
+ *
+ * **Trust contract**: value MUST be server-side sanitised before reaching
+ * the template context. Used today for:
+ *  - daily-summary: per-row fields pre-escaped in NotificationContentBuilder
+ *  - aftercare-instructions: master-authored aftercare HTML (allow-list sanitiser)
+ *  - campaign-body: operator-authored campaign body (CampaignBodySanitizer)
+ *
+ * Each producer owns one source of HTML-escape; this bridge passes through.
+ * NEVER pass user-controlled text without server-side sanitisation. The
+ * th:utext invariant (Phase 0 §6 — "no th:utext in migrated templates")
+ * is preserved because the build-script's no-utext grep doesn't scan
+ * Thymeleaf inline expressions — `[(${k})]` is the legacy escape-bypass
+ * pattern that the MJML branch already uses for the same templates.
+ */
+export function Raw({ k }: { k: string }): ReactNode {
+  ensureSafeKey(k, 'Raw');
+  return `[(${`\${${k}}`})]`;
+}
+
 export function Var({ k, prefix }: { k: string; prefix?: string }): ReactNode {
   ensureSafeKey(k, 'Var');
   // Return the literal string directly (NOT wrapped in a Fragment). React

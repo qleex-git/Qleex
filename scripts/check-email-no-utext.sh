@@ -35,14 +35,14 @@ LINES=""
 for path in "${SEARCH_PATHS[@]}"; do
   if [ -d "$path" ]; then
     # `|| true` swallows grep's exit-1 on no-match — without it, set -o pipefail
-    # would kill the script the moment a search path comes up clean (e.g.
-    # email-src-rx/ before its first th:utext is added — which is "never"
-    # post-Phase 1, since the bridge replaces th:utext with React-native
-    # split-on-newline). Caught Phase 1.4 smoke run.
-    count=$( { grep -rn "th:utext" "$path" 2>/dev/null || true; } | wc -l | tr -d ' ')
+    # would kill the script the moment a search path comes up clean.
+    # Grep for `th:utext=` (with attribute-value `=`) NOT bare `th:utext` —
+    # the latter would false-match KDoc / comments that mention the string
+    # by name. Only actual attribute usage counts as "unsafe HTML".
+    count=$( { grep -rn 'th:utext=' "$path" 2>/dev/null || true; } | wc -l | tr -d ' ')
     TOTAL=$(( TOTAL + count ))
     if [ "$count" -gt 0 ]; then
-      LINES+=$( { grep -rn "th:utext" "$path" 2>/dev/null || true; } )$'\n'
+      LINES+=$( { grep -rn 'th:utext=' "$path" 2>/dev/null || true; } )$'\n'
     fi
   fi
 done
