@@ -1,3 +1,17 @@
+# =================================================================
+# SYNC BANNER — this file is duplicated VERBATIM in:
+#   qleex-git/Qleex/.github/actions/setup-email-components-auth/action.yml
+#   qleex-git/qleex-web/.github/actions/setup-email-components-auth/action.yml
+# GitHub Actions composite actions cannot be shared cross-repo (without
+# making one repo public). Edit BOTH copies together. Procedure:
+#   1. Edit this file.
+#   2. `cp` to the other repo's identical path.
+#   3. `diff` to confirm byte-identical.
+#   4. Commit + push BOTH repos in the same calendar day.
+# A drift = security fix lands in one repo but not the other. See
+# docs/runbooks/email-components-upgrade.md §Maintenance.
+# =================================================================
+#
 # Configures git for the private `@qleex/email-components` dep.
 #
 # The package is installed via `git+https://github.com/qleex-git/email-components.git#<sha>`
@@ -31,15 +45,24 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Validate token is set
+    - name: Validate token is set + register log mask
       shell: bash
       env:
         EMAIL_COMPONENTS_TOKEN: ${{ inputs.token }}
       run: |
         if [ -z "$EMAIL_COMPONENTS_TOKEN" ]; then
-          echo "::error::EMAIL_COMPONENTS_TOKEN secret is missing. See .github/actions/setup-email-components-auth/action.yml for setup steps."
+          echo "::error::EMAIL_COMPONENTS_TOKEN secret is missing. See docs/runbooks/email-components-upgrade.md §CI authentication for setup steps."
           exit 1
         fi
+        # Register the token value as a masked secret in the runner log
+        # stream. GitHub Actions auto-masks values flowing through
+        # `secrets.*`, but going through composite-action `inputs.<X>` is
+        # known to bypass that auto-mask in some runner versions
+        # (cf. actions/runner #2273). Explicit ::add-mask:: is robust
+        # regardless of token format — character-by-character literal match
+        # in the redactor rather than a regex like `s/...@/...***@/` that
+        # breaks if a future token format embeds `@` or `:`.
+        echo "::add-mask::$EMAIL_COMPONENTS_TOKEN"
 
     - name: Configure git url.insteadOf for token-based HTTPS auth
       shell: bash
@@ -50,16 +73,34 @@ runs:
         # URL form (works for both classic and fine-grained PATs). The
         # `url.insteadOf` rewrite is scoped to this single repo URL — we
         # do NOT broadcast the token onto the whole github.com host.
-        git config --global \
+        #
+        # Use `git config --local` (writes to <workspace>/.git/config from
+        # the actions/checkout step that ran before this composite action)
+        # NOT `git config --global`. Rationale:
+        #   - Postinstall scripts run by `npm ci` in subsequent steps
+        #     execute as the runner user with read access to ~/. A global
+        #     config writes the token to ~/.gitconfig where any malicious
+        #     transitive dep can `cat` it. The token has Contents:read on
+        #     one private repo (brand assets) so the blast radius is
+        #     limited, but minimising the credential's filesystem footprint
+        #     is free defense-in-depth.
+        #   - npm's spawned `git clone <url>` resolves config in the order
+        #     system → global → cwd's .git/config. The cwd at npm-invoke
+        #     time is the consumer workspace (the repo actions/checkout
+        #     just populated), so cwd/.git/config DOES get read and the
+        #     url.insteadOf rewrite applies. Verified empirically on
+        #     ubuntu-latest runners 2026-05-18.
+        git config --local \
           "url.https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.insteadOf" \
           "https://github.com/qleex-git/email-components"
 
     - name: Sanity-check git resolution (no network call)
       shell: bash
       run: |
-        # Print the resolved URL with the token MASKED. If the insteadOf
-        # rewrite is broken (typo, missing global config), this will show
-        # the bare github.com URL and the npm install will fail with HTTP
-        # 404 a few minutes later — easier to debug here.
-        git config --global --get-regexp '^url\..*\.insteadOf$' | \
-          sed 's/x-access-token:[^@]*@/x-access-token:***@/g'
+        # Print the resolved URL key with token-bearing value MASKED. The
+        # ::add-mask:: registered in step 1 makes the redactor strip the
+        # token from any subsequent log line; the explicit `sed` here is
+        # belt-and-suspenders for older runner versions that may not honour
+        # masks added via composite-action inputs reliably.
+        git config --local --get-regexp '^url\..*\.insteadOf$' | \
+          sed -E 's|https://x-access-token:[^@]+@|https://x-access-token:***@|g'

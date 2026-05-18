@@ -210,6 +210,56 @@ Expected ONLY when:
 If the change is NEITHER, investigate — likely a build-tool determinism
 regression (TSX version, react-email version, juice version).
 
+## Maintenance — keeping the composite action in sync
+
+The composite action `setup-email-components-auth/action.yml` is
+duplicated VERBATIM in two repos:
+
+- `qleex-git/Qleex/.github/actions/setup-email-components-auth/action.yml`
+- `qleex-git/qleex-web/.github/actions/setup-email-components-auth/action.yml`
+
+GitHub Actions composite actions cannot be shared cross-repo unless the
+source repo is public, which the user explicitly chose to avoid in
+Phase 5. So both copies must be edited together. **A silent drift means
+a security fix landed in one consumer but not the other.**
+
+Sync procedure on every edit:
+
+```bash
+# 1. Edit either file
+$EDITOR ~/Documents/projects/Qleex/.github/actions/setup-email-components-auth/action.yml
+
+# 2. Copy to the other repo
+cp ~/Documents/projects/Qleex/.github/actions/setup-email-components-auth/action.yml \
+   ~/Documents/projects/qleex-web/.github/actions/setup-email-components-auth/action.yml
+
+# 3. Verify byte-identical (no silent diff)
+diff ~/Documents/projects/Qleex/.github/actions/setup-email-components-auth/action.yml \
+     ~/Documents/projects/qleex-web/.github/actions/setup-email-components-auth/action.yml && \
+  echo "✅ byte-identical"
+
+# 4. Commit + push BOTH repos in the SAME calendar day
+cd ~/Documents/projects/Qleex && git add .github/actions/setup-email-components-auth && \
+  git commit -m "ci(security): <reason>" && git push origin master
+cd ~/Documents/projects/qleex-web && git add .github/actions/setup-email-components-auth && \
+  git commit -m "ci(security): <reason>" && git push origin master
+```
+
+The SHA256 of both files should match — quick check before each push:
+
+```bash
+shasum -a 256 \
+  ~/Documents/projects/Qleex/.github/actions/setup-email-components-auth/action.yml \
+  ~/Documents/projects/qleex-web/.github/actions/setup-email-components-auth/action.yml
+# Two identical hashes expected.
+```
+
+Future improvement (not yet implemented): a CI cron job in the private
+`email-components` repo that fetches both consumer files via the
+`EMAIL_COMPONENTS_TOKEN` PAT (widened to also cover Qleex + qleex-web
+metadata, OR a separate sync-check PAT) and compares the SHA256
+nightly, posting a GitHub Issue on drift. Out of scope for Phase 5 ship.
+
 ## Future: vendored fallback (Phase 5b)
 
 Plan §Phase 5 calls for a vendored fallback at `vendor/email-components/`

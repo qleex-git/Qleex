@@ -219,8 +219,9 @@ function compileOneTsx(srcPath) {
 /**
  * Thymeleaf-bridge post-process. Converts the `data-th-*` aliases emitted by
  * the bridge components (Show / Hide / Each in
- * src/main/resources/email-src-rx/_lib/thymeleaf-bridge.tsx) into native
- * Thymeleaf attributes. ADR 0012 Phase 1.2.
+ * `@qleex/email-components/bridge`, the shared package Phase 5 extracted
+ * from this repo's former `email-src-rx/_lib/thymeleaf-bridge.tsx`) into
+ * native Thymeleaf attributes. ADR 0012 Phase 1.2.
  *
  * Why we need this layer: React 18's renderToStaticMarkup strips
  * colon-prefixed attribute names (`th:if`, `th:each`, …) in development.
