@@ -85,6 +85,47 @@ test('href THYMELEAF: placeholder passes through this bridge (handled later)', (
   assert.equal(output, input);
 });
 
+// --- I18n args emit-shape (forward-compat for RU plurals, Phase 3.3) ------
+// Re-implements the I18n() function from thymeleaf-bridge.tsx because that
+// file is TSX (build-time TS) and this test runs as plain Node.
+//
+// DRIFT GUARD (HIGH-2 fix from Phase 2 closeout review): the source TSX
+// function MUST emit byte-identical strings for the same inputs. If you
+// change `i18nEmit` here OR `I18n` in thymeleaf-bridge.tsx, change BOTH —
+// any drift means the test passes while production output changes. The
+// existing pipeline's deterministic-build CI gate + ReactEmailPilotSmokeTest
+// (which renders pilots through the real TSX bridge) catch divergence
+// downstream, but this Node-only test is the fast feedback loop. Phase 3.3
+// pre-work: extract this logic to a shared `.cjs` module both TSX and the
+// test import — see plan §Phase 3.3 prerequisite.
+
+function i18nEmit(k, args) {
+  if (!args || args.length === 0) return `[[#{${k}}]]`;
+  const argList = args.map((a) => `\${${a}}`).join(', ');
+  return `[[#{${k}(${argList})}]]`;
+}
+
+test('I18n with no args emits [[#{key}]]', () => {
+  assert.equal(i18nEmit('otpLogin.heading'), '[[#{otpLogin.heading}]]');
+});
+
+test('I18n with 1 arg emits parameterised Thymeleaf syntax', () => {
+  // Forward-compat for Phase 3.3 reminder plurals — once a property like
+  //   email.reminder.body = {0,choice,1#1 час|1<{0,number} часа|4<{0,number} часов}
+  // exists in email_ru.properties, Thymeleaf MessageFormat resolves it at render time.
+  assert.equal(
+    i18nEmit('email.reminder.body', ['hoursUntil']),
+    '[[#{email.reminder.body(${hoursUntil})}]]',
+  );
+});
+
+test('I18n with multiple args emits comma-separated list', () => {
+  assert.equal(
+    i18nEmit('email.template.message', ['recipientName', 'senderName']),
+    '[[#{email.template.message(${recipientName}, ${senderName})}]]',
+  );
+});
+
 // --- Position 4: Show / th:if ---------------------------------------------
 
 test('Show wraps children in th:block with th:if', () => {

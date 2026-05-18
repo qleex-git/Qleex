@@ -88,17 +88,42 @@ export function Var({ k, prefix }: { k: string; prefix?: string }): ReactNode {
  * exist in BOTH messages/email/email.properties AND email_ru.properties or
  * Thymeleaf throws at render (`useCodeAsDefaultMessage = false`).
  *
- * Example:
+ * Two forms:
+ *
  *   <I18n k="otpLogin.heading" />
  *   →  [[#{otpLogin.heading}]]                   (build-time)
  *   →  "Код для входа"                           (runtime RU)
  *   →  "Your sign-in code"                       (runtime EN)
+ *
+ * For RU plurals + parameterised messages (per
+ * docs/email-migration-baseline.md §5 — no plural patterns in templates
+ * today, but Phase 3.3 reminders are likely to need them):
+ *
+ *   <I18n k="email.reminder.body" args={['hoursUntil']} />
+ *   →  [[#{email.reminder.body(${hoursUntil})}]]   (build-time)
+ *   →  "Запись через 2 часа"                       (runtime)
+ *
+ * Spring's `ResourceBundleMessageSource` delegates to Java's `MessageFormat`,
+ * which supports `ChoiceFormat` syntax for RU 4-form plurals BUT NOT
+ * ICU's `{0,plural,one{...}other{...}}` (that's an ICU4J extension we
+ * don't pull in). Use ChoiceFormat in the property values:
+ *
+ *   email.reminder.body = {0,choice,1#1 час|1<{0,number} часа|4<{0,number} часов}
+ *
+ * Each arg name must satisfy SAFE_KEY_RE (same guarantees as `k`). The
+ * Thymeleaf-side message property is responsible for choosing the plural
+ * form via ChoiceFormat syntax; this component just composes the call site.
  */
-export function I18n({ k }: { k: string }): ReactNode {
+export function I18n({ k, args }: { k: string; args?: readonly string[] }): ReactNode {
   ensureSafeKey(k, 'I18n');
   // Bare-string return — see Var() for the rationale (no Fragment boundary
   // means no `<!-- -->` hydration markers in adjacent-sibling positions).
-  return `[[#{${k}}]]`;
+  if (!args || args.length === 0) {
+    return `[[#{${k}}]]`;
+  }
+  args.forEach((arg, idx) => ensureSafeKey(arg, `I18n.args[${idx}]`));
+  const argList = args.map((a) => `\${${a}}`).join(', ');
+  return `[[#{${k}(${argList})}]]`;
 }
 
 /**

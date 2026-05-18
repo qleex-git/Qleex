@@ -678,19 +678,53 @@ Phase 1 acceptance includes the empirical CID-vs-hosted test:
 
 Components live in Qleex repo through Phase 4; extracted in Phase 5.
 
-Files (NEW):
-- `_components/Layout.tsx`, `HeadMeta.tsx`, `Header.tsx`,
-  `LegalFooter.tsx`, `Button.tsx`, `Text.tsx`, `Box.tsx`, `Divider.tsx`.
-- `_components/Preheader.tsx` — confirmed existing `<mj-preview>`
-  usage in MJML templates; emits the same hidden-div pattern.
-- `_components/Img.tsx` — wraps CID + hosted image strategy (prop
-  `kind: 'cid' | 'hosted' | 'cid-with-fallback'`); enforces alt text
-  non-empty (TypeScript required prop); enforces width/height to
-  prevent layout shift in Outlook.
-- `_lib/tokens.ts` — brand colors, full Cyrillic font fallback stacks
-  (`body: 'Inter, "Helvetica Neue", Helvetica, Arial, sans-serif'`,
-  `serif: 'Lora, Georgia, "Times New Roman", serif'`), spacing scale,
-  MSO font override (`mso-font-family: Arial`).
+Files (NEW — custom-built):
+- `_components/Layout.tsx` — html shell with `<html lang>` runtime hook
+  via `data-th-lang` post-process alias (Phase 1.5 fix for en-locale
+  pilots), `<Head>` composition slot, body wrapper. SHIPPED.
+- `_components/HeadMeta.tsx` — extracted from Layout in Phase 2.2:
+  charset, viewport, color-scheme + supported-color-schemes meta,
+  `<title>` with `[[${subject}]]` hook, dark-mode `<style>` block
+  with 7 brand-class CSS hooks. SHIPPED.
+- `_components/Header.tsx` — brand logo (via custom `<Img>`) + violet
+  accent divider. SHIPPED.
+- `_components/LegalFooter.tsx` — 38-ФЗ identity + 152-ФЗ purpose
+  disclosure + RFC 8058 manage link + legal entity (INN/OGRN/address)
+  + support email + privacy/terms. Show conditionals for optional
+  fields. **HIGH bug fix Phase 1 review (commit 66b6734)**: `<Text>`
+  → `<div>` for legal-entity block because `<th:block>` post-process
+  output is block-level and HTML5 auto-closes `<p>` on it. SHIPPED.
+- `_components/Button.tsx` — emits `<v:roundrect arcsize="50%">` MSO
+  VML inside `<!--[if mso]>...<![endif]-->` conditional + modern
+  `<a>` fallback in `<!--[if !mso]><!-- -->...<!--<![endif]-->`
+  conditional, both honor the THYMELEAF: href post-process. **HIGH
+  bug fix Phase 2 review (commit 68494c7)**: arcsize default 25% →
+  50% (radius regression from 12px to 6px), width 200 → 220 for
+  Russian CTA labels, runtime href + label non-empty checks. SHIPPED.
+- `_components/Img.tsx` — `kind: 'hosted' | 'cid' | 'cid-with-fallback'`
+  (only hosted implemented today; CID throws with pointer to
+  Phase 2b prerequisite). **HIGH bug fix Phase 2 review (commit
+  68494c7)**: WCAG-compliant `decorative={true}` prop for `alt=""`
+  + `role="presentation"`. SHIPPED.
+- `_lib/tokens.ts` — brand colors + Cyrillic-safe font stacks
+  (`Inter, "Helvetica Neue", Helvetica, Arial, sans-serif` for body,
+  `Lora, Georgia, "Times New Roman", serif` for display, `Arial`
+  MSO override). SHIPPED.
+
+Planned-as-NEW but DELIBERATELY NOT CREATED (Phase 2 closeout deviation
+— if you grep `_components/` and these files are absent, that's by
+design, not regression):
+- `_components/Text.tsx`, `_components/Box.tsx`, `_components/Divider.tsx`,
+  `_components/Preheader.tsx` — `@react-email/components` already exports
+  `<Text>`, `<Section>` / `<Container>`, `<Hr>`, `<Preview>` with
+  correct table-based layout + Outlook MSO directives baked in. Pilots
+  import the primitives directly from `@react-email/components`. Custom
+  thin wrappers would add zero functionality. Phase 5 may revisit when
+  the shared-with-qleex-web workspace package needs branded variants
+  (`<QleexText variant="heading">` etc.); for Phase 2-3 we ship upstream
+  primitives directly. The brand-class hooks `qleex-card`, `qleex-bg`,
+  `qleex-footer-bg` etc. are applied via `className=` on upstream
+  components and the dark-mode CSS targets them.
 
 Special: `Button.tsx` emits `<v:roundrect>` MSO conditional fallback.
 
