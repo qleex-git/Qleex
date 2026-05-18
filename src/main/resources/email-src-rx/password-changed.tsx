@@ -72,7 +72,6 @@ const detailValueEndStyle = { ...detailValueStyle, margin: 0 } as const;
 
 // Danger-pink CTA — used across all security alerts to visually distinguish
 // from routine brand-violet CTAs. Same colour as the MJML baseline.
-const DANGER_PINK = '#B91D6E';
 
 export default function PasswordChanged(): ReactNode {
   return (
@@ -112,7 +111,7 @@ export default function PasswordChanged(): ReactNode {
           href={TH.attr('ctaUrl')}
           label={`[[\${ctaLabel}]]`}
           width={240}
-          bgColor={DANGER_PINK}
+          bgColor={colors.dangerPink}
         />
       </Section>
 

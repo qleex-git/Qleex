@@ -69,7 +69,6 @@ const detailValueStyle = {
 } as const;
 const detailValueEndStyle = { ...detailValueStyle, margin: 0 } as const;
 
-const DANGER_PINK = '#B91D6E';
 
 export default function NewDeviceLogin(): ReactNode {
   return (
@@ -113,7 +112,7 @@ export default function NewDeviceLogin(): ReactNode {
           href={TH.attr('ctaUrl')}
           label={`[[\${ctaLabel}]]`}
           width={240}
-          bgColor={DANGER_PINK}
+          bgColor={colors.dangerPink}
         />
       </Section>
 

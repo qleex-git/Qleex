@@ -26,13 +26,13 @@ const cardSlimStyle = { backgroundColor: colors.surfaceCard, padding: `0 ${layou
 const cardCtaStyle = { backgroundColor: colors.surfaceCard, padding: `8px ${layout.cardPadding} 32px ${layout.cardPadding}` } as const;
 const headingStyle = { color: colors.dark, fontSize: '22px', lineHeight: '30px', fontWeight: 600, margin: '0 0 8px 0', fontFamily: "'Lora', Georgia, 'Times New Roman', serif" } as const;
 const introStyle = { color: colors.textSecondary, fontSize: '15px', lineHeight: '22px', margin: '0 0 16px 0' } as const;
-const codeBoxStyle = { backgroundColor: '#FBF7EE', borderRadius: '14px', padding: '20px' } as const;
+const codeBoxStyle = { backgroundColor: colors.surfaceAccentGold, borderRadius: '14px', padding: '20px' } as const;
 const codeLabelStyle = { color: colors.textMuted, fontSize: '13px', lineHeight: '18px', margin: '0 0 4px 0' } as const;
 const codeStyle = { color: colors.violet, fontSize: '22px', lineHeight: '28px', fontWeight: 700, margin: '0 0 8px 0', fontFamily: "'Courier New', monospace" } as const;
 const amountStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
 const detailLineStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: '0 0 4px 0' } as const;
 const detailLineEndStyle = { ...detailLineStyle, margin: '0 0 8px 0' } as const;
-const personalMsgBoxStyle = { backgroundColor: '#F7F4FB', borderRadius: '10px', padding: '8px 12px', color: colors.dark, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
+const personalMsgBoxStyle = { backgroundColor: colors.surfaceAccentAlt, borderRadius: '10px', padding: '8px 12px', color: colors.dark, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
 
 export default function GiftCardActivated(): ReactNode {
   return (

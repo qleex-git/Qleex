@@ -17,7 +17,7 @@ const cardBottomStyle = { backgroundColor: colors.surfaceCard, padding: `16px ${
 const headingStyle = { color: colors.dark, fontSize: '22px', lineHeight: '30px', fontWeight: 600, margin: '0 0 8px 0', fontFamily: "'Lora', Georgia, 'Times New Roman', serif" } as const;
 const introStyle = { color: colors.textSecondary, fontSize: '15px', lineHeight: '22px', margin: '0 0 16px 0' } as const;
 // Warm-red accent — visually distinguishes cancellation from active booking cards.
-const cancelBoxStyle = { backgroundColor: '#FFF1EE', borderRadius: '14px', padding: '20px' } as const;
+const cancelBoxStyle = { backgroundColor: colors.surfaceAccentPeach, borderRadius: '14px', padding: '20px' } as const;
 const serviceNameStyle = { color: colors.dark, fontSize: '15px', lineHeight: '22px', fontWeight: 600, margin: '0 0 4px 0' } as const;
 const detailLineStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: '0 0 4px 0' } as const;
 const muteLineStyle = { color: colors.textMuted, fontSize: '13px', lineHeight: '20px', margin: '4px 0 0 0' } as const;

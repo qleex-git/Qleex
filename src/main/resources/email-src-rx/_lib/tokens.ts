@@ -19,11 +19,31 @@ export const colors = {
   warmWhite: '#FAFAF8', // surface base
   surfaceCard: '#FFFFFF',
   surfaceFooter: '#F5F3FA',
-  surfaceAccent: '#F5F0FF', // card-within-card highlight
+  // Card-within-card accent backgrounds. The 4 shades carry semantic load —
+  // see `_partials/`-style call sites for the mapping:
+  //  - surfaceAccent: primary lavender — verification codes, OTP, primary
+  //    booking confirmations (high-attention positive)
+  //  - surfaceAccentAlt: secondary lavender — recurring/reassigned/abandoned/
+  //    waitlist/daily-summary (low-attention informational)
+  //  - surfaceAccentGold: warm cream — completion/celebration/review/tip/gift
+  //    (positive milestone)
+  //  - surfaceAccentPeach: peach — cancel/no-show/refund (cautionary, NOT
+  //    an error — those use dangerPink below for the CTA itself)
+  // Same values + semantics as the MJML baseline (see commit history of
+  // src/main/resources/email-src/*.mjml).
+  surfaceAccent: '#F5F0FF',
+  surfaceAccentAlt: '#F7F4FB',
+  surfaceAccentGold: '#FBF7EE',
+  surfaceAccentPeach: '#FFF1EE',
   borderRest: '#F0ECF5',
   textSecondary: '#6B5F85',
   textMuted: '#6E6188',
   textMutedHover: '#4B3A6E',
+  // Danger-pink CTA colour — overrides the violet button bgColor on
+  // security-alert templates (account-locked, new-device-login,
+  // password-changed). NOT the same as surfaceAccentPeach; this is the
+  // saturated brand pink, used only on Button bgColor/textColor props.
+  dangerPink: '#B91D6E',
 } as const;
 
 export const fonts = {

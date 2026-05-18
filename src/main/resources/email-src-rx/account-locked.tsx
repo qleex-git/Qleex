@@ -68,7 +68,6 @@ const detailValueEndStyle = {
   margin: 0,
 } as const;
 
-const DANGER_PINK = '#B91D6E';
 
 export default function AccountLocked(): ReactNode {
   return (
@@ -100,7 +99,7 @@ export default function AccountLocked(): ReactNode {
           href={TH.attr('ctaUrl')}
           label={`[[\${ctaLabel}]]`}
           width={240}
-          bgColor={DANGER_PINK}
+          bgColor={colors.dangerPink}
         />
       </Section>
 

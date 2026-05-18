@@ -37,7 +37,7 @@ const introStyle = { color: colors.textSecondary, fontSize: '15px', lineHeight: 
 const countTextStyle = { color: colors.dark, fontSize: '15px', lineHeight: '22px', fontWeight: 600, margin: '0 0 4px 0' } as const;
 const firstHintStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
 const bookingsBoxStyle = {
-  backgroundColor: '#F7F4FB',
+  backgroundColor: colors.surfaceAccentAlt,
   borderRadius: '14px',
   padding: '16px 20px',
 } as const;
