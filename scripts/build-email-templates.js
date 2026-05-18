@@ -16,7 +16,8 @@
  *
  *   src/main/resources/email-src-rx/<name>.tsx
  *     ↓ react-email render() — server-side React render to HTML string
- *     ↓ post-process Thymeleaf-bridge sentinels (6 positions, see _lib/thymeleaf-bridge.ts)
+ *     ↓ post-process Thymeleaf-bridge sentinels (6 positions, see
+ *       @qleex/email-components/bridge — extracted in Phase 5, was _lib/thymeleaf-bridge.tsx)
  *     ↓ juice() — same inline-CSS step (react-email's pretty:false output keeps some
  *                  <style> blocks for @media; juice harmonises with the MJML branch)
  *     ↓ html-validate — same gate
@@ -24,9 +25,11 @@
  *                                       independent, never regenerated)
  *   src/main/resources/templates/email-rx/<name>.html
  *
- * Files starting with `_` (e.g. `_layout.mjml`, `_partials/header.mjml`, `_lib/*.tsx`,
- * `_components/*.tsx`) are partials — included from top-level templates and never
- * compiled standalone.
+ * Files starting with `_` (e.g. `_layout.mjml`, `_partials/header.mjml`) are partials —
+ * included from top-level templates and never compiled standalone. Phase 5 — react-email
+ * components + bridge + tokens live in `@qleex/email-components` (node_modules), so the
+ * `email-src-rx/` directory contains only top-level template files; the previous
+ * `email-src-rx/_components/` and `email-src-rx/_lib/` are removed.
  *
  * If `email-src-rx/` doesn't exist, the .tsx branch silently no-ops (current Phase 0
  * state). When Phase 1+ ships react-email TSX sources, both branches run; the engine
@@ -287,7 +290,7 @@ function applyThymeleafBridge(html, srcPath) {
         `Thymeleaf-bridge post-process leak in ${path.basename(srcPath)}: ` +
           `pattern ${re} survived. Either the bridge emitted an unexpected shape, ` +
           `or this post-process is missing a substitution. Check ` +
-          `src/main/resources/email-src-rx/_lib/thymeleaf-bridge.tsx for new ` +
+          `the @qleex/email-components/bridge package (Phase 5) for new ` +
           `constructs and add the corresponding substitution above.`,
       );
     }

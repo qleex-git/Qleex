@@ -4,12 +4,12 @@
  */
 import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
-import { Hide, Show, TH, Var } from './_lib/thymeleaf-bridge';
-import { Button } from './_components/Button';
-import { Header } from './_components/Header';
-import { Layout } from './_components/Layout';
-import { LegalFooter } from './_components/LegalFooter';
-import { colors, layout } from './_lib/tokens';
+import { Hide, Show, TH, Var } from '@qleex/email-components/bridge';
+import { Button } from '@qleex/email-components/components/Button';
+import { Header } from '@qleex/email-components/components/Header';
+import { Layout } from '@qleex/email-components/components/Layout';
+import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
+import { colors, layout } from '@qleex/email-components/tokens';
 
 const cardStyle = { backgroundColor: colors.surfaceCard, padding: layout.cardPadding } as const;
 const cardSlimStyle = { backgroundColor: colors.surfaceCard, padding: `0 ${layout.cardPadding} 8px ${layout.cardPadding}` } as const;

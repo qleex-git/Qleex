@@ -269,6 +269,11 @@ tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
     inputs.file("scripts/render-tsx-template.ts").withPropertyName("rxRenderer")
     inputs.file("tsconfig.email.json").withPropertyName("rxTsconfig")
     inputs.file("package.json").withPropertyName("npmManifest")
+    // Phase 5 — shared components live in `@qleex/email-components`, installed via
+    // SHA-pinned git URL. When the pin changes, npm rewrites package-lock.json + the
+    // package's dist/ in node_modules. Without lock as input, Gradle marks the task
+    // up-to-date and stale templates slip through after a component bump.
+    inputs.file("package-lock.json").withPropertyName("npmLock")
     outputs.dir("src/main/resources/templates/email").withPropertyName("compiledHtml")
     outputs.dir("src/main/resources/templates/email-rx").withPropertyName("compiledRxHtml")
     outputs.cacheIf { true }

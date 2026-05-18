@@ -10,11 +10,11 @@
  */
 import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
-import { Var } from './_lib/thymeleaf-bridge';
-import { Header } from './_components/Header';
-import { Layout } from './_components/Layout';
-import { LegalFooter } from './_components/LegalFooter';
-import { colors, layout } from './_lib/tokens';
+import { Var } from '@qleex/email-components/bridge';
+import { Header } from '@qleex/email-components/components/Header';
+import { Layout } from '@qleex/email-components/components/Layout';
+import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
+import { colors, layout } from '@qleex/email-components/tokens';
 
 const cardStyle = { backgroundColor: colors.surfaceCard, padding: layout.cardPadding } as const;
 const codeBoxCard = {
