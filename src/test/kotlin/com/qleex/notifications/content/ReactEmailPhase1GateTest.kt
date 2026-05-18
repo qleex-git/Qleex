@@ -94,11 +94,15 @@ class ReactEmailPhase1GateTest {
                         html.contains("mso-line-height-rule"),
                         "$ctx: missing mso-line-height-rule (Outlook collapses line-height without it)",
                     )
-                    // CTA-bearing templates must carry the Outlook button workaround.
+                    // CTA-bearing templates must carry an Outlook button workaround.
+                    // Phase 2.1 swapped the rectangular `mso-padding-alt` trick for
+                    // a proper `<v:roundrect>` VML conditional — either is acceptable
+                    // here. OutlookButtonHasVmlFallbackTest enforces the stronger
+                    // VML requirement separately.
                     if (template == "booking-confirmed" || template == "reminder-1h") {
                         assertTrue(
-                            html.contains("mso-padding-alt"),
-                            "$ctx: CTA template missing mso-padding-alt (Outlook button sizing breaks)",
+                            html.contains("mso-padding-alt") || html.contains("<v:roundrect"),
+                            "$ctx: CTA template missing Outlook button workaround (neither mso-padding-alt nor <v:roundrect>)",
                         )
                     }
 
@@ -220,7 +224,13 @@ class ReactEmailPhase1GateTest {
 
                     // ── React Fragment hydration markers ───────────────────────
                     // Phase 1.5 review caught these — must stay zero post-fix.
-                    val fragmentComments = Regex("<!-- -->").findAll(html).count()
+                    // Strip Phase 2.1 Button.tsx's intentional downlevel-revealed
+                    // conditional pattern (`<!--[if !mso]><!-- -->`) before
+                    // counting, since the `<!-- -->` there is part of the
+                    // conditional-comment syntax for non-Outlook clients —
+                    // NOT a React-emitted hydration marker.
+                    val stripped = html.replace(Regex("<!--\\[if !mso\\]><!-- -->"), "")
+                    val fragmentComments = Regex("<!-- -->").findAll(stripped).count()
                     assertEquals(
                         0, fragmentComments,
                         "$ctx: $fragmentComments React Fragment hydration markers in output. " +

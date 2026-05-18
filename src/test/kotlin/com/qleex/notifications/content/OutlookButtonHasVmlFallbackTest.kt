@@ -1,0 +1,116 @@
+package com.qleex.notifications.content
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
+import java.io.File
+
+/**
+ * ADR 0012 Phase 2.4 — asserts that every Qleex react-email template
+ * that carries a CTA emits the `<v:roundrect>` VML fallback inside an
+ * MSO conditional comment.
+ *
+ * Outlook 2019 / 2021 Windows uses Microsoft Word's HTML renderer which
+ * ignores `border-radius` on `<a>` elements. The standard react-email
+ * `<Button>` (via @react-email/components) uses a hidden-spacer +
+ * `mso-padding-alt` trick that sizes the button correctly but leaves it
+ * RECTANGULAR. Phase 1.4 review flagged this as MEDIUM-5 (Outlook 2019
+ * regression vs MJML which emits VML).
+ *
+ * Phase 2.1's custom Button (`_components/Button.tsx`) emits both:
+ *   - <!--[if mso]> ... <v:roundrect ... arcsize="X%"> ... <![endif]-->
+ *   - <!--[if !mso]><!-- --> ... <a> ... <!--<![endif]-->
+ *
+ * This test reads the COMPILED rx HTML directly (not the runtime-rendered
+ * output) because Thymeleaf may rewrite the conditional-comment context
+ * during render. The compile-time artifact is what mail clients receive
+ * after the runtime substitutes Thymeleaf variables.
+ *
+ * Lifecycle: lives on disk through Phase 4 retirement (the invariant
+ * matters as long as Outlook 2019 has non-negligible market share).
+ */
+class OutlookButtonHasVmlFallbackTest {
+
+    private val rxOutputDir = File("src/main/resources/templates/email-rx")
+
+    @TestFactory
+    fun `every CTA template emits v_roundrect VML inside MSO conditional`(): List<DynamicTest> {
+        // Templates that carry a primary CTA Button. otp-login does NOT have
+        // one (the OTP code lives in a styled <div> code-box, no CTA), so it's
+        // excluded from this invariant.
+        val ctaTemplates = listOf("booking-confirmed", "reminder-1h")
+        val tests = mutableListOf<DynamicTest>()
+        for (template in ctaTemplates) {
+            tests += DynamicTest.dynamicTest(template) {
+                val file = File(rxOutputDir, "$template.html")
+                assertTrue(file.exists(), "Compiled rx output missing: ${file.path}")
+                val html = file.readText()
+
+                // 1. MSO conditional opens
+                val msoOpens = Regex("<!--\\[if mso\\]>").findAll(html).count()
+                assertTrue(
+                    msoOpens >= 1,
+                    "$template: no `<!--[if mso]>` conditional opener found — VML fallback missing.",
+                )
+
+                // 2. v:roundrect element with the canonical attributes
+                assertTrue(
+                    html.contains("<v:roundrect"),
+                    "$template: no `<v:roundrect>` element — Outlook 2019 button is rectangular.",
+                )
+                assertTrue(
+                    html.contains("xmlns:v=\"urn:schemas-microsoft-com:vml\""),
+                    "$template: <v:roundrect> missing VML namespace — Outlook won't parse it.",
+                )
+                assertTrue(
+                    Regex("""arcsize="\d+%"""").containsMatchIn(html),
+                    "$template: <v:roundrect> missing arcsize attribute — corners won't be rounded.",
+                )
+
+                // 3. w:anchorlock inside (makes the entire v:roundrect clickable)
+                assertTrue(
+                    html.contains("<w:anchorlock"),
+                    "$template: no `<w:anchorlock/>` — the v:roundrect won't be clickable in Outlook.",
+                )
+
+                // 4. MSO conditional closes — the Button uses both
+                //    "downlevel-hidden" `<!--[if mso]>...<![endif]-->` AND
+                //    "downlevel-revealed" `<!--[if !mso]><!-- -->...<!--<![endif]-->`
+                //    patterns, so a strict open/close count won't be 1:1.
+                //    Instead assert at least one of each variant closes the
+                //    block it opens.
+                assertTrue(
+                    html.contains("<![endif]-->"),
+                    "$template: missing canonical `<![endif]-->` close for the [if mso] branch.",
+                )
+                assertTrue(
+                    html.contains("<!--<![endif]-->"),
+                    "$template: missing `<!--<![endif]-->` close for the [if !mso] downlevel-revealed branch.",
+                )
+
+                // 5. Modern anchor fallback inside <!--[if !mso]> branch
+                assertTrue(
+                    html.contains("<!--[if !mso]>"),
+                    "$template: no `<!--[if !mso]>` branch — non-Outlook clients (Gmail, Yandex Mail, " +
+                        "Apple Mail, iOS Mail) won't render the button.",
+                )
+
+                // 6. The Thymeleaf href post-process must have rewritten BOTH the
+                //    <v:roundrect href="..."> AND the <a href="...">. The build
+                //    fails if any THYMELEAF: placeholder survives, but we
+                //    double-check here that the rewrite landed on both element
+                //    types.
+                assertTrue(
+                    Regex("""<v:roundrect[^>]*\bth:href=""").containsMatchIn(html),
+                    "$template: <v:roundrect> missing th:href — Outlook button won't link.",
+                )
+                assertTrue(
+                    Regex("""<a[^>]*\bth:href=""").containsMatchIn(html),
+                    "$template: <a> missing th:href — modern-client button won't link.",
+                )
+            }
+        }
+        return tests
+    }
+}

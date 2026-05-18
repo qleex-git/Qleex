@@ -17,9 +17,10 @@
  * booking.when, booking.paymentNote.online), and mixed text-node
  * compositions (`<I18n />: <Var />`).
  */
-import { Button, Section, Text } from '@react-email/components';
+import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { Hide, I18n, Show, TH, Var } from './_lib/thymeleaf-bridge';
+import { Button } from './_components/Button';
 import { Header } from './_components/Header';
 import { Layout } from './_components/Layout';
 import { LegalFooter } from './_components/LegalFooter';
@@ -94,16 +95,6 @@ const paymentNoteOffline = {
   color: colors.textSecondary,
 } as const;
 
-const buttonStyle = {
-  backgroundColor: colors.violet,
-  color: '#FFFFFF',
-  fontWeight: 600,
-  fontSize: '15px',
-  borderRadius: '12px',
-  padding: '14px 28px',
-  textDecoration: 'none',
-  display: 'inline-block',
-} as const;
 
 export default function BookingConfirmed(): ReactNode {
   return (
@@ -151,9 +142,13 @@ export default function BookingConfirmed(): ReactNode {
       </Section>
 
       <Section style={cardBottomStyle} className="qleex-card">
-        <Button href={TH.attr('ctaUrl')} style={buttonStyle}>
-          <Var k="ctaLabel" />
-        </Button>
+        {/*
+          Shared Button — emits MSO conditional <v:roundrect> VML for Outlook
+          2019 + modern <a> for everything else. Closes Phase 1 MEDIUM-5.
+          Label passes through as a Var bridge expression so Thymeleaf
+          substitutes at runtime.
+        */}
+        <Button href={TH.attr('ctaUrl')} label={`[[\${ctaLabel}]]`} width={220} />
       </Section>
 
       <LegalFooter />

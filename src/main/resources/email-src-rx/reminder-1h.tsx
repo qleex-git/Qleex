@@ -21,9 +21,10 @@
  * violet-accent heading (matches the urgency), and the same CTA button
  * shape as booking-confirmed for cross-template visual consistency.
  */
-import { Button, Section, Text } from '@react-email/components';
+import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { TH, Var } from './_lib/thymeleaf-bridge';
+import { Button } from './_components/Button';
 import { Header } from './_components/Header';
 import { Layout } from './_components/Layout';
 import { LegalFooter } from './_components/LegalFooter';
@@ -81,16 +82,6 @@ const counterpartyStyle = {
   margin: 0,
 } as const;
 
-const buttonStyle = {
-  backgroundColor: colors.violet,
-  color: '#FFFFFF',
-  fontWeight: 600,
-  fontSize: '15px',
-  borderRadius: '12px',
-  padding: '14px 28px',
-  textDecoration: 'none',
-  display: 'inline-block',
-} as const;
 
 export default function Reminder1h(): ReactNode {
   return (
@@ -123,9 +114,8 @@ export default function Reminder1h(): ReactNode {
       </Section>
 
       <Section style={cardBottomStyle} className="qleex-card">
-        <Button href={TH.attr('ctaUrl')} style={buttonStyle}>
-          <Var k="ctaLabel" />
-        </Button>
+        {/* See booking-confirmed.tsx for Button rationale (MSO VML fallback). */}
+        <Button href={TH.attr('ctaUrl')} label={`[[\${ctaLabel}]]`} width={220} />
       </Section>
 
       <LegalFooter />

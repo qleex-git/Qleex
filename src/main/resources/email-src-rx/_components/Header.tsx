@@ -9,8 +9,9 @@
  * PostboxRawMessageBuilder.kt and is OUT OF SCOPE for the template
  * port itself).
  */
-import { Hr, Img, Section } from '@react-email/components';
+import { Hr, Section } from '@react-email/components';
 import type { ReactNode } from 'react';
+import { Img } from './Img';
 import { colors, layout } from '../_lib/tokens';
 
 const cardStyle = {
@@ -33,11 +34,11 @@ export function Header(): ReactNode {
     <>
       <Section style={cardStyle} className="qleex-card">
         <Img
+          kind="hosted"
           src="https://qleex.com/email-assets/qleex-logo-violet.png"
           alt="Qleex"
           width={120}
           height={36}
-          style={{ display: 'block' }}
         />
       </Section>
       {/* Brand gradient accent line — violet wins as graceful fallback in
