@@ -11,6 +11,8 @@
 //   tsx scripts/render-tsx-template.ts <abs-path-to-template.tsx>
 
 import { render } from '@react-email/render';
+import { createElement } from 'react';
+import type { ReactElement } from 'react';
 import { pathToFileURL } from 'node:url';
 
 interface TemplateModule {
@@ -40,16 +42,14 @@ async function main(): Promise<void> {
     process.exit(4);
   }
 
-  const Component = mod.default as () => unknown;
+  const Component = mod.default;
   let html: string;
   try {
     // `pretty: false` for deterministic, smaller output. `plainText: false`
     // ensures we get HTML (the .txt companions live separately under
     // templates/email/ — see EmailTemplateRenderer KDoc).
-    html = await render(Component() as React.ReactElement, {
-      pretty: false,
-      plainText: false,
-    });
+    const element: ReactElement = createElement(Component as never);
+    html = await render(element, { pretty: false, plainText: false });
   } catch (e) {
     const msg = e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e);
     process.stderr.write(`render-tsx-template: render failed for ${tsxPath}\n${msg}\n`);

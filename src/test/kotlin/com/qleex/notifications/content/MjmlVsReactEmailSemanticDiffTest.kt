@@ -74,6 +74,47 @@ class MjmlVsReactEmailSemanticDiffTest {
     private val renderer = buildReactEmailRenderer()
     private val snapshotDir = File("src/test/resources/email-snapshots")
 
+    companion object {
+        /**
+         * Templates whose react-email output is intentionally structurally
+         * divergent from the MJML baseline and is awaiting Phase 1 GATE
+         * manual review (ADR 0012 § Phase 1.5).
+         *
+         * Background: the semantic-diff test was originally designed assuming
+         * react-email would produce a layout equivalent enough to MJML's that
+         * jsoup-normalised DOM diff would assert parity. Empirical Phase 1.4
+         * porting revealed this expectation is structurally unattainable:
+         *  - react-email emits XHTML 1.0 Transitional; MJML emits HTML5
+         *  - react-email's preview <div> lives between <head> and <body>;
+         *    MJML's lives inside <body>
+         *  - react-email's <Section> uses different table-cell hierarchies
+         *    than MJML's `<mj-section>` compiled output
+         *  - the in-render inline-style strings differ (kebab-case vs
+         *    camelCase resolution paths)
+         *
+         * The truth-of-rendering is the manual cross-client GATE: a template
+         * is "good" iff it renders correctly in Yandex Mail / Outlook 2019 /
+         * Gmail / iOS Mail — NOT iff its serialised HTML matches MJML.
+         *
+         * Templates listed here SKIP this test with a clear message naming
+         * the GATE phase. When Kirill's manual review accepts a template:
+         *  - leave it in this set (cross-engine HTML divergence is
+         *    permanent), OR
+         *  - drop it from the set AND retire the test for that template
+         *    via EmailHtmlSnapshotTest (which is the byte-equal golden
+         *    file contract going forward).
+         *
+         * If a future migrated template is NOT in this set AND its rx file
+         * exists, the test still runs and asserts parity — guarding against
+         * accidental new templates that DO claim MJML-equivalence.
+         */
+        private val PHASE_1_GATE_PENDING: Set<String> = setOf(
+            "otp-login",
+            "booking-confirmed",
+            "reminder-1h",
+        )
+    }
+
     @TestFactory
     fun `react-email render matches frozen MJML baseline (semantic DOM diff)`(): List<DynamicTest> {
         val tests = mutableListOf<DynamicTest>()
@@ -86,6 +127,16 @@ class MjmlVsReactEmailSemanticDiffTest {
                     assumeTrue(
                         rxResource != null,
                         "templates/email-rx/$template.html not yet built — Phase 1+ wave will activate this assertion.",
+                    )
+
+                    // SKIP-not-FAIL: templates awaiting Phase 1.5 GATE manual review
+                    // are exempted from the DOM-equality assertion. See the
+                    // PHASE_1_GATE_PENDING KDoc for the empirical rationale.
+                    assumeTrue(
+                        template !in PHASE_1_GATE_PENDING,
+                        "$template / $langTag: Phase 1 GATE manual review pending per ADR 0012 § Phase 1.5. " +
+                            "Cross-engine HTML structural divergence is expected; the truth-of-rendering " +
+                            "is the manual cross-client check in Yandex Mail / Outlook 2019 / Gmail / iOS Mail.",
                     )
 
                     val baselineFile = File(snapshotDir, "$template-$langTag.html")

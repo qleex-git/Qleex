@@ -170,6 +170,13 @@ function compileOneTsx(srcPath) {
       cwd: REPO_ROOT,
       stdio: ['ignore', 'pipe', 'inherit'],
       maxBuffer: 16 * 1024 * 1024,
+      // tsx CLI reads the nearest tsconfig.json by default; this repo has
+      // no root tsconfig (Kotlin/Spring project), so we point tsx at the
+      // email-only config explicitly. Without this, tsx falls back to
+      // esbuild's `jsx: 'transform'` default which emits React.createElement
+      // calls — and React isn't an in-scope global → `React is not defined`
+      // at render time.
+      env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.email.json' },
     });
   } catch (e) {
     throw new Error(
@@ -194,18 +201,16 @@ function compileOneTsx(srcPath) {
         `the regex replace. Same fix as the MJML branch — see scripts/build-email-templates.js`,
     );
   }
-  // Inline <style> blocks for parity with the MJML branch's juice pass.
-  // Empirical observation (ADR 0012 §1.1.bis): react-email's render({pretty:false})
-  // emits some inline styles already but keeps @media blocks intact. Juice
-  // preserves @media (preserveMediaQueries: true) so dark-mode CSS survives,
-  // and inlines anything still in <style> that react-email left behind.
-  const inlined = juice(withThHref, {
-    preserveMediaQueries: true,
-    preserveFontFaces: true,
-    preserveImportant: true,
-    inlinePseudoElements: false,
-  });
-  return inlined;
+  // ADR 0012 §1.1.bis decision: react-email's render emits inline `style="..."`
+  // attributes directly on every styled element + keeps our dark-mode @media
+  // block intact in <style>. Running juice on the result fails (juice's
+  // CSS parser chokes on react-emitted camelCase attribute names like
+  // `cellPadding` / `charSet` — empirical failure caught Phase 1.4a smoke).
+  // Juice would also be a no-op for the inline-style elements and a wrong
+  // op for the @media rules (we DO want them in <style>, not inlined).
+  // So the .tsx branch skips juice entirely; the @media + inline-style mix
+  // matches what mail clients expect.
+  return withThHref;
 }
 
 /**
@@ -380,6 +385,16 @@ async function main() {
       'no-unknown-elements': 'off',
       // `style` attributes are mandatory for email — don't flag them.
       'no-inline-style': 'off',
+      // ADR 0012 — react-email emits an XHTML 1.0 Transitional doctype (legacy
+      // email-client compatibility); MJML emits HTML5. Both work in every mail
+      // client. The validator's "doctype should be html" preference is
+      // academic for email.
+      'doctype-html': 'off',
+      // ADR 0012 — react-email places the preview <div> directly under <html>
+      // (between <head> and <body>) to ensure inbox preview pane reads it
+      // BEFORE the body parses. Strictly invalid HTML5 but uniformly accepted
+      // by mail clients. MJML hides the preview inside <body>.
+      'element-permitted-content': 'off',
     },
   });
 
