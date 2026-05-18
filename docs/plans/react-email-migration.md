@@ -1051,6 +1051,33 @@ migration-specific).
 
 ### 6.6 — Audit-chain integrity
 
+> **STATUS (2026-05-18): DONE.** New
+> `notifications/content/EmailEngineAuditEmitter` `@EventListener(ApplicationReadyEvent)`
+> records the active email-engine configuration as an
+> `EMAIL_ENGINE_FLIPPED` audit entry on every pod boot where state
+> differs from the Phase 0 baseline (default=MJML, empty overrides).
+> The V25 hash chain in `audit_events` is action-agnostic (action is a
+> free-form TEXT column, not enum-constrained), so the new action value
+> participates in the chain identically to all existing events — the
+> "chain integrity check passes" criterion is automatic.
+>
+> Behaviour:
+> - Baseline state → silent (no audit noise on the dominant
+>   pre-cutover pod boots).
+> - Default flipped OR overrides populated → emit one combined entry
+>   per pod-boot with JSON metadata `{engine, overrides}`.
+>
+> 6 unit tests pin: baseline-silent, default-flipped, overrides-only,
+> combined, RFC-8259-valid JSON metadata, reason text references
+> ADR + phase for searchable forensics.
+>
+> Multi-pod redundancy (N identical entries on cluster restart) is
+> accepted — the chain stays integrity-valid and SRE forensics queries
+> by time-range, not uniqueness. Distributed-lock dedup would add
+> complexity for no operational gain.
+>
+> File: `src/main/kotlin/com/qleex/notifications/content/EmailEngineAuditEmitter.kt`.
+
 - `EMAIL_ENGINE_FLIPPED` events present in V25 chain for every config
   change.
 - Chain integrity check passes (existing test).
