@@ -127,6 +127,40 @@ jobs:
         # waves land.
         run: bash scripts/check-email-snapshots-no-pii.sh
 
+      - name: Email build byte-determinism (run twice + diff)
+        # The drift-guard step above runs compileEmailTemplates ONCE and diffs
+        # against committed HTML. This step runs a SECOND compile and diffs
+        # against the first's output — catches non-determinism that happens
+        # to coincide with committed in dev but diverges in CI (reordered map
+        # iteration, hashed-set output order, etc.). ADR 0012 invariant #8.
+        # Pre-requisite for the Phase 1 GATE in the react-email migration.
+        run: |
+          cp -r src/main/resources/templates/email /tmp/email-run-1
+          ./gradlew compileEmailTemplates --rerun-tasks -Dorg.gradle.java.home=$JAVA_HOME
+          if ! diff -r /tmp/email-run-1 src/main/resources/templates/email; then
+            echo "❌ compileEmailTemplates is non-deterministic. Two consecutive runs produced different output."
+            echo "Fix the build (likely an unordered map iteration in scripts/build-email-templates.js" \
+                 "or in MJML internals) before merging."
+            exit 1
+          fi
+          rm -rf /tmp/email-run-1
+
+      - name: Email th:utext guard
+        # Enforces "no new th:utext" — currently exactly one allow-listed use
+        # at gift-card-activated.mjml:66 (server-side HtmlUtils.htmlEscape via
+        # LifecycleEmailService.kt:294). Any new th:utext bypasses HTML
+        # escaping and risks XSS unless reviewers explicitly approve a new
+        # sanitisation site. ADR 0012 invariant #6.
+        run: bash scripts/check-email-no-utext.sh
+
+      - name: Email size cap (80 KB)
+        # Belt-and-suspenders over the build script's 80 KB warning. Hard-
+        # fails CI on any compiled HTML exceeding the cap. Margin against
+        # Gmail's ~102 KB clipping threshold (post-MIME). Crossing the clip
+        # would truncate the legal footer / unsubscribe link, breaking 152-ФЗ
+        # disclosure + RFC 8058 one-click unsubscribe.
+        run: bash scripts/check-email-size-cap.sh
+
       - name: Stale feature flags guard
         # Reconciles `flags.isEnabled("X")` / `flags.variant("X")` calls
         # against the inventory in docs/feature-flags.md. Catches:
