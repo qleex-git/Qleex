@@ -40,14 +40,37 @@ import type { ReactNode } from 'react';
 import { colors, fonts } from '../_lib/tokens';
 
 interface ButtonProps {
-  href: string; // result of TH.attr('varName')
-  label: string; // text content (may contain Thymeleaf bridge expressions)
-  width?: number; // px, default 200
+  /**
+   * Result of `TH.attr('varName')` — emits `THYMELEAF:varName` which the
+   * build-time post-process rewrites to `th:href="${varName}"`. Direct
+   * string URLs work too but lose the Thymeleaf substitution path.
+   */
+  href: string;
+  /**
+   * Text content. May contain Thymeleaf bridge expressions like
+   * `[[#{key}]]` or `[[${var}]]`. **MUST NOT contain user-controlled
+   * text**: the label is interpolated raw into the dangerouslySetInnerHTML
+   * payload so the bridge expressions pass through unescaped. Email
+   * templates are author-written (engineering team) and this trust model
+   * is enforced socially; a future template that needs to render
+   * user-controlled text (e.g., gift-card personal message) must use a
+   * different component with proper escaping. See LegalFooter.tsx + the
+   * `personalMessage` migration note in ADR 0012.
+   */
+  label: string;
+  width?: number; // px, default 220 — fits Russian CTAs ("Подтвердить запись" ≈ 180px)
   height?: number; // px, default 48
   bgColor?: string; // default brand violet
   textColor?: string; // default white
   fontSize?: number; // px, default 15
-  arcsize?: string; // percent for VML, default '25%'
+  /**
+   * VML arcsize as a percent. The spec: `arcsize = (cornerRadius /
+   * (height / 2)) × 100`. Default `50%` → 12 px radius for a 48 px-tall
+   * button, matching the brand `borderRadius: '12px'` token. **DO NOT**
+   * pass `25%` (an earlier draft default) — that produces 6 px corners
+   * which look square-ish in Outlook 2019.
+   */
+  arcsize?: string;
   fontWeight?: number; // default 600
 }
 
@@ -58,14 +81,25 @@ function escapeAttr(s: string): string {
 export function Button({
   href,
   label,
-  width = 200,
+  width = 220,
   height = 48,
   bgColor = colors.violet,
   textColor = '#FFFFFF',
   fontSize = 15,
-  arcsize = '25%',
+  arcsize = '50%',
   fontWeight = 600,
 }: ButtonProps): ReactNode {
+  // Code-reviewer pass on Phase 2 commit `184134d` caught two missing guards:
+  //  - href must be non-empty: today every call site uses TH.attr() which
+  //    is non-empty, but a future typo could silently emit a broken
+  //    href="" anchor that no client links. Fail fast at build time.
+  //  - label must be non-empty: empty CTAs are always wrong.
+  if (!href || href.trim() === '') {
+    throw new Error('Button: href must be non-empty (use TH.attr("varName")).');
+  }
+  if (!label || label.trim() === '') {
+    throw new Error('Button: label must be non-empty.');
+  }
   const radiusPx = Math.round((height * parseInt(arcsize, 10)) / 100 / 2);
   const safeHref = escapeAttr(href);
   // Bridge expressions ([[#{key}]] / [[${var}]]) MUST pass through unescaped

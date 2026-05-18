@@ -24,8 +24,22 @@ import { Img as RxImg } from '@react-email/components';
 import type { ReactNode } from 'react';
 
 interface ImgProps {
-  /** Required for accessibility — never optional. WCAG-AA. */
+  /**
+   * Accessible alt text. Required (no optional default). WCAG 1.1.1
+   * permits `alt=""` ONLY for decorative images (spacers, dividers) —
+   * use the dedicated `decorative={true}` prop in that case, which sets
+   * `alt=""` explicitly + adds `role="presentation"` so screen readers
+   * skip the element. Non-empty `alt` is required when `decorative` is
+   * absent / false (the typical case: brand logos, hero images).
+   */
   alt: string;
+  /**
+   * Mark explicitly that the image is decorative. Sets `alt=""` AND
+   * `role="presentation"`. The `alt` prop is ignored when this is true
+   * (TypeScript can't enforce mutual exclusion without a union, so we
+   * just document the precedence).
+   */
+  decorative?: boolean;
   /** Required for Outlook (prevents layout shift before image loads). */
   width: number;
   height: number;
@@ -41,18 +55,21 @@ interface ImgProps {
   className?: string;
 }
 
-function ensureAltNonEmpty(alt: string): void {
+function ensureAccessibleAlt(alt: string, decorative: boolean): void {
+  if (decorative) return; // alt="" is correct for explicitly decorative
   if (!alt || alt.trim().length === 0) {
     throw new Error(
-      'Img: `alt` must be non-empty. Accessibility regression — every email image must ' +
-        'have a meaningful alt for screen readers AND for users who block images by default ' +
-        '(Yandex Mail, Mail.ru, Outlook default to images blocked for new senders).',
+      'Img: `alt` must be non-empty for meaningful images. Pass `decorative={true}` instead ' +
+        'if this is a spacer / divider / purely-visual decoration — screen readers will ' +
+        'correctly skip it. For brand logos, hero images, etc., write a short descriptive alt.',
     );
   }
 }
 
 export function Img(props: ImgProps): ReactNode {
-  ensureAltNonEmpty(props.alt);
+  const decorative = props.decorative === true;
+  ensureAccessibleAlt(props.alt, decorative);
+  const effectiveAlt = decorative ? '' : props.alt;
 
   switch (props.kind) {
     case 'hosted': {
@@ -62,11 +79,12 @@ export function Img(props: ImgProps): ReactNode {
       return (
         <RxImg
           src={props.src}
-          alt={props.alt}
+          alt={effectiveAlt}
           width={props.width}
           height={props.height}
           style={props.style ?? { display: 'block' }}
           className={props.className}
+          {...(decorative ? { role: 'presentation' } : {})}
         />
       );
     }

@@ -6,10 +6,16 @@
  *
  * Owns:
  *  - charset, viewport, color-scheme + supported-color-schemes meta
- *  - x-apple-disable-message-reformatting (iOS Mail breaks layout otherwise)
  *  - <title> with [[${subject}]] Thymeleaf hook
  *  - dark-mode CSS block in <style> (preserves @media queries for runtime
  *    locale switching by recipient's OS dark-mode preference)
+ *
+ * NOT owned here (emitted by @react-email/components' <Head> wrapper directly):
+ *  - x-apple-disable-message-reformatting (Apple Mail layout-preservation meta)
+ *  - Content-Type http-equiv (charset declaration via meta-http-equiv)
+ *
+ * The above two appear in the final HTML because <Head> from @react-email/components
+ * injects them. Don't duplicate here.
  *
  * Render context: lives inside `<Head>` from @react-email/components, which
  * itself emits `<head>...</head>`. This component returns multiple sibling

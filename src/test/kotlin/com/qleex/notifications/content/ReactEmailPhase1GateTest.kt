@@ -96,9 +96,13 @@ class ReactEmailPhase1GateTest {
                     )
                     // CTA-bearing templates must carry an Outlook button workaround.
                     // Phase 2.1 swapped the rectangular `mso-padding-alt` trick for
-                    // a proper `<v:roundrect>` VML conditional — either is acceptable
-                    // here. OutlookButtonHasVmlFallbackTest enforces the stronger
-                    // VML requirement separately.
+                    // a proper `<v:roundrect>` VML conditional. The OR is INTENTIONAL
+                    // and permanent: this test is the broad-structural gate
+                    // (engine-independent), and OutlookButtonHasVmlFallbackTest
+                    // holds the stricter "must be VML, must have arcsize, must
+                    // have w:anchorlock" invariant separately. Do NOT tighten
+                    // this to AND — that would couple the structural gate to a
+                    // specific Outlook strategy choice which Phase 4 may revisit.
                     if (template == "booking-confirmed" || template == "reminder-1h") {
                         assertTrue(
                             html.contains("mso-padding-alt") || html.contains("<v:roundrect"),
@@ -195,6 +199,12 @@ class ReactEmailPhase1GateTest {
                     )
 
                     // ── Sentinel cleanliness ───────────────────────────────────
+                    // `<th-block` (hyphen) is the BRIDGE's emitted form pre-post-process;
+                    // `<th:block` (colon) is the POST-PROCESSED Thymeleaf-native form
+                    // that is intentional in compiled output (Spring's Thymeleaf
+                    // engine reads + consumes it at runtime). So we assert only
+                    // the hyphen form is GONE (post-process did its job); the colon
+                    // form survives by design.
                     listOf("__TH_", "<!--TH:", "data-th-if", "data-th-unless", "data-th-each", "<th-block")
                         .forEach { sentinel ->
                             assertFalse(
