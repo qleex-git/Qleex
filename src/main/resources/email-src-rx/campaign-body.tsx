@@ -15,7 +15,7 @@
  *
  * Model: subject, previewText, bodyHtml.
  */
-import { Section, Text } from '@react-email/components';
+import { Section } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { Raw } from './_lib/thymeleaf-bridge';
 import { Header } from './_components/Header';
@@ -37,19 +37,25 @@ export default function CampaignBody(): ReactNode {
       <Header />
       <Section style={cardStyle} className="qleex-card">
         {/*
-          The outer div carries `qleex-text-secondary` to satisfy
-          EmailHeadDarkModeTest's contract that every template must have at
-          least one element bearing each brand class hook (otherwise the
-          dark-mode @media rule for `.qleex-text-secondary` applies to
-          nothing). Campaign-body is minimal — operator-authored bodyHtml is
-          the only content — so without this wrapper there is no natural
-          secondary-text element. The inner Text overrides with `qleex-text`
-          + an explicit inline color, so this is a no-op visually.
+          Two reasons this is a `<div>` not a `<Text>` (which renders to `<p>`):
+
+          1. The outer `qleex-text-secondary` class satisfies the
+             EmailHeadDarkModeTest brand-class-hook contract — every template
+             must carry every hook on at least one element so the dark-mode
+             @media rules apply to something. Campaign-body is minimal
+             (operator-authored bodyHtml is the only content) so there is no
+             natural secondary-text element; the wrapping div is the
+             least-invasive carrier.
+          2. CampaignBodySanitizer uses jsoup `Safelist.basicWithImages()`,
+             which allows block-level elements `<p>`, `<ul>`, `<ol>`, `<li>`,
+             `<blockquote>`. HTML5 auto-closes the outer `<p>` at the first
+             block child — so wrapping the substituted bodyHtml in `<Text>`
+             (renders as `<p>`) would silently break rendering in every
+             standards-compliant mail client. The inner `<div>` matches the
+             MJML baseline's `<mj-text>` block context (`<td><div>`).
         */}
-        <div className="qleex-text-secondary">
-          <Text style={bodyStyle} className="qleex-text">
-            <Raw k="bodyHtml" />
-          </Text>
+        <div style={bodyStyle} className="qleex-text-secondary qleex-text">
+          <Raw k="bodyHtml" />
         </div>
       </Section>
       <LegalFooter />

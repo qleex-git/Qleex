@@ -49,7 +49,13 @@ const rowsContainerStyle = {
 // `th:each` + conditional `th:style` are not consumed by the bridge
 // post-process (those substitutions only match `<th-block data-th-*>`
 // patterns); native Spring Thymeleaf evaluates them.
-const ITERATION_HTML = `<div th:each="b, bStat : \${bookings}" th:style="\${bStat.last} ? 'padding: 6px 0;' : 'padding: 6px 0; border-bottom: 1px solid #E8DFF5;'"><span style="color: #7C3AED; font-weight: 600;">[(\${b.time})]</span><span style="color: #6E6188;"> · [(\${b.bookingNumber})]</span><br><span style="color: #1A1625;">[(\${b.serviceName})]</span><br><span style="color: #4B3A6E; font-size: 13px;">[(\${b.clientLine})]</span></div>`;
+//
+// Colours come from `colors.*` (build-time constants, NOT user input — safe
+// to interpolate into the dangerouslySetInnerHTML string). The row-divider
+// `#E8DFF5` is template-local (slightly darker than `colors.borderRest`
+// `#F0ECF5`) so it stays inline; MJML baseline at daily-summary.mjml:69 uses
+// the same literal.
+const ITERATION_HTML = `<div th:each="b, bStat : \${bookings}" th:style="\${bStat.last} ? 'padding: 6px 0;' : 'padding: 6px 0; border-bottom: 1px solid #E8DFF5;'"><span style="color: ${colors.violet}; font-weight: 600;">[(\${b.time})]</span><span style="color: ${colors.textMuted};"> · [(\${b.bookingNumber})]</span><br><span style="color: ${colors.dark};">[(\${b.serviceName})]</span><br><span style="color: ${colors.textMutedHover}; font-size: 13px;">[(\${b.clientLine})]</span></div>`;
 
 export default function DailySummary(): ReactNode {
   return (

@@ -78,8 +78,13 @@ function ensureSafeKey(k: string, who: string): void {
  * **Trust contract**: value MUST be server-side sanitised before reaching
  * the template context. Used today for:
  *  - daily-summary: per-row fields pre-escaped in NotificationContentBuilder
+ *    (note: daily-summary inlines the bypass directly in a
+ *    dangerouslySetInnerHTML iteration block, not through this Raw bridge —
+ *    listed here so the audit allow-list is exhaustive)
  *  - aftercare-instructions: master-authored aftercare HTML (allow-list sanitiser)
  *  - campaign-body: operator-authored campaign body (CampaignBodySanitizer)
+ *  - gift-card-activated: buyer's personalMessage (HtmlUtils.htmlEscape + \n→<br>
+ *    at LifecycleEmailService.kt:294-295)
  *
  * Each producer owns one source of HTML-escape; this bridge passes through.
  * NEVER pass user-controlled text without server-side sanitisation. The
