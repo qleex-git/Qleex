@@ -83,7 +83,7 @@
     },
     {
       "title": "Templates per engine (current state)",
-      "description": "Stat snapshot of how many of the 34 templates currently route via each engine. Sourced from /api/v1/admin/email-migration-status. NOTE: scrape this from the endpoint via Prometheus push-gateway or a small sidecar; the JSON-API integration isn't built yet — Phase 1+ work.",
+      "description": "Stat snapshot of how many of the 34 templates currently route via each engine. Backed by EmailMigrationStatusGauges (Micrometer @PostConstruct gauges scraped via the standard /actuator/prometheus endpoint — no push-gateway or sidecar needed). Reflects config-reload within one scrape interval.",
       "type": "stat",
       "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 },
       "targets": [

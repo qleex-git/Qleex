@@ -63,11 +63,16 @@ class EmailMigrationStatusController(
             if (defaultEngine != EmailEngine.REACT_EMAIL) {
                 add("default engine is $defaultEngine — Phase 4 requires REACT_EMAIL")
             }
-            val mjmlOverrides = overrides.filterValues { it == EmailEngine.MJML }.keys
-            if (mjmlOverrides.isNotEmpty()) {
+            // Forward-compat: any override NOT pointing at REACT_EMAIL blocks Phase 4.
+            // Today this matches "MJML overrides" 1:1, but if a future engine
+            // (e.g., HANDLEBARS, A/B-test variant) is added, overrides to it would
+            // ALSO block retirement of MJML — which is the correct semantic since
+            // Phase 4's contract is "all 34 templates resolve to REACT_EMAIL".
+            val nonReactOverrides = overrides.filterValues { it != EmailEngine.REACT_EMAIL }.keys
+            if (nonReactOverrides.isNotEmpty()) {
                 add(
-                    "${mjmlOverrides.size} template(s) explicitly held on MJML via override: " +
-                        mjmlOverrides.sorted().joinToString(", "),
+                    "${nonReactOverrides.size} template(s) held off REACT_EMAIL via override: " +
+                        nonReactOverrides.sorted().joinToString(", "),
                 )
             }
         }
@@ -143,8 +148,11 @@ class EmailMigrationStatusGauges(
             this,
         ) { _ ->
             val defaultOk = engineFlag.defaultEngine == EmailEngine.REACT_EMAIL
-            val noMjmlOverride = engineFlag.overrides.values.none { it == EmailEngine.MJML }
-            if (defaultOk && noMjmlOverride) 1.0 else 0.0
+            // Forward-compat: ANY override not pointing at REACT_EMAIL blocks
+            // retirement (not just MJML ones). Mirrors the controller's
+            // phase4Blockers logic — keep these in sync.
+            val noNonReactOverride = engineFlag.overrides.values.none { it != EmailEngine.REACT_EMAIL }
+            if (defaultOk && noNonReactOverride) 1.0 else 0.0
         }
     }
 }

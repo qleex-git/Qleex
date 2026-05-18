@@ -135,15 +135,19 @@ jobs:
         # iteration, hashed-set output order, etc.). ADR 0012 invariant #8.
         # Pre-requisite for the Phase 1 GATE in the react-email migration.
         run: |
-          cp -r src/main/resources/templates/email /tmp/email-run-1
+          # mktemp -d for safety against concurrent CI runs on self-hosted
+          # runners (GitHub-hosted are ephemeral and unaffected, but Qleex
+          # runs a self-hosted runner on the prod VM — see infra-state).
+          TMPDIR=$(mktemp -d)
+          trap 'rm -rf "$TMPDIR"' EXIT
+          cp -r src/main/resources/templates/email "$TMPDIR/run-1"
           ./gradlew compileEmailTemplates --rerun-tasks -Dorg.gradle.java.home=$JAVA_HOME
-          if ! diff -r /tmp/email-run-1 src/main/resources/templates/email; then
+          if ! diff -r "$TMPDIR/run-1" src/main/resources/templates/email; then
             echo "❌ compileEmailTemplates is non-deterministic. Two consecutive runs produced different output."
             echo "Fix the build (likely an unordered map iteration in scripts/build-email-templates.js" \
                  "or in MJML internals) before merging."
             exit 1
           fi
-          rm -rf /tmp/email-run-1
 
       - name: Email th:utext guard
         # Enforces "no new th:utext" — currently exactly one allow-listed use
