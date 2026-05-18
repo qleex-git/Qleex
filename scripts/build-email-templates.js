@@ -264,13 +264,22 @@ function applyThymeleafBridge(html, srcPath) {
   // 4. Closing tag.
   out = out.replace(/<\/th-block>/g, '</th:block>');
 
+  // 5. <html data-th-lang="X"> → <html ... th:lang="${X}"> (runtime-locale
+  // attribute on the root element; the Layout component emits both static
+  // `lang="ru"` AND `data-th-lang="langTag"`, Thymeleaf rewrites `lang` at
+  // render time per recipient's `User.preferredLanguage`).
+  out = out.replace(
+    /<html([^>]*?) data-th-lang="([^"]+)"([^>]*)>/g,
+    (_, pre, expr, post) => `<html${pre}${post} th:lang="\${${expr}}">`,
+  );
+
   // Fail-fast leak detection. Any of these substrings surviving means the
   // bridge emitted something the post-process doesn't recognise.
   const leakPatterns = [
     /__TH_[A-Z_]+/, // legacy underscore-bracketed sentinel (rejected design)
     /<!--TH:[a-zA-Z]/, // legacy HTML-comment sentinel (rejected design)
     /<th-block/, // unrecognised data-th-* alias
-    /data-th-(if|unless|each)/, // attribute we should have consumed
+    /data-th-(if|unless|each|lang)/, // attribute we should have consumed
   ];
   for (const re of leakPatterns) {
     if (re.test(out)) {

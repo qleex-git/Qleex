@@ -14,13 +14,7 @@
  * Brand tokens come from `_lib/tokens.ts` — the single source of truth that
  * Phase 5 will extract into the shared `@qleex/email-components` package.
  */
-import {
-  Body,
-  Container,
-  Head,
-  Html,
-  Preview,
-} from '@react-email/components';
+import { Body, Container, Head, Preview } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { colors, fonts, layout } from '../_lib/tokens';
 
@@ -69,8 +63,15 @@ const containerStyle = {
 } as const;
 
 export function Layout({ lang = 'ru', children }: LayoutProps): ReactNode {
+  // ADR 0012 — `lang` is the runtime locale, not a build-time constant.
+  // <Html> doesn't expose props for custom attributes, so we hand-build the
+  // outer shell. `data-th-lang` is a bridge alias the post-process converts
+  // to `th:lang="${langTag}"`; the static `lang="ru"` is the fallback when
+  // Thymeleaf isn't processing (e.g., raw inbox preview before substitution).
+  // The renderer puts `langTag` into the model context via
+  // ctx.setVariable("langTag", locale.toLanguageTag()).
   return (
-    <Html lang={lang} dir="ltr">
+    <html lang="ru" dir="ltr" {...({ 'data-th-lang': 'langTag' } as Record<string, string>)}>
       <Head>
         <meta charSet="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -87,6 +88,6 @@ export function Layout({ lang = 'ru', children }: LayoutProps): ReactNode {
       <Body style={bodyStyle} className="qleex-bg">
         <Container style={containerStyle}>{children}</Container>
       </Body>
-    </Html>
+    </html>
   );
 }

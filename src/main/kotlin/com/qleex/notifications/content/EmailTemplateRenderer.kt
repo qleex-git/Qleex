@@ -78,6 +78,11 @@ class EmailTemplateRenderer(
         // preview are renderer-owned.
         ctx.setVariable("subject", subject)
         ctx.setVariable("previewText", previewText)
+        // ADR 0012 — react-email Layout binds the runtime locale to the `<html lang>`
+        // attribute via `th:lang="${langTag}"`. The MJML branch hardcodes
+        // `<html lang="...">` per-template and doesn't read this variable; safe to set
+        // unconditionally.
+        ctx.setVariable("langTag", locale.toLanguageTag())
 
         // ADR 0012 — engine flag routes the HTML body between the MJML output at
         // `templates/email/<name>.html` and the react-email output at
