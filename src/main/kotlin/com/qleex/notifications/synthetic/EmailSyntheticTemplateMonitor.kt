@@ -77,6 +77,20 @@ class EmailSyntheticTemplateMonitor(
 ) {
     private val log = LoggerFactory.getLogger(EmailSyntheticTemplateMonitor::class.java)
 
+    /**
+     * Daily scheduler entry-point. The probe loop blocks for ~70s wall-time
+     * (paceMs × 68 probes + per-probe render+send). This is safe under TWO
+     * defence layers:
+     *  1. `spring.threads.virtual.enabled=true` (application.yml) routes
+     *     @Scheduled tasks to virtual threads — `Thread.sleep` does NOT pin
+     *     a platform thread, so other schedulers fire concurrently.
+     *  2. `spring.task.scheduling.pool.size: 5` (application.yml) provides
+     *     a platform-thread fallback: even if virtual threads are disabled
+     *     (test override, future regression), a pool of 5 still lets other
+     *     @Scheduled jobs fire concurrently with this one.
+     * Removing EITHER property requires re-reading the 70s monopolization
+     * trade-off — see ADR 0012 §Phase 6.3 review-fix HIGH-1.
+     */
     @Scheduled(cron = "\${app.email.synthetic.cron:0 0 4 * * *}")
     fun run() {
         executor.execute(
@@ -90,15 +104,24 @@ class EmailSyntheticTemplateMonitor(
                 jobCategory = JobCategory.NOTIFICATION,
                 // batchSize is informational here; the loop counts sends manually.
                 batchSize = EmailPreviewFixtures.ALL_TEMPLATES.size * LOCALES.size,
-                // Per-probe failures are non-fatal — keep iterating. FAIL_FAST
-                // would abort the run on the first render exception and skew
-                // the daily distribution toward false-OK on the templates that
-                // happened to come earlier in the list. The per-probe try/catch
-                // inside [probeSingle] is the actual implementation; we wrap
-                // the WHOLE run() in execute() so the outer FAIL_FAST applies
-                // only to genuinely unrecoverable conditions (interrupted,
-                // out-of-memory) which should abort.
-                failureMode = FailureMode.CONTINUE_PER_ITEM,
+                // FAIL_FAST is the accurate semantic at THIS layer — the
+                // outer try/catch in ScheduledJobExecutor.runJob catches
+                // Throwable from `work()`, so genuinely-unrecoverable
+                // conditions (OutOfMemoryError, InterruptedException) DO
+                // abort the run.
+                //
+                // The per-probe iteration-continue behaviour lives in
+                // `probeSingle`'s try/catch (Exception only, not Throwable),
+                // which absorbs render + send failures BEFORE they bubble to
+                // the executor. By the time `failureMode` is consulted, the
+                // run has either completed all probes or crashed on something
+                // unrecoverable — there's nothing for CONTINUE_PER_ITEM to do.
+                // Review-fix M1 (2026-05-18): CONTINUE_PER_ITEM was decorative
+                // (ScheduledJobExecutor doesn't read the field for iteration
+                // continue semantics — see its kdoc "declarative metadata —
+                // not enforced by ScheduledJobExecutor"). FAIL_FAST is the
+                // honest label.
+                failureMode = FailureMode.FAIL_FAST,
                 maxRunDuration = Duration.ofMinutes(8),
             ),
         ) {
@@ -200,9 +223,14 @@ class EmailSyntheticTemplateMonitor(
             tags = mapOf(
                 "template" to template,
                 "locale" to locale.toLanguageTag(),
-                // PostboxRawMessageBuilder reads "synthetic" to skip
-                // suppression-list registration (a synthetic bounce to our
-                // own controlled mailbox must NEVER auto-suppress the address).
+                // Informational tag — surfaces on the OutgoingEmail.tags map so
+                // downstream provider logs distinguish synthetic probes from
+                // real-user sends. The suppression-skip guard is keyed on
+                // RECIPIENT MATCH in `PostboxWebhookEventDispatcher.isSyntheticRecipient`,
+                // NOT on this tag (the tag isn't persisted to the
+                // NotificationDelivery row, so webhook-side lookup couldn't
+                // read it even if we tried). See review-fix CRITICAL-1 for why
+                // tag-keyed suppression skip would be a footgun.
                 "synthetic" to "true",
             ),
             // Open/click tracking on synthetic sends is misleading — the engineering

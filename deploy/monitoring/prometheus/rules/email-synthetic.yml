@@ -136,15 +136,26 @@ groups:
     interval: 60s
     rules:
       - alert: EmailSyntheticDidNotRun
-        # The daily probe should land ~68 `email.synthetic.delivered`
-        # increments every 24h (34 templates × 2 locales). If we see zero
-        # over a 25h window, either the scheduler didn't fire (lock-held,
-        # JVM crash, config drift) or NO probe reached the mailbox (DKIM
-        # / DNS / Postbox down). 25h window gives 1h headroom past the
-        # daily 04:00 UTC fire to account for clock drift + occasional
-        # network-stall fire stretch.
+        # The daily probe should increment `email.synthetic.run.completed`
+        # exactly once every 24h (at the cron fire time, 04:00 UTC). If we
+        # see no increments over a 25h window, either the scheduler didn't
+        # fire (lock-held, JVM crash, config drift), the probe loop crashed
+        # mid-run before reaching the final counter increment, or the
+        # monitor is intentionally disabled (`app.email.synthetic.enabled=false`).
+        # 25h window gives 1h headroom past the daily 04:00 UTC fire to
+        # account for clock drift + occasional network-stall fire stretch.
+        #
+        # Review-fix H3 (2026-05-18): originally `increase(...[25h]) == 0`,
+        # but `increase()` returns NaN when the series has no samples in the
+        # range (cold Prometheus restart, fresh feature enable). `NaN == 0`
+        # is `false`, so the alert silently no-fires on the exact window it
+        # was designed to protect. `absent_over_time` is the correct primitive:
+        # it returns 1 when the time-series has had no samples in the range
+        # (covering both "never existed" and "stopped reporting"), and is the
+        # canonical Prometheus pattern for "heartbeat missing" alerts.
+        # `for: 5m` guards against brief TSDB scrape gaps.
         expr: |
-          sum(increase(email_synthetic_run_completed_total[25h])) == 0
+          absent_over_time(email_synthetic_run_completed_total[25h])
         for: 5m
         labels:
           severity: warning

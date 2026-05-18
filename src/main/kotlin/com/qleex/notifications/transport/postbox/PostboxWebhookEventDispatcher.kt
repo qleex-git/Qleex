@@ -207,7 +207,7 @@ class PostboxWebhookEventDispatcher(
         val bounceSubtype = body.path("bounce").path("bounceSubType").asText("").ifBlank { null }
         body.path("bounce").path("bouncedRecipients").forEach { recipientNode ->
             val email = recipientNode.path("emailAddress").asText("")
-            if (email.isNotBlank()) {
+            if (email.isNotBlank() && !isSyntheticRecipient(email)) {
                 suppressionService.recordHardBounce(email, bounceSubtype, providerMessageId)
             }
         }
@@ -216,10 +216,36 @@ class PostboxWebhookEventDispatcher(
     private fun recordComplaintSuppressions(body: JsonNode, providerMessageId: String) {
         body.path("complaint").path("complainedRecipients").forEach { recipientNode ->
             val email = recipientNode.path("emailAddress").asText("")
-            if (email.isNotBlank()) {
+            if (email.isNotBlank() && !isSyntheticRecipient(email)) {
                 suppressionService.recordComplaint(email, providerMessageId)
             }
         }
+    }
+
+    /**
+     * ADR 0012 §Phase 6.3 review-fix CRITICAL-1 — guard the suppression-list
+     * registration against the synthetic-template-monitor recipient.
+     *
+     * Without this guard, a single bounce of the monitor's mailbox triggers
+     * [EmailSuppressionService.recordHardBounce], which adds the address to
+     * the suppression table. The pre-send gate in
+     * [com.qleex.notifications.delivery.EmailDeliveryService.send] then
+     * refuses every subsequent probe with a synchronous Failed result.
+     * The synthetic monitor's `email.synthetic.sent` counter stops
+     * incrementing, the daily run completes "successfully" with zero
+     * sends, and the `EmailSyntheticDidNotRun` alert fires for the wrong
+     * reason — silently masking the actual bounce signal it was designed
+     * to detect.
+     *
+     * The recipient match is the same identifier the bucketing logic in
+     * [recordSyntheticIfApplicable] uses; case-insensitive to be tolerant
+     * of MTA canonicalisation. Returns `false` when `syntheticProperties`
+     * is null or its recipient is blank — same defence-in-depth as the
+     * matched bucketing code.
+     */
+    private fun isSyntheticRecipient(email: String): Boolean {
+        val syntheticRecipient = syntheticProperties?.recipient?.takeIf { it.isNotBlank() } ?: return false
+        return email.equals(syntheticRecipient, ignoreCase = true)
     }
 
     /**
@@ -411,23 +437,30 @@ class PostboxWebhookEventDispatcher(
      * so a webhook whose row.recipient matches that address is necessarily a
      * synthetic probe.
      *
-     * Counters emitted (cardinality bounded: 34 templates × 2 locales × 3
-     * event kinds ≈ 200 series):
-     *   - `email.synthetic.bounce{template,locale}` — permanent delivery
+     * Counters emitted (cardinality bounded: 34 templates × 3 event kinds
+     * ≈ 100 series — webhook side carries ONLY `template`, not `locale`,
+     * because [com.qleex.notifications.entity.NotificationDelivery] has no
+     * locale column. Send-side counters in [EmailSyntheticTemplateMonitor]
+     * carry both `template` and `locale` tags; the webhook asymmetry is
+     * a known limitation, not a bug):
+     *   - `email.synthetic.bounce{template}` — permanent delivery
      *     failure on a synthetic recipient. Grafana alert: > 0 in 24h →
      *     page (the address is engineering-owned; a bounce means the
      *     mailbox is broken or the DNS / DKIM path regressed).
-     *   - `email.synthetic.complaint{template,locale}` — recipient marked
+     *   - `email.synthetic.complaint{template}` — recipient marked
      *     the synthetic-probe message as spam. Should be zero (the recipient
      *     is engineering's own inbox). Anything > 0 = misconfiguration.
-     *   - `email.synthetic.delivered{template,locale}` — heartbeat. Driven
+     *   - `email.synthetic.delivered{template}` — heartbeat. Driven
      *     by the Delivery webhook event. Grafana alert: rate() == 0 for a
      *     given template > 25h = the daily probe didn't reach inbox; ops
      *     investigates.
      *
-     * Template + locale tags come from `delivery.tags` (set by the synthetic
-     * monitor at OutgoingEmail construction). Falls back to "unknown" if
-     * the tags map is missing the key, so an unexpected delivery row shape
+     * Template extraction at webhook time inverts the send-side prefix
+     * convention: `SYNTHETIC_PROBE_BOOKING_CONFIRMED` → `booking-confirmed`.
+     * Round-trippability is CI-asserted by
+     * `EmailSyntheticTemplateMonitorTest.every template name round-trips
+     * through the SYNTHETIC_PROBE_ transform`. Falls back to "unknown" if
+     * the eventType column is blank, so an unexpected delivery row shape
      * doesn't NPE the entire dispatcher.
      */
     private fun recordSyntheticIfApplicable(
@@ -437,11 +470,14 @@ class PostboxWebhookEventDispatcher(
         val syntheticRecipient = syntheticProperties?.recipient?.takeIf { it.isNotBlank() } ?: return
         if (!delivery.recipient.equals(syntheticRecipient, ignoreCase = true)) return
 
-        // Tags carry template + locale per-send; the OutgoingEmail's `tags`
-        // field is persisted by EmailDeliveryService into the NotificationDelivery
-        // row's metadata. Best-effort lookup — if the row was created without
-        // tags (legacy code path, broken send), the metric still increments
-        // with "unknown" so the operator can still see SOMETHING is happening.
+        // Template name reconstruction from eventType: the send side stores
+        // it as `SYNTHETIC_PROBE_BOOKING_CONFIRMED`; the inverse transform
+        // (strip prefix, lowercase, _ → -) yields `booking-confirmed` back.
+        // Round-trippability is CI-pinned (EmailSyntheticTemplateMonitorTest
+        // — "every template name round-trips ..."). `ifBlank { "unknown" }`
+        // is the fallback for the legacy / corrupted row shape; round-trip
+        // failure for a new template that breaks the [a-z0-9-] contract
+        // would be caught at PR time by the CI gate, not silently here.
         val template = delivery.eventType
             .removePrefix("SYNTHETIC_PROBE_")
             .lowercase()
@@ -450,7 +486,10 @@ class PostboxWebhookEventDispatcher(
         // Locale isn't stored on NotificationDelivery (no column today). For
         // synthetic-bucket telemetry, the (template, kind) pair is what
         // matters; locale would be a future refinement when the entity gets
-        // a locale column.
+        // a locale column. Send-side counters (email.synthetic.sent +
+        // render.fail + send.fail in EmailSyntheticTemplateMonitor) DO carry
+        // locale, so per-locale render+send health IS observable just not
+        // per-locale delivery/bounce/complaint health.
         val metricName = when (kind) {
             "Bounce" -> "email.synthetic.bounce"
             "Complaint" -> "email.synthetic.complaint"

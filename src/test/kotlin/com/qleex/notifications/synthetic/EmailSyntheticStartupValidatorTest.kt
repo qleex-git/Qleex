@@ -75,6 +75,8 @@ class EmailSyntheticStartupValidatorTest {
     fun `enabled with public-mail-domain recipient — throws with user-collision rationale`() {
         val publicDomains = listOf(
             "gmail.com", "mail.ru", "yandex.ru", "outlook.com", "icloud.com",
+            // Review-fix M5 (2026-05-18) — RU-market additions.
+            "rambler.ru", "mailbox.ru", "internet.ru",
         )
         publicDomains.forEach { domain ->
             val ex = assertThrows(IllegalStateException::class.java) {

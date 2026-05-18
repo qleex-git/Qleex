@@ -216,6 +216,36 @@ class EmailSyntheticTemplateMonitorTest {
         )
     }
 
+    @Test
+    fun `every template name round-trips through the SYNTHETIC_PROBE_ transform`() {
+        // ADR 0012 §Phase 6.3 review-fix M2 — eventType extraction at webhook
+        // time is the inverse of the send-side prefix-build. The transform is
+        // not natively round-trippable for template names containing `.`,
+        // digits-followed-by-underscore, or non-[a-z0-9-] characters; any
+        // future template that breaks this contract would silently emit a
+        // mis-shaped metric label at the webhook side (review caught the
+        // theoretical risk; today all ALL_TEMPLATES match [a-z0-9-]).
+        //
+        // CI-gate: this test asserts the transform IS a round-trip for every
+        // currently-known template name. A new template that fails this test
+        // either (a) needs to be renamed to [a-z0-9-] only, or (b) requires
+        // the eventType extraction logic in PostboxWebhookEventDispatcher to
+        // be reworked.
+        EmailPreviewFixtures.ALL_TEMPLATES.forEach { template ->
+            val asEventType = "SYNTHETIC_PROBE_${template.uppercase().replace('-', '_')}"
+            val extracted = asEventType
+                .removePrefix("SYNTHETIC_PROBE_")
+                .lowercase()
+                .replace('_', '-')
+            assertEquals(
+                template, extracted,
+                "Template name '$template' does not round-trip through the SYNTHETIC_PROBE_ " +
+                    "transform. Got '$extracted'. Either rename the template to [a-z0-9-] only " +
+                    "or rework PostboxWebhookEventDispatcher.recordSyntheticIfApplicable's extraction.",
+            )
+        }
+    }
+
     private fun stubHeaders(): Map<String, String> = mapOf(
         "List-Unsubscribe" to "<https://qleex.com/u/x>",
         "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",

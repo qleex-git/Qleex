@@ -7,6 +7,19 @@ spring:
     virtual:
       enabled: true   # Project Loom: все request-потоки Tomcat → virtual threads
 
+  # Pool floor for @Scheduled jobs. Spring Boot 4 routes scheduled tasks to
+  # virtual threads when `spring.threads.virtual.enabled=true` (above), so a
+  # platform thread is not pinned even when a job blocks (e.g.
+  # EmailSyntheticTemplateMonitor's 70s Thread.sleep loop). This explicit
+  # pool size is defence-in-depth: if the virtual-thread flag is ever
+  # unset (test profile override, accidental rollback), a platform-thread
+  # pool of 5 prevents one long-running @Scheduled from queueing the other
+  # 48 schedulers in the codebase (ADR 0012 §Phase 6.3 review-fix HIGH-1).
+  task:
+    scheduling:
+      pool:
+        size: 5
+
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/qleex}
     username: ${DATABASE_USERNAME:qleex}

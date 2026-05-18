@@ -718,4 +718,209 @@ class PostboxWebhookEventDispatcherTest {
         inOrder.verify(dedupRepository).save(any())
         inOrder.verify(deliveryRepository).save(any())
     }
+
+    // ============================================================
+    // ADR 0012 §Phase 6.3 — synthetic-template monitor bucketing
+    // ============================================================
+    // The synthetic monitor sends every active email template to a single
+    // engineering-controlled mailbox once daily. The webhook dispatcher
+    // must (a) bucket Bounce/Complaint/Delivery events for that recipient
+    // to per-template `email.synthetic.*` counters, and (b) SKIP the
+    // suppression-list registration that would otherwise permanently
+    // silence the monitor after one bounce. Tests below pin both branches.
+
+    private fun syntheticDispatcher(syntheticRecipient: String = "synthetic@qleex.com"):
+        PostboxWebhookEventDispatcher = PostboxWebhookEventDispatcher(
+        deliveryRepository, dedupRepository, engagementService, suppressionService,
+        unsubscribeService, meterRegistry,
+        canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(
+            enabled = true,
+            recipient = "canary@qleex.com",
+        ),
+        campaignAutoPauseService = null,
+        syntheticProperties = com.qleex.notifications.synthetic.EmailSyntheticProperties(
+            enabled = true,
+            recipient = syntheticRecipient,
+        ),
+    )
+
+    @Test
+    fun `Delivery for synthetic recipient — buckets to email_synthetic_delivered with template tag`() {
+        val syntheticRecipient = "synthetic@qleex.com"
+        val dispatcher = syntheticDispatcher(syntheticRecipient)
+        val messageId = "postbox-synthetic-delivered-001"
+        val occurredAt = Instant.parse("2026-05-18T04:30:00Z")
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(),
+            channel = NotificationChannel.EMAIL,
+            eventType = "SYNTHETIC_PROBE_BOOKING_CONFIRMED",
+            recipient = syntheticRecipient,
+            id = UUID.randomUUID(),
+            createdAt = occurredAt.minusSeconds(60),
+        ).also {
+            it.providerMessageId = messageId
+            it.status = DeliveryStatus.SENT
+        }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Delivery:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Delivery",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.delivery(providerMessageId = messageId),
+        )
+
+        // Template label is the inverse-transform of the SYNTHETIC_PROBE_ prefix
+        // convention (SYNTHETIC_PROBE_BOOKING_CONFIRMED → booking-confirmed).
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.synthetic.delivered", "template", "booking-confirmed").count(),
+            "Expected email.synthetic.delivered{template=booking-confirmed} incremented once",
+        )
+    }
+
+    @Test
+    fun `Bounce for synthetic recipient — buckets to synthetic counter AND SKIPS suppression`() {
+        val syntheticRecipient = "synthetic@qleex.com"
+        val dispatcher = syntheticDispatcher(syntheticRecipient)
+        val messageId = "postbox-synthetic-bounce-001"
+        val occurredAt = Instant.parse("2026-05-18T04:30:00Z")
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(),
+            channel = NotificationChannel.EMAIL,
+            eventType = "SYNTHETIC_PROBE_OTP_LOGIN",
+            recipient = syntheticRecipient,
+            id = UUID.randomUUID(),
+        ).also { it.providerMessageId = messageId }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Bounce:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Bounce",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.bouncePermanent(
+                providerMessageId = messageId,
+                recipientEmail = syntheticRecipient,
+            ),
+        )
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.synthetic.bounce", "template", "otp-login").count(),
+            "Expected email.synthetic.bounce{template=otp-login} incremented once",
+        )
+
+        // CRITICAL — review-fix C1: the synthetic recipient must NEVER be
+        // registered in the suppression list. Without this guard a single
+        // bounce of synthetic@qleex.com permanently silences the monitor
+        // via EmailDeliveryService's pre-send suppression check.
+        verify(suppressionService, never()).recordHardBounce(eq(syntheticRecipient), any(), any())
+    }
+
+    @Test
+    fun `Complaint for synthetic recipient — buckets to synthetic counter AND SKIPS suppression`() {
+        val syntheticRecipient = "synthetic@qleex.com"
+        val dispatcher = syntheticDispatcher(syntheticRecipient)
+        val messageId = "postbox-synthetic-complaint-001"
+        val occurredAt = Instant.parse("2026-05-18T04:30:00Z")
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(),
+            channel = NotificationChannel.EMAIL,
+            eventType = "SYNTHETIC_PROBE_BOOKING_CANCELLED",
+            recipient = syntheticRecipient,
+            id = UUID.randomUUID(),
+        ).also { it.providerMessageId = messageId }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Complaint:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Complaint",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.complaint(
+                providerMessageId = messageId,
+                recipientEmail = syntheticRecipient,
+            ),
+        )
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("email.synthetic.complaint", "template", "booking-cancelled").count(),
+        )
+        verify(suppressionService, never()).recordComplaint(eq(syntheticRecipient), any())
+    }
+
+    @Test
+    fun `Bounce for NON-synthetic recipient — does NOT touch synthetic counters AND DOES register suppression`() {
+        val dispatcher = syntheticDispatcher()
+        val messageId = "postbox-real-bounce-001"
+        val occurredAt = Instant.parse("2026-05-18T04:30:00Z")
+        val realUserEmail = "user@example.com"
+        val row = delivery(messageId).also { it.providerMessageId = messageId }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Bounce:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Bounce",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.bouncePermanent(
+                providerMessageId = messageId,
+                recipientEmail = realUserEmail,
+            ),
+        )
+
+        // Synthetic counters untouched — the recipient-match guard works correctly.
+        assertEquals(0, meterRegistry.find("email.synthetic.bounce").counters().size)
+        // Real-user suppression DID happen (regression guard: the C1 fix must
+        // ONLY skip the synthetic recipient, not all bounces).
+        verify(suppressionService).recordHardBounce(eq(realUserEmail), any(), eq(messageId))
+    }
+
+    @Test
+    fun `unknown event kind on synthetic recipient — no counter side-effect`() {
+        // Defence: recordSyntheticIfApplicable is called from applyBounceLike
+        // (Bounce, Complaint) and markDelivered (Delivery). If a future
+        // webhook handler adds another event type and calls
+        // recordSyntheticIfApplicable with an unknown `kind`, the method
+        // logs a warning and skips. This pins that no metric gets
+        // fabricated for an unknown bucket.
+        val syntheticRecipient = "synthetic@qleex.com"
+        val dispatcher = syntheticDispatcher(syntheticRecipient)
+        val messageId = "postbox-synthetic-send-001"
+        val occurredAt = Instant.parse("2026-05-18T04:30:00Z")
+        // Send events don't trigger recordSyntheticIfApplicable at all today,
+        // so we use that as the no-side-effect baseline.
+        val row = NotificationDelivery(
+            outboxEventId = UUID.randomUUID(),
+            user = testUser(),
+            channel = NotificationChannel.EMAIL,
+            eventType = "SYNTHETIC_PROBE_OTP_LOGIN",
+            recipient = syntheticRecipient,
+            id = UUID.randomUUID(),
+        ).also { it.providerMessageId = messageId }
+        whenever(deliveryRepository.findFirstByProviderMessageId(messageId)).thenReturn(row)
+
+        dispatcher.dispatch(
+            eventKey = "$messageId:Send:${occurredAt.toEpochMilli()}",
+            providerMessageId = messageId,
+            eventType = "Send",
+            occurredAt = occurredAt,
+            cleanupAfter = occurredAt.plusSeconds(7 * 24 * 3600),
+            body = PostboxWebhookFixtures.send(providerMessageId = messageId),
+        )
+
+        assertEquals(0, meterRegistry.find("email.synthetic.bounce").counters().size)
+        assertEquals(0, meterRegistry.find("email.synthetic.complaint").counters().size)
+        assertEquals(0, meterRegistry.find("email.synthetic.delivered").counters().size)
+    }
 }

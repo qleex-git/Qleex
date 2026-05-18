@@ -88,9 +88,20 @@ class EmailSyntheticStartupValidator(
             "list.ru",
             "inbox.ru",
             "bk.ru",
+            // Mail.ru Group aliases — separate strings but route to same
+            // inbox-namespace. A user signing up with `mailbox.ru` collides
+            // with the synthetic monitor's metric bucket the same way as
+            // `mail.ru`. Review-fix M5 (2026-05-18).
+            "mailbox.ru",
+            "internet.ru",
             "yandex.ru",
             "yandex.com",
             "ya.ru",
+            // Rambler Group — distinct MX from Mail.ru, but functionally
+            // a public-mail provider with open signup. Tracked separately
+            // in EmailDisposableDomainBlocklist; mirroring here for the
+            // synthetic recipient deny-list.
+            "rambler.ru",
             "outlook.com",
             "hotmail.com",
             "live.com",
