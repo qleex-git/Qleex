@@ -855,6 +855,41 @@ receipts on hold):
 
 ## Phase 4 — Retire MJML (1 day, automated soak gate)
 
+> **STATUS (2026-05-18): script ready, blocked on cutover + soak.**
+> `deploy/scripts/phase4-mjml-retire.sh` prepared in commit
+> `<this commit>`. The script's precheck verifies the trigger
+> conditions (Phase 3 cutover landed, no per-template MJML override,
+> ≥30 .tsx files in email-src-rx/, working tree clean), then prompts
+> the operator for explicit 14-day-soak confirmation before touching
+> any file. Operator playbook: `docs/runbooks/phase4-mjml-retire.md`.
+>
+> What the script automates:
+> - `git rm -r` MJML sources (email-src/) + compiled outputs (templates/email/)
+> - `git mv` email-src-rx/ → email-src/ AND templates/email-rx/ → templates/email/
+> - sed-patches the 3 Kotlin files that reference `email-rx/` paths
+>   verbatim (EmailTemplateRenderer, EmailTemplateConfig, EmailEngineFlag)
+> - drops `mjml` + `juice` from package.json, runs `npm install`
+> - `git rm` MjmlVsReactEmailSemanticDiffTest.kt
+> - runs `./gradlew compileEmailTemplates && ./gradlew test ktlintMainSourceSetCheck`
+>   as a gate before declaring success
+> - prints an operator checklist for items requiring human judgment
+>   (CLAUDE.md prose, Dependabot dismissal, plan-doc status)
+>
+> What the script does NOT do:
+> - push (operator reviews + commits + pushes manually)
+> - touch EmailEngineFlag plumbing (kept 30 days post-retire per plan
+>   recommendation; Phase 4b removes)
+> - update prose docs (context-sensitive — checklist enumerates them)
+> - dismiss Dependabot alerts (GitHub UI interaction)
+> - update build-email-templates.js .mjml branch (cannot delete
+>   multi-line function safely via sed — checklist item)
+>
+> Dry-run capability: `bash deploy/scripts/phase4-mjml-retire.sh --dry-run`
+> lets operator preview the full procedure against the live config
+> before touching anything. Today's dry-run correctly fails at A.2
+> precheck because the engine flag in application-prod.yml is still
+> default MJML pre-cutover.
+
 Phase 4 trigger is AUTOMATED via `email-migration-soak-status` panel.
 Manual confirmation reads dashboard; doesn't track by memory.
 
