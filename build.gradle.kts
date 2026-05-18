@@ -256,14 +256,21 @@ tasks.withType<com.github.gradle.node.task.NodeTask>().configureEach {
 }
 
 tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
-    description = "Compile MJML sources to email-safe HTML (juice + html-validate)"
+    description = "Compile MJML + react-email sources to email-safe HTML (ADR 0012 parallel pipelines)"
     group = "build"
     dependsOn(tasks.named("npmInstall"))
     script.set(file("scripts/build-email-templates.js"))
     inputs.dir("src/main/resources/email-src").withPropertyName("mjmlSources")
+    // ADR 0012 — the .tsx branch reads sources here. Without declaring as
+    // task input, Gradle's incremental build wouldn't re-run on .tsx edits
+    // → stale templates/email-rx/*.html slips into commits.
+    inputs.dir("src/main/resources/email-src-rx").withPropertyName("rxSources")
     inputs.file("scripts/build-email-templates.js").withPropertyName("buildScript")
+    inputs.file("scripts/render-tsx-template.ts").withPropertyName("rxRenderer")
+    inputs.file("tsconfig.email.json").withPropertyName("rxTsconfig")
     inputs.file("package.json").withPropertyName("npmManifest")
     outputs.dir("src/main/resources/templates/email").withPropertyName("compiledHtml")
+    outputs.dir("src/main/resources/templates/email-rx").withPropertyName("compiledRxHtml")
     outputs.cacheIf { true }
 }
 

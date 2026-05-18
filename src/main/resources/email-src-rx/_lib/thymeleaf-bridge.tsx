@@ -48,7 +48,7 @@
  *    The bridge throws at build time on a violation, so a template author
  *    sees the error in CI rather than receiving a silent broken email.
  */
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 
 const SAFE_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_.]*$/;
 
@@ -71,10 +71,15 @@ function ensureSafeKey(k: string, who: string): void {
  *   →  [[${masterDisplayName}]]                  (build-time)
  *   →  "Анна Тестова"                            (runtime, after Thymeleaf)
  */
-export function Var({ k }: { k: string }): ReactNode {
+export function Var({ k, prefix }: { k: string; prefix?: string }): ReactNode {
   ensureSafeKey(k, 'Var');
-  // Wrap in Fragment so the call site can use it as a child element.
-  return createElement(Fragment, null, `[[\${${k}}]]`);
+  // Return the literal string directly (NOT wrapped in a Fragment). React
+  // inserts `<!-- -->` hydration markers between adjacent siblings inside any
+  // wrapper, which would leak as visible HTML comments in some legacy mail
+  // clients. Bare-string return + optional `prefix` lets call-sites compose
+  // " · ИНН " + var into ONE child node — no adjacent-sibling boundary, no
+  // React-emitted comment. Caught by code-reviewer pass on commit 5f28e14.
+  return `${prefix ?? ''}[[\${${k}}]]`;
 }
 
 /**
@@ -91,7 +96,9 @@ export function Var({ k }: { k: string }): ReactNode {
  */
 export function I18n({ k }: { k: string }): ReactNode {
   ensureSafeKey(k, 'I18n');
-  return createElement(Fragment, null, `[[#{${k}}]]`);
+  // Bare-string return — see Var() for the rationale (no Fragment boundary
+  // means no `<!-- -->` hydration markers in adjacent-sibling positions).
+  return `[[#{${k}}]]`;
 }
 
 /**

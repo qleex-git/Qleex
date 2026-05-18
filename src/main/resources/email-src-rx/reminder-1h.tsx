@@ -111,8 +111,13 @@ export default function Reminder1h(): ReactNode {
           <Text style={serviceNameStyle} className="qleex-text">
             <Var k="serviceName" />
           </Text>
+          {/*
+            Composed text node (label + ": " + var) — single inline string
+            literal to avoid React's adjacent-sibling `<!-- -->` markers.
+            See booking-confirmed.tsx for the rationale.
+          */}
           <Text style={counterpartyStyle} className="qleex-text-secondary">
-            <Var k="counterpartyLabel" />: <Var k="counterpartyDisplayName" />
+            {`[[\${counterpartyLabel}]]: [[\${counterpartyDisplayName}]]`}
           </Text>
         </div>
       </Section>

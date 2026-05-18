@@ -73,22 +73,30 @@ export function LegalFooter(): ReactNode {
 
       <Section style={footerBottomStyle} className="qleex-footer-bg">
         <Hr style={dividerStyle} className="qleex-divider" />
-        <Text style={smallText} className="qleex-mute">
+        {/*
+          HTML5 disallows block-level elements inside <p>, and after the
+          Thymeleaf-bridge post-process `<th-block>` becomes `<th:block>` —
+          treated as block by parsers, causing <p> auto-close. Outlook 2019's
+          Word renderer is particularly merciless here. We use plain <div>
+          so the Show wrappers nest legally. Brand class still applied.
+          (Caught by code-reviewer pass on commit 5f28e14.)
+        */}
+        <div style={smallText} className="qleex-mute">
           <strong>
             <Var k="legalEntityName" />
           </strong>
           <Show when="legalEntityInn">
-            <> · ИНН <Var k="legalEntityInn" /></>
+            <Var k="legalEntityInn" prefix=" · ИНН " />
           </Show>
           <Show when="legalEntityOgrn">
-            <> · ОГРН <Var k="legalEntityOgrn" /></>
+            <Var k="legalEntityOgrn" prefix=" · ОГРН " />
           </Show>
           <br />
           <Show when="legalEntityAddress">
             <Var k="legalEntityAddress" />
           </Show>
-        </Text>
-        <Text style={{ ...smallText, paddingTop: '8px' }} className="qleex-mute">
+        </div>
+        <div style={{ ...smallText, paddingTop: '8px' }} className="qleex-mute">
           <Link href={TH.attr('supportEmail')} style={linkStyle}>
             <Var k="supportEmail" />
           </Link>
@@ -100,7 +108,7 @@ export function LegalFooter(): ReactNode {
           <Link href={TH.attr('termsUrl')} style={linkStyle}>
             <I18n k="footer.terms" />
           </Link>
-        </Text>
+        </div>
       </Section>
     </>
   );

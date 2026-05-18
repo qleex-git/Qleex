@@ -124,11 +124,18 @@ export default function BookingConfirmed(): ReactNode {
           <Text style={serviceNameStyle} className="qleex-text">
             <Var k="serviceName" />
           </Text>
+          {/*
+            Composed text node (i18n key + ": " + var) — uses an inline string
+            literal to keep the entire content as ONE child of <Text>. Splitting
+            into <I18n /> + ": " + <Var /> as adjacent children would have React
+            insert `<!-- -->` hydration markers between them. Caught by
+            code-reviewer pass on commit 5f28e14.
+          */}
           <Text style={detailLineStyle} className="qleex-text-secondary">
-            <I18n k="booking.master" />: <Var k="masterDisplayName" />
+            {`[[#{booking.master}]]: [[\${masterDisplayName}]]`}
           </Text>
           <Text style={detailLineEndStyle} className="qleex-text-secondary">
-            <I18n k="booking.when" />: <Var k="startsAt" />
+            {`[[#{booking.when}]]: [[\${startsAt}]]`}
           </Text>
           <Show when="paymentsEnabled">
             <Text style={paymentNoteOnline}>

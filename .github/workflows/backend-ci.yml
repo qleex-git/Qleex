@@ -98,21 +98,26 @@ jobs:
         run: chmod +x gradlew && ./gradlew ktlintCheck -Dorg.gradle.java.home=$JAVA_HOME
 
       - name: Email templates compiled-vs-source drift guard
-        # MJML sources at src/main/resources/email-src/ compile to email-safe HTML at
-        # src/main/resources/templates/email/. The compiled HTML IS committed (so reviewers
-        # see what ships and runtime tests don't depend on the Node toolchain), so a PR that
-        # edits an MJML source MUST also commit the recompiled HTML. This step recompiles +
-        # diff-checks; non-empty diff → CI fail with a paste-able command to fix locally.
+        # Both branches (MJML at email-src/ → email/, react-email at email-src-rx/ →
+        # email-rx/ per ADR 0012) compile to committed HTML so reviewers see what ships
+        # and runtime tests don't depend on the Node toolchain. A PR that edits a source
+        # MUST also commit the recompiled HTML. This step recompiles + diff-checks BOTH
+        # subtrees; non-empty diff in either → CI fail with a paste-able fix command.
         run: |
           ./gradlew compileEmailTemplates -Dorg.gradle.java.home=$JAVA_HOME
-          if ! git diff --exit-code --quiet src/main/resources/templates/email/; then
-            echo "❌ Compiled email HTML is out of sync with MJML sources."
+          if ! git diff --exit-code --quiet \
+                 src/main/resources/templates/email/ \
+                 src/main/resources/templates/email-rx/; then
+            echo "❌ Compiled email HTML is out of sync with sources."
             echo ""
             echo "Run locally and commit the result:"
-            echo "    ./gradlew compileEmailTemplates && git add src/main/resources/templates/email/"
+            echo "    ./gradlew compileEmailTemplates \\"
+            echo "      && git add src/main/resources/templates/email/ \\"
+            echo "                  src/main/resources/templates/email-rx/"
             echo ""
             echo "Diff:"
-            git --no-pager diff src/main/resources/templates/email/ | head -120
+            git --no-pager diff src/main/resources/templates/email/ \
+                                src/main/resources/templates/email-rx/ | head -200
             exit 1
           fi
 
@@ -132,20 +137,32 @@ jobs:
         # against committed HTML. This step runs a SECOND compile and diffs
         # against the first's output — catches non-determinism that happens
         # to coincide with committed in dev but diverges in CI (reordered map
-        # iteration, hashed-set output order, etc.). ADR 0012 invariant #8.
+        # iteration, hashed-set output order, react useId without stable
+        # prefix, etc.). ADR 0012 invariant #8.
         # Pre-requisite for the Phase 1 GATE in the react-email migration.
+        # Both MJML and react-email subtrees checked for symmetry.
         run: |
           # mktemp -d for safety against concurrent CI runs on self-hosted
           # runners (GitHub-hosted are ephemeral and unaffected, but Qleex
           # runs a self-hosted runner on the prod VM — see infra-state).
           TMPDIR=$(mktemp -d)
           trap 'rm -rf "$TMPDIR"' EXIT
-          cp -r src/main/resources/templates/email "$TMPDIR/run-1"
+          cp -r src/main/resources/templates/email    "$TMPDIR/run-1-mjml"
+          cp -r src/main/resources/templates/email-rx "$TMPDIR/run-1-rx"
           ./gradlew compileEmailTemplates --rerun-tasks -Dorg.gradle.java.home=$JAVA_HOME
-          if ! diff -r "$TMPDIR/run-1" src/main/resources/templates/email; then
-            echo "❌ compileEmailTemplates is non-deterministic. Two consecutive runs produced different output."
-            echo "Fix the build (likely an unordered map iteration in scripts/build-email-templates.js" \
-                 "or in MJML internals) before merging."
+          FAILED=0
+          if ! diff -r "$TMPDIR/run-1-mjml" src/main/resources/templates/email; then
+            echo "❌ MJML compile is non-deterministic."
+            FAILED=1
+          fi
+          if ! diff -r "$TMPDIR/run-1-rx" src/main/resources/templates/email-rx; then
+            echo "❌ react-email compile is non-deterministic."
+            FAILED=1
+          fi
+          if [ $FAILED -ne 0 ]; then
+            echo "Fix the build before merging — likely an unordered map iteration in" \
+                 "scripts/build-email-templates.js, an unstable React useId prefix, or" \
+                 "non-deterministic MJML / react-email internals."
             exit 1
           fi
 

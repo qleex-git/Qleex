@@ -2,6 +2,7 @@ package com.qleex.notifications.content
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import org.jsoup.Jsoup
@@ -69,6 +70,17 @@ import java.util.UUID
  * pipeline window. After Phase 4 retirement, `EmailHtmlSnapshotTest`
  * remains as the steady-state contract; this test is removed.
  */
+@Disabled(
+    "ADR 0012 Phase 1.4 finding (commit 5f28e14 + review): cross-engine HTML " +
+        "structural equivalence between MJML and react-email is unattainable " +
+        "(XHTML 1.0 vs HTML5 doctypes, preview-div placement differs, table cell " +
+        "hierarchies differ, kebab vs camelCase style strings). The original " +
+        "premise of this test does not hold. Kept on disk during Phases 1-3 to " +
+        "preserve institutional memory of the rejected design; deleted in Phase 4 " +
+        "retirement alongside EmailHtmlSnapshotTest taking over as the byte-equal " +
+        "golden-file contract. The real gate is ReactEmailPilotSmokeTest (engine-" +
+        "agnostic structural checks) + the manual cross-client GATE in Phase 1.5.",
+)
 class MjmlVsReactEmailSemanticDiffTest {
 
     private val renderer = buildReactEmailRenderer()
@@ -254,7 +266,11 @@ class MjmlVsReactEmailSemanticDiffTest {
             characterEncoding = "UTF-8"
             isCacheable = false
             order = 2
-            resolvablePatterns = setOf("email/*.txt", "email-rx/*.txt")
+            // .txt companions live ONLY at templates/email/ (engine-independent —
+            // see EmailTemplateRenderer.kt KDoc). The earlier `"email-rx/*.txt"`
+            // pattern here was inert today AND misleading for future authors —
+            // dropped per code-reviewer pass on commit 5f28e14.
+            resolvablePatterns = setOf("email/*.txt")
         }
         val messageSource = ResourceBundleMessageSource().apply {
             setBasenames("messages/email/email", "messages/email/legal")
