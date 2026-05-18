@@ -91,6 +91,15 @@ app:
   email:
     campaigns:
       allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}
+    # ADR 0012 §Phase 6.3 — synthetic-template probe prod defaults. Operators
+    # flip `enabled=true` AFTER (a) Lockbox has EMAIL_SYNTHETIC_RECIPIENT set
+    # to an engineering-controlled mailbox like `synthetic@qleex.com`, AND
+    # (b) the Grafana alert rules at deploy/monitoring/grafana/alerts/email-synthetic.yml
+    # are applied, AND (c) the canary recipient (app.email.canary.recipient)
+    # is distinct from the synthetic recipient (validator enforces).
+    synthetic:
+      enabled: ${EMAIL_SYNTHETIC_ENABLED:false}
+      recipient: ${EMAIL_SYNTHETIC_RECIPIENT:}
 
 logging:
   level:

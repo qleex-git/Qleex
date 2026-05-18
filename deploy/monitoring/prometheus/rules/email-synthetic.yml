@@ -1,0 +1,165 @@
+# ADR 0012 §Phase 6.3 — alerts for the daily synthetic-template probe.
+#
+# Sister rule-file to email-campaigns.yml (same severity policy, same
+# rule-naming convention). The synthetic probe sends every active email
+# template to an engineering-controlled mailbox once per day; these
+# rules turn its three signal-channels (render fail, send fail,
+# delivery confirmation) into pages / Slack alerts.
+#
+# Severity policy:
+#   - critical → page on-call (Alertmanager routes to email + Slack)
+#   - warning  → Slack #ops-watch, surfaces during business hours
+#   - info     → Grafana annotation only, no page
+#
+# Threshold rationale + operator playbook: see
+# docs/runbooks/email-synthetic-monitor.md.
+
+groups:
+  - name: email-synthetic-critical
+    interval: 30s
+    rules:
+      - alert: EmailSyntheticRenderFailure
+        # ANY render failure on a synthetic probe is a real regression — the
+        # template, the i18n bundle, the Thymeleaf bridge, or the react-email
+        # component library produced an unhandled exception. Render code
+        # paths are user-action-triggered in production; a synthetic render
+        # bug means real users will hit the same path during the next
+        # booking-confirmed / OTP / reminder send. Page immediately.
+        #
+        # `for: 0m` because the synthetic monitor fires ONCE per day —
+        # waiting 5min for a sustained-rate signal would lose the alert
+        # entirely (the spike is one increment, then the counter is flat
+        # for ~24h until the next run).
+        expr: |
+          sum(increase(email_synthetic_render_fail_total[1h])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          domain: email
+          runbook: email-synthetic-monitor
+        annotations:
+          summary: 'Email render failure caught by synthetic probe'
+          description: |
+            One or more email templates failed render during the daily
+            synthetic probe ({{ $value }} failure(s) in the last hour).
+
+            The same render path runs on every user-triggered send (OTP,
+            booking-confirmed, reminder, etc.) — a synthetic render bug
+            predicts user-facing breakage. Investigate before the next
+            user send rolls past.
+
+            Top failing (template, locale, reason):
+              sum by (template, locale, reason) (increase(email_synthetic_render_fail_total[1h]))
+
+            Playbook: docs/runbooks/email-synthetic-monitor.md §Render failure.
+
+      - alert: EmailSyntheticBounce
+        # Bounce on the synthetic recipient is an emergency — the address is
+        # engineering-controlled and should NEVER bounce in steady state.
+        # Either:
+        #   (a) the mailbox is misconfigured / over quota (likely),
+        #   (b) DKIM / SPF / DMARC regressed on the sender side (possible),
+        #   (c) the recipient's MX is rejecting our IP (rare — would also
+        #       affect canary first).
+        expr: |
+          sum(increase(email_synthetic_bounce_total[24h])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          domain: email
+          runbook: email-synthetic-monitor
+        annotations:
+          summary: 'Synthetic-probe recipient bounced (engineering inbox broken or DKIM regression)'
+          description: |
+            The synthetic-probe mailbox bounced {{ $value }} delivery(ies)
+            in the last 24h. The recipient is engineering-controlled so a
+            bounce always means either mailbox-side breakage (quota, MX
+            misconfig) or sender-side regression (DKIM signing, SPF
+            authorization, DMARC alignment).
+
+            Likely affected templates:
+              sum by (template) (increase(email_synthetic_bounce_total[24h]))
+
+            Playbook: docs/runbooks/email-synthetic-monitor.md §Bounce.
+
+  - name: email-synthetic-warning
+    interval: 60s
+    rules:
+      - alert: EmailSyntheticSendFailure
+        # Send-side failure (Postbox 4xx / 5xx response, network timeout)
+        # is less alarming than render-failure — the template is OK, the
+        # transport is flaky. Warning, not critical: real transactional
+        # sends retry via the outbox retry processor; only the synthetic
+        # probe is one-shot.
+        expr: |
+          sum(increase(email_synthetic_send_fail_total[1h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          domain: email
+          runbook: email-synthetic-monitor
+        annotations:
+          summary: 'Synthetic probe send-side failure (likely Postbox / DNS flake)'
+          description: |
+            {{ $value }} synthetic probe(s) failed at the Postbox API call
+            in the last hour. Render succeeded → template is fine; transport
+            is the issue. Cross-reference with EmailCanarySendFailure (which
+            fires every 15min for the canary OTP template); coincident
+            firing = systemic Postbox issue.
+
+            Playbook: docs/runbooks/email-synthetic-monitor.md §Send failure.
+
+      - alert: EmailSyntheticComplaint
+        # Complaint on the synthetic recipient should be impossible — the
+        # mailbox is engineering's own. Anything > 0 = configuration drift
+        # (e.g. someone added the synthetic address to their personal
+        # blocklist, or shared the inbox with a non-engineer).
+        expr: |
+          sum(increase(email_synthetic_complaint_total[7d])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          domain: email
+          runbook: email-synthetic-monitor
+        annotations:
+          summary: 'Synthetic probe marked as spam (configuration drift)'
+          description: |
+            The synthetic-probe recipient marked {{ $value }} probe(s) as
+            spam in the last 7 days. The recipient is engineering's own
+            inbox; this should be impossible. Verify the mailbox is still
+            under engineering control and no one has added it to a personal
+            spam filter.
+
+            Playbook: docs/runbooks/email-synthetic-monitor.md §Complaint.
+
+  - name: email-synthetic-heartbeat
+    interval: 60s
+    rules:
+      - alert: EmailSyntheticDidNotRun
+        # The daily probe should land ~68 `email.synthetic.delivered`
+        # increments every 24h (34 templates × 2 locales). If we see zero
+        # over a 25h window, either the scheduler didn't fire (lock-held,
+        # JVM crash, config drift) or NO probe reached the mailbox (DKIM
+        # / DNS / Postbox down). 25h window gives 1h headroom past the
+        # daily 04:00 UTC fire to account for clock drift + occasional
+        # network-stall fire stretch.
+        expr: |
+          sum(increase(email_synthetic_run_completed_total[25h])) == 0
+        for: 5m
+        labels:
+          severity: warning
+          domain: email
+          runbook: email-synthetic-monitor
+        annotations:
+          summary: 'Daily synthetic-template probe did not run in the last 25h'
+          description: |
+            The synthetic-template monitor's run-completed counter has not
+            incremented in the last 25h. Either:
+              (a) `app.email.synthetic.enabled=false` (intentional pause),
+              (b) the scheduler bean failed to start (check boot logs for
+                  EmailSyntheticStartupValidator throws),
+              (c) the @Scheduled lock was held across the fire window
+                  (check `job.skipped{job="email-synthetic-template-probe"}`),
+              (d) JVM crash / OOM during the run (check job.failed counter).
+
+            Playbook: docs/runbooks/email-synthetic-monitor.md §Did not run.

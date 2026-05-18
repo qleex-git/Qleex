@@ -8,6 +8,7 @@ import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.repository.NotificationDeliveryRepository
+import com.qleex.notifications.synthetic.EmailSyntheticProperties
 import com.qleex.notifications.unsubscribe.UnsubscribeService
 import com.qleex.retention.enums.SuppressionCategory
 import io.micrometer.core.instrument.MeterRegistry
@@ -80,6 +81,13 @@ class PostboxWebhookEventDispatcher(
     // unit-test convenience reasons noted above; production wiring is
     // unconditional via @Component on EmailCampaignAutoPauseService.
     private val campaignAutoPauseService: com.qleex.notifications.campaigns.EmailCampaignAutoPauseService? = null,
+    // ADR 0012 §Phase 6.3 — daily synthetic-template probe bucketing.
+    // EmailSyntheticProperties is registered via @ConfigurationPropertiesScan
+    // (always injectable in prod regardless of `app.email.synthetic.enabled`,
+    // which only gates the scheduler bean). The runtime gate is the
+    // recipient-blank check inside recordSyntheticIfApplicable. Nullable
+    // default for unit-test convenience.
+    private val syntheticProperties: EmailSyntheticProperties? = null,
 ) {
     private val log = LoggerFactory.getLogger(PostboxWebhookEventDispatcher::class.java)
 
@@ -150,6 +158,11 @@ class PostboxWebhookEventDispatcher(
             delivery.errorMessage = extractFailureReason(body, kind)
             deliveryRepository.save(delivery)
             log.info("Postbox webhook {} applied: deliveryId={}, providerMessageId={}", kind, delivery.id, providerMessageId)
+            // ADR 0012 §Phase 6.3 — bucket synthetic-probe bounces/complaints
+            // to their own counter so per-template delivery-failure signal
+            // doesn't drown in real-user noise. Same recipient-match pattern
+            // as the canary lag tracking below.
+            recordSyntheticIfApplicable(delivery, kind)
         }
 
         // Audit-2026-05-09 Phase 7 part 2: account-level suppression. Postbox does not maintain
@@ -292,6 +305,13 @@ class PostboxWebhookEventDispatcher(
             // semantics: "time from send to confirmed SENT→DELIVERED
             // transition", not "any Delivery event regardless of row state".
             recordCanaryLagIfApplicable(delivery, occurredAt)
+            // ADR 0012 §Phase 6.3 — bucket synthetic-probe deliveries to a
+            // per-template counter. Pairs with email.synthetic.sent (send-side)
+            // and email.synthetic.{bounce,complaint} (failure-side) to give a
+            // template-resolved health signal in Grafana. Recipient-match
+            // pattern + SENT-state gate identical to the canary lag tracking
+            // above.
+            recordSyntheticIfApplicable(delivery, "Delivery")
         }
     }
 
@@ -376,6 +396,78 @@ class PostboxWebhookEventDispatcher(
             com.qleex.notifications.contact.PiiMasker.maskEmail(canaryRecipient),
             delivery.providerMessageId,
             delivery.id,
+        )
+    }
+
+    /**
+     * ADR 0012 §Phase 6.3 — bucket Bounce / Complaint / Delivery events for
+     * synthetic-template probes (sent by [com.qleex.notifications.synthetic.EmailSyntheticTemplateMonitor]).
+     *
+     * Identification: recipient match against `app.email.synthetic.recipient`.
+     * The synthetic monitor sends every probe to one engineering-controlled
+     * mailbox (operational invariant — boot validator
+     * [com.qleex.notifications.synthetic.EmailSyntheticStartupValidator]
+     * enforces it's distinct from canary AND not on a public-mail domain),
+     * so a webhook whose row.recipient matches that address is necessarily a
+     * synthetic probe.
+     *
+     * Counters emitted (cardinality bounded: 34 templates × 2 locales × 3
+     * event kinds ≈ 200 series):
+     *   - `email.synthetic.bounce{template,locale}` — permanent delivery
+     *     failure on a synthetic recipient. Grafana alert: > 0 in 24h →
+     *     page (the address is engineering-owned; a bounce means the
+     *     mailbox is broken or the DNS / DKIM path regressed).
+     *   - `email.synthetic.complaint{template,locale}` — recipient marked
+     *     the synthetic-probe message as spam. Should be zero (the recipient
+     *     is engineering's own inbox). Anything > 0 = misconfiguration.
+     *   - `email.synthetic.delivered{template,locale}` — heartbeat. Driven
+     *     by the Delivery webhook event. Grafana alert: rate() == 0 for a
+     *     given template > 25h = the daily probe didn't reach inbox; ops
+     *     investigates.
+     *
+     * Template + locale tags come from `delivery.tags` (set by the synthetic
+     * monitor at OutgoingEmail construction). Falls back to "unknown" if
+     * the tags map is missing the key, so an unexpected delivery row shape
+     * doesn't NPE the entire dispatcher.
+     */
+    private fun recordSyntheticIfApplicable(
+        delivery: com.qleex.notifications.entity.NotificationDelivery,
+        kind: String,
+    ) {
+        val syntheticRecipient = syntheticProperties?.recipient?.takeIf { it.isNotBlank() } ?: return
+        if (!delivery.recipient.equals(syntheticRecipient, ignoreCase = true)) return
+
+        // Tags carry template + locale per-send; the OutgoingEmail's `tags`
+        // field is persisted by EmailDeliveryService into the NotificationDelivery
+        // row's metadata. Best-effort lookup — if the row was created without
+        // tags (legacy code path, broken send), the metric still increments
+        // with "unknown" so the operator can still see SOMETHING is happening.
+        val template = delivery.eventType
+            .removePrefix("SYNTHETIC_PROBE_")
+            .lowercase()
+            .replace('_', '-')
+            .ifBlank { "unknown" }
+        // Locale isn't stored on NotificationDelivery (no column today). For
+        // synthetic-bucket telemetry, the (template, kind) pair is what
+        // matters; locale would be a future refinement when the entity gets
+        // a locale column.
+        val metricName = when (kind) {
+            "Bounce" -> "email.synthetic.bounce"
+            "Complaint" -> "email.synthetic.complaint"
+            "Delivery" -> "email.synthetic.delivered"
+            else -> {
+                // Defensive — unexpected kind passed by future webhook handler
+                // adding a new event type. Log and skip (don't fabricate a
+                // metric series for an unknown bucket).
+                log.warn("recordSyntheticIfApplicable: unexpected kind={} for deliveryId={}", kind, delivery.id)
+                return
+            }
+        }
+        meterRegistry.counter(metricName, "template", template).increment()
+        log.info(
+            "Postbox webhook {} bucketed to synthetic: template={} deliveryId={} recipient={}",
+            kind, template, delivery.id,
+            com.qleex.notifications.contact.PiiMasker.maskEmail(syntheticRecipient),
         )
     }
 

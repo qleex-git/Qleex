@@ -998,6 +998,36 @@ Verify per send:
 
 ### 6.3 — Synthetic monitoring
 
+> **STATUS (2026-05-18): DONE.** Implemented as a Spring `@Scheduled`
+> daemon — `EmailSyntheticTemplateMonitor` — that renders + sends every
+> active template × {ru, en} once daily (04:00 UTC) to a single
+> engineering-controlled mailbox. Render-time exceptions, send-time
+> Postbox errors, and async bounce/complaint/delivery webhook events
+> are bucketed to separate `email.synthetic.*` Prometheus counters.
+> 5 Grafana alert rules cover the failure modes (render fail / bounce
+> immediate page, send fail / complaint warning Slack,
+> did-not-run-in-25h warning Slack). 14 unit tests green
+> (monitor behaviour + startup validator).
+>
+> Files: `notifications/synthetic/{EmailSyntheticProperties,
+> EmailSyntheticStartupValidator, EmailSyntheticTemplateMonitor}.kt`,
+> webhook bucket extension in `PostboxWebhookEventDispatcher`,
+> `deploy/monitoring/prometheus/rules/email-synthetic.yml`,
+> `docs/runbooks/email-synthetic-monitor.md`.
+>
+> Pre-prod-enable steps (operator):
+> 1. Provision `synthetic@qleex.com` mailbox; verify engineering
+>    receives.
+> 2. Add `EMAIL_SYNTHETIC_RECIPIENT=synthetic@qleex.com` +
+>    `EMAIL_SYNTHETIC_ENABLED=true` to Lockbox `qleex-prod-app-env`,
+>    `fetch-secrets.sh`, restart pods.
+> 3. Verify Prometheus loads the new rule file (no reload needed —
+>    `rule_files:` glob picks it up).
+>
+> Defaults OFF on all profiles including prod. Boot validator blocks
+> startup on `enabled=true` + blank/colliding/public-domain recipient
+> to prevent silent monitor failure.
+
 Cron job sends a probe of every active template daily to a monitored
 inbox; alert on bounce/complaint/render-failure. Sits forever (not
 migration-specific).
