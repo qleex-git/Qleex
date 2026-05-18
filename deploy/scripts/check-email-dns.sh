@@ -70,10 +70,19 @@ echo "SPF (sender policy framework):"
 spf=$(dig $DIG_OPTS "$DOMAIN" TXT 2>/dev/null | tr -d '"' | grep -E '^v=spf1 ' || true)
 if [[ -z "$spf" ]]; then
     fail "@ TXT — no v=spf1 record"
-elif [[ "$spf" != *"include:postbox.cloud.yandex.net"* && "$spf" != *"include:_spf.yandex.net"* ]]; then
-    fail "v=spf1 record present but missing Postbox include: $spf"
-else
+elif [[ "$spf" == *"include:postbox.cloud.yandex.net"* || "$spf" == *"include:_spf.yandex.net"* ]]; then
     ok "$spf"
+elif [[ "$spf" == *"redirect=_spf.yandex.net"* || "$spf" == *"redirect=postbox.cloud.yandex.net"* ]]; then
+    # RFC 7208 §6.1 — `redirect=domain` IS a valid SPF mechanism, equivalent
+    # to `include=domain` for the chained evaluation (the redirect target's
+    # SPF replaces the current record's evaluation). Yandex 360 / Yandex Mail
+    # for Domains publishes `v=spf1 redirect=_spf.yandex.net` as the canonical
+    # form for domain owners hosting both mailboxes + Postbox sends through
+    # the same Yandex infra. The Postbox-include path is also valid; both
+    # mechanisms route mail through Yandex's authorized sender list.
+    ok "$spf (redirect= form — RFC 7208 §6.1 equivalent to include=)"
+else
+    fail "v=spf1 record present but missing Postbox include: or redirect=: $spf"
 fi
 
 echo

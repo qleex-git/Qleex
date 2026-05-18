@@ -37,6 +37,13 @@
 #   9. Prometheus has the email-campaigns rule group loaded.
 #  10. WARN: schedule-rate < Postbox quota (manual check via
 #      docs/runbooks/email-campaigns-postbox-quota.md).
+#  11. ADR 0012 — email engine config (`EMAIL_ENGINE` in Lockbox aligns
+#      with the current migration phase: `mjml` pre-cutover, `react_email`
+#      post-cutover).
+#  12. ADR 0012 §Phase 6.3 — synthetic-template monitor enabled +
+#      recipient resolvable.
+#  13. ADR 0012 §Phase 6.3 — Prometheus has email-synthetic-* rule
+#      group loaded.
 
 set -euo pipefail
 
@@ -202,6 +209,62 @@ section "10. Postbox quota headroom (manual)"
 warn "Run docs/runbooks/email-campaigns-postbox-quota.md Step 1 manually and confirm:"
 warn "  - Postbox send-rate cap is at least 2x your EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND."
 warn "  - Postbox daily-volume cap allows your audience-cap × campaigns-per-day."
+
+section "11. ADR 0012 — email engine config alignment"
+# Verifies EMAIL_ENGINE matches the current migration-phase expectation:
+#   pre-cutover (Phases 0-3):  EMAIL_ENGINE=mjml         (default; can be empty)
+#   post-cutover (Phase 3.cutover): EMAIL_ENGINE=react_email
+# The expected value is provided via `EXPECTED_EMAIL_ENGINE` env override.
+# Default is `mjml` to match the current pre-cutover state.
+EXPECTED_EMAIL_ENGINE="${EXPECTED_EMAIL_ENGINE:-mjml}"
+if command -v yc > /dev/null; then
+    ENGINE_VAL=$(yc lockbox payload get --name "qleex-${ENV}-app-env" --format json 2>/dev/null \
+                  | jq -r '.entries[] | select(.key == "EMAIL_ENGINE") | .text_value' 2>/dev/null || echo "")
+    # Empty → falls back to YAML default of `mjml`. Treat empty as "mjml"
+    # for the expectation check.
+    EFFECTIVE_ENGINE="${ENGINE_VAL:-mjml}"
+    if [[ "$EFFECTIVE_ENGINE" == "$EXPECTED_EMAIL_ENGINE" ]]; then
+        pass "EMAIL_ENGINE effective=$EFFECTIVE_ENGINE (matches EXPECTED_EMAIL_ENGINE=$EXPECTED_EMAIL_ENGINE)"
+    else
+        fail "EMAIL_ENGINE=$EFFECTIVE_ENGINE but EXPECTED_EMAIL_ENGINE=$EXPECTED_EMAIL_ENGINE — verify the cutover state OR override EXPECTED_EMAIL_ENGINE for this run"
+    fi
+fi
+
+section "12. ADR 0012 §Phase 6.3 — synthetic-template monitor"
+# The synthetic-template monitor ships flagged-off by default. When the
+# operator flips EMAIL_SYNTHETIC_ENABLED=true, the monitor sends a daily
+# probe of every active template to EMAIL_SYNTHETIC_RECIPIENT. Both keys
+# must coexist — enabled+blank-recipient throws at boot (validator).
+if command -v yc > /dev/null; then
+    SYN_ENABLED=$(yc lockbox payload get --name "qleex-${ENV}-app-env" --format json 2>/dev/null \
+                   | jq -r '.entries[] | select(.key == "EMAIL_SYNTHETIC_ENABLED") | .text_value' 2>/dev/null || echo "")
+    SYN_RECIPIENT=$(yc lockbox payload get --name "qleex-${ENV}-app-env" --format json 2>/dev/null \
+                     | jq -r '.entries[] | select(.key == "EMAIL_SYNTHETIC_RECIPIENT") | .text_value' 2>/dev/null || echo "")
+    if [[ -z "$SYN_ENABLED" || "$SYN_ENABLED" == "false" ]]; then
+        warn "EMAIL_SYNTHETIC_ENABLED unset or false — synthetic monitor not running. Acceptable pre-launch; flip to enable per docs/runbooks/email-synthetic-monitor.md."
+    elif [[ "$SYN_ENABLED" == "true" && -z "$SYN_RECIPIENT" ]]; then
+        fail "EMAIL_SYNTHETIC_ENABLED=true but EMAIL_SYNTHETIC_RECIPIENT is BLANK — EmailSyntheticStartupValidator will throw at boot. Add the recipient to Lockbox before flipping."
+    elif [[ "$SYN_ENABLED" == "true" ]]; then
+        pass "EMAIL_SYNTHETIC_ENABLED=true + EMAIL_SYNTHETIC_RECIPIENT=$SYN_RECIPIENT"
+    else
+        warn "EMAIL_SYNTHETIC_ENABLED has unexpected value: '$SYN_ENABLED' (expected 'true' or 'false')"
+    fi
+fi
+
+section "13. Prometheus email-synthetic rule group loaded"
+if [[ "$STATUS" == "200" ]] || [[ -n "${PROMETHEUS_URL:-}" ]]; then
+    # Re-issue the rules query (the buffer from section 9 was overwritten).
+    STATUS=$(http_get "${PROMETHEUS_URL:-https://prometheus.${ENV}.qleex.com}/api/v1/rules" \
+                      ${PROMETHEUS_BASIC_AUTH:+-u "$PROMETHEUS_BASIC_AUTH"})
+    if [[ "$STATUS" == "200" ]]; then
+        if jq -e '.data.groups[] | select(.name | startswith("email-synthetic-"))' \
+             < /tmp/check-email-campaigns.body > /dev/null 2>&1; then
+            pass "Prometheus has email-synthetic-* rule groups loaded"
+        else
+            warn "Prometheus reachable but email-synthetic-* groups NOT loaded — operator may need to re-deploy deploy/monitoring/prometheus/rules/email-synthetic.yml (post-Phase 6.3 ship)"
+        fi
+    fi
+fi
 
 # Cleanup
 rm -f /tmp/check-email-campaigns.body

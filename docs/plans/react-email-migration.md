@@ -1084,6 +1084,46 @@ migration-specific).
 
 ### 6.7 — DNS pre-flight + §11.5 readiness
 
+> **STATUS (2026-05-18): scripts audited + extended; runtime PASS gated
+> on Windows-side ops work.** Both scripts existed pre-Phase-6.7; this
+> phase audited them, fixed one real bug, and extended the readiness
+> script to cover Phase 6.3 + 6.6 additions.
+>
+> **DNS script (`check-email-dns.sh`) bug fixed**: SPF check rejected
+> `v=spf1 redirect=_spf.yandex.net` as "missing Postbox include" — but
+> per RFC 7208 §6.1, `redirect=` is the canonical SPF mechanism for
+> domain owners chained through another domain's SPF. qleex.com today
+> publishes this form (Yandex 360 / Mail for Domains setup). Fix: accept
+> both `include=postbox.cloud.yandex.net` AND
+> `redirect=_spf.yandex.net` (and the Postbox-specific
+> `redirect=postbox.cloud.yandex.net` variant). Verified locally:
+> `bash deploy/scripts/check-email-dns.sh qleex.com` now shows SPF as ✓.
+>
+> **Readiness script (`check-email-campaigns-readiness.sh`) extended**:
+> Added 3 new sections (11-13) covering:
+> - §11: `EMAIL_ENGINE` Lockbox value aligns with migration-phase
+>   expectation (default `mjml`; operator overrides to `react_email`
+>   at cutover).
+> - §12: synthetic-template monitor configuration (Phase 6.3) — verifies
+>   `EMAIL_SYNTHETIC_ENABLED` + `EMAIL_SYNTHETIC_RECIPIENT` coexist
+>   correctly. Catches the "enabled=true + blank recipient" boot
+>   validator throw before deploy.
+> - §13: Prometheus has `email-synthetic-*` rule groups loaded
+>   (shipped in Phase 6.3).
+>
+> **Current state vs script PASS criteria**:
+> - DNS script against `qleex.com`: 7 errors, 1 warning — Postbox DNS
+>   records (DKIM × 3, DMARC, MTA-STS, TLS-RPT) not yet provisioned.
+>   Windows-side `tofu apply` is the resolution; Mac is intentionally
+>   code-only per CLAUDE.md TEMP.
+> - Readiness script against staging: NOT runnable from Mac (needs `yc`
+>   auth, `aws` Postbox profile, `ADMIN_TOKEN`, `GRAFANA_API_TOKEN` —
+>   all Windows-side).
+>
+> Operator status report written to
+> `docs/runbooks/email-readiness-status-2026-05-18.md` — living
+> document, ✗ → ✓ as rows resolve.
+
 - `deploy/scripts/check-email-dns.sh` passes.
 - `deploy/scripts/check-email-campaigns-readiness.sh staging` exits 0.
 
