@@ -33,13 +33,30 @@ import java.util.UUID
  */
 class ReactEmailPilotSmokeTest {
 
+    // Init order: rxOutputDir must be declared BEFORE renderer because
+    // buildReactEmailRenderer() reads it. Kotlin val initialization is
+    // top-to-bottom.
+    private val rxOutputDir = java.io.File("src/main/resources/templates/email-rx")
     private val renderer = buildReactEmailRenderer()
 
+    /**
+     * Dynamic discovery — list every template that has a react-email-built
+     * `.html` output. Phase 3 waves add new templates by dropping `.tsx`
+     * files into `email-src-rx/`; the build emits the corresponding `.html`
+     * under `templates/email-rx/`; this test picks them up automatically
+     * without per-wave maintenance.
+     */
+    private fun migratedRxTemplates(): List<String> =
+        rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
+            ?.map { it.name.removeSuffix(".html") }
+            ?.sorted()
+            ?: emptyList()
+
     @TestFactory
-    fun `pilot rx templates load through Spring Thymeleaf and substitute correctly`(): List<DynamicTest> {
-        val pilots = listOf("otp-login", "booking-confirmed", "reminder-1h")
+    fun `all migrated rx templates load through Spring Thymeleaf and substitute correctly`(): List<DynamicTest> {
+        val migrated = migratedRxTemplates()
         val tests = mutableListOf<DynamicTest>()
-        for (template in pilots) {
+        for (template in migrated) {
             for (langTag in listOf("ru", "en")) {
                 tests += DynamicTest.dynamicTest("$template / $langTag") {
                     val locale = Locale.forLanguageTag(langTag)
@@ -133,12 +150,13 @@ class ReactEmailPilotSmokeTest {
             addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
+        // Force REACT_EMAIL for every migrated template (dynamically discovered
+        // from the filesystem) — eliminates per-wave maintenance.
+        val migrated = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
+            ?.map { it.name.removeSuffix(".html") }
+            ?: emptyList()
         val props = EmailEngineProperties().apply {
-            engineByTemplate = mapOf(
-                "otp-login" to EmailEngine.REACT_EMAIL,
-                "booking-confirmed" to EmailEngine.REACT_EMAIL,
-                "reminder-1h" to EmailEngine.REACT_EMAIL,
-            )
+            engineByTemplate = migrated.associateWith { EmailEngine.REACT_EMAIL }
         }
         val flag = EmailEngineFlag(props)
         return EmailTemplateRenderer(engine, messageSource, flag)

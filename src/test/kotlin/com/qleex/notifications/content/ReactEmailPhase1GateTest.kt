@@ -39,8 +39,19 @@ import java.util.UUID
  */
 class ReactEmailPhase1GateTest {
 
+    // Init order: rxOutputDir before renderer (buildReactEmailRenderer reads it).
+    private val rxOutputDir = java.io.File("src/main/resources/templates/email-rx")
     private val renderer = buildReactEmailRenderer()
-    private val pilots = listOf("otp-login", "booking-confirmed", "reminder-1h")
+
+    // Dynamic discovery — picks up every wave's templates without per-wave
+    // edit. Phase 3 waves drop .tsx files; the build emits .html under
+    // templates/email-rx/; this test activates structural assertions
+    // automatically.
+    private val pilots: List<String>
+        get() = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
+            ?.map { it.name.removeSuffix(".html") }
+            ?.sorted()
+            ?: emptyList()
 
     @TestFactory
     fun `Phase 1 GATE structural invariants — pilot rx templates`(): List<DynamicNode> {
@@ -288,12 +299,12 @@ class ReactEmailPhase1GateTest {
             addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
+        // Dynamic discovery — every migrated template forced to REACT_EMAIL.
+        val migrated = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
+            ?.map { it.name.removeSuffix(".html") }
+            ?: emptyList()
         val props = EmailEngineProperties().apply {
-            engineByTemplate = mapOf(
-                "otp-login" to EmailEngine.REACT_EMAIL,
-                "booking-confirmed" to EmailEngine.REACT_EMAIL,
-                "reminder-1h" to EmailEngine.REACT_EMAIL,
-            )
+            engineByTemplate = migrated.associateWith { EmailEngine.REACT_EMAIL }
         }
         val flag = EmailEngineFlag(props)
         return EmailTemplateRenderer(engine, messageSource, flag)

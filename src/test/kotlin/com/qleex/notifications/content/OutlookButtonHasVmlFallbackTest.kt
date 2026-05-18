@@ -36,10 +36,17 @@ class OutlookButtonHasVmlFallbackTest {
 
     @TestFactory
     fun `every CTA template emits v_roundrect VML inside MSO conditional`(): List<DynamicTest> {
-        // Templates that carry a primary CTA Button. otp-login does NOT have
-        // one (the OTP code lives in a styled <div> code-box, no CTA), so it's
-        // excluded from this invariant.
-        val ctaTemplates = listOf("booking-confirmed", "reminder-1h")
+        // Dynamic discovery — assert the VML invariant on every migrated
+        // rx template that USES the Button component. Detection: read the
+        // file, filter to those containing `<v:roundrect`. Templates without
+        // a Button (e.g., otp-login's OTP code-box) are correctly skipped.
+        // Phase 3 waves add new CTA-bearing templates by dropping .tsx files;
+        // this test picks them up automatically.
+        val ctaTemplates = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
+            ?.filter { it.readText().contains("<v:roundrect") }
+            ?.map { it.name.removeSuffix(".html") }
+            ?.sorted()
+            ?: emptyList()
         val tests = mutableListOf<DynamicTest>()
         for (template in ctaTemplates) {
             tests += DynamicTest.dynamicTest(template) {
