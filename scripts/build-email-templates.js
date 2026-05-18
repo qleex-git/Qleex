@@ -209,27 +209,76 @@ function compileOneTsx(srcPath) {
 }
 
 /**
- * Placeholder Thymeleaf-bridge post-process. Phase 1.2 replaces this with
- * the 6-position substitution from `src/main/resources/email-src-rx/_lib/thymeleaf-bridge.ts`
- * + a fail-fast leak check on `__TH_*__` and `<!--TH:*-->` residue.
+ * Thymeleaf-bridge post-process. Converts the `data-th-*` aliases emitted by
+ * the bridge components (Show / Hide / Each in
+ * src/main/resources/email-src-rx/_lib/thymeleaf-bridge.tsx) into native
+ * Thymeleaf attributes. ADR 0012 Phase 1.2.
  *
- * Today: pass-through. Required so the .tsx branch can build end-to-end
- * before the bridge contract lands — but the moment any template starts
- * using the bridge, this function MUST do the substitution or the output
- * ships sentinels.
+ * Why we need this layer: React 18's renderToStaticMarkup strips
+ * colon-prefixed attribute names (`th:if`, `th:each`, …) in development.
+ * `data-*` attributes always pass through. The bridge emits the `data-*`
+ * form; this post-process renames to the Thymeleaf form the runtime expects.
+ *
+ * Substitutions performed (in order):
+ *   1.  `<th-block data-th-if="EXPR">…</th-block>`
+ *       → `<th:block th:if="${EXPR}">…</th:block>`
+ *   2.  `<th-block data-th-unless="EXPR">…</th-block>`
+ *       → `<th:block th:unless="${EXPR}">…</th:block>`
+ *   3.  `<th-block data-th-each="AS:ITEMS">…</th-block>`
+ *       → `<th:block th:each="AS : ${ITEMS}">…</th:block>`
+ *   4.  `</th-block>` → `</th:block>` (catches any closing tag the
+ *       open-tag patterns missed because of unrelated trailing attrs)
+ *
+ * Text-position constructs (Var / I18n) emit Thymeleaf inline syntax
+ * directly (`[[${var}]]`, `[[#{key}]]`) — no post-process needed.
+ *
+ * Href bridge (TH.attr) emits `href="THYMELEAF:varName"` — handled by the
+ * existing legacy regex in compileOneTsx (and the MJML branch's compileOne).
+ *
+ * Failure modes:
+ *  - Sentinel residue after substitution (`__TH_…` or remaining `<th-block`)
+ *    indicates either a typo in this file's regexes OR a future component
+ *    pattern that doesn't match. Build fails loud.
  */
 function applyThymeleafBridge(html, srcPath) {
-  // ADR 0012 invariant — fail loud if any sentinel marker reaches here without
-  // a substitution implementation. Catches accidental Phase 1.2 omission.
-  const leakRegex = /__TH_[A-Z_]+|<!--TH:/;
-  if (leakRegex.test(html)) {
-    throw new Error(
-      `Thymeleaf-bridge sentinel found in ${path.basename(srcPath)} but the ` +
-        `post-process substitution is not yet implemented (Phase 1.2). ` +
-        `Either revert the bridge usage or land Phase 1.2 first.`,
-    );
+  // 1. th:if — data-th-if alias.
+  let out = html.replace(
+    /<th-block\s+data-th-if="([^"]+)"\s*>/g,
+    (_, expr) => `<th:block th:if="\${${expr}}">`,
+  );
+  // 2. th:unless — data-th-unless alias.
+  out = out.replace(
+    /<th-block\s+data-th-unless="([^"]+)"\s*>/g,
+    (_, expr) => `<th:block th:unless="\${${expr}}">`,
+  );
+  // 3. th:each — data-th-each="as:items" alias.
+  out = out.replace(
+    /<th-block\s+data-th-each="([^":]+):([^"]+)"\s*>/g,
+    (_, asVar, items) => `<th:block th:each="${asVar} : \${${items}}">`,
+  );
+  // 4. Closing tag.
+  out = out.replace(/<\/th-block>/g, '</th:block>');
+
+  // Fail-fast leak detection. Any of these substrings surviving means the
+  // bridge emitted something the post-process doesn't recognise.
+  const leakPatterns = [
+    /__TH_[A-Z_]+/, // legacy underscore-bracketed sentinel (rejected design)
+    /<!--TH:[a-zA-Z]/, // legacy HTML-comment sentinel (rejected design)
+    /<th-block/, // unrecognised data-th-* alias
+    /data-th-(if|unless|each)/, // attribute we should have consumed
+  ];
+  for (const re of leakPatterns) {
+    if (re.test(out)) {
+      throw new Error(
+        `Thymeleaf-bridge post-process leak in ${path.basename(srcPath)}: ` +
+          `pattern ${re} survived. Either the bridge emitted an unexpected shape, ` +
+          `or this post-process is missing a substitution. Check ` +
+          `src/main/resources/email-src-rx/_lib/thymeleaf-bridge.tsx for new ` +
+          `constructs and add the corresponding substitution above.`,
+      );
+    }
   }
-  return html;
+  return out;
 }
 
 async function validateMarkup(html, name, htmlValidate) {

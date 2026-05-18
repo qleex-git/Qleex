@@ -165,6 +165,14 @@ jobs:
         # disclosure + RFC 8058 one-click unsubscribe.
         run: bash scripts/check-email-size-cap.sh
 
+      - name: Thymeleaf-bridge unit + fuzz tests
+        # ADR 0012 Phase 1.2 — verifies the 6-position bridge post-process
+        # in scripts/build-email-templates.js handles each construct exactly,
+        # nested cases compose, leak detection catches unrecognised patterns,
+        # and 1000 random valid inputs round-trip leak-free. Plain Node test
+        # harness (no framework) for fast CI feedback; runs in ~1 sec.
+        run: node scripts/test/thymeleaf-bridge.test.js
+
       - name: Stale feature flags guard
         # Reconciles `flags.isEnabled("X")` / `flags.variant("X")` calls
         # against the inventory in docs/feature-flags.md. Catches:
