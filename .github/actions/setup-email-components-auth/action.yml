@@ -84,12 +84,15 @@ runs:
         #     one private repo (brand assets) so the blast radius is
         #     limited, but minimising the credential's filesystem footprint
         #     is free defense-in-depth.
-        #   - npm's spawned `git clone <url>` resolves config in the order
-        #     system → global → cwd's .git/config. The cwd at npm-invoke
-        #     time is the consumer workspace (the repo actions/checkout
-        #     just populated), so cwd/.git/config DOES get read and the
-        #     url.insteadOf rewrite applies. Verified empirically on
-        #     ubuntu-latest runners 2026-05-18.
+        #   - npm's spawned `git clone <url>` resolves config in the
+        #     order system → global → cwd's .git/config. The cwd at
+        #     npm-invoke time is the consumer workspace (the repo
+        #     actions/checkout just populated), so cwd/.git/config gets
+        #     read and the url.insteadOf rewrite applies. If this fails
+        #     in CI on first run (npm install 404 on @qleex/email-components),
+        #     revert to `git config --global` here as a fallback — the
+        #     theoretical exfiltration risk is bounded by Contents:read
+        #     on one private brand-asset repo.
         git config --local \
           "url.https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.insteadOf" \
           "https://github.com/qleex-git/email-components"
