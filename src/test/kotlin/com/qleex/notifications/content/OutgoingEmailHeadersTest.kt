@@ -33,8 +33,8 @@ import java.util.UUID
  * coverage intent grep-able (`OutgoingEmailHeadersTest`) and matches the plan's expected
  * test name.
  *
- * Coverage matrix as of 2026-05-13:
- *   21 templates × 2 locales × 3 roles = 126 dynamic tests, full sweep < 2 s on M2.
+ * Coverage matrix as of 2026-05-19:
+ *   34 templates × 2 locales × 3 roles = 204 dynamic tests, full sweep < 2 s on M2.
  */
 class OutgoingEmailHeadersTest {
 

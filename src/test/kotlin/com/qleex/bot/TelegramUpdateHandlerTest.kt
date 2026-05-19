@@ -21,7 +21,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 
 @ExtendWith(MockitoExtension::class)
 class TelegramUpdateHandlerTest {
@@ -37,6 +39,7 @@ class TelegramUpdateHandlerTest {
     private lateinit var handler: TelegramUpdateHandler
 
     private val miniAppUrl = "https://qleex.com"
+    private val clock: Clock = Clock.fixed(Instant.parse("2026-05-19T12:00:00Z"), ZoneOffset.UTC)
 
     @BeforeEach
     fun setUp() {
@@ -48,6 +51,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = miniAppUrl,
             telegramLoginService = null,
+            clock = clock,
         )
     }
 
@@ -157,6 +161,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "",
             telegramLoginService = null,
+            clock = clock,
         )
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
 
@@ -212,6 +217,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "https://master.qleex.com",
             telegramLoginService = null,
+            clock = clock,
         )
         val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
@@ -233,6 +239,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "https://master.qleex.com",
             telegramLoginService = null,
+            clock = clock,
         )
         val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
         val identity = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
@@ -253,6 +260,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "https://master.qleex.com",
             telegramLoginService = null,
+            clock = clock,
         )
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(null)
 
@@ -292,6 +300,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "",
             telegramLoginService = null,
+            clock = clock,
         )
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
 
@@ -352,6 +361,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = miniAppUrl,
             telegramLoginService = loginService,
+            clock = clock,
         )
         val validToken = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
 
@@ -370,6 +380,7 @@ class TelegramUpdateHandlerTest {
             telegramLinkTokenRepository = telegramLinkTokenRepository,
             miniAppUrl = "https://master.qleex.com",
             telegramLoginService = null,
+            clock = clock,
         )
         val user = testUser(role = Role.MASTER, accountContext = AccountContext.MASTER)
         val linkToken = TelegramLinkToken(user = user, token = "master-link", expiresAt = Instant.now().plusSeconds(3600))

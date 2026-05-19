@@ -66,22 +66,25 @@ class PostboxWebhookSignatureTest {
         assertEquals(VerifyResult.SignatureMismatch, verifier.verify("t=$t,v1=$sig", tamperedBody))
     }
 
+    // Replay window is ±300 s (REPLAY_WINDOW_SECONDS). 360 s = 60 s past the bound;
+    // 240 s = 60 s inside. Boundary kept off the exact 300 s edge so an off-by-one
+    // (`>` vs `>=`) flip in the verifier would fail one of these two cases.
     @Test
-    fun `signature 6 minutes old rejected as replay-window-exceeded`() {
+    fun `signature 6 minutes old (360s, 60s past 300s bound) rejected as replay-window-exceeded`() {
         val t = now.minusSeconds(360).epochSecond
         val sig = sign("$t.${String(body)}", secret)
         assertEquals(VerifyResult.ReplayWindowExceeded, verifier.verify("t=$t,v1=$sig", body))
     }
 
     @Test
-    fun `signature 6 minutes in the future rejected as replay-window-exceeded`() {
+    fun `signature 6 minutes in the future (360s, 60s past 300s bound) rejected as replay-window-exceeded`() {
         val t = now.plusSeconds(360).epochSecond
         val sig = sign("$t.${String(body)}", secret)
         assertEquals(VerifyResult.ReplayWindowExceeded, verifier.verify("t=$t,v1=$sig", body))
     }
 
     @Test
-    fun `signature 4 minutes off accepted — within replay window`() {
+    fun `signature 4 minutes off (240s, 60s inside 300s bound) accepted — within replay window`() {
         val t = now.minusSeconds(240).epochSecond
         val sig = sign("$t.${String(body)}", secret)
         assertTrue(verifier.verify("t=$t,v1=$sig", body) is VerifyResult.Valid)

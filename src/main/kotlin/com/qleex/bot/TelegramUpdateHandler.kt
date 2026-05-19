@@ -9,6 +9,7 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.slf4j.LoggerFactory
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 
 @Transactional
@@ -20,6 +21,7 @@ class TelegramUpdateHandler(
     private val telegramLinkTokenRepository: TelegramLinkTokenRepository,
     private val miniAppUrl: String,
     private val telegramLoginService: TelegramLoginService?,
+    private val clock: Clock,
 ) {
     companion object {
         // login_ tokens: UUID.randomUUID().toString().replace("-", "") = 32 lowercase hex chars.
@@ -135,7 +137,7 @@ class TelegramUpdateHandler(
 
     private fun handleLinkToken(token: String, chatId: Long) {
         val linkToken = telegramLinkTokenRepository
-            .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, Instant.now())
+            .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, Instant.now(clock))
 
         if (linkToken == null) {
             telegramBotClient.sendMessage(chatId, "Ссылка недействительна или истекла. Запросите новую в приложении.")
@@ -145,7 +147,7 @@ class TelegramUpdateHandler(
         val user = linkToken.user
         linkChatId(user, chatId)
 
-        linkToken.usedAt = Instant.now()
+        linkToken.usedAt = Instant.now(clock)
         telegramLinkTokenRepository.save(linkToken)
 
         telegramBotClient.sendMessage(chatId, "Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")

@@ -25,10 +25,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus,flyway
+        # `flyway` deliberately omitted — match prod. Migration history is DB-queryable for ops;
+        # the HTTP surface leaked schema-version + table names to anyone with PERM_VIEW_ACTUATOR.
+        include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: when-authorized
+      # Match prod: never leak component internals (DB / Redis / SypexGeo / email indicators)
+      # to STAFF users on staging — staging frequently shares infra namespaces with prod and
+      # `when-authorized` becomes a lateral-movement signal source.
+      show-details: never
       probes:
         enabled: true
 

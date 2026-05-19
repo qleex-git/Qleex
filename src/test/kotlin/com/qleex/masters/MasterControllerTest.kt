@@ -266,17 +266,17 @@ class MasterControllerTest {
 
     @Test
     fun `POST add portfolio photo returns 201`() {
-        val photoDto = PortfolioPhotoDto(id = UUID.randomUUID(), url = "https://example.com/photo.jpg", thumbnailUrl = null, mediumUrl = null, sortOrder = 0, moderationStatus = "APPROVED")
+        val photoDto = PortfolioPhotoDto(id = UUID.randomUUID(), url = "https://cdn.qleex.com/portfolio/photo.jpg", thumbnailUrl = null, mediumUrl = null, sortOrder = 0, moderationStatus = "APPROVED")
         whenever(masterPortfolioService.addPortfolioPhoto(any(), any())).thenReturn(photoDto)
 
         mockMvc.perform(
             post("/api/v1/app/masters/me/portfolio")
                 .with(mockUser(Role.MASTER))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"url":"https://example.com/photo.jpg","sortOrder":0}""")
+                .content("""{"url":"https://cdn.qleex.com/portfolio/photo.jpg","sortOrder":0}""")
         )
             .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.url").value("https://example.com/photo.jpg"))
+            .andExpect(jsonPath("$.data.url").value("https://cdn.qleex.com/portfolio/photo.jpg"))
     }
 
     // --- Slug endpoints ---

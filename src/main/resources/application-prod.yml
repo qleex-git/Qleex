@@ -30,7 +30,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus,flyway
+        # `flyway` deliberately omitted — migration history is queryable directly from the DB by
+        # ops and adds no runtime value via HTTP. Schema-version intelligence + table-name
+        # surface was a STAFF-visible leak (gated only by PERM_VIEW_ACTUATOR — depended on
+        # role-grant discipline). Drop the surface entirely.
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: never

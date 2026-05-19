@@ -29,32 +29,45 @@ class UnsubscribeService(
     private val log = LoggerFactory.getLogger(UnsubscribeService::class.java)
 
     /**
-     * Apply opt-out for `userId` × `category`. Returns true if a new row was created, false if
-     * the user was already opted out. Both branches write an audit row so a re-click is still
-     * traceable.
+     * Apply opt-out for `userId` × `category`. Returns true if a new row was created, false
+     * if the user was already opted out.
+     *
+     * **Audit emission is idempotent on the opt-out row, not the request.** Only the first
+     * call that flips the state writes an audit row. Re-clicks (mailbox client resends,
+     * Postbox SubscriptionChange replays, attacker holding a still-valid 30-day token) are
+     * counted via the `notification.email.unsubscribe{outcome=already_applied}` Micrometer
+     * tag in [UnsubscribeController] — that is the bounded traceability surface. Writing an
+     * audit row on every re-click previously turned a leaked token into an amplifier for
+     * `audit_events` growth; the V25 hash chain itself isn't compromised, but unbounded row
+     * insertion pressures the chain lock + retention scheduler. Plan §I requires
+     * "idempotent (hash of token used as a uniqueness key on the audit log row)" — using
+     * the opt-out row state as the dedup key is functionally equivalent for the case where
+     * tokens cover (userId × category) and there's no scenario in which a new token to the
+     * same target should re-audit.
      */
     @Transactional
     fun applyOptOut(userId: UUID, category: SuppressionCategory, source: String): Boolean {
         val alreadyOptedOut = optOutRepository.existsByUserIdAndCategory(userId, category)
-        if (!alreadyOptedOut) {
-            val user = userRepository.findById(userId).orElseThrow {
-                IllegalStateException("Unsubscribe applied for unknown userId=$userId — should never happen because token verifier doesn't issue tokens for non-existent users; investigate as a possible token-secret leak.")
-            }
-            optOutRepository.save(NotificationCategoryOptOut(user = user, category = category))
-            log.info("Unsubscribe applied: userId={}, category={}, source={}", userId, category, source)
-        } else {
-            log.debug("Unsubscribe re-applied (already opted out): userId={}, category={}, source={}", userId, category, source)
+        if (alreadyOptedOut) {
+            log.debug("Unsubscribe re-applied (already opted out, no audit): userId={}, category={}, source={}", userId, category, source)
+            return false
         }
+
+        val user = userRepository.findById(userId).orElseThrow {
+            IllegalStateException("Unsubscribe applied for unknown userId=$userId — should never happen because token verifier doesn't issue tokens for non-existent users; investigate as a possible token-secret leak.")
+        }
+        optOutRepository.save(NotificationCategoryOptOut(user = user, category = category))
+        log.info("Unsubscribe applied: userId={}, category={}, source={}", userId, category, source)
 
         auditService.log(
             action = "NOTIFICATION_OPT_OUT_APPLIED",
             actorId = userId,
             entityType = "NOTIFICATION_CATEGORY",
             entityId = category.name,
-            metadata = """{"source":"$source","previouslyOptedOut":$alreadyOptedOut}""",
+            metadata = """{"source":"$source"}""",
             reason = "User one-click unsubscribed via $source",
         )
 
-        return !alreadyOptedOut
+        return true
     }
 }

@@ -8,6 +8,8 @@ import com.qleex.users.entity.User
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Instant
 
 @Service
 class TeamChatService(
@@ -16,6 +18,7 @@ class TeamChatService(
     private val messageRepository: TeamChatMessageRepository,
     private val readRepository: TeamChatReadRepository,
     private val bookingRepository: BookingRepository,
+    private val clock: Clock,
 ) {
 
     fun getMessages(user: User, page: Int, size: Int): List<TeamChatMessageDto> {
@@ -110,7 +113,7 @@ class TeamChatService(
         val existing = readRepository.findByUserIdAndThreadId(user.id!!, thread.id!!)
         if (existing != null) {
             existing.lastReadMessage = lastMsg
-            existing.lastReadAt = java.time.Instant.now()
+            existing.lastReadAt = Instant.now(clock)
             readRepository.save(existing)
         } else {
             readRepository.save(

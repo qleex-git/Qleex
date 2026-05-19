@@ -32,8 +32,11 @@ object GeoFieldValidator {
         require(hasLat == hasLng) { "latitude и longitude должны быть оба заданы или оба null" }
 
         if (latitude != null) {
+            // Smart-cast: the `hasLat == hasLng` precondition guarantees longitude is non-null
+            // here. Project coding-style forbids `!!`, so name the safe value explicitly.
+            val lng = requireNotNull(longitude) { "longitude должна быть задана, если задана latitude" }
             require(latitude in -90.0..90.0) { "latitude должна быть от -90 до 90" }
-            require(longitude!! in -180.0..180.0) { "longitude должна быть от -180 до 180" }
+            require(lng in -180.0..180.0) { "longitude должна быть от -180 до 180" }
             if (requireAddressWhenCoordsPresent) {
                 require(!address.isNullOrBlank()) { "address обязателен, если указаны координаты" }
             }

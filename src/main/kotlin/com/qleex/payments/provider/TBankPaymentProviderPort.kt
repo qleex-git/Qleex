@@ -37,6 +37,18 @@ class TBankPaymentProviderPort(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Decode T-Bank's JSON body, refusing empty 2xx responses. A `!!` here would NPE on
+     * proxy-truncated bodies and bypass `@CircuitBreaker(name="tbank")` failure recording
+     * because `NullPointerException` is not in the breaker's `recordExceptions` list.
+     * Throwing a typed `IllegalStateException` keeps the failure in CB statistics so the
+     * breaker opens as designed instead of looking like a one-off NPE.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun Map<*, *>?.asTBankMap(): Map<String, Any?> =
+        this as? Map<String, Any?>
+            ?: throw IllegalStateException("T-Bank: empty or non-Map response body")
+
     internal val restClient: RestClient = RestClient.builder()
         .baseUrl(props.baseUrl)
         .defaultHeaders { h ->
@@ -119,7 +131,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/Init")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -184,7 +196,7 @@ class TBankPaymentProviderPort(
             .uri("/v2/Charge")
             .body(chargeBody)
             .retrieve()
-            .body(Map::class.java)!! as Map<String, Any?>
+            .body(Map::class.java).asTBankMap()
 
         val chargeSuccess = chargeResp["Success"] as? Boolean ?: false
         val chargeErrorCode = chargeResp["ErrorCode"]?.toString() ?: ""
@@ -270,7 +282,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/Confirm")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -306,7 +318,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/Cancel")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -351,7 +363,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/Cancel")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -441,7 +453,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/AddCard")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -509,7 +521,7 @@ class TBankPaymentProviderPort(
                 .uri("/v2/SendClosingReceipt")
                 .body(body)
                 .retrieve()
-                .body(Map::class.java)!! as Map<String, Any?>
+                .body(Map::class.java).asTBankMap()
 
             val success = resp["Success"] as? Boolean ?: false
             val errorCode = resp["ErrorCode"]?.toString() ?: ""
@@ -634,7 +646,7 @@ class TBankPaymentProviderPort(
             .uri("/v2/GetState")
             .body(body)
             .retrieve()
-            .body(Map::class.java)!! as Map<String, Any?>
+            .body(Map::class.java).asTBankMap()
     }
 
     /**

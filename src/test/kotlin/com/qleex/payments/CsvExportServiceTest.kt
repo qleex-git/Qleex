@@ -34,10 +34,18 @@ class CsvExportServiceTest {
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val user = testUser(id = userId, role = Role.MASTER)
+    private val fixedNow: Instant = Instant.parse("2026-05-19T12:00:00Z")
+    private val fixedClock: java.time.Clock = java.time.Clock.fixed(fixedNow, java.time.ZoneOffset.UTC)
 
     @BeforeEach
     fun setUp() {
-        csvExportService = CsvExportService(paymentRepository, userRepository, auditService, tools.jackson.databind.json.JsonMapper.builder().build())
+        csvExportService = CsvExportService(
+            paymentRepository,
+            userRepository,
+            auditService,
+            tools.jackson.databind.json.JsonMapper.builder().build(),
+            fixedClock,
+        )
     }
 
     private fun projection(
@@ -122,7 +130,7 @@ class CsvExportServiceTest {
     @Test
     fun `reserveExportSlot throws when called within 1 hour cooldown`() {
         val freshUser = testUser(id = userId, role = Role.MASTER)
-        freshUser.lastEarningsExportAt = Instant.now().minus(Duration.ofMinutes(30))
+        freshUser.lastEarningsExportAt = fixedNow.minus(Duration.ofMinutes(30))
         whenever(userRepository.findByIdForUpdate(userId)).thenReturn(freshUser)
 
         val ex = assertThrows(BusinessRuleException::class.java) {

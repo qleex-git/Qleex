@@ -11,6 +11,7 @@ import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -22,6 +23,7 @@ class CsvExportService(
     private val userRepository: UserRepository,
     private val auditService: AuditService,
     private val objectMapper: tools.jackson.databind.ObjectMapper,
+    private val clock: Clock,
 ) {
 
     fun export(user: User, masterId: UUID, from: Instant, to: Instant, timezone: String): ByteArray {
@@ -36,7 +38,7 @@ class CsvExportService(
     fun reserveExportSlot(user: User) {
         val fresh = userRepository.findByIdForUpdate(user.id!!)
             ?: throw NotFoundException("Пользователь не найден")
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val cooldownUntil = fresh.lastEarningsExportAt?.plus(Duration.ofHours(1))
         if (cooldownUntil != null && now.isBefore(cooldownUntil)) {
             throw BusinessRuleException(

@@ -16,6 +16,7 @@ import com.qleex.cities.sypexgeo.GeoIpResolver
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.response.ErrorCode
 import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
@@ -507,21 +508,34 @@ class AuthService(
             return Pair(existingIdentity.user, false)
         }
 
-        // Race with a concurrent auth request for the same (provider, providerUserId, context)
-        // is prevented by the uq_identity_provider_userid_context UNIQUE constraint — the loser
-        // sees a DataIntegrityViolationException and the client can retry. No duplicate user
-        // rows are created. The paths that reach here (OTP verify, Telegram initData, OAuth)
-        // are idempotent on retry.
+        // The uq_identity_provider_userid_context UNIQUE constraint races two concurrent
+        // first-time auth requests (e.g. user double-taps the Telegram deep-link). The
+        // winning thread commits its INSERTs; the loser surfaces DataIntegrityViolationException.
+        // We translate it into a retryable BusinessRuleException so GlobalExceptionHandler
+        // returns 409, not 500. The @Transactional rollback discards the loser's orphan
+        // User row, and the client's retry hits the existingIdentity != null fast path.
         val user = userRepository.save(User(role = context.toRole(), accountContext = context))
-        userAuthIdentityRepository.save(
-            UserAuthIdentity(
-                user = user,
-                provider = provider,
-                providerUserId = providerUserId,
-                verified = true,
-                accountContext = context,
-            ),
-        )
+        try {
+            userAuthIdentityRepository.save(
+                UserAuthIdentity(
+                    user = user,
+                    provider = provider,
+                    providerUserId = providerUserId,
+                    verified = true,
+                    accountContext = context,
+                ),
+            )
+        } catch (ex: org.springframework.dao.DataIntegrityViolationException) {
+            log.info(
+                "findOrCreateUser race: another request created the identity first " +
+                    "(provider={}, context={}); rolling back orphan user save and surfacing as 409 retry.",
+                provider, context,
+            )
+            throw BusinessRuleException(
+                "Параллельный запрос — повторите попытку",
+                ErrorCode.CONCURRENT_MODIFICATION,
+            )
+        }
         auditService.log(action = "USER_REGISTERED", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("provider" to provider.name, "context" to context.name)))
         return Pair(user, true)
@@ -604,7 +618,7 @@ class AuthService(
                     to = providerUserId,
                     locale = user.preferredLanguage.toLocale(),
                     userDisplayName = user.name ?: "",
-                    catalogUrl = "https://qleex.com/masters",
+                    catalogUrl = appUrlProperties.clientUrl("/masters"),
                 )
             } catch (e: Exception) {
                 org.slf4j.LoggerFactory.getLogger(AuthService::class.java)

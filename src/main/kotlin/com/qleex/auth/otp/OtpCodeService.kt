@@ -78,7 +78,13 @@ class OtpCodeService(
         }
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    // REQUIRES_NEW: without it, Spring's JpaTransactionManager silently ignores
+    // the SERIALIZABLE level whenever an outer @Transactional already opened a
+    // READ_COMMITTED connection (e.g. TelegramLoginService.handleBotCallback).
+    // Two concurrent callers could both pass the cooldown/rate-limit checks
+    // before either committed. A fresh connection isolates the rate-limit
+    // logic at the level the annotation advertises.
+    @Transactional(isolation = Isolation.SERIALIZABLE, propagation = Propagation.REQUIRES_NEW)
     fun generate(identifier: String, type: OtpType): OtpIssue {
         val now = Instant.now(clock)
 
