@@ -203,6 +203,13 @@ function compileOneTsx(srcPath) {
         cwd: REPO_ROOT,
         stdio: ['ignore', 'pipe', 'inherit'],
         maxBuffer: 16 * 1024 * 1024,
+        // Windows: Node refuses to execFile a .cmd directly (EINVAL) — .cmd
+        // must go through cmd.exe shell. POSIX is unaffected but enabling
+        // shell here is harmless. CVE-2024-27980 noted: `shell: true` is
+        // safe when argv is an array (no shell interpolation of args) and
+        // when the executable path is trusted (we built it ourselves from
+        // path.join + repo root). Both invariants hold here.
+        shell: process.platform === 'win32',
       },
     );
   } catch (e) {
