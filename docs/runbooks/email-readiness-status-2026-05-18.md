@@ -92,3 +92,156 @@ Sorted by criticality, all Windows-side:
 
 Update this file in-place when individual rows flip ✗ → ✓. Phase 4 of
 the migration deletes it.
+
+---
+
+## Windows-side punch list (added 2026-05-20)
+
+After `mac-dev → master` FF-merge today (Qleex `bc46d06..355e271`,
+qleex-web `7f0561e..95bd4b7`) the operator-side work is the only thing
+left between the current state and a clean prod release. Listed in
+strict execution order — each step blocks the next.
+
+### Status of pre-existing prerequisites
+
+| Item | Status | Note |
+|---|---|---|
+| `EMAIL_COMPONENTS_TOKEN` PAT in `qleex-git/Qleex` secrets | ✓ Set 2026-05-19 | fine-grained PAT, Contents:Read on `qleex-git/email-components`. Verify via `gh secret list -R qleex-git/Qleex \| grep EMAIL_COMPONENTS_TOKEN`. |
+| `EMAIL_COMPONENTS_TOKEN` PAT in `qleex-git/qleex-web` secrets | ✓ Set 2026-05-19 | Same PAT. |
+| `mac-dev` merged to `master` (both repos) | ✓ 2026-05-19 | Pure FF, no merge commit. |
+| `next` bumped to ^16.2.6, all transitive CVEs closed in `qleex-web` | ✓ 2026-05-19 | `npm audit` was clean before push; Dependabot rescanned post-merge and auto-closed all 14 alerts. |
+
+### Step 0 — UNBLOCK GitHub Actions billing (CRITICAL, blocks everything)
+
+All post-merge workflow runs (Backend CI, Deploy Scripts, E2E, release-please)
+failed with the identical message:
+
+> *"The job was not started because recent account payments have failed
+> or your spending limit needs to be increased. Please check the
+> 'Billing & plans' section in your settings"*
+
+Until billing is restored, **nothing runs**: no release-please tag, no
+deploy, no Dependabot PR auto-merge. Same root cause as the `docs/openapi.json`
+regen blocker noted in `MEMORY.md`.
+
+From Windows (or any browser logged into `risandkiss`):
+
+1. https://github.com/settings/billing/payment_information — update card / pay outstanding invoice.
+2. https://github.com/settings/billing/spending_limit — verify Actions spending limit is non-zero for both `qleex-git/Qleex` and `qleex-git/qleex-web` (org-owned repos use the org billing page: https://github.com/organizations/qleex-git/billing).
+3. Re-run the failed workflows:
+   ```bash
+   gh run rerun -R qleex-git/Qleex --failed --workflow="Backend CI"
+   gh run rerun -R qleex-git/Qleex --failed --workflow="Deploy Scripts"
+   gh run rerun -R qleex-git/qleex-web --failed --workflow="E2E Tests"
+   gh run rerun -R qleex-git/qleex-web --failed --workflow="release-please"
+   ```
+
+### Step 1 — Drain Dependabot PR backlog (after Step 0)
+
+Once CI can run, two newly-opened auto-PRs need merging to close the
+last 2 active alerts on Qleex backend:
+
+```bash
+gh pr list -R qleex-git/Qleex -A app/dependabot              # confirm #15 + #16 visible
+gh pr merge 15 -R qleex-git/Qleex --auto --squash            # esbuild + tsx
+gh pr merge 16 -R qleex-git/Qleex --auto --squash            # prismjs + @react-email/components
+```
+
+12 older Dependabot PRs from March-April (`#1`-`#13`, gradle + actions
+bumps) are also stuck behind the billing gate. Sweep them after the
+above two land cleanly:
+
+```bash
+gh pr list -R qleex-git/Qleex -A app/dependabot --json number,title
+# Inspect each diff; cherry-pick safe ones via:
+gh pr merge <N> -R qleex-git/Qleex --auto --squash
+```
+
+After this step, Qleex Dependabot alert count goes from 3 → 1 (only
+`#2 html-minifier` remains, intentionally open until Phase 4 retire).
+
+### Step 2 — Postbox DNS provisioning (the original §"Required operator work" list above)
+
+Re-execute the seven items in §"Required operator work before Phase 3
+cutover" above. Specifically, items 1-6 require `tofu apply` and
+Yandex Cloud auth which only the Windows machine has set up. After
+each tofu apply, re-run:
+
+```bash
+bash deploy/scripts/check-email-dns.sh qleex.com               # expect 0 exit code
+bash deploy/scripts/check-email-campaigns-readiness.sh staging # expect 0 exit code
+```
+
+Both must exit 0 before Step 3.
+
+### Step 3 — react-email Phase 1.5 GATE (84-cell cross-client matrix)
+
+Per `react-email-migration-progress.md` MEMORY.md. From any machine
+that can run a browser + the dev server:
+
+```bash
+bash deploy/scripts/preview-rx-pilots.sh                      # serves the 3 pilot templates locally
+```
+
+Fill the 84-cell matrix at `docs/runbooks/email-rx-phase1-gate.md`
+across 7 mail clients × 3 templates × 2 locales × 2 image toggles.
+Pass-all → proceed to Step 4. Fail → ADR 0012 off-ramp (revert to MJML
+defaults).
+
+### Step 4 — Phase 3 cutover commit (engine flip)
+
+Single one-line commit on master:
+
+```yaml
+# src/main/resources/application-prod.yml
+app:
+  email:
+    engine: react_email     # was: mjml (default)
+```
+
+Push + deploy + watch `email-migration-soak-status` Grafana panel for
+14 days (Step 5 gate).
+
+### Step 5 — Phase 4 retire (MJML toolchain delete, T+14d after Step 4)
+
+```bash
+bash deploy/scripts/phase4-mjml-retire.sh --dry-run           # review diff
+bash deploy/scripts/phase4-mjml-retire.sh                     # apply
+```
+
+This step closes Dependabot `#2 html-minifier` permanently (the dep is
+removed from `package.json`). Also closes pre-existing transitive
+risks from MJML's dep tree (path traversal CVE in `mj-include`,
+ReDoS in `html-minifier`).
+
+### Step 6 — Phase 4b retire (engine-flag plumbing delete, T+30d after Step 5)
+
+```bash
+bash deploy/scripts/phase4b-engine-flag-retire.sh             # deletes EmailEngineFlag + AuditEmitter + migration controller + Grafana dashboard
+```
+
+Multi-line Kotlin edits flagged in the script's operator-checklist
+must be done by hand (script lists them) due to 30-day code-drift risk.
+
+### Step 7 — Close ADR 0012, archive this file
+
+When all of the above are done:
+
+1. Update `docs/adr/0012-react-email-migration.md` → status `Accepted (closed)`.
+2. Delete this file: `git rm docs/runbooks/email-readiness-status-2026-05-18.md`.
+3. Delete the Phase 6.3 readiness checks #11-13 from `check-email-campaigns-readiness.sh`
+   (they were temporary scaffolding tied to the migration).
+
+### Rollback escape hatch
+
+If anything between Step 4 and Step 5 destabilises prod:
+
+```yaml
+# Single line in application-prod.yml, no redeploy needed if config-server reload is wired:
+app:
+  email:
+    engine: mjml      # back to baseline; both engines coexist until Step 5
+```
+
+Per-template granular rollback documented in
+`docs/runbooks/email-engine-cutover.md`.
