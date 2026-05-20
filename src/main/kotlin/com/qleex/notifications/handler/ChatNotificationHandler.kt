@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -42,6 +43,9 @@ class ChatNotificationHandler(
     private val userRepository: UserRepository,
     private val pushProperties: WebPushProperties,
     private val meterRegistry: MeterRegistry,
+    // B8 / L1 — Clock injection for deterministic retry backoff (also feeds
+    // BookingEmailSmsNotificationHandler.calculateNextRetry on line 155 below).
+    private val clock: Clock,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
@@ -141,7 +145,7 @@ class ChatNotificationHandler(
             is com.qleex.notifications.delivery.DeliveryResult.Sent -> {
                 delivery.status = DeliveryStatus.SENT
                 delivery.providerMessageId = result.providerMessageId
-                delivery.sentAt = Instant.now()
+                delivery.sentAt = Instant.now(clock)
             }
             is com.qleex.notifications.delivery.DeliveryResult.Failed -> {
                 delivery.failureClass = result.failureClass
@@ -149,10 +153,10 @@ class ChatNotificationHandler(
                 if (result.failureClass == com.qleex.notifications.enums.FailureClass.PERMANENT ||
                     result.failureClass == com.qleex.notifications.enums.FailureClass.INVALID_RECIPIENT) {
                     delivery.status = DeliveryStatus.FAILED
-                    delivery.failedAt = Instant.now()
+                    delivery.failedAt = Instant.now(clock)
                 } else {
                     delivery.status = DeliveryStatus.PENDING
-                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(1)
+                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(1, clock)
                 }
             }
         }

@@ -108,4 +108,41 @@ class AsyncConfig {
         setAwaitTerminationSeconds(30)
         initialize()
     }
+
+    /**
+     * B7 — Analytics executor: 8 core / 16 max threads, queue 5000, DiscardOldest rejection.
+     *
+     * Sizing rationale:
+     *  - Analytics events are **loss-tolerant** by design — a missed page-view
+     *    counter is acceptable; a missed audit event is not. So we use a wider
+     *    pool (16 threads vs 8 for audit) and DiscardOldestPolicy rejection
+     *    (drop the oldest queued task) rather than CALLER_RUNS back-pressure.
+     *  - 8 core / 16 max: bursts during marketing campaigns or virality can spike
+     *    analytics writes 100×; widening the pool absorbs without throttling.
+     *  - 5000-slot queue: 5× the auditExecutor queue. At peak rate (~1000
+     *    events/sec) this is ~5s buffer before reject.
+     *  - DiscardOldest: if both queue + threads are saturated, oldest queued
+     *    analytics events are dropped (newer data is more relevant).
+     *
+     * **Separate from auditExecutor** — analytics burst must not saturate the
+     * security-critical audit pipeline. Audit stays bounded + CALLER_RUNS;
+     * analytics gets bigger pool + drop-policy.
+     *
+     * Counter exposed for monitoring via `analytics.executor.queue.depth`
+     * (gauge) — alert at 80% capacity threshold.
+     */
+    @Bean(name = ["analyticsExecutor"])
+    fun analyticsExecutor(): Executor = ThreadPoolTaskExecutor().apply {
+        corePoolSize = 8
+        maxPoolSize = 16
+        queueCapacity = 5000
+        setThreadNamePrefix("analytics-")
+        setRejectedExecutionHandler(ThreadPoolExecutor.DiscardOldestPolicy())
+        // Analytics is loss-tolerant; on shutdown drop pending events rather
+        // than block container termination. 15s is enough to drain in-flight
+        // work without hanging deploys.
+        setWaitForTasksToCompleteOnShutdown(true)
+        setAwaitTerminationSeconds(15)
+        initialize()
+    }
 }

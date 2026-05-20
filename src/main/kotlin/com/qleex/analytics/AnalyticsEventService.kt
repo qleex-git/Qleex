@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
@@ -27,13 +28,23 @@ class AnalyticsEventService(
     private val consentService: ConsentService,
     private val consentProperties: ConsentProperties,
     private val reducer: AnalyticsEventReducer,
+    // B7 — Clock injection for deterministic createdAt fallback (M6).
+    // Previously storeEvents used `Instant.now()` directly, breaking the
+    // project-wide Clock invariant.
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // B7 — Routed through `analyticsExecutor` (separate from `auditExecutor`)
+    // so a spike of analytics writes can't saturate the security-critical audit
+    // pipeline. Analytics is loss-tolerant; `analyticsExecutor` uses
+    // `DiscardOldestPolicy` so saturated queue drops oldest events rather than
+    // blocking the caller. Audit stays on `auditExecutor` + CALLER_RUNS.
+    //
     // Fire-and-forget: analytics events are best-effort, not transactional.
     // Validation runs before consent gate: malformed/unknown event telemetry
     // still matters operationally even for dropped traffic.
-    @Async
+    @Async("analyticsExecutor")
     fun trackEvents(
         events: List<TrackEventDto>,
         userId: UUID?,
@@ -86,7 +97,7 @@ class AnalyticsEventService(
                 ipAddress = ipAddress,
                 userAgent = userAgent,
                 eventVersion = dto.eventVersion ?: 1,
-                createdAt = dto.timestamp?.let { Instant.ofEpochMilli(it) } ?: Instant.now(),
+                createdAt = dto.timestamp?.let { Instant.ofEpochMilli(it) } ?: Instant.now(clock),
             )
         }
         analyticsEventRepository.saveAll(entities)

@@ -18,6 +18,7 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -29,6 +30,10 @@ class NotificationDeliveryRetryProcessor(
     private val meterRegistry: MeterRegistry,
     private val executor: ScheduledJobExecutor,
     transactionManager: org.springframework.transaction.PlatformTransactionManager,
+    // B8 / L1 — injected so retry timing is deterministic in tests. Previously
+    // every Instant.now() in this class read the wall clock directly, making
+    // the backoff window untestable.
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(NotificationDeliveryRetryProcessor::class.java)
 
@@ -54,7 +59,7 @@ class NotificationDeliveryRetryProcessor(
                 failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
             ),
         ) {
-            val retryable = deliveryRepository.findRetryable(Instant.now(), PageRequest.of(0, 50))
+            val retryable = deliveryRepository.findRetryable(Instant.now(clock), PageRequest.of(0, 50))
             if (retryable.isEmpty()) return@execute
 
             log.debug("Processing {} notification delivery retries", retryable.size)
@@ -154,7 +159,7 @@ class NotificationDeliveryRetryProcessor(
             is DeliveryResult.Sent -> {
                 delivery.status = DeliveryStatus.SENT
                 delivery.providerMessageId = result.providerMessageId
-                delivery.sentAt = Instant.now()
+                delivery.sentAt = Instant.now(clock)
                 delivery.nextRetryAt = null
                 log.info(
                     "notification.retry.success: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}",
@@ -174,7 +179,7 @@ class NotificationDeliveryRetryProcessor(
 
                 if (isPermanent || maxReached || rateLimitedMaxReached) {
                     delivery.status = DeliveryStatus.FAILED
-                    delivery.failedAt = Instant.now()
+                    delivery.failedAt = Instant.now(clock)
                     delivery.nextRetryAt = null
                     log.warn(
                         "notification.retry.failed_permanently: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}, class={}",
@@ -183,7 +188,7 @@ class NotificationDeliveryRetryProcessor(
                         delivery.attempts, result.failureClass,
                     )
                 } else {
-                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(delivery.attempts)
+                    delivery.nextRetryAt = BookingEmailSmsNotificationHandler.calculateNextRetry(delivery.attempts, clock)
                     log.info(
                         "notification.retry.will_retry: deliveryId={}, channel={}, eventType={}, recipient={}, attempts={}, nextRetry={}",
                         delivery.id, delivery.channel, delivery.eventType,
@@ -206,7 +211,7 @@ class NotificationDeliveryRetryProcessor(
         delivery.status = DeliveryStatus.FAILED
         delivery.failureClass = FailureClass.PERMANENT
         delivery.errorMessage = "retry-content-not-persisted"
-        delivery.failedAt = Instant.now()
+        delivery.failedAt = Instant.now(clock)
         delivery.nextRetryAt = null
         deliveryRepository.save(delivery)
         meterRegistry.counter(
@@ -225,7 +230,7 @@ class NotificationDeliveryRetryProcessor(
         // Push retries are handled per-endpoint by PushDeliveryOrchestrator;
         // mark delivery-level retry as permanently failed (payload not stored).
         delivery.status = DeliveryStatus.FAILED
-        delivery.failedAt = Instant.now()
+        delivery.failedAt = Instant.now(clock)
         delivery.nextRetryAt = null
         deliveryRepository.save(delivery)
         meterRegistry.counter(

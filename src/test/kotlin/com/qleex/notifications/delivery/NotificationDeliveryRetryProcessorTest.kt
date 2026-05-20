@@ -19,7 +19,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -40,6 +42,8 @@ class NotificationDeliveryRetryProcessorTest {
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
+    private val frozenNow: Instant = Instant.parse("2026-05-21T12:00:00Z")
+    private val clock: Clock = Clock.fixed(frozenNow, ZoneOffset.UTC)
     private lateinit var processor: NotificationDeliveryRetryProcessor
 
     private val userId = UUID.randomUUID()
@@ -72,7 +76,7 @@ class NotificationDeliveryRetryProcessorTest {
                 override fun rollback(status: org.springframework.transaction.TransactionStatus) {}
             }
         processor = NotificationDeliveryRetryProcessor(
-            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry, executor, txManager,
+            deliveryRepository, emailDeliveryService, smsDeliveryService, meterRegistry, executor, txManager, clock,
         )
     }
 

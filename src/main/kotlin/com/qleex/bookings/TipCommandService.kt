@@ -48,11 +48,16 @@ class TipCommandService(
             throw BusinessRuleException("Время для чаевых истекло")
 
         val amount = dto.amountRubles ?: throw BusinessRuleException("Укажите сумму чаевых")
-        val bookingPriceRubles = (booking.servicePriceSnapshotKopecks / 100).toInt()
-        val maxTip = minOf(TIP_MAX_RUBLES, bookingPriceRubles)
+        // B6 — Long throughout so absurdly priced services don't wrap Int and
+        // turn maxTip negative (`minOf(10_000, -X) = -X` would silently let any
+        // positive amount through the imperative gate; the @field:Max(10_000)
+        // DTO check is the only remaining defence). servicePriceSnapshotKopecks
+        // is BIGINT in the schema (V21), so the division stays in Long domain.
+        val bookingPriceRubles: Long = booking.servicePriceSnapshotKopecks / 100
+        val maxTip: Long = minOf(TIP_MAX_RUBLES.toLong(), bookingPriceRubles)
         if (amount < TIP_MIN_RUBLES)
             throw BusinessRuleException("Минимальные чаевые — $TIP_MIN_RUBLES₽")
-        if (amount > maxTip)
+        if (amount.toLong() > maxTip)
             throw BusinessRuleException("Максимальные чаевые — $maxTip₽")
 
         val amountKopecks = amount.toLong() * 100L
