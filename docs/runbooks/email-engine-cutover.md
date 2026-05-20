@@ -44,7 +44,11 @@ deliberate — it gives surgical rollback granularity in the soak window.
 
 Verify each item; refuse to proceed if any one is ✗:
 
-- [ ] `bash deploy/scripts/check-email-dns.sh qleex.com` exits 0 (DKIM ×3, SPF, DMARC, MTA-STS, TLS-RPT published).
+- [ ] DNS records published. qleex.com is delegated to Cloudflare nameservers
+  (joan/johnathan.ns.cloudflare.com), not Yandex Cloud DNS — publish via
+  `bash deploy/scripts/publish-dns-cloudflare.sh` (idempotent). Then verify
+  with `bash deploy/scripts/check-email-dns.sh qleex.com` (exits 0 when
+  DKIM ×3, SPF, DMARC, MTA-STS, TLS-RPT are all live).
 - [ ] `bash deploy/scripts/check-email-campaigns-readiness.sh staging` exits 0.
 - [ ] `EXPECTED_EMAIL_ENGINE=react_email bash deploy/scripts/check-email-campaigns-readiness.sh staging` check #11 passes against staging once you've flipped staging (per Wave matrix below).
 - [ ] Phase 1.5 GATE — 84-cell mail-client matrix (`docs/runbooks/email-rx-phase1-gate.md`) fully ticked, no FAIL.
