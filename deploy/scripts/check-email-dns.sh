@@ -26,6 +26,20 @@ if [[ -z "$DOMAIN" ]]; then
     exit 2
 fi
 
+# `dig` is not bundled with Windows Git Bash; without this check the script
+# silently mis-reports every required record as missing (the `value=$(dig …)`
+# substitution returns empty when dig is absent, falling into the "no record"
+# branch). Fail loudly so the operator can't take the false-negative as gospel.
+# Linux/Mac CI shells have dig via dnsutils / bind9-host packages.
+if ! command -v dig >/dev/null 2>&1; then
+    echo "ERROR: \`dig\` is required but not on PATH." >&2
+    echo "  - Windows Git Bash: run via WSL (\`wsl bash deploy/scripts/check-email-dns.sh $DOMAIN\`)" >&2
+    echo "                       OR use PowerShell \`Resolve-DnsName -Server 1.1.1.1\` manually." >&2
+    echo "  - Linux:  apt-get install dnsutils  /  dnf install bind-utils" >&2
+    echo "  - macOS:  dig ships with the system; verify PATH." >&2
+    exit 2
+fi
+
 # `dig +short` keeps stdout to value-only; we route stderr to /dev/null so the
 # script output stays focused. Use 1.1.1.1 as resolver — it's an authoritative
 # public resolver, no enterprise DNS rewrite to mask what an external recipient
