@@ -19,12 +19,12 @@
 
 ## BLOCKERS (DB)
 
-### [BLOCKER-B1] `notification_email_engagement` без retention — таблица растёт бесконечно
+### [BLOCKER-B1] `notification_email_engagement` без retention — таблица растёт бесконечно  [CLOSED in WAVE 1d (mac-dev)]
 - **File**: `notifications/engagement/EmailEngagement.kt:74`, `EmailEngagementService.kt`
 - `EmailEngagementRepository.deleteOlderThan` реализован, но **никто не вызывает**. V38 комментирует 90 дней, scheduler не подключён. Поля содержат `userId`, `userAgentShort`, `countryCode` — ПДн 152-ФЗ.
 - **Fix**: создать `EmailEngagementRetentionPolicy : RetentionPolicy`, `@Component`, чтобы `RetentionScheduler` подобрал через `List<RetentionPolicy>`.
 
-### [BLOCKER-B2] `notification_deliveries` scrub без поддерживающего индекса
+### [BLOCKER-B2] `notification_deliveries` scrub без поддерживающего индекса  [CLOSED in WAVE 1a (mac-dev 089835a)]
 - **File**: `NotificationDeliveryRepository.kt:99-114` (в коде есть TODO scaling note строка 91)
 - Ночной `UPDATE WHERE status='SENT' AND sentAt < cutoff` делает Seq Scan + row-locks на десятки секунд. При >100k строк блокирует retry-processor.
 - **Fix**:
@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
   WHERE status='FAILED' AND failed_at IS NOT NULL;
 ```
 
-### [BLOCKER-B3] `bookings.service_price_snapshot_kopecks` остался `INTEGER` — V21 пропустил эту колонку
+### [BLOCKER-B3] `bookings.service_price_snapshot_kopecks` остался `INTEGER` — V21 пропустил эту колонку  [FALSE POSITIVE: Wave 0 verified — V21 did widen this column to BIGINT, and `Booking.kt` entity is already `Long`. The database-reviewer agent misread V21 scope.]
 - **File**: V21, V1 schema dump
 - Entity объявлен `Long`, БД хранит `INT`. При цене услуги >21 475 ₽ — overflow или ArithmeticException.
 - **Fix**: `ALTER TABLE bookings ALTER COLUMN service_price_snapshot_kopecks TYPE BIGINT;`
@@ -81,7 +81,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 - `findAuthorizedExpiringBefore`, `findPendingOlderThan`, `findCreatingOlderThan`, `findCapturedDepositsWithoutPayout`, `findDepositsByMasterAndPeriod` — нет `Pageable`. При degrade T-Bank → tick scheduler читает тысячи строк.
 - **Fix**: добавить `Pageable` + `LIMIT`. Для scheduler-путей — batched iteration как в `OutboxRepository.findUnprocessedForUpdate LIMIT 100`.
 
-### [B11] `bookings.completedAt` — нет индекса для `findNeedingAftercare`
+### [B11] `bookings.completedAt` — нет индекса для `findNeedingAftercare`  [CLOSED in WAVE 1a (mac-dev 089835a)]
 - **File**: `BookingRepository.kt:519-530`
 - Seq Scan на каждый тик aftercare-scheduler.
 - **Fix**:
@@ -134,9 +134,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | M10 | `POST /api/v1/public/events` — analytics без отдельной rate-limit категории | Засорение `analytics_events`; добавить `@Size(max=50)` на `events` |
 | M11 | Presigned URL — нет проверки magic bytes до confirm attach (`storage/UploadController.kt:47-85`) | Polyglot-image, XSS через SVG |
 | M12 | `EmailAdHocSendController` — `model: Map<String, Any?>` без depth-limit | DoS через deeply-nested JSON (требует ADMIN) |
-| M13 | `notification_deliveries.retryable` — нет partial индекса с `attempts < max_attempts` | При накоплении exhausted строк — лишнее чтение |
+| M13 | `notification_deliveries.retryable` — нет partial индекса с `attempts < max_attempts` | При накоплении exhausted строк — лишнее чтение | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | M14 | `bookings` — 3× `List<Booking>` без Pageable в CRM (`findCompletedByClient*`, `findFutureInRange`) | Heap pressure при активных клиентах |
-| M15 | `master_services`, `booking_services` — проверить Kotlin entity `priceKopecks: Long` | V21 расширил БД, но entity мог остаться Int |
+| M15 | `master_services`, `booking_services` — проверить Kotlin entity `priceKopecks: Long` | V21 расширил БД, но entity мог остаться Int | **[FALSE POSITIVE: Wave 0 verified entity is already `Long` at MasterService.kt:28-29]** |
 | M16 | `notification_category_opt_outs` — нет `UNIQUE(user_id, category)` | Дубли строк, потенциальный deadlock |
 | M17 | `audit_events` — `findTamperedEvents` полный window scan | KDoc уже отмечает риск при >5M строк |
 | M18 | `bookings.findRebookCandidates` (OFFSET-версия) — мёртвый код | Опасный паттерн, должен быть удалён |
@@ -150,9 +150,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) |
 | L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции |
 | L4 | T-Bank webhook IP allowlist — только метрика, нет alert |
-| L5 | `POST /auth/email/verify` — Turnstile не требуется (5-attempt cap защищает) |
+| L5 | `POST /auth/email/verify` — Turnstile не требуется (5-attempt cap защищает) | **[FALSE POSITIVE: security-reviewer flagged this with explicit "defence-in-depth достаточна" verdict; not a real finding]** |
 | L6 | PII в `analytics_events.properties` через SEARCH-query |
-| L7 | `alert_incidents.acknowledged_by` — FK без индекса + RESTRICT |
+| L7 | `alert_incidents.acknowledged_by` — FK без индекса + RESTRICT | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | L8 | `subscriptions` остался в V1 schema dump (после V24 DROP) |
 | L9 | `AuthController.telegramLoginService` — `@Autowired(required=false)` создаёт мёртвые row-ы при misconfig |
 
