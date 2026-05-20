@@ -169,7 +169,13 @@ function compileOne(srcPath) {
  */
 function compileOneTsx(srcPath) {
   const { execFileSync } = require('node:child_process');
-  const tsxBin = path.join(REPO_ROOT, 'node_modules/.bin/tsx');
+  // execFileSync on Windows does not auto-resolve .cmd/.bat shims for npm
+  // bin scripts — node_modules/.bin/tsx is a POSIX shell wrapper that
+  // Windows can't execute directly; the matching .cmd wrapper must be
+  // invoked explicitly. existsSync on the POSIX file succeeded then
+  // spawn failed with ENOENT — silent on Linux/macOS, breaks on Windows.
+  const tsxBinName = process.platform === 'win32' ? 'tsx.cmd' : 'tsx';
+  const tsxBin = path.join(REPO_ROOT, 'node_modules/.bin', tsxBinName);
   if (!fs.existsSync(tsxBin)) {
     throw new Error(
       `tsx not installed at ${tsxBin}. Run \`./gradlew npmInstall\` or \`npm install\` ` +

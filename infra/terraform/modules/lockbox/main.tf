@@ -1,7 +1,7 @@
 # KMS symmetric key — Lockbox encrypts secret payloads with it. Separate
 # key per environment so prod and staging keys never share blast radius.
 resource "yandex_kms_symmetric_key" "this" {
-  name              = "qleex-${var.environment}-kms"
+  name              = coalesce(var.kms_key_name, "qleex-${var.environment}-kms")
   description       = "KMS key for Lockbox — Qleex ${var.environment}."
   default_algorithm = "AES_256"
   rotation_period   = "8760h" # 365 days

@@ -30,3 +30,9 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "kms_key_name" {
+  description = "KMS key name. Defaults to qleex-<env>-kms for backward-compat; pass an explicit unique value when a folder has more than one Lockbox bundle (collision: 2026-05-20 Postbox apply)."
+  type        = string
+  default     = null
+}

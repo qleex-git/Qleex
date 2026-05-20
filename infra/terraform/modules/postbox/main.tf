@@ -42,7 +42,8 @@ resource "yandex_ydb_topic" "postbox_events_stream" {
 
   supported_codecs    = ["raw"]
   partitions_count    = 2
-  retention_period_ms = var.logging_retention_days * 24 * 3600 * 1000
+  # provider ≥0.201 renamed retention_period_ms → retention_period_hours.
+  retention_period_hours = var.logging_retention_days * 24
 
   consumer {
     name             = "qleex-${var.environment}-bridge"

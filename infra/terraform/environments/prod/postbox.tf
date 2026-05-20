@@ -58,11 +58,14 @@ module "postbox" {
 module "postbox_secrets" {
   source = "../../modules/lockbox"
 
-  environment = "prod"
-  folder_id   = var.folder_id
-  name        = "postbox"
-  description = "Postbox sender access key + webhook HMAC secret. Rotate ≤ annually via gen-secrets.sh."
-  labels      = local.labels
+  environment  = "prod"
+  folder_id    = var.folder_id
+  name         = "postbox"
+  description  = "Postbox sender access key + webhook HMAC secret. Rotate ≤ annually via gen-secrets.sh."
+  labels       = local.labels
+  # Existing `qleex-prod-kms` is owned by module.app_env (created 2026-05-05).
+  # Use a Postbox-scoped KMS key to avoid the name collision; see lockbox/variables.tf.
+  kms_key_name = "qleex-prod-postbox-kms"
 
   entries = {
     POSTBOX_ACCESS_KEY         = module.postbox.backend_access_key_id
