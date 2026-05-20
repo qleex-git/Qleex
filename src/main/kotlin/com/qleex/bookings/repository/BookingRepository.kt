@@ -6,6 +6,7 @@ import com.qleex.bookings.enums.CancelledBy
 import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -121,6 +122,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.cancelledBy = 'CLIENT' AND b.isLateCancellation = true AND b.cancelledAt > :since")
     fun countLateCancellationsByClientSince(@Param("clientId") clientId: UUID, @Param("since") since: Instant): Long
 
+    // B5 — @EntityGraph eager-loads the four ToOne associations that
+    // toNotificationData() reads (service, master, master.user, client).
+    // The ToMany serviceItems uses @Fetch(SUBSELECT) on the entity, so a
+    // single subselect fetches all items for the page in one query.
+    // Combined: 2 queries per scheduler tick instead of 1+4N.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff ORDER BY b.endsAt ASC")
     fun findByStatusAndEndsAtBefore(
         @Param("status") status: BookingStatus,
@@ -405,24 +412,32 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     // --- Lifecycle scheduler ---
 
+    // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.startsAt < :cutoff AND b.arrivedReminderSentAt IS NULL ORDER BY b.startsAt ASC")
     fun findConfirmedNeedingArrivalReminder(
         @Param("cutoff") cutoff: Instant,
         pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
+    // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.completeReminderSentAt IS NULL ORDER BY b.endsAt ASC")
     fun findArrivedNeedingCompleteReminder(
         @Param("cutoff") cutoff: Instant,
         pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
+    // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
     fun findArrivedForAutoComplete(
         @Param("cutoff") cutoff: Instant,
         pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
+    // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
     fun findConfirmedForAutoComplete(
         @Param("cutoff") cutoff: Instant,

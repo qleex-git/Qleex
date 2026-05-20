@@ -152,7 +152,22 @@ class Booking(
     @JoinColumn(name = "salon_master_id")
     var salonMaster: SalonMaster? = null,
 
+    // B5 — Hibernate @Fetch(SUBSELECT) tells the persistence context: when a
+    // batch of Booking entities triggers a lazy load of `serviceItems`, issue
+    // ONE subselect query for all of them, not N. Combined with @EntityGraph
+    // on the lifecycle-scheduler repository methods (which eager-load
+    // service/master/master.user/client), this gives a strict 2-query plan
+    // per scheduler tick instead of N+1. See also:
+    // docs/audits/2026-05-21-pre-wave-baselines/booking-repo-fetch-cardinality.md
+    //
+    // Trade-off: SUBSELECT loads on first access to *any* serviceItems collection
+    // in the persistence context, including paths that don't need it. For
+    // booking-detail endpoints that read serviceItems anyway, this is free.
+    // For endpoints that don't touch serviceItems (e.g. count queries), the
+    // collection stays uninitialised until first access — so the SUBSELECT
+    // simply doesn't fire.
     @OneToMany(mappedBy = "booking", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.LAZY)
+    @org.hibernate.annotations.Fetch(org.hibernate.annotations.FetchMode.SUBSELECT)
     @OrderBy("sortOrder ASC")
     var serviceItems: MutableList<BookingServiceItem> = mutableListOf(),
 

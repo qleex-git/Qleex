@@ -49,22 +49,22 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 - 100 row-locks × 1s/email = 100s c открытым connection. SES timeout откатывает всё → 100 повторных доставок.
 - **Fix**: per-event `TransactionTemplate(REQUIRES_NEW)` как в `NotificationDeliveryRetryProcessor`. Внешний вызов вне транзакции.
 
-### [B5] `AutoBookingLifecycleScheduler` — N+1 + `LazyInitializationException` риск
+### [B5] `AutoBookingLifecycleScheduler` — N+1 + `LazyInitializationException` риск  [CLOSED in WAVE 2a part 2 (mac-dev)]
 - **File**: `bot/AutoBookingLifecycleScheduler.kt:105`; 6 запросов в `BookingRepository`
 - `findByStatusAndEndsAtBefore` без `JOIN FETCH` → 500 бронирований × 5 lazy join = 2500+ запросов/тик. Self-invocation `markBookingNoShow` не получает AOP proxy.
 - **Fix**: `JOIN FETCH b.master JOIN FETCH b.master.user JOIN FETCH b.client JOIN FETCH b.service LEFT JOIN FETCH b.serviceItems`. Вынести `markBookingNoShow` в отдельный bean.
 
-### [B6] `TipCommandService` — Int overflow при дорогих услугах
+### [B6] `TipCommandService` — Int overflow при дорогих услугах  [CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]
 - **File**: `bookings/TipCommandService.kt:51`
 - `(booking.servicePriceSnapshotKopecks / 100).toInt()` для услуг >21 475 ₽ → отрицательный `maxTip` → клиент может ввести любые чаевые.
 - **Fix**: `val bookingPriceRubles: Long = booking.servicePriceSnapshotKopecks / 100; minOf(TIP_MAX_RUBLES.toLong(), bookingPriceRubles)`.
 
-### [B7] `ConsentService.mergeOnLogin` + `AnalyticsEventService.trackEvents` — `@Async` без bounded executor
+### [B7] `ConsentService.mergeOnLogin` + `AnalyticsEventService.trackEvents` — `@Async` без bounded executor  [CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]
 - **File**: `consent/ConsentService.kt:85`, `analytics/AnalyticsEventService.kt`
 - При `spring.threads.virtual.enabled=true` default executor = unbounded virtual-thread pool → тысячи виртуальных потоков конкурируют за HikariCP (10 соединений).
 - **Fix**: `@Async("auditExecutor")` (уже существует с bounded queue + CALLER_RUNS).
 
-### [B8] `BookingEmailSmsNotificationHandler.calculateNextRetry` — `Instant.now()` без `Clock`
+### [B8] `BookingEmailSmsNotificationHandler.calculateNextRetry` — `Instant.now()` без `Clock`  [CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]
 - **File**: `notifications/handler/BookingEmailSmsNotificationHandler.kt:758`; `NotificationDeliveryRetryProcessor.kt:57,157,177,209,228`
 - Companion object + retry processor пропустили clock-injection. Нарушает заявленный инвариант проекта.
 - **Fix**: передавать `Clock` явно; в processor — `private val clock: Clock` в конструктор.
@@ -122,8 +122,8 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | M3 | `ReceiptLineDto.amount: Int` (`bookings/dto/BookingDto.kt:243`) | Чек со сломанной суммой → ФНС риск |
 | M4 | `BookingMasterServiceDto.price: Int`, `AnyMasterSlotDto.price: Int` | Услуги high-end (свадебный стилист) выпадают из API с минусом |
 | M5 | `OutboxProcessingService:58` — один handler throw ломает batch | Двойная доставка email/SMS при transient ошибке одного из handlers |
-| M6 | `AnalyticsEventService.storeEvents` — `Instant.now()` без Clock | Нарушение testability инварианта |
-| M7 | `ConsentService.mergeOnLogin` — `catch (e: Exception)` | Проглатывает TransactionException → потеря consent при DB-проблемах, 152-ФЗ |
+| M6 | `AnalyticsEventService.storeEvents` — `Instant.now()` без Clock | Нарушение testability инварианта | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
+| M7 | `ConsentService.mergeOnLogin` — `catch (e: Exception)` | Проглатывает TransactionException → потеря consent при DB-проблемах, 152-ФЗ | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
 
 ## MED — Security/DB
 
@@ -146,7 +146,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 | # | Что |
 |---|---|
-| L1 | `NotificationDeliveryRetryProcessor` — `Clock` не инжектирован вообще |
+| L1 | `NotificationDeliveryRetryProcessor` — `Clock` не инжектирован вообще | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
 | L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) |
 | L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции |
 | L4 | T-Bank webhook IP allowlist — только метрика, нет alert |
