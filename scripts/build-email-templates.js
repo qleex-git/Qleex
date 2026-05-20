@@ -188,19 +188,23 @@ function compileOneTsx(srcPath) {
   }
   let rawHtml;
   try {
-    rawHtml = execFileSync(tsxBin, [helperPath, srcPath], {
-      encoding: 'utf8',
-      cwd: REPO_ROOT,
-      stdio: ['ignore', 'pipe', 'inherit'],
-      maxBuffer: 16 * 1024 * 1024,
-      // tsx CLI reads the nearest tsconfig.json by default; this repo has
-      // no root tsconfig (Kotlin/Spring project), so we point tsx at the
-      // email-only config explicitly. Without this, tsx falls back to
-      // esbuild's `jsx: 'transform'` default which emits React.createElement
-      // calls — and React isn't an in-scope global → `React is not defined`
-      // at render time.
-      env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.email.json' },
-    });
+    // Pass --tsconfig as a CLI flag (tsx 4.19+) instead of TSX_TSCONFIG_PATH
+    // env var: on Windows the env var doesn't propagate through the .cmd
+    // shim wrapper to the underlying node process — tsx fell back to
+    // esbuild's `jsx: 'transform'` default which emits React.createElement
+    // calls without a React import → `React is not defined` at render time.
+    // The CLI flag is read directly by tsx's option parser and survives the
+    // shim crossing.
+    rawHtml = execFileSync(
+      tsxBin,
+      ['--tsconfig', 'tsconfig.email.json', helperPath, srcPath],
+      {
+        encoding: 'utf8',
+        cwd: REPO_ROOT,
+        stdio: ['ignore', 'pipe', 'inherit'],
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
   } catch (e) {
     throw new Error(
       `react-email render failed for ${path.basename(srcPath)}: ${e.message}`,
