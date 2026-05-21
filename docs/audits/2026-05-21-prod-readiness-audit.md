@@ -148,13 +148,13 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 |---|---|
 | L1 | `NotificationDeliveryRetryProcessor` — `Clock` не инжектирован вообще | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
 | L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) | **[CLOSED in WAVE 5 part 1 (mac-dev)] — KDoc explicitly documents advisory-only semantics; authoritative check is `validateOrThrow` under pessimistic lock** |
-| L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции |
+| L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции | **[DEFERRED-WITH-MONITORING in WAVE 10 (mac-dev)] — partial mitigation exists: `deliveryId` is used as the Message-ID header anchor (handler.kt:696), so duplicate SES sends on outbox retry are deduped at the recipient mailbox via standard Message-ID semantics. Full `@TransactionalEventListener(AFTER_COMMIT)` refactor is disproportionate to LOW severity. Revisit if duplicate-send rate exceeds 0.5%.** |
 | L4 | T-Bank webhook IP allowlist — только метрика, нет alert | **[DEFERRED-WITH-MONITORING in WAVE 3 part 2 (mac-dev)] — T-Bank does not publish stable webhook IPs (Wave 0 windows-side-commands.md unverified). Hard reject blocked until that data exists; Prometheus alert wired in `deploy/monitoring/prometheus/rules/audit-2026-05-21.yml` (TbankWebhookIpMismatchElevated)** |
 | L5 | `POST /auth/email/verify` — Turnstile не требуется (5-attempt cap защищает) | **[FALSE POSITIVE: security-reviewer flagged this with explicit "defence-in-depth достаточна" verdict; not a real finding]** |
 | L6 | PII в `analytics_events.properties` через SEARCH-query | **[CLOSED in WAVE 3 part 2 (mac-dev)] — email + phone patterns redacted in value strings, `qleex.analytics.pii.redacted` counter, alert AnalyticsPiiRedactionSpike** |
 | L7 | `alert_incidents.acknowledged_by` — FK без индекса + RESTRICT | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | L8 | `subscriptions` остался в V1 schema dump (после V24 DROP) | **[CLOSED in WAVE 5 part 1 (mac-dev)] — docs/db-baseline.md documents the V1-frozen rule + the V24 drop archaeology** |
-| L9 | `AuthController.telegramLoginService` — `@Autowired(required=false)` создаёт мёртвые row-ы при misconfig |
+| L9 | `AuthController.telegramLoginService` — `@Autowired(required=false)` создаёт мёртвые row-ы при misconfig | **[CLOSED in WAVE 10 (mac-dev)] — TelegramSessionRetentionPolicy already cleans up sessions older than 7 days (default `app.auth.retention.telegram-session-days=7`). Misconfigured deployment with TELEGRAM_BOT_TOKEN unset creates at most 7 days x OTP-rate of orphan rows.** |
 
 ---
 
