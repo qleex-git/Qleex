@@ -399,16 +399,28 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     // --- Salon CRM: visit history for a client across all salon masters ---
 
+    // M14 — Pageable. CRM "visit history" lookup over a salon's master pool.
+    // An active client across years can have hundreds of completed visits;
+    // caller (SalonClientService) renders the most recent set, doesn't need
+    // the full history materialised in heap.
     @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.salonMaster.id IN :salonMasterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")
     fun findCompletedByClientAndSalonMasters(
         @Param("clientId") clientId: UUID,
         @Param("salonMasterIds") salonMasterIds: List<UUID>,
+        pageable: Pageable,
     ): List<Booking>
 
     // --- Favorites enriched ---
 
+    // M14 — Pageable. Favorites enrichment (last visit, total spent) doesn't
+    // need every historical booking — only the most recent N per master to
+    // render the favorites card. Caller passes a small pageable.
     @Query("SELECT b FROM Booking b WHERE b.client.id = :clientId AND b.master.id IN :masterIds AND b.status = 'COMPLETED' ORDER BY b.startsAt DESC")
-    fun findCompletedByClientAndMasters(@Param("clientId") clientId: UUID, @Param("masterIds") masterIds: List<UUID>): List<Booking>
+    fun findCompletedByClientAndMasters(
+        @Param("clientId") clientId: UUID,
+        @Param("masterIds") masterIds: List<UUID>,
+        pageable: Pageable,
+    ): List<Booking>
 
     // --- Lifecycle scheduler ---
 
@@ -523,6 +535,10 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("now") now: Instant,
     ): List<Booking>
 
+    // M14 — Pageable. MasterScheduleCommandService uses this on schedule
+    // edits to find affected bookings in the changed window. For dense
+    // schedules + long windows (90-day reschedule), this can be a few
+    // hundred rows; pageable bounds the heap impact.
     @Query("""
         SELECT b FROM Booking b WHERE b.master.id = :masterId
           AND b.status IN :statuses AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd
@@ -533,6 +549,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("statuses") statuses: List<BookingStatus>,
         @Param("rangeStart") rangeStart: Instant,
         @Param("rangeEnd") rangeEnd: Instant,
+        pageable: Pageable,
     ): List<Booking>
 
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean

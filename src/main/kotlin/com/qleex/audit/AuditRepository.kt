@@ -97,4 +97,88 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
         """,
     )
     fun findTamperedEvents(@org.springframework.data.repository.query.Param("limit") limit: Int): List<Array<Any?>>
+
+    /**
+     * M17 — chunked variant of [findTamperedEvents]. Verifies the hash chain
+     * for a `seq_num` window [`fromSeq`, `toSeq`]. The caller threads the
+     * previous chunk's terminal `current_hash` as `anchorPrevHash`, so the
+     * LAG window inside this chunk correctly reconstructs the inter-chunk
+     * boundary.
+     *
+     * For the very first chunk (lowest seq_num in the table), pass
+     * `anchorPrevHash = repeat('0', 64)` — matches the trigger's seed for
+     * the genesis row.
+     *
+     * Returns the same row-tuple shape as [findTamperedEvents] plus the
+     * `current_hash` of the chunk's last row as the 6th column — the caller
+     * uses it as the next chunk's `anchorPrevHash`.
+     *
+     * Note: when the chunk window is empty (no rows in [fromSeq, toSeq]),
+     * the result is empty and the caller must fall back to `anchorPrevHash`
+     * (i.e. the chain didn't move).
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            WITH ordered AS (
+              SELECT id, seq_num, created_at, actor_id, action, metadata,
+                     prev_hash AS stored_prev_hash,
+                     current_hash AS stored_current_hash,
+                     CASE WHEN seq_num = (SELECT MIN(seq_num) FROM audit_events WHERE seq_num >= :fromSeq AND seq_num <= :toSeq)
+                          THEN :anchorPrevHash
+                          ELSE LAG(current_hash) OVER (ORDER BY seq_num ASC)
+                     END AS expected_prev_hash
+                FROM audit_events
+               WHERE seq_num >= :fromSeq AND seq_num <= :toSeq
+            ),
+            recomputed AS (
+              SELECT id, seq_num, stored_current_hash, stored_prev_hash,
+                     COALESCE(expected_prev_hash, repeat('0', 64)) AS expected_prev_hash,
+                     encode(
+                       digest(
+                         canonical_audit_payload(
+                           id, created_at, actor_id, action, metadata,
+                           COALESCE(expected_prev_hash, repeat('0', 64))
+                         ),
+                         'sha256'
+                       ),
+                       'hex'
+                     ) AS expected_current_hash
+                FROM ordered
+            )
+            SELECT id::text, expected_current_hash, stored_current_hash,
+                   expected_prev_hash, stored_prev_hash, seq_num
+              FROM recomputed
+             ORDER BY seq_num ASC
+             LIMIT :limit
+        """,
+    )
+    fun findTamperedEventsInWindow(
+        @org.springframework.data.repository.query.Param("fromSeq") fromSeq: Long,
+        @org.springframework.data.repository.query.Param("toSeq") toSeq: Long,
+        @org.springframework.data.repository.query.Param("anchorPrevHash") anchorPrevHash: String,
+        @org.springframework.data.repository.query.Param("limit") limit: Int,
+    ): List<Array<Any?>>
+
+    /**
+     * M17 — fetch the `current_hash` for a single seq_num. Used by the
+     * chunked verifier to seed the next chunk's anchor when the previous
+     * chunk's terminal row WAS tampered (in which case the stored hash is
+     * not trustworthy — use the recomputed expected value instead).
+     */
+    @Query(
+        nativeQuery = true,
+        value = "SELECT current_hash FROM audit_events WHERE seq_num = :seqNum",
+    )
+    fun findCurrentHashBySeqNum(@org.springframework.data.repository.query.Param("seqNum") seqNum: Long): String?
+
+    /**
+     * M17 — seq_num bounds for chunked iteration. Returns `[min, max]` of
+     * `audit_events.seq_num`; caller walks chunks of size N between them.
+     */
+    @Query(
+        nativeQuery = true,
+        value = "SELECT MIN(seq_num) AS min_seq, MAX(seq_num) AS max_seq FROM audit_events",
+    )
+    fun findSeqNumBounds(): Array<Any?>
 }

@@ -106,8 +106,13 @@ class MasterScheduleCommandService(
         val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val now = Instant.now(clock)
         val rangeEnd = now.plus(java.time.Duration.ofDays(profile.maxAdvanceDays.toLong()))
+        // M14 — cap at 1000 future bookings. maxAdvanceDays is typically
+        // 30-90; even at 30 mins/slot × 12 hrs/day × 90 days = 2160 max
+        // slots, but realistic dense schedules max ~3-5 bookings/day = 450.
+        // 1000 generous headroom.
         val activeBookings = bookingRepository.findFutureInRange(
             profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), now, rangeEnd,
+            org.springframework.data.domain.PageRequest.of(0, 1000),
         )
         if (activeBookings.isEmpty()) return
 
@@ -230,8 +235,10 @@ class MasterScheduleCommandService(
         val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val rangeStart = dto.vacationStart.atStartOfDay(zone).toInstant()
         val rangeEnd = dto.vacationEnd.plusDays(1).atStartOfDay(zone).toInstant()
+        // M14 — cap at 1000 (see schedule-edit path above for sizing).
         val affected = bookingRepository.findFutureInRange(
-            profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd
+            profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd,
+            org.springframework.data.domain.PageRequest.of(0, 1000),
         )
         val cancelledIds = systemCancellationService.cancelBookings(affected, SystemCancelReasons.VACATION)
 

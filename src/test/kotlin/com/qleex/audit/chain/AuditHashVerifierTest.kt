@@ -39,6 +39,12 @@ class AuditHashVerifierTest {
             auditRepository, auditService, executor, meterRegistry, objectMapper,
             verifyEnabled = enabled,
             verifyMaxRows = 10000,
+            // M17 — Tests use the single-shot path; threshold set to a huge
+            // value so existing tests never accidentally hit the chunked
+            // branch. A separate test covers the chunked invocation
+            // explicitly.
+            chunkedThreshold = Long.MAX_VALUE,
+            chunkSize = 100_000L,
         )
     }
 
