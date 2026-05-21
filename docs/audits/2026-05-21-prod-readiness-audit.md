@@ -44,10 +44,11 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 
 ## HIGH (Kotlin / Spring)
 
-### [B4] `OutboxProcessingService` — внешние SES/Postbox вызовы внутри одной `@Transactional` с 100 row-locks
+### [B4] `OutboxProcessingService` — внешние SES/Postbox вызовы внутри одной `@Transactional` с 100 row-locks  [PARTIAL — observability closed in Wave 2b (`mac-dev`); idempotency gate closed in Wave 2b.5 (`646ef1f..4e2d886`); V58 + feature-flagged per-handler dedup deferred to Wave 2c (open)]
 - **File**: `common/outbox/OutboxProcessingService.kt:30`
 - 100 row-locks × 1s/email = 100s c открытым connection. SES timeout откатывает всё → 100 повторных доставок.
 - **Fix**: per-event `TransactionTemplate(REQUIRES_NEW)` как в `NotificationDeliveryRetryProcessor`. Внешний вызов вне транзакции.
+- **2b.5 sub-wave (NEW)**: 6 non-idempotent handlers hardened + 2 NEEDS-VERIFICATION confirmed safe. `TelegramDeliveryDedup` helper + per-event/per-user marker rows in `notification_deliveries` make every outbox-replay path exactly-once. Without this, Wave 2c per-handler dedup would re-fire side effects. See `docs/audits/2026-05-21-pre-wave-baselines/outbox-handler-idempotency.md` for the per-handler table.
 
 ### [B5] `AutoBookingLifecycleScheduler` — N+1 + `LazyInitializationException` риск  [CLOSED in WAVE 2a part 2 (mac-dev)]
 - **File**: `bot/AutoBookingLifecycleScheduler.kt:105`; 6 запросов в `BookingRepository`

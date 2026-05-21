@@ -11,6 +11,20 @@ Per-handler dedup (V58 in Wave 2c) means each handler may be retried independent
 
 **Decision: Option A.** Plan amended below.
 
+## Wave 2b.5 — CLOSED 2026-05-22
+
+All 6 unsafe handlers hardened + 2 NEEDS-VERIFICATION confirmed-idempotent. Commits on `mac-dev`:
+
+| Slice | SHA | Scope |
+|---|---|---|
+| 2b.5.1 | `646ef1f` | `TelegramDeliveryDedup` helper + `BookingNotificationHandler` (18 event types, per-event keying) |
+| 2b.5.2 | `9719c62` | `WaitlistNotificationHandler` + `RebookNotificationHandler` Telegram leg (per-user keying) |
+| 2b.5.3 | `637836e` | `ChatNotificationHandler` (outer dedup + inner Redis debounce) + `FavoriteNotificationHandler` |
+| 2b.5.4 | `4e2d886` | `ImageProcessingHandler` entity-level guard (variants-present / REJECTED / hard-deleted short-circuits) |
+| 2b.5.5 | this commit | NEEDS-VERIFICATION items confirmed + this doc closure |
+
+Wave 2c gate is now open. Tests: 4482/4482 backend green (+11 dedup-replay regression cases across the 4 slices).
+
 ## Full table
 
 | Handler | File:Line | External Side Effect | DB Write | Idempotency Guard | Verdict |
@@ -55,12 +69,12 @@ Trickiest one. S3 upload is **not** truly idempotent (uploading same key twice r
 
 Net: **add early-exit if portfolio_photos.thumbnailUrl IS NOT NULL** before compute + S3 PUT.
 
-## Two NEEDS VERIFICATION items
+## Two NEEDS VERIFICATION items — CONFIRMED idempotent 2026-05-22
 
-- **NotificationInboxHandler:** read `inboxService.create(...)` impl, check для UNIQUE constraint or pre-check
-- **WaitlistEventHandler:** read `waitlistService.evaluateWaitlistForDate(...)` impl, check for "already evaluated this date" guard
+- **NotificationInboxHandler** → **SAFE**. Every `inboxService.create(..., entityId = aggregateId)` flows through `InboxNotificationService.create`, which has the existing dedup check `existsByUserIdAndTypeAndEntityId(user.id, type, entityId)` at line 41 of that file. Every call site in this handler passes `entityId = aggregateId`, so a retry yields the same dedup tuple and returns early without writing a second row.
+- **WaitlistEventHandler** → **SAFE**. Delegates to `WaitlistService.evaluateWaitlistForDate(...)`, which (a) acquires a `LockService.withLock("waitlist:$masterId:$date", 2min)` distributed lock so parallel evaluations of the same (master, date) serialize, and (b) early-exits via `existsByMasterIdAndDesiredDateAndStatus(OFFERED)` if an offer is already pending. A second invocation only issues a new offer if the slot is still free AND no prior offer is in-flight — which is exactly the intended behavior when an outbox event semantically says "a slot opened up".
 
-Both checks deferred to Wave 2b.5 sub-wave; safe assumption is they need explicit guard if not already present.
+Neither needed code changes.
 
 ## Wave 2 plan amendment (apply at Wave 2b.5 start)
 
