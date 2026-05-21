@@ -252,9 +252,9 @@ class EmailManagementController(
         // Two-step: GET renders confirm page, POST executes. Defeats mailbox-scanner
         // pre-fetch (Outlook ATP / Gmail Safe Links) consuming the single-use token.
         return when (val r = service.lookupRevert(token)) {
-            is EmailManagementService.RevertLookup.Renderable -> ResponseEntity.ok(renderConfirmPage(token, r.maskedNewEmail))
-            EmailManagementService.RevertLookup.Expired -> ResponseEntity.status(HttpStatus.GONE).body(renderExpiredPage())
-            EmailManagementService.RevertLookup.Invalid -> ResponseEntity.status(HttpStatus.BAD_REQUEST).body(renderInvalidPage())
+            is EmailManagementService.RevertLookup.Renderable -> htmlOk(renderConfirmPage(token, r.maskedNewEmail))
+            EmailManagementService.RevertLookup.Expired -> htmlStatus(HttpStatus.GONE, renderExpiredPage())
+            EmailManagementService.RevertLookup.Invalid -> htmlStatus(HttpStatus.BAD_REQUEST, renderInvalidPage())
         }
     }
 
@@ -284,14 +284,47 @@ class EmailManagementController(
                 } catch (e: Exception) {
                     log.warn("sendEmailReverted-to-new failed: {}", e.message)
                 }
-                ResponseEntity.ok(renderRevertedPage())
+                htmlOk(renderRevertedPage())
             }
             EmailManagementService.RevertOutcome.Expired ->
-                ResponseEntity.status(HttpStatus.GONE).body(renderExpiredPage())
+                htmlStatus(HttpStatus.GONE, renderExpiredPage())
             EmailManagementService.RevertOutcome.Invalid ->
-                ResponseEntity.status(HttpStatus.BAD_REQUEST).body(renderInvalidPage())
+                htmlStatus(HttpStatus.BAD_REQUEST, renderInvalidPage())
         }
     }
+
+    /**
+     * M19 — Targeted CSP for the four HTML pages this controller emits. The
+     * global `default-src 'none'; frame-ancestors 'none'` from SecurityConfig
+     * is shaped for JSON APIs; it correctly blocks `<script>` here too, but
+     * the inline `<style>` blocks would also be blocked without
+     * `'unsafe-inline'` on style-src. This narrow per-response CSP allows the
+     * inline stylesheet that the four templates require while keeping every
+     * other directive locked down (no scripts, no fonts, no images beyond
+     * self, no framing). Cache-Control private prevents shared-cache holdover
+     * of the token-bearing confirm page.
+     */
+    private val htmlCsp = "default-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "script-src 'none'; font-src 'self'; img-src 'self' data:; " +
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+
+    private fun htmlOk(body: String): ResponseEntity<String> =
+        ResponseEntity.ok()
+            .header("Content-Security-Policy", htmlCsp)
+            .header("Cache-Control", "private, no-store")
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Referrer-Policy", "no-referrer")
+            .contentType(MediaType.TEXT_HTML)
+            .body(body)
+
+    private fun htmlStatus(status: HttpStatus, body: String): ResponseEntity<String> =
+        ResponseEntity.status(status)
+            .header("Content-Security-Policy", htmlCsp)
+            .header("Cache-Control", "private, no-store")
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Referrer-Policy", "no-referrer")
+            .contentType(MediaType.TEXT_HTML)
+            .body(body)
 
     // ── helpers ──────────────────────────────────────────────────────────────
 

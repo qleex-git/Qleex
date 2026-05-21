@@ -225,6 +225,13 @@ data class SendFromTemplateRequest(
     )
     val templateId: String,
     val recipientUserId: UUID,
+    // M12 — cap key count on the ad-hoc template model. Without a bound, a
+    // compromised ADMIN session can post a JSON body with 100k keys, forcing
+    // Jackson to allocate a same-size LinkedHashMap and the template renderer
+    // to iterate it. Endpoint requires PERM_SEND_AD_HOC_EMAIL so the abuse
+    // path is narrow, but the cap is defence-in-depth + makes a runaway
+    // template author surface as 400 rather than a slow OOM.
+    @field:jakarta.validation.constraints.Size(max = 50)
     val model: Map<String, Any?> = emptyMap(),
     @field:Pattern(
         regexp = "^[a-zA-Z]{2,3}(-[A-Za-z0-9]{1,8})*$",

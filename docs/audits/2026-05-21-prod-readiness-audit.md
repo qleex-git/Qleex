@@ -103,12 +103,12 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 - `jwksUri` без валидации схемы/хоста. При misconfig — `http://169.254.169.254/...` отдаёт IMDS токены SA.
 - **Fix**: в `OAuthProperties.ProviderProperties.init` — `require(uri.scheme == "https") && !isPrivateHost(uri.host)`.
 
-### [B14] Email-кампании: `allowedImageHosts` пуст в staging → tracking-pixel exfil
+### [B14] Email-кампании: `allowedImageHosts` пуст в staging → tracking-pixel exfil  [CLOSED in WAVE 3 part 1 (mac-dev)]
 - **File**: `notifications/campaigns/CampaignBodySanitizer.kt:74-75`, `EmailCampaignsProperties.kt:92`
 - Дефолт `emptyList()` = "принять любой img src". Код сам документирует это как угрозу.
 - **Fix**: `@PostConstruct` валидация — если `enabled=true` && hosts пуст && не local/e2e → fail-fast `IllegalStateException`. Установить hosts в staging Lockbox.
 
-### [B15] `POST /api/v1/public/email/revert` — без rate limit (только default 100/min)
+### [B15] `POST /api/v1/public/email/revert` — без rate limit (только default 100/min)  [CLOSED in WAVE 3 part 1 (mac-dev)]
 - **File**: `notifications/email/EmailManagementController.kt:261`
 - При компромате почты — массовый перебор revert-токенов; либо DoS.
 - **Fix**: `RateLimitFilter.resolveCategory`: `"/api/v1/public/email/revert" → "email_revert"` лимит 5/час.
@@ -130,17 +130,17 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | # | Файл | Что |
 |---|---|---|
 | M8 | OAuth audience: `azp` не проверяется (`GoogleOAuthService.kt:70-73`) | RFC 7519 §4.1.3 — best-practice gap |
-| M9 | `SalonAnalyticsQueries.kt:259-274` — `AT TIME ZONE ?4` без allowlist | Низкий риск SQL-инъекции; добавить `safeZoneId()` |
+| M9 | `SalonAnalyticsQueries.kt:259-274` — `AT TIME ZONE ?4` без allowlist | Низкий риск SQL-инъекции; добавить `safeZoneId()` | **[CLOSED in WAVE 3 part 1 (mac-dev)]** |
 | M10 | `POST /api/v1/public/events` — analytics без отдельной rate-limit категории | Засорение `analytics_events`; добавить `@Size(max=50)` на `events` |
 | M11 | Presigned URL — нет проверки magic bytes до confirm attach (`storage/UploadController.kt:47-85`) | Polyglot-image, XSS через SVG |
-| M12 | `EmailAdHocSendController` — `model: Map<String, Any?>` без depth-limit | DoS через deeply-nested JSON (требует ADMIN) |
+| M12 | `EmailAdHocSendController` — `model: Map<String, Any?>` без depth-limit | DoS через deeply-nested JSON (требует ADMIN) | **[CLOSED in WAVE 3 part 1 (mac-dev)] — @Size(max=50) on keys; deep-nesting depth is a separate Jackson global config out of scope for this wave** |
 | M13 | `notification_deliveries.retryable` — нет partial индекса с `attempts < max_attempts` | При накоплении exhausted строк — лишнее чтение | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | M14 | `bookings` — 3× `List<Booking>` без Pageable в CRM (`findCompletedByClient*`, `findFutureInRange`) | Heap pressure при активных клиентах |
 | M15 | `master_services`, `booking_services` — проверить Kotlin entity `priceKopecks: Long` | V21 расширил БД, но entity мог остаться Int | **[FALSE POSITIVE: Wave 0 verified entity is already `Long` at MasterService.kt:28-29]** |
 | M16 | `notification_category_opt_outs` — нет `UNIQUE(user_id, category)` | Дубли строк, потенциальный deadlock | **[CLOSED in WAVE 1c (mac-dev)]** |
 | M17 | `audit_events` — `findTamperedEvents` полный window scan | KDoc уже отмечает риск при >5M строк |
 | M18 | `bookings.findRebookCandidates` (OFFSET-версия) — мёртвый код | Опасный паттерн, должен быть удалён |
-| M19 | HTML-страницы revert/confirm без targeted CSP (`EmailManagementController.kt:363-399`) | Architectural gap (HTML в JSON API) |
+| M19 | HTML-страницы revert/confirm без targeted CSP (`EmailManagementController.kt:363-399`) | Architectural gap (HTML в JSON API) | **[CLOSED in WAVE 3 part 1 (mac-dev)]** |
 
 ## LOW
 
