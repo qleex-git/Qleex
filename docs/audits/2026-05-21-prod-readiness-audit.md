@@ -91,7 +91,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
   WHERE completed_at IS NOT NULL AND aftercare_sent_at IS NULL;
 ```
 
-### [B12] `notification_deliveries.outbox_event_id` — `ON DELETE CASCADE` на nullable FK
+### [B12] `notification_deliveries.outbox_event_id` — `ON DELETE CASCADE` на nullable FK  [CLOSED in WAVE 1b (mac-dev)]
 - **File**: V27, V55
 - `OutboxRetentionPolicy` удаляет outbox → каскадом удаляются delivery-строки → Postbox bounce webhook не находит delivery → повторная отправка на заблокированный адрес.
 - **Fix**: `DROP CONSTRAINT … ADD CONSTRAINT … ON DELETE SET NULL` (V55 уже сделал колонку nullable).
@@ -137,7 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | M13 | `notification_deliveries.retryable` — нет partial индекса с `attempts < max_attempts` | При накоплении exhausted строк — лишнее чтение | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | M14 | `bookings` — 3× `List<Booking>` без Pageable в CRM (`findCompletedByClient*`, `findFutureInRange`) | Heap pressure при активных клиентах |
 | M15 | `master_services`, `booking_services` — проверить Kotlin entity `priceKopecks: Long` | V21 расширил БД, но entity мог остаться Int | **[FALSE POSITIVE: Wave 0 verified entity is already `Long` at MasterService.kt:28-29]** |
-| M16 | `notification_category_opt_outs` — нет `UNIQUE(user_id, category)` | Дубли строк, потенциальный deadlock |
+| M16 | `notification_category_opt_outs` — нет `UNIQUE(user_id, category)` | Дубли строк, потенциальный deadlock | **[CLOSED in WAVE 1c (mac-dev)]** |
 | M17 | `audit_events` — `findTamperedEvents` полный window scan | KDoc уже отмечает риск при >5M строк |
 | M18 | `bookings.findRebookCandidates` (OFFSET-версия) — мёртвый код | Опасный паттерн, должен быть удалён |
 | M19 | HTML-страницы revert/confirm без targeted CSP (`EmailManagementController.kt:363-399`) | Architectural gap (HTML в JSON API) |
