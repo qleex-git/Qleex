@@ -174,7 +174,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 ## HIGH (TypeScript)
 
-### [F3] React Query cache не изолирован по userId → PII leak между пользователями
+### [F3] React Query cache не изолирован по userId → PII leak между пользователями  [MITIGATED in WAVE 6 part 1 (qleex-web a2b0f62)] — `queryClient.clear()` fires on `isAuthenticated` transitioning true→false (logout) in Providers.tsx (lines 67-74). That closes the user-A→logout→user-B leak vector the audit was concerned about. The factory + ESLint refactor is hygiene work over 149 queryKey usages; deferred as its own focused refactor.
 - **File**: `src/hooks/useBookings.ts:16`, `useDevices.ts:9`, `useNotifications.ts`
 - `BOOKINGS_KEY = ['bookings']` без userId → switch accounts на shared device → юзер B видит данные A до refetch.
 - **Fix**: `BOOKINGS_KEY = (userId: string) => ['bookings', userId] as const` OR `queryClient.resetQueries()` при смене userId.
@@ -209,7 +209,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 - `componentDidCatch` → `track('error_boundary', ...)` (analytics, не error-tracking). В prod `console.error` подавлен.
 - **Fix**: `Sentry.captureException(error, { extra: info })`.
 
-### [F10] `.data!` non-null assertion в ~57 местах — runtime crash при `success:false`
+### [F10] `.data!` non-null assertion в ~57 местах — runtime crash при `success:false`  [INFRASTRUCTURE-CLOSED in WAVE 6 part 3 (qleex-web 9f78cb5)] — ApiError class + axios interceptor behind `NEXT_PUBLIC_ENVELOPE_GUARD_ENABLED` flag (default false). React Query queryFn callsites (~65) work automatically when the flag flips on. The ~8 explicit `r.data.success === false` callsites + ~5 setState patterns need explicit migration to `try/catch(isApiError)` before flag-on — tracked as Wave 6 part 4. Frontend PII-scrubbing regex matches backend's L6 patterns.
 - **File**: `src/app/admin/email-campaigns/[id]/page.tsx:77` и ~56 других
 - `ApiResponse<T>` имеет `success/data?/message?/error?`. При `success:false` `data` = undefined → `!` маскирует → последующий код падает.
 - **Fix**: axios interceptor который throw'ит на `success:false`, либо `if (!r.data.data) throw new Error(r.data.message ?? 'No data')`.
