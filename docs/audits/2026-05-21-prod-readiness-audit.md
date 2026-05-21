@@ -244,7 +244,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | F20 | `/admin/`, `/profile/`, `/auth/` route groups | Нет своих `error.tsx` → admin errors прыгают в корневой generic UX | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F21 | `salon/[id]/page.tsx:126,133`, `schedule/page.tsx:133,156` | `'DAY_OFF' as ScheduleExceptionType` — лишний cast (literal union сам себя проверяет) | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F22 | `app/master/profile/page.tsx:371` | `NEXT_PUBLIC_API_URL` в `<Image src>` → прямой fetch из браузера в обход BFF | **[CLOSED in WAVE 8 part 2 (qleex-web c87ca7c)]** — new BFF route `/api/masters/[id]/qr` proxies the QR; `<Image src>` updated |
-| F23 | `tsconfig.json` | Нет `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` (не в `strict`) |
+| F23 | `tsconfig.json` | Нет `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` (не в `strict`) | **[PARTIAL-CLOSED in WAVE 11a (qleex-web 5f88275..860a275, 4 sub-commits)]** — `noUncheckedIndexedAccess: true` enforced; 519 index lookups across src/lib, src/app, src/components/master, and remainder hardened with `!`-assert + invariant comment OR proper undefined-narrowing. `exactOptionalPropertyTypes` (~253 errors per Wave 0 baseline) deferred to Wave 11b as a separate plan — sharply different shape (optional-property type theory rather than indexed lookups), warrants its own commit batch. |
 
 ## MED — Security
 
