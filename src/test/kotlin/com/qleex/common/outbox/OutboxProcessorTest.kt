@@ -25,6 +25,14 @@ class OutboxProcessorTest {
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
+    // Wave 2c — these two are now required by OutboxProcessingService. The
+    // outer routing path here doesn't exercise per-handler dedup (this
+    // test exists for the executor/processor glue), so the flag stays
+    // off via the default-false mock and the repo never gets touched.
+    @Mock lateinit var outboxFeatureFlag: OutboxFeatureFlag
+
+    @Mock lateinit var handlerRunRepository: OutboxHandlerRunRepository
+
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var processingService: OutboxProcessingService
     private lateinit var outboxProcessor: OutboxProcessor
@@ -42,7 +50,10 @@ class OutboxProcessorTest {
                 DomainEventType.REMINDER_1H,
             )
         )
-        processingService = OutboxProcessingService(outboxRepository, listOf(handler), objectMapper, meterRegistry, java.time.Clock.systemUTC())
+        processingService = OutboxProcessingService(
+            outboxRepository, listOf(handler), objectMapper, meterRegistry,
+            java.time.Clock.systemUTC(), outboxFeatureFlag, handlerRunRepository,
+        )
         outboxProcessor = OutboxProcessor(executor, processingService)
     }
 

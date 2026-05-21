@@ -44,7 +44,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 
 ## HIGH (Kotlin / Spring)
 
-### [B4] `OutboxProcessingService` — внешние SES/Postbox вызовы внутри одной `@Transactional` с 100 row-locks  [PARTIAL — observability closed in Wave 2b (`mac-dev`); idempotency gate closed in Wave 2b.5 (`646ef1f..4e2d886`); V58 + feature-flagged per-handler dedup deferred to Wave 2c (open)]
+### [B4] `OutboxProcessingService` — внешние SES/Postbox вызовы внутри одной `@Transactional` с 100 row-locks  [CLOSED in Wave 2c (`mac-dev` — V58 + per-handler dedup behind `app.outbox.per-handler-processing.enabled`, default false pending 7-day staging soak); upstream observability in Wave 2b; handler idempotency gate in Wave 2b.5 (`646ef1f..4e2d886`)]
 - **File**: `common/outbox/OutboxProcessingService.kt:30`
 - 100 row-locks × 1s/email = 100s c открытым connection. SES timeout откатывает всё → 100 повторных доставок.
 - **Fix**: per-event `TransactionTemplate(REQUIRES_NEW)` как в `NotificationDeliveryRetryProcessor`. Внешний вызов вне транзакции.
