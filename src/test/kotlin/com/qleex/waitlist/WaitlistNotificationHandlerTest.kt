@@ -3,6 +3,7 @@ package com.qleex.waitlist
 import com.qleex.bot.NotificationService
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
 import com.qleex.notifications.preferences.NotificationPreferenceService
@@ -44,6 +45,8 @@ class WaitlistNotificationHandlerTest {
 
     @Mock lateinit var userRepository: UserRepository
 
+    @Mock lateinit var telegramDedup: TelegramDeliveryDedup
+
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val pushProperties = WebPushProperties(enabled = false)
@@ -75,7 +78,15 @@ class WaitlistNotificationHandlerTest {
             inboxService, notificationService, pushContentBuilder,
             pushOrchestrator, deliveryRepository, preferenceService,
             userRepository, objectMapper, pushProperties, meterRegistry, clock,
+            telegramDedup,
         )
+        // Wave 2b.5 — default dedup helper to "no prior delivery"
+        // (invoke the lambda + return true). Replay-skip path covered
+        // by a dedicated test that overrides this stub.
+        whenever(telegramDedup.onceForUser(any(), any(), any(), any())).thenAnswer { inv ->
+            (inv.arguments[3] as () -> Unit).invoke()
+            true
+        }
     }
 
     private fun payloadJson(): String = objectMapper.writeValueAsString(testData)
@@ -95,6 +106,19 @@ class WaitlistNotificationHandlerTest {
             entityType = eq(NotificationEntityType.WAITLIST),
         )
         verify(notificationService).sendWaitlistAvailable(eq(12345L), any(), any())
+    }
+
+    @Test
+    fun `dedup skip short-circuits the Telegram send on outbox replay`() {
+        // Wave 2b.5 — when the dedup helper reports a prior delivery
+        // (replay scenario), notificationService.sendWaitlistAvailable
+        // must not fire even though the handler runs again.
+        whenever(telegramDedup.onceForUser(any(), eq(clientId), eq(DomainEventType.WAITLIST_SLOT_AVAILABLE.name), any()))
+            .thenReturn(false)
+
+        handler.handle(DomainEventType.WAITLIST_SLOT_AVAILABLE, payloadJson(), entryId)
+
+        verify(notificationService, never()).sendWaitlistAvailable(any(), any(), any())
     }
 
     @Test
