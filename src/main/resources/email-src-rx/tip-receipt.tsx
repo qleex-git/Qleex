@@ -1,44 +1,109 @@
 /**
- * TIP_RECEIPT — ADR 0012 Wave 3.5 port. Gold amount on gold accent.
+ * TIP_RECEIPT email — v2k motif. Gold amount. Composes from primitives in
+ * `_local/`. See `email-v2k-motif.md`.
  */
-import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
-import { I18n, TH, Var } from '@qleex/email-components/bridge';
-import { Button } from '@qleex/email-components/components/Button';
-import { Header } from '@qleex/email-components/components/Header';
-import { Layout } from '@qleex/email-components/components/Layout';
+import { I18n, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
-import { colors, layout } from '@qleex/email-components/tokens';
+import { Section, Text } from '@react-email/components';
+import { LayoutV2 } from './_local/LayoutV2.js';
+import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
+import { HeroHeading } from './_local/HeroHeading.js';
+import { ButtonV2 } from './_local/ButtonV2.js';
+import { colorsV2, spacingV2 } from './_local/tokensV2.js';
 
-const cardStyle = { backgroundColor: colors.surfaceCard, padding: layout.cardPadding } as const;
-const cardSlimStyle = { backgroundColor: colors.surfaceCard, padding: `0 ${layout.cardPadding} 8px ${layout.cardPadding}` } as const;
-const cardBottomStyle = { backgroundColor: colors.surfaceCard, padding: `16px ${layout.cardPadding} 32px ${layout.cardPadding}` } as const;
-const headingStyle = { color: colors.dark, fontSize: '22px', lineHeight: '30px', fontWeight: 600, margin: '0 0 8px 0', fontFamily: "'Lora', Georgia, 'Times New Roman', serif" } as const;
-const introStyle = { color: colors.textSecondary, fontSize: '15px', lineHeight: '22px', margin: '0 0 16px 0' } as const;
-const tipBoxStyle = { backgroundColor: colors.surfaceAccentGold, borderRadius: '14px', padding: '20px' } as const;
-const amountStyle = { color: colors.gold, fontSize: '34px', lineHeight: '40px', fontWeight: 700, margin: '0 0 4px 0' } as const;
-const masterLineStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: '0 0 4px 0' } as const;
-const meta = { color: colors.textMuted, fontSize: '13px', lineHeight: '20px', margin: '0 0 8px 0' } as const;
+const subheadSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 24px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const subheadTextStyle = {
+  margin: 0,
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '15px',
+  lineHeight: '22px',
+  color: '#6B5F85',
+} as const;
+
+const amountSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 12px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const amountTextStyle = {
+  margin: 0,
+  fontFamily: "'Lora', Georgia, 'Times New Roman', serif",
+  fontSize: '46px',
+  lineHeight: '56px',
+  fontWeight: 700 as const,
+  color: colorsV2.gold,
+  letterSpacing: '-0.01em',
+} as const;
+
+const masterLineStyle = {
+  margin: '8px 0 0 0',
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '15px',
+  lineHeight: '22px',
+  color: colorsV2.dark,
+  fontWeight: 500 as const,
+} as const;
+
+const metaStyle = {
+  margin: '4px 0 0 0',
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '13px',
+  lineHeight: '20px',
+  color: '#6E6188',
+} as const;
+
+const ctaSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `24px ${spacingV2.cardPadding} 48px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
 
 export default function TipReceipt(): ReactNode {
   return (
-    <Layout lang="ru">
-      <Header />
-      <Section style={cardStyle} className="qleex-card">
-        <Text style={headingStyle} className="qleex-display qleex-text"><Var k="heading" /></Text>
-        <Text style={introStyle} className="qleex-text-secondary"><Var k="intro" /></Text>
+    <LayoutV2 lang="ru">
+      <SmallCapsLabel>
+        <I18n k="tipReceipt.smallCapsLabel" />
+      </SmallCapsLabel>
+
+      <HeroHeading>
+        <Var k="heading" />
+      </HeroHeading>
+
+      <Section style={subheadSectionStyle} className="qleex-card">
+        <Text style={subheadTextStyle} className="qleex-text-secondary">
+          <Var k="intro" />
+        </Text>
       </Section>
-      <Section style={cardSlimStyle} className="qleex-card">
-        <div style={tipBoxStyle}>
-          <Text style={amountStyle}>{`[[\${amount}]] [[\${currencyLabel}]]`}</Text>
-          <Text style={masterLineStyle} className="qleex-text-secondary">{`[[#{tipReceipt.toMaster}]] [[\${masterDisplayName}]]`}</Text>
-          <Text style={meta} className="qleex-mute">{`[[\${paidAt}]] · [[\${maskedPayment}]]`}</Text>
-        </div>
+
+      <Section style={amountSectionStyle} className="qleex-card">
+        <Text style={amountTextStyle}>
+          {'[[${amount}]] [[${currencyLabel}]]'}
+        </Text>
+        <Text style={masterLineStyle} className="qleex-text-bright">
+          {'[[#{tipReceipt.toMaster}]] [[${masterDisplayName}]]'}
+        </Text>
+        <Text style={metaStyle} className="qleex-mute">
+          {'[[${paidAt}]] · [[${maskedPayment}]]'}
+        </Text>
       </Section>
-      <Section style={cardBottomStyle} className="qleex-card">
-        <Button href={TH.attr('fiscalReceiptUrl')} label={`[[#{paymentReceipt.fiscalLink}]]`} width={260} />
+
+      <Section style={ctaSectionStyle} className="qleex-card">
+        <ButtonV2
+          href={'[[${fiscalReceiptUrl}]]'}
+          label={'[[#{paymentReceipt.fiscalLink}]]'}
+          mode="violet"
+          width={280}
+        />
       </Section>
+
       <LegalFooter />
-    </Layout>
+    </LayoutV2>
   );
 }
