@@ -153,8 +153,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.is_featured AS "isFeatured",
             mp.salon_id AS "salonId",
             s.name AS "salonName",
-            COALESCE(r.avg_rating, 0) AS "avgRating",
-            COALESCE(r.review_count, 0) AS "reviewCount",
+            -- DB-review M4: read denormalized V35 columns (refreshed by
+            -- ReviewService.refreshRatingCache) instead of a LATERAL
+            -- aggregate. Saves ~1 reviews-table scan per result row.
+            COALESCE(mp.avg_rating, 0) AS "avgRating",
+            COALESCE(mp.review_count, 0) AS "reviewCount",
             COALESCE(b.booking_count, 0) AS "bookingCount",
             mp.slug,
             mp.vacation_start AS "vacationStart",
@@ -177,11 +180,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             ELSE NULL END AS "distanceMeters"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
-        LEFT JOIN LATERAL (
-            SELECT AVG(rv.rating)::DOUBLE PRECISION AS avg_rating,
-                   COUNT(*)::BIGINT AS review_count
-            FROM reviews rv WHERE rv.master_id = mp.id
-        ) r ON true
+        -- booking_count is a rolling 30-day window — V35's denorm covers
+        -- avg/count of all reviews but not this. Keep the LATERAL.
         LEFT JOIN LATERAL (
             SELECT COUNT(*)::BIGINT AS booking_count
             FROM bookings bk
@@ -245,7 +245,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                 )
               )
           ))
-          AND (:minRating IS NULL OR COALESCE(r.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
+          AND (:minRating IS NULL OR COALESCE(mp.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
           AND (:availableToday = false OR (
               (mp.vacation_start IS NULL OR mp.vacation_end IS NULL
                OR CAST(:today AS DATE) < mp.vacation_start OR CAST(:today AS DATE) > mp.vacation_end)
@@ -264,11 +264,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             CASE WHEN :sort = 'DISTANCE' AND CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
             ELSE 2147483647 END ASC,
-            CASE WHEN :sort = 'RATING' THEN COALESCE(r.avg_rating, 0) ELSE 0 END DESC,
+            CASE WHEN :sort = 'RATING' THEN COALESCE(mp.avg_rating, 0) ELSE 0 END DESC,
             CASE WHEN :sort = 'POPULAR' THEN COALESCE(b.booking_count, 0) * 3 + mp.favorites_count ELSE 0 END DESC,
             CASE WHEN :sort = 'NEWEST' THEN EXTRACT(EPOCH FROM mp.created_at) ELSE 0 END DESC,
             CASE WHEN mp.is_featured THEN 0 ELSE 1 END,
-            COALESCE(r.avg_rating, 0) DESC,
+            COALESCE(mp.avg_rating, 0) DESC,
             mp.id
         LIMIT :limit OFFSET :offset
         """,

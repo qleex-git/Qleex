@@ -109,6 +109,16 @@ WHERE id IN (
 );
 ```
 
+### 3.2.1 Save-failure double-execution caveat (per-channel)
+
+The flag-on path orders side effects as `handler.handle()` → `save(run with processedAt)`. If the save throws after the handler succeeded (e.g. transient DB hiccup), the retry will re-run the handler. For the **Telegram** channel this is covered by `TelegramDeliveryDedup`'s `notification_deliveries` marker row, which is also persisted post-send — so a second outbox tick sees the prior marker and short-circuits.
+
+For the **email** and **SMS** channels, the per-channel dedup row IS written inside `BookingEmailSmsNotificationHandler.handle` via `notification_deliveries`, but it's keyed on `(outbox_event_id, channel, user_id)` and is part of the same handler transaction. A DB hiccup precisely at the `outbox_handler_runs.save` step (after the email/SMS delivery row is committed) would leave the handler-runs row missing — the next retry checks the dedup row first and short-circuits the send, so no duplicate email/SMS, but the outbox event row will need a manual `retry_count = 0` to allow the parent event to complete.
+
+Push (FCM/WebPush) follows the same `notification_deliveries` pattern as email/SMS and is also safe.
+
+In short: the per-handler dedup table is a forward-progress signal for the OUTER outbox loop, not the only line of defence for at-most-once delivery — that's the per-channel `notification_deliveries` row. If a transient `outbox_handler_runs.save` failure deadlocks an event, follow §3.2 to clear `attempts` and let the retry succeed; the side effects won't double-fire.
+
 ### 3.3 Permanent failure — give up on this event
 
 If the handler can never succeed (corrupt payload, deleted referenced row, etc.) and you don't want to keep retrying:

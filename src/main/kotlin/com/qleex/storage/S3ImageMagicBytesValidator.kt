@@ -25,8 +25,17 @@ import java.time.Duration
  *
  * Cache: (key, etag) → validated. Etag changes on overwrite, so a stale
  * positive hit cannot survive a malicious replacement at the same S3
- * key. TTL is 24h; 10k max entries keeps the heap bounded under upload
- * spikes.
+ * key ACROSS REQUEST BOUNDARIES. TTL is 24h; 10k max entries keeps the
+ * heap bounded under upload spikes.
+ *
+ * Concurrency note: the "HEAD → cache lookup → Range GET → put" sequence
+ * is not CAS-guarded. Within a single JVM tick two threads racing on the
+ * same key with the same etag would both miss the cache and both call
+ * `downloadObjectRange`; whichever finishes first wins the `put`. This
+ * is safe because the two reads see consistent bytes (same etag = same
+ * object version). The async [com.qleex.masters.ImageProcessingHandler]
+ * remains the authoritative check on the full-bytes pass — this layer
+ * is the fast pre-attach gate, not the only line of defense.
  *
  * Counters: `storage.magic_bytes.{validated, cache_hit, rejected,
  * s3_read_failure}` with optional `reason` label for failures.
