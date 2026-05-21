@@ -199,7 +199,7 @@ class PaymentFlowV2Batch6Test {
             holdExpiresAt = clockTime.plusSeconds(1800), // 30 min from now (within 1h margin)
         )
 
-        whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findAuthorizedExpiringBefore(any(), any())).thenReturn(listOf(payment))
         whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             val work = it.arguments[1] as () -> Unit
@@ -225,7 +225,7 @@ class PaymentFlowV2Batch6Test {
             holdExpiresAt = clockTime.plusSeconds(1800),
         )
 
-        whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findAuthorizedExpiringBefore(any(), any())).thenReturn(listOf(payment))
         whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             val work = it.arguments[1] as () -> Unit
@@ -251,7 +251,7 @@ class PaymentFlowV2Batch6Test {
             holdExpiresAt = clockTime.plusSeconds(1800),
         )
 
-        whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findAuthorizedExpiringBefore(any(), any())).thenReturn(listOf(payment))
         whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             val work = it.arguments[1] as () -> Unit
@@ -270,7 +270,7 @@ class PaymentFlowV2Batch6Test {
         val clockTime = Instant.parse("2025-06-01T12:00:00Z")
         val clock = Clock.fixed(clockTime, ZoneOffset.UTC)
 
-        whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(emptyList())
+        whenever(paymentRepository.findAuthorizedExpiringBefore(any(), any())).thenReturn(emptyList())
         whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             val work = it.arguments[1] as () -> Unit
@@ -296,7 +296,7 @@ class PaymentFlowV2Batch6Test {
             holdExpiresAt = clockTime.plusSeconds(1800),
         )
 
-        whenever(paymentRepository.findAuthorizedExpiringBefore(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findAuthorizedExpiringBefore(any(), any())).thenReturn(listOf(payment))
         whenever(executor.execute<Unit>(any(), any())).thenAnswer {
             @Suppress("UNCHECKED_CAST")
             val work = it.arguments[1] as () -> Unit

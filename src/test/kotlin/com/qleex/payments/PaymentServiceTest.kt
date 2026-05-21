@@ -565,7 +565,7 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(listOf(p1, p2))
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
@@ -582,7 +582,7 @@ class PaymentServiceTest {
     fun `getEarnings returns zeros when no payments`() {
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(emptyList())
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
@@ -609,7 +609,7 @@ class PaymentServiceTest {
         val to = Instant.parse("2025-06-02T00:00:00Z")
         // The new method filters by role=DEPOSIT in the query itself,
         // so TIP payments won't appear in results
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(listOf(deposit))
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
@@ -641,7 +641,7 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-30T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(payments)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
@@ -779,7 +779,7 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-30T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to))
+        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(payments)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)

@@ -44,7 +44,12 @@ class CreatePaymentRetryScheduler(
             )
         ) {
             val threshold = Instant.now(clock).minus(5, ChronoUnit.MINUTES)
-            val staleCreating = paymentRepository.findCreatingOlderThan(threshold)
+            // B10 — pageable bound. 500/tick keeps heap predictable even
+            // when a long T-Bank outage piles up CREATING rows.
+            val staleCreating = paymentRepository.findCreatingOlderThan(
+                threshold,
+                org.springframework.data.domain.PageRequest.of(0, 500),
+            )
             if (staleCreating.isEmpty()) return@execute
 
             log.info("CreatePaymentRetryScheduler: found {} stale CREATING payments", staleCreating.size)

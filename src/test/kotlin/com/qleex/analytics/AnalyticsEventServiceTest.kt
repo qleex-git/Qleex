@@ -115,15 +115,20 @@ class AnalyticsEventServiceTest {
     }
 
     @Test
-    fun `trackEvents uses current time when timestamp is null`() {
+    fun `trackEvents uses injected clock when timestamp is null`() {
+        // Wave 2a + Wave 5 — AnalyticsEventService takes an injected Clock
+        // (M6). Test now pins `createdAt == clock.instant()` deterministically
+        // rather than against System.currentTimeMillis() (which used to work
+        // before Clock injection but now lies in the past relative to the
+        // fixed test clock at 2026-05-21T12:00:00Z).
         val events = listOf(TrackEventDto(eventName = "click"))
-        val before = System.currentTimeMillis()
+        val expectedInstant = clock.instant()
 
         service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
-            e.createdAt.toEpochMilli() >= before
+            e.createdAt == expectedInstant
         })
     }
 

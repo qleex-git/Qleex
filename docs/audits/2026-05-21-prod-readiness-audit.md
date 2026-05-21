@@ -76,7 +76,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 - Активный клиент = 500-2000 записей со всеми lazy ассоциациями → OOM на GDPR batch.
 - **Fix**: pageable iteration через `findAllByClientIdOrderByStartsAtDescIdDesc(userId, PageRequest.of(page, 200))`.
 
-### [B10] `PaymentRepository` — 5 unbounded `List<Payment>` в scheduler-путях
+### [B10] `PaymentRepository` — 5 unbounded `List<Payment>` в scheduler-путях  [CLOSED in WAVE 5 part 2 (mac-dev)]
 - **File**: `payments/PaymentRepository.kt:28,45,60,62,83`
 - `findAuthorizedExpiringBefore`, `findPendingOlderThan`, `findCreatingOlderThan`, `findCapturedDepositsWithoutPayout`, `findDepositsByMasterAndPeriod` — нет `Pageable`. При degrade T-Bank → tick scheduler читает тысячи строк.
 - **Fix**: добавить `Pageable` + `LIMIT`. Для scheduler-путей — batched iteration как в `OutboxRepository.findUnprocessedForUpdate LIMIT 100`.

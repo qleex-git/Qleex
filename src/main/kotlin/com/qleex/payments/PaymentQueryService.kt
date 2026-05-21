@@ -42,7 +42,14 @@ class PaymentQueryService(
         else paymentRepository.findBookingIdsWithCapturedTip(bookingIds)
 
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
-        val payments = paymentRepository.findDepositsByMasterAndPeriod(masterId, from, to)
+        // B10 — pageable. Master earnings over a long window (annual report)
+        // can return thousands of rows. Cap at 5000/page — anything larger
+        // means the caller should narrow the period or use the streaming
+        // CSV export endpoint.
+        val payments = paymentRepository.findDepositsByMasterAndPeriod(
+            masterId, from, to,
+            org.springframework.data.domain.PageRequest.of(0, 5000),
+        )
         val totalKopecks = payments.sumOf { (it.capturedAmountKopecks ?: it.amountKopecks).toLong() }
         val feeKopecks = payments.sumOf { it.platformFeeKopecks.toLong() }
         val payoutKopecks = payments.sumOf { it.masterPayoutKopecks.toLong() }

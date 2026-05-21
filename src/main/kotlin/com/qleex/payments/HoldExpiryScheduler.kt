@@ -44,7 +44,12 @@ class HoldExpiryScheduler(
             ),
         ) {
             val now = Instant.now(clock)
-            val payments = paymentRepository.findAuthorizedExpiringBefore(now.plus(SAFETY_MARGIN))
+            // B10 — pageable bound. SAFETY_MARGIN-window of hold expiries
+            // shouldn't unbounded the scheduler under T-Bank degrade.
+            val payments = paymentRepository.findAuthorizedExpiringBefore(
+                now.plus(SAFETY_MARGIN),
+                org.springframework.data.domain.PageRequest.of(0, 500),
+            )
             if (payments.isEmpty()) return@execute
 
             log.info("Found {} AUTHORIZED payments nearing hold expiry", payments.size)

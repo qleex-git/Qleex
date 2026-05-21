@@ -3,6 +3,7 @@ package com.qleex.payments.repository
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.enums.PaymentRole
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -24,8 +25,12 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
     @Query("SELECT p FROM Payment p WHERE p.booking.id = :bookingId AND p.role = :role")
     fun findByBookingIdAndRoleForUpdate(@Param("bookingId") bookingId: UUID, @Param("role") role: PaymentRole): Payment?
 
-    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.AUTHORIZED AND p.holdExpiresAt IS NOT NULL AND p.holdExpiresAt < :before")
-    fun findAuthorizedExpiringBefore(@Param("before") before: Instant): List<Payment>
+    // B10 — Pageable so a degrade of T-Bank doesn't pull tens of thousands
+    // of stuck authorisations into one scheduler tick. Caller iterates by
+    // page; remainder is picked up at the next tick. Order column required
+    // for deterministic pagination.
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.AUTHORIZED AND p.holdExpiresAt IS NOT NULL AND p.holdExpiresAt < :before ORDER BY p.holdExpiresAt ASC")
+    fun findAuthorizedExpiringBefore(@Param("before") before: Instant, pageable: Pageable): List<Payment>
 
     fun findByExternalId(externalId: String): Payment?
 
@@ -35,14 +40,19 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     fun findByIdempotencyKey(idempotencyKey: UUID?): Payment?
 
+    // B10 — Pageable. CSV export over a wide period (master quarterly /
+    // annual revenue) can pull thousands of rows; the caller iterates pages
+    // and streams CSV rows out as it goes instead of materialising the full
+    // list in memory.
     @Query(
         """SELECT p FROM Payment p
            WHERE p.booking.master.id = :masterId
            AND p.role = com.qleex.payments.enums.PaymentRole.DEPOSIT
            AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED
-           AND p.updatedAt >= :from AND p.updatedAt < :to""",
+           AND p.updatedAt >= :from AND p.updatedAt < :to
+           ORDER BY p.updatedAt ASC""",
     )
-    fun findDepositsByMasterAndPeriod(masterId: UUID, from: Instant, to: Instant): List<Payment>
+    fun findDepositsByMasterAndPeriod(masterId: UUID, from: Instant, to: Instant, pageable: Pageable): List<Payment>
 
     @Query(
         value = """SELECT DATE(p.updated_at AT TIME ZONE :tz) AS day,
@@ -56,11 +66,15 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
     )
     fun findDailyRevenue(masterId: UUID, from: Instant, to: Instant, tz: String): List<DailyRevenueProjection>
 
-    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.PENDING AND p.externalId IS NOT NULL AND p.createdAt < :threshold")
-    fun findPendingOlderThan(@Param("threshold") threshold: Instant): List<Payment>
+    // B10 — Pageable. Reconciliation scheduler — stuck PENDING payments
+    // accumulate during a T-Bank outage. Process by page each tick.
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.PENDING AND p.externalId IS NOT NULL AND p.createdAt < :threshold ORDER BY p.createdAt ASC")
+    fun findPendingOlderThan(@Param("threshold") threshold: Instant, pageable: Pageable): List<Payment>
 
-    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.CREATING AND p.createdAt < :threshold")
-    fun findCreatingOlderThan(@Param("threshold") threshold: Instant): List<Payment>
+    // B10 — Pageable. Retry scheduler for CREATING payments stuck pre-
+    // initiation.
+    @Query("SELECT p FROM Payment p WHERE p.status = com.qleex.payments.enums.PaymentStatus.CREATING AND p.createdAt < :threshold ORDER BY p.createdAt ASC")
+    fun findCreatingOlderThan(@Param("threshold") threshold: Instant, pageable: Pageable): List<Payment>
 
     @Query("SELECT p FROM Payment p WHERE p.booking.id IN :bookingIds")
     fun findByBookingIdIn(@Param("bookingIds") bookingIds: List<UUID>): List<Payment>
@@ -71,6 +85,10 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
     @Query("SELECT p.booking.id FROM Payment p WHERE p.booking.id IN :bookingIds AND p.role = com.qleex.payments.enums.PaymentRole.TIP AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED")
     fun findBookingIdsWithCapturedTip(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>
 
+    // B10 — Pageable. Payout scheduler: completed bookings with captured
+    // deposits awaiting payout. Without pagination, a payout-service
+    // outage builds an unbounded backlog that swamps the next successful
+    // tick.
     @Query(
         """SELECT p FROM Payment p
            WHERE p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED
@@ -78,9 +96,10 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
            AND p.capturedAt IS NOT NULL
            AND p.capturedAt <= :threshold
            AND p.booking.status = com.qleex.bookings.enums.BookingStatus.COMPLETED
-           AND NOT EXISTS (SELECT 1 FROM com.qleex.payments.payout.entity.Payout po WHERE po.payment.id = p.id)""",
+           AND NOT EXISTS (SELECT 1 FROM com.qleex.payments.payout.entity.Payout po WHERE po.payment.id = p.id)
+           ORDER BY p.capturedAt ASC""",
     )
-    fun findCapturedDepositsWithoutPayout(@Param("threshold") threshold: Instant): List<Payment>
+    fun findCapturedDepositsWithoutPayout(@Param("threshold") threshold: Instant, pageable: Pageable): List<Payment>
 
     @Query(
         value = """SELECT p.updated_at,
