@@ -1,72 +1,130 @@
 /**
- * GIFT_CARD_ACTIVATED — ADR 0012 Wave 3.6 port.
+ * GIFT_CARD_ACTIVATED email — v2k motif.
  *
- * **Unsafe-HTML replacement** (ADR 0012 invariant #6): the MJML baseline
- * uses Thymeleaf's unsafe-text-attribute pattern on a <span> to render
- * the buyer's free-form message with server-side <br> insertions
- * surviving. The migrated rx template uses the Raw bridge
- * (`[(${personalMessage})]`) which honours the same trust contract:
- * input is sanitised by HtmlUtils.htmlEscape + \n→<br> in
- * LifecycleEmailService.kt:294-295. Plan invariant #6 forbids the
- * unsafe-text-attribute literally; the Raw bridge emits a different
- * Thymeleaf inline syntax with the same semantics, so the build-script
- * no-utext grep stays clean while the rendered output behaves identically.
+ * **Unsafe-HTML replacement** (ADR 0012 invariant #6): buyer's free-form
+ * message is server-sanitised by HtmlUtils.htmlEscape + \n→<br> in
+ * LifecycleEmailService.kt; Raw bridge emits `[(${personalMessage})]`
+ * which honours the same trust contract while keeping the unsafe-text-
+ * attribute grep clean.
+ *
+ * Composes from primitives in `_local/`. See `email-v2k-motif.md`.
  */
-import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
-import { I18n, Raw, Show, TH, Var } from '@qleex/email-components/bridge';
-import { Button } from '@qleex/email-components/components/Button';
-import { Header } from '@qleex/email-components/components/Header';
-import { Layout } from '@qleex/email-components/components/Layout';
+import { I18n, Raw, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
-import { colors, layout } from '@qleex/email-components/tokens';
+import { Section, Text } from '@react-email/components';
+import { LayoutV2 } from './_local/LayoutV2.js';
+import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
+import { HeroHeading } from './_local/HeroHeading.js';
+import { CodeFrame } from './_local/CodeFrame.js';
+import { InfoCard, InfoRow } from './_local/InfoCard.js';
+import { ButtonV2 } from './_local/ButtonV2.js';
+import { colorsV2, spacingV2 } from './_local/tokensV2.js';
 
-const cardStyle = { backgroundColor: colors.surfaceCard, padding: layout.cardPadding } as const;
-const cardSlimStyle = { backgroundColor: colors.surfaceCard, padding: `0 ${layout.cardPadding} 8px ${layout.cardPadding}` } as const;
-const cardCtaStyle = { backgroundColor: colors.surfaceCard, padding: `8px ${layout.cardPadding} 32px ${layout.cardPadding}` } as const;
-const headingStyle = { color: colors.dark, fontSize: '22px', lineHeight: '30px', fontWeight: 600, margin: '0 0 8px 0', fontFamily: "'Lora', Georgia, 'Times New Roman', serif" } as const;
-const introStyle = { color: colors.textSecondary, fontSize: '15px', lineHeight: '22px', margin: '0 0 16px 0' } as const;
-const codeBoxStyle = { backgroundColor: colors.surfaceAccentGold, borderRadius: '14px', padding: '20px' } as const;
-const codeLabelStyle = { color: colors.textMuted, fontSize: '13px', lineHeight: '18px', margin: '0 0 4px 0' } as const;
-const codeStyle = { color: colors.violet, fontSize: '22px', lineHeight: '28px', fontWeight: 700, margin: '0 0 8px 0', fontFamily: "'Courier New', monospace" } as const;
-const amountStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
-const detailLineStyle = { color: colors.textMutedHover, fontSize: '14px', lineHeight: '20px', margin: '0 0 4px 0' } as const;
-const detailLineEndStyle = { ...detailLineStyle, margin: '0 0 8px 0' } as const;
-const personalMsgBoxStyle = { backgroundColor: colors.surfaceAccentAlt, borderRadius: '10px', padding: '8px 12px', color: colors.dark, fontSize: '14px', lineHeight: '20px', margin: 0 } as const;
+const subheadSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 32px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const subheadTextStyle = {
+  margin: 0,
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '15px',
+  lineHeight: '22px',
+  color: '#6B5F85',
+} as const;
+
+const personalMsgSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `8px ${spacingV2.cardPadding} 8px ${spacingV2.cardPadding}`,
+} as const;
+
+const personalMsgTileStyle = {
+  backgroundColor: colorsV2.violetTile,
+  borderRadius: '14px',
+  padding: '16px 20px',
+} as const;
+
+const personalMsgTextStyle = {
+  margin: 0,
+  fontFamily: "'Lora', Georgia, 'Times New Roman', serif",
+  fontSize: '15px',
+  lineHeight: '24px',
+  color: colorsV2.dark,
+  fontStyle: 'italic' as const,
+} as const;
+
+const ctaSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `24px ${spacingV2.cardPadding} 48px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
 
 export default function GiftCardActivated(): ReactNode {
   return (
-    <Layout lang="ru">
-      <Header />
-      <Section style={cardStyle} className="qleex-card">
-        <Text style={headingStyle} className="qleex-display qleex-text"><Var k="heading" /></Text>
-        <Text style={introStyle} className="qleex-text-secondary"><Var k="intro" /></Text>
+    <LayoutV2 lang="ru">
+      <SmallCapsLabel>
+        <I18n k="giftCardActivated.smallCapsLabel" />
+      </SmallCapsLabel>
+
+      <HeroHeading>
+        <Var k="heading" />
+      </HeroHeading>
+
+      <Section style={subheadSectionStyle} className="qleex-card">
+        <Text style={subheadTextStyle} className="qleex-text-secondary">
+          <Var k="intro" />
+        </Text>
       </Section>
-      <Section style={cardSlimStyle} className="qleex-card">
-        <div style={codeBoxStyle}>
-          <Text style={codeLabelStyle} className="qleex-mute"><I18n k="giftCard.codeLabel" /></Text>
-          <Text style={codeStyle}><Var k="code" /></Text>
-          <Text style={amountStyle} className="qleex-text-secondary">{`[[#{giftCard.amount}]]: [[\${amountDisplay}]]`}</Text>
-        </div>
-      </Section>
-      <Section style={{ backgroundColor: colors.surfaceCard, padding: `16px ${layout.cardPadding} 8px ${layout.cardPadding}` }} className="qleex-card">
-        <Text style={detailLineStyle} className="qleex-text-secondary"><Var k="serviceContextLine" /></Text>
-        <Text style={detailLineEndStyle} className="qleex-text-secondary">{`[[#{giftCard.validUntil}]]: [[\${expiresAt}]]`}</Text>
-        <Show when="purchaserName">
-          <Text style={detailLineEndStyle} className="qleex-text-secondary">{`[[#{giftCard.fromLabel}]]: [[\${purchaserName}]]`}</Text>
-        </Show>
-      </Section>
+
+      <CodeFrame innerPadding="32px 16px">
+        <Var k="code" />
+      </CodeFrame>
+
+      <InfoCard paddingTop="16px">
+        <InfoRow label={<I18n k="giftCard.amount" />} value={<Var k="amountDisplay" />} />
+        <InfoRow label={<I18n k="giftCard.validUntil" />} value={<Var k="expiresAt" />} />
+        <InfoRow label={<I18n k="booking.service" />} value={<Var k="serviceContextLine" />} last />
+      </InfoCard>
+
       <Show when="personalMessage">
-        <Section style={cardSlimStyle} className="qleex-card">
-          <Text style={personalMsgBoxStyle} className="qleex-text">
-            <Raw k="personalMessage" />
-          </Text>
+        <Section style={personalMsgSectionStyle} className="qleex-card">
+          <table
+            align="center"
+            width="100%"
+            border={0}
+            cellPadding={0}
+            cellSpacing={0}
+            role="presentation"
+          >
+            <tbody>
+              <tr>
+                <td
+                  bgcolor={colorsV2.violetTile}
+                  className="qleex-tile"
+                  style={personalMsgTileStyle}
+                >
+                  <Text style={personalMsgTextStyle} className="qleex-text-bright">
+                    <Raw k="personalMessage" />
+                  </Text>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </Section>
       </Show>
-      <Section style={cardCtaStyle} className="qleex-card">
-        <Button href={TH.attr('ctaUrl')} label={`[[\${ctaLabel}]]`} width={220} />
+
+      <Section style={ctaSectionStyle} className="qleex-card">
+        <ButtonV2
+          href={'[[${ctaUrl}]]'}
+          label={'[[${ctaLabel}]]'}
+          mode="violet"
+          width={240}
+        />
       </Section>
+
       <LegalFooter />
-    </Layout>
+    </LayoutV2>
   );
 }

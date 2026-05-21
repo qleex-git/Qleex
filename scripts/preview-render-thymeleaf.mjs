@@ -468,6 +468,63 @@ const templates = {
       'booking.master': 'Мастер',
     },
   },
+
+  // --- Phase 5: lifecycle/marketing (spot-check subset) ---
+  'account-locked': {
+    vars: {
+      ...commonVars,
+      lockedUntil: '21 мая 2026, 15:30 MSK',
+      ctaUrl: 'https://qleex.com/account/recovery?reason=account-locked',
+      ctaLabel: 'Восстановить доступ',
+      previewText: 'Слишком много неудачных попыток входа — аккаунт временно заблокирован.',
+      heading: 'Аккаунт временно заблокирован',
+      intro: 'Из-за нескольких неудачных попыток входа доступ к аккаунту приостановлен. Дождитесь окончания блокировки или восстановите доступ — это закроет активные сессии и позволит задать новый пароль.',
+    },
+    i18n: {
+      ...commonI18n,
+      'accountLocked.smallCapsLabel': 'Аккаунт заблокирован',
+    },
+  },
+  'gift-card-activated': {
+    vars: {
+      ...commonVars,
+      code: 'GIFT-A4F8-2K9P',
+      amountDisplay: '5 000 ₽',
+      serviceContextLine: 'Любая услуга в Qleex',
+      expiresAt: '21 ноября 2026',
+      purchaserName: 'Мария К.',
+      personalMessage: 'С днём рождения, дорогая! Выбирай любую услугу — на твой вкус. 🎁',
+      ctaUrl: 'https://qleex.com/giftcards/redeem/GIFT-A4F8-2K9P',
+      ctaLabel: 'Использовать сертификат',
+      previewText: 'Подарочный сертификат на 5 000 ₽ активирован.',
+      heading: 'Вам подарили сертификат',
+      intro: 'Используйте код ниже при оплате любой услуги в Qleex. Срок действия — 6 месяцев.',
+    },
+    i18n: {
+      ...commonI18n,
+      'giftCardActivated.smallCapsLabel': 'Подарочный сертификат',
+      'giftCard.amount': 'Номинал',
+      'giftCard.validUntil': 'Действителен до',
+      'giftCard.fromLabel': 'От',
+      'booking.service': 'Подходит для',
+    },
+  },
+  'daily-summary': {
+    vars: {
+      ...commonVars,
+      bookingCountText: '3 записи на сегодня',
+      firstBookingHint: 'Первая через 1 час 12 минут.',
+      ctaUrl: 'https://qleex.com/master/today',
+      ctaLabel: 'Открыть расписание',
+      previewText: '3 записи сегодня. Первая через 1 ч 12 мин.',
+      heading: 'Ваш день в Qleex',
+      intro: 'Сегодня вас ждут три клиента. Удачного дня!',
+    },
+    i18n: {
+      ...commonI18n,
+      'dailySummary.smallCapsLabel': 'Сегодня',
+    },
+  },
 };
 
 const filter = process.argv[2]; // optional: render only one template by name
