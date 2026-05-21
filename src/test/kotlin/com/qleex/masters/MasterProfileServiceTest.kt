@@ -193,6 +193,7 @@ class MasterProfileServiceTest {
         portfolioService = MasterPortfolioService(
             masterPortfolioPhotoRepository, masterServiceRepository, masterProfileRepository,
             outboxService, storageService, com.qleex.storage.NoopCdnPurgeClient(), service,
+            mock<com.qleex.storage.S3ImageMagicBytesValidator>(),
         )
     }
 
