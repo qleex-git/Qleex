@@ -235,6 +235,91 @@ class OutboxProcessorTest {
     }
 
     @Test
+    fun `processEvents emits per-handler observability metrics on success (Wave 2b)`() {
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        // Duration timer tagged success exists, failure timer does not.
+        val successTimer = meterRegistry.find("outbox.handler.duration")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("outcome", "success")
+            .timer()
+        val failureTimer = meterRegistry.find("outbox.handler.duration")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("outcome", "failure")
+            .timer()
+        assertNotNull(successTimer)
+        assertEquals(1L, successTimer?.count() ?: 0L)
+        assertNull(failureTimer)
+    }
+
+    @Test
+    fun `processEvents emits outbox_handler_failure with transient=false on RuntimeException (Wave 2b)`() {
+        // Generic RuntimeException is NOT in the isTransient allowlist (only
+        // TransientDataAccessException / RestClientException / network types).
+        // So alerts can route this to "ship the bug" instead of "retry storm".
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        doThrow(RuntimeException("oops")).whenever(handler).handle(any(), any(), any())
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        val failureCounter = meterRegistry.find("outbox.handler.failure")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("transient", "false")
+            .tag("exception", "RuntimeException")
+            .counter()
+        assertNotNull(failureCounter)
+        assertEquals(1.0, failureCounter?.count() ?: -1.0)
+        // Outer outbox.failed counter still ticks — semantic preserved.
+        assertEquals(1.0, meterRegistry.counter("outbox.failed").count())
+    }
+
+    @Test
+    fun `processEvents emits outbox_handler_failure with transient=true on RestClientException (Wave 2b)`() {
+        // RestClientException = external HTTP call failed; retry is the
+        // right move. Alerts on transient should be warn (not page).
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        doThrow(org.springframework.web.client.RestClientException("502 from telegram"))
+            .whenever(handler).handle(any(), any(), any())
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        val transientFailure = meterRegistry.find("outbox.handler.failure")
+            .tag("transient", "true")
+            .counter()
+        assertNotNull(transientFailure)
+        assertEquals(1.0, transientFailure?.count() ?: -1.0)
+    }
+
+    @Test
     fun `processEvents handles legacy payload without version wrapper`() {
         val legacyPayload = """{"masterChatId":123}"""
         val event = OutboxEvent(

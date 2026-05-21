@@ -1,11 +1,15 @@
 package com.qleex.common.outbox
 
 import io.micrometer.core.instrument.MeterRegistry
+import io.sentry.Sentry
 import org.slf4j.LoggerFactory
+import org.springframework.dao.TransientDataAccessException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.client.RestClientException
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
+import java.net.SocketTimeoutException
 import java.time.Clock
 import java.time.Instant
 
@@ -56,7 +60,48 @@ class OutboxProcessingService(
                     log.warn("No handlers registered for event type: {}", eventType)
                 } else {
                     for (handler in eventHandlers) {
-                        handler.handle(eventType, dataPayload, event.aggregateId)
+                        // Wave 2b — per-handler observability without semantic
+                        // change. We RETHROW so the outer catch updates retryCount
+                        // / dead-letters as before — keeping the existing
+                        // all-or-nothing rollback semantic intact. Wave 2c will
+                        // introduce per-handler dedup table + flag-gated
+                        // partial-success semantic; the observability foundation
+                        // landed here makes that wave's metrics directly
+                        // comparable.
+                        val handlerName = handler::class.simpleName ?: "unknown"
+                        val timerSample = io.micrometer.core.instrument.Timer.start(meterRegistry)
+                        try {
+                            handler.handle(eventType, dataPayload, event.aggregateId)
+                            timerSample.stop(
+                                meterRegistry.timer(
+                                    "outbox.handler.duration",
+                                    "handler", handlerName,
+                                    "event_type", eventType.name,
+                                    "outcome", "success",
+                                ),
+                            )
+                        } catch (e: Exception) {
+                            timerSample.stop(
+                                meterRegistry.timer(
+                                    "outbox.handler.duration",
+                                    "handler", handlerName,
+                                    "event_type", eventType.name,
+                                    "outcome", "failure",
+                                ),
+                            )
+                            meterRegistry.counter(
+                                "outbox.handler.failure",
+                                "handler", handlerName,
+                                "event_type", eventType.name,
+                                "transient", isTransient(e).toString(),
+                                "exception", e::class.simpleName ?: "Exception",
+                            ).increment()
+                            // Capture in Sentry for cross-stack visibility. The
+                            // outer log.error preserves the searchable Loki line;
+                            // Sentry adds stacktrace + grouping.
+                            Sentry.captureException(e)
+                            throw e
+                        }
                     }
                 }
 
@@ -89,5 +134,23 @@ class OutboxProcessingService(
         } else {
             payload
         }
+    }
+
+    /**
+     * Classify exceptions as transient (retryable — degraded dependency,
+     * network blip, DB connection issue) vs non-transient (programming bug,
+     * data corruption, permanent provider rejection). Drives the
+     * `transient` metric label on `outbox.handler.failure` so alerts can
+     * separate "external dep degraded" from "bug shipped".
+     *
+     * Conservative: unknown exception types default to non-transient so a
+     * silent retry storm doesn't hide a bug.
+     */
+    private fun isTransient(e: Exception): Boolean = when (e) {
+        is TransientDataAccessException -> true
+        is RestClientException -> true
+        is SocketTimeoutException -> true
+        is java.net.ConnectException -> true
+        else -> e.cause?.let { it as? Exception }?.let(::isTransient) ?: false
     }
 }
