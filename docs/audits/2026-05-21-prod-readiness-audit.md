@@ -162,12 +162,12 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 ## BLOCKERS
 
-### [F1] `Providers.tsx` — floating promise `refreshSession().then(...)` без `.catch()`
+### [F1] `Providers.tsx` — floating promise `refreshSession().then(...)` без `.catch()`  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/components/layout/Providers.tsx:44`
 - Любой throw до try в `refreshSession` = unhandled rejection в корневом провайдере → пользователь видит мёртвое auth-состояние без fallback. Sentry тоже не репортит (см. F9).
 - **Fix**: `.catch(() => useAuthStore.getState().logout())`.
 
-### [F2] `useCreateSalonMasterTimeBlock` вызывается, результат отброшен — фича сломана
+### [F2] `useCreateSalonMasterTimeBlock` вызывается, результат отброшен — фича сломана  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/app/master/salon/[id]/page.tsx:171`
 - Возвращаемые `mutate`, `isPending`, `isError` не сохранены → UI не может вызвать mutation. `TimeBlockSheet` присутствует, но не работает.
 - **Fix**: `const createTimeBlock = useCreateSalonMasterTimeBlock(smId)` → передать `createTimeBlock.mutate` в `TimeBlockSheet`.
@@ -189,22 +189,22 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 - Hydration error → React откатывается к client render → flash контента.
 - **Fix**: `useToday()` (уже есть в проекте), либо `useMemo(() => ..., [])` внутри компонента.
 
-### [F6] DaData proxy — нет timeout на upstream fetch
+### [F6] DaData proxy — нет timeout на upstream fetch  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/app/api/dadata/route.ts:187,222`
 - При падении DaData запросы зависают до Node TCP-timeout (~2 min) → блокировка Worker thread → wipe connection pool.
 - **Fix**: `signal: AbortSignal.timeout(3_000)` в оба `fetch`.
 
-### [F7] Unsafe cast `as TicketSource` от URL param без валидации
+### [F7] Unsafe cast `as TicketSource` от URL param без валидации  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/app/tickets/new/page.tsx:18`
 - `searchParams.get('source')` — произвольная строка → state машина тикетов может сломаться.
 - **Fix**: allowlist `new Set<TicketSource>([...]).has(rawSource)` перед cast.
 
-### [F8] `booking as Record<string, unknown>` workaround вместо проправильного типа
+### [F8] `booking as Record<string, unknown>` workaround вместо проправильного типа  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/components/master/calendar/CalendarSalonWeekView.tsx:446`
 - `salonMasterId` отсутствует в типе → API rename = молчаливая регрессия в calendar coloring.
 - **Fix**: добавить `salonMasterId?: string | null` в `Booking` через OpenAPI regen.
 
-### [F9] `ErrorBoundary` не вызывает `Sentry.captureException` — ошибки невидимы в prod
+### [F9] `ErrorBoundary` не вызывает `Sentry.captureException` — ошибки невидимы в prod  [CLOSED in WAVE 6 part 1 (qleex-web a2b0f62)]
 - **File**: `src/components/shared/ErrorBoundary.tsx:28-34`, `src/app/error.tsx:10-12`
 - `componentDidCatch` → `track('error_boundary', ...)` (analytics, не error-tracking). В prod `console.error` подавлен.
 - **Fix**: `Sentry.captureException(error, { extra: info })`.
