@@ -7,6 +7,7 @@ import com.qleex.chat.repository.ChatReadCursorRepository
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.NotificationChannel
@@ -46,6 +47,14 @@ class ChatNotificationHandler(
     // B8 / L1 — Clock injection for deterministic retry backoff (also feeds
     // BookingEmailSmsNotificationHandler.calculateNextRetry on line 155 below).
     private val clock: Clock,
+    // Wave 2b.5 — persistent dedup wrapper around the Redis-debounced
+    // Telegram leg. Redis debounce is for in-burst rate-limiting (5-min
+    // TTL), not idempotency: a delayed outbox retry past the window
+    // would re-fire without this guard. The dedup row carries the SENT
+    // marker once the handler has *processed* the event, regardless of
+    // whether the inner Redis check let the send through (rate-limit
+    // skip is a feature, not a bug).
+    private val telegramDedup: TelegramDeliveryDedup,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
@@ -62,7 +71,7 @@ class ChatNotificationHandler(
         try {
             val data = objectMapper.readValue(payload, ChatMessageEventData::class.java)
             handleInbox(data, aggregateId)
-            handleTelegram(data)
+            handleTelegram(data, aggregateId)
             handlePush(data, aggregateId)
         } catch (e: Exception) {
             log.error("ChatNotificationHandler failed for {}: {}", aggregateId, e.message)
@@ -80,31 +89,48 @@ class ChatNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: ChatMessageEventData) {
+    private fun handleTelegram(data: ChatMessageEventData, aggregateId: UUID) {
         val chatId = data.recipientTelegramChatId ?: return
-        val debounceKey = "chat:tg:${data.bookingId}:${data.recipientId}"
-
-        try {
-            val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
-            if (isFirst) {
-                // F48: NotificationService.sendRawTelegram \u2192 TelegramBotClient.sendMessage
-                // sends with parse_mode=HTML. Sender name and message preview are
-                // user-controlled, so any '<' / '&' / '>' / '"' must be HTML-escaped
-                // before interpolation to avoid HTTP 400 from Telegram (broken markup
-                // \u2192 silent notification drop) or HTML-tag injection in the rendered
-                // message.
-                val text = "\uD83D\uDCAC ${escapeHtml(data.senderName)}: ${escapeHtml(data.messagePreview)}"
-                // F51: route through the bot that owns the recipient's chat \u2014
-                // sender is the opposite role, so flip it.
-                val scope = if (data.senderRole.equals("MASTER", ignoreCase = true))
-                    NotificationService.BotScope.CLIENT
-                else
-                    NotificationService.BotScope.MASTER
-                notificationService.sendRawTelegram(chatId, text, scope)
+        // Wave 2b.5 \u2014 two-layer guard:
+        //   1. Persistent dedup (outer): blocks an outbox replay of the
+        //      same aggregateId once the handler has processed it.
+        //   2. In-burst Redis debounce (inner): rate-limits parallel chat
+        //      bursts within a 5-min window; surplus messages collapse
+        //      into a summary on subsequent reads.
+        // The two are intentionally independent \u2014 Redis covers a real-time
+        // hot-loop case, dedup covers a delayed-retry case. The marker is
+        // persisted whether or not the inner Redis check let the send
+        // through; rate-limit-skip is a feature of this handler, and
+        // re-running the handler from an outbox replay must not unblock
+        // the user's in-burst limit.
+        telegramDedup.onceForUser(aggregateId, data.recipientId, DomainEventType.CHAT_MESSAGE_SENT.name) {
+            val debounceKey = "chat:tg:${data.bookingId}:${data.recipientId}"
+            try {
+                val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
+                if (isFirst) {
+                    // F48: NotificationService.sendRawTelegram \u2192 TelegramBotClient.sendMessage
+                    // sends with parse_mode=HTML. Sender name and message preview are
+                    // user-controlled, so any '<' / '&' / '>' / '"' must be HTML-escaped
+                    // before interpolation to avoid HTTP 400 from Telegram (broken markup
+                    // \u2192 silent notification drop) or HTML-tag injection in the rendered
+                    // message.
+                    val text = "\uD83D\uDCAC ${escapeHtml(data.senderName)}: ${escapeHtml(data.messagePreview)}"
+                    // F51: route through the bot that owns the recipient's chat \u2014
+                    // sender is the opposite role, so flip it.
+                    val scope = if (data.senderRole.equals("MASTER", ignoreCase = true))
+                        NotificationService.BotScope.CLIENT
+                    else
+                        NotificationService.BotScope.MASTER
+                    notificationService.sendRawTelegram(chatId, text, scope)
+                }
+                // After debounce TTL, next message will send summary with unread count
+            } catch (e: Exception) {
+                // Swallow to preserve existing behavior \u2014 Telegram send
+                // failure shouldn't block the broader chat-notification
+                // pipeline (inbox + push above already succeeded), and
+                // the user can re-read the missed chat via the inbox.
+                log.warn("Telegram chat notification failed: {}", e.message)
             }
-            // After debounce TTL, next message will send summary with unread count
-        } catch (e: Exception) {
-            log.warn("Telegram chat notification failed: {}", e.message)
         }
     }
 
