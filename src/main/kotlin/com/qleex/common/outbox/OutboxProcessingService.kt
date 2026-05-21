@@ -156,9 +156,18 @@ class OutboxProcessingService(
         dataPayload: String,
         eventHandlers: List<DomainEventHandler>,
     ) {
+        // Wave 2c review-fix — the dedup PK is keyed on the OUTBOX EVENT ID
+        // (the row in outbox_events), not the domain aggregate id. Two
+        // different events on the same aggregate (e.g. BOOKING_CREATED then
+        // REMINDER_24H for the same booking) MUST get distinct dedup rows.
+        // Plus V58's FK references outbox_events(id), so passing
+        // aggregateId here would FK-violate on every insert.
+        val outboxEventId = checkNotNull(event.id) {
+            "OutboxEvent.id is null — should not happen for persisted rows from findUnprocessedForUpdate"
+        }
         for (handler in eventHandlers) {
             val handlerName = handler::class.simpleName ?: "unknown"
-            val runId = OutboxHandlerRunId(event.aggregateId, handlerName)
+            val runId = OutboxHandlerRunId(outboxEventId, handlerName)
             val existing = handlerRunRepository.findById(runId).orElse(null)
             if (existing?.processedAt != null) {
                 meterRegistry.counter(

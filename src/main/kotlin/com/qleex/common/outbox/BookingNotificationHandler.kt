@@ -49,7 +49,7 @@ class BookingNotificationHandler(
     )
 
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
-        // Wave 2b.5 — each branch wraps the notify call in `dedup.onceForEvent`
+        // Wave 2b.5 — each branch wraps the notify call in `dedup.onceForUser`
         // so an outbox retry doesn't re-emit the Telegram messages. The
         // marker user is the representative recipient (the user that would
         // see the message if the handler only ran one side). The dedup
@@ -58,50 +58,50 @@ class BookingNotificationHandler(
         when (type) {
             DomainEventType.REVIEW_REPLY -> {
                 val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyClientReviewReply(data)
                 }
             }
             DomainEventType.BOOKING_RESCHEDULED -> {
                 val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyBookingRescheduled(data)
                 }
             }
             DomainEventType.TIP_RECEIVED -> {
                 val data = objectMapper.readValue(payload, TipEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.masterId, type.name) {
+                dedup.onceForUser(aggregateId, data.masterId, type.name) {
                     notificationService.notifyMasterTipReceived(data)
                 }
             }
             DomainEventType.RECURRING_SERIES_CANCELLED -> {
                 val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyRecurringSeriesCancelled(data)
                 }
             }
             DomainEventType.DAILY_SUMMARY -> {
                 val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.masterId, type.name) {
+                dedup.onceForUser(aggregateId, data.masterId, type.name) {
                     notificationService.notifyDailySummary(data)
                 }
             }
             DomainEventType.AFTERCARE_SENT -> {
                 val data = objectMapper.readValue(payload, AftercareEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyAftercare(data)
                 }
             }
             DomainEventType.BIRTHDAY_GREETING -> {
                 val data = objectMapper.readValue(payload, BirthdayGreetingEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyBirthdayToClient(data)
                     notificationService.notifyBirthdayToMaster(data)
                 }
             }
             DomainEventType.ABANDONED_BOOKING_RECOVERY -> {
                 val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
-                dedup.onceForEvent(aggregateId, data.clientId, type.name) {
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyAbandonedBookingRecovery(data)
                 }
             }
@@ -139,7 +139,7 @@ class BookingNotificationHandler(
 
             else -> return
         }
-        dedup.onceForEvent(aggregateId, markerUserId, type.name) {
+        dedup.onceForUser(aggregateId, markerUserId, type.name) {
             when (type) {
                 DomainEventType.BOOKING_CREATED -> notificationService.notifyMasterNewBooking(data)
                 DomainEventType.BOOKING_CONFIRMED -> notificationService.notifyClientBookingConfirmed(data)

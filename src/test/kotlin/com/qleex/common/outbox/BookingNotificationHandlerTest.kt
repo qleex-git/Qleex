@@ -62,7 +62,7 @@ class BookingNotificationHandlerTest {
         // the stub to simulate an already-delivered event. lenient()
         // because `supportedTypes()` and a couple of router tests don't
         // touch the dedup path.
-        Mockito.lenient().`when`(dedup.onceForEvent(any(), any(), any(), any())).thenAnswer { inv ->
+        Mockito.lenient().`when`(dedup.onceForUser(any(), any(), any(), any())).thenAnswer { inv ->
             (inv.arguments[3] as () -> Unit).invoke()
             true
         }
@@ -104,7 +104,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("BOOKING_CREATED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("BOOKING_CREATED"), any())
         verify(notificationService).notifyMasterNewBooking(sampleData)
     }
 
@@ -114,7 +114,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_CONFIRMED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("BOOKING_CONFIRMED"), any())
         verify(notificationService).notifyClientBookingConfirmed(sampleData)
     }
 
@@ -127,7 +127,7 @@ class BookingNotificationHandlerTest {
         // cancelledBy defaults to null in sampleData → not CLIENT → falls
         // through to data.clientId branch. The handler's recipient logic
         // matches BookingPushNotificationHandler.resolveRecipients.
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_CANCELLED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("BOOKING_CANCELLED"), any())
         verify(notificationService).notifyBookingCancelled(sampleData)
     }
 
@@ -137,7 +137,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.AUTO_NO_SHOW, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("AUTO_NO_SHOW"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("AUTO_NO_SHOW"), any())
         verify(notificationService).notifyAutoNoShow(sampleData)
     }
 
@@ -147,7 +147,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.REMINDER_24H, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("REMINDER_24H"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("REMINDER_24H"), any())
         verify(notificationService).notifyReminder(sampleData, 24)
     }
 
@@ -157,7 +157,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.REMINDER_1H, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("REMINDER_1H"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("REMINDER_1H"), any())
         verify(notificationService).notifyReminder(sampleData, 1)
     }
 
@@ -167,7 +167,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.BOOKING_COMPLETED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_COMPLETED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("BOOKING_COMPLETED"), any())
         verify(notificationService).notifyClientBookingCompleted(sampleData)
     }
 
@@ -177,7 +177,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("BOOKING_NO_SHOW"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("BOOKING_NO_SHOW"), any())
         verify(notificationService).notifyMasterBookingNoShow(sampleData)
     }
 
@@ -187,7 +187,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.AUTO_COMPLETED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("AUTO_COMPLETED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("AUTO_COMPLETED"), any())
         verify(notificationService).notifyClientBookingCompleted(sampleData)
     }
 
@@ -197,7 +197,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.REVIEW_CREATED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("REVIEW_CREATED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("REVIEW_CREATED"), any())
         verify(notificationService).notifyMasterNewReview(sampleData)
     }
 
@@ -207,7 +207,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.REVIEW_REPLY, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(reviewReplyData.clientId), eq("REVIEW_REPLY"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(reviewReplyData.clientId), eq("REVIEW_REPLY"), any())
         verify(notificationService).notifyClientReviewReply(reviewReplyData)
     }
 
@@ -226,7 +226,7 @@ class BookingNotificationHandlerTest {
 
         handler.handle(DomainEventType.TIP_RECEIVED, "{}", aggregateId)
 
-        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("TIP_RECEIVED"), any())
+        verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("TIP_RECEIVED"), any())
         verify(notificationService).notifyMasterTipReceived(tipData)
     }
 
@@ -236,7 +236,7 @@ class BookingNotificationHandlerTest {
         // reports a prior delivery, the notify path must not fire even
         // though the handler was invoked again.
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
-        whenever(dedup.onceForEvent(any(), any(), any(), any())).thenReturn(false)
+        whenever(dedup.onceForUser(any(), any(), any(), any())).thenReturn(false)
 
         handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
 

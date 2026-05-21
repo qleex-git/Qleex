@@ -151,13 +151,13 @@ class OutboxProcessingServiceTest {
         val ev = event()
         whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
         // HandlerA already done on a prior tick; HandlerB still pending.
-        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(aggregateId, "HandlerA"))))
+        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(
-                OutboxHandlerRunId(aggregateId, "HandlerA"),
+                OutboxHandlerRunId(eventId, "HandlerA"),
                 processedAt = clock.instant().minusSeconds(60),
                 attempts = 1,
             )))
-        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(aggregateId, "HandlerB"))))
+        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerB"))))
             .thenReturn(Optional.empty())
         val a = HandlerA()
         val b = HandlerB()
@@ -204,15 +204,15 @@ class OutboxProcessingServiceTest {
         val ev = event()
         whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
         // Prior tick state: A succeeded, B failed twice.
-        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(aggregateId, "HandlerA"))))
+        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(
-                OutboxHandlerRunId(aggregateId, "HandlerA"),
+                OutboxHandlerRunId(eventId, "HandlerA"),
                 processedAt = clock.instant().minusSeconds(120),
                 attempts = 1,
             )))
-        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(aggregateId, "HandlerB"))))
+        whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerB"))))
             .thenReturn(Optional.of(OutboxHandlerRun(
-                OutboxHandlerRunId(aggregateId, "HandlerB"),
+                OutboxHandlerRunId(eventId, "HandlerB"),
                 processedAt = null,
                 attempts = 2,
                 lastError = "previous failure",

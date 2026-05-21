@@ -23,18 +23,16 @@ import java.util.UUID
  * commit, or per-handler retry once Wave 2c flag is on) we don't ship the
  * user a second Telegram message.
  *
- * Two flavours of guard:
- *
- *  - [onceForUser]: per-(event, user) dedup. Used when the handler emits
- *    one Telegram message to one identified recipient (Waitlist, Rebook,
- *    Favorite). Keys on `existsByOutboxEventIdAndChannelAndUserId`.
- *
- *  - [onceForEvent]: per-event dedup. Used when a single handler fans
- *    out internally to multiple recipients (BookingNotificationHandler,
- *    ChatNotificationHandler). Keys on `existsByOutboxEventIdAndChannel`
- *    so a single marker row covers the whole event; the marker user is
- *    a representative recipient picked by the caller (sufficient for
- *    the NOT NULL FK, semantically irrelevant for the dedup check).
+ * [onceForUser] is the single guard shape: per-(event, channel, user)
+ * dedup. For multi-recipient events (BookingNotificationHandler fan-out
+ * to master+client) the caller picks a representative recipient — the
+ * dedup correctly fires on retry because the same outbox event computes
+ * the same representative user. Earlier code had an `onceForEvent`
+ * variant that keyed on `(event, channel)` without a userId, but it
+ * relied on `existsByOutboxEventIdAndChannel` and would silently
+ * cross-block a future second handler emitting Telegram for the same
+ * event. Replaced with per-user keying — same operational behaviour,
+ * no latent collision.
  *
  * The marker row is persisted *after* the send. Ordering rationale:
  *
@@ -68,19 +66,6 @@ class TelegramDeliveryDedup(
             outboxEventId, NotificationChannel.TELEGRAM, userId,
         )
         return runGuarded(alreadySent, outboxEventId, userId, eventType, "tg:$userId", send)
-    }
-
-    /** See class kdoc. [markerUserId] is required to satisfy the FK on the marker row. */
-    fun onceForEvent(
-        outboxEventId: UUID,
-        markerUserId: UUID,
-        eventType: String,
-        send: () -> Unit,
-    ): Boolean {
-        val alreadySent = deliveryRepository.existsByOutboxEventIdAndChannel(
-            outboxEventId, NotificationChannel.TELEGRAM,
-        )
-        return runGuarded(alreadySent, outboxEventId, markerUserId, eventType, "tg:event", send)
     }
 
     private fun runGuarded(

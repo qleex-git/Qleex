@@ -92,39 +92,6 @@ class TelegramDeliveryDedupTest {
     }
 
     @Test
-    fun `onceForEvent dedups across users with the event-channel key`() {
-        // Wave 2b.5 — BookingNotificationHandler fans out internally; the
-        // marker user is just for the FK. The dedup check is event-level.
-        whenever(deliveryRepository.existsByOutboxEventIdAndChannel(
-            eq(eventId), eq(NotificationChannel.TELEGRAM),
-        )).thenReturn(false)
-        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(user))
-
-        var sent = false
-        val fired = dedup.onceForEvent(eventId, userId, "BOOKING_CREATED") { sent = true }
-
-        assertTrue(fired)
-        assertTrue(sent)
-        val captor = ArgumentCaptor.forClass(NotificationDelivery::class.java)
-        verify(deliveryRepository).save(captor.capture())
-        assertEquals("tg:event", captor.value.recipient)
-    }
-
-    @Test
-    fun `onceForEvent short-circuits on second invocation`() {
-        whenever(deliveryRepository.existsByOutboxEventIdAndChannel(
-            eq(eventId), eq(NotificationChannel.TELEGRAM),
-        )).thenReturn(true)
-
-        var sent = false
-        val fired = dedup.onceForEvent(eventId, userId, "BOOKING_CREATED") { sent = true }
-
-        assertFalse(fired)
-        assertFalse(sent)
-        verify(deliveryRepository, never()).save(any())
-    }
-
-    @Test
     fun `send failure does not leave a marker so retry can re-fire`() {
         // Wave 2b.5 — the send-then-mark ordering is load-bearing: if the
         // send throws we MUST NOT have written the marker, so the next
