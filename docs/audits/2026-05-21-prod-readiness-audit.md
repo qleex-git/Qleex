@@ -235,14 +235,14 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 | # | Файл | Что |
 |---|---|---|
-| F14 | `DemographicsStep.tsx:34`, `BookingStepDate.tsx:42` | `useMemo(() => new Date(), [])` — SSR mismatch + stale date |
-| F15 | `RescheduleSheet.tsx:171`, `VacationSection.tsx:88` | `min={todayISO()}` напрямую в JSX → timezone off-by-one |
-| F16 | `useOnboardingCelebration.ts:17` | `shouldCelebrate` в `useMemo` без lazy init → SSR shows nothing, client shows modal |
-| F17 | `email-campaigns/[id]/page.tsx:300` | `key={i}` на реальных preview data |
+| F14 | `DemographicsStep.tsx:34`, `BookingStepDate.tsx:42` | `useMemo(() => new Date(), [])` — SSR mismatch + stale date | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
+| F15 | `RescheduleSheet.tsx:171`, `VacationSection.tsx:88` | `min={todayISO()}` напрямую в JSX → timezone off-by-one | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
+| F16 | `useOnboardingCelebration.ts:17` | `shouldCelebrate` в `useMemo` без lazy init → SSR shows nothing, client shows modal | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
+| F17 | `email-campaigns/[id]/page.tsx:300` | `key={i}` на реальных preview data | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F18 | `AvatarUpload.tsx:86`, `ImageUpload.tsx:87` | `<img>` без `loading="lazy"`, без `URL.revokeObjectURL` cleanup |
-| F19 | `AvatarUpload.tsx:48`, `ImageUpload.tsx:31` | `e.target?.result as string` без typeof check |
-| F20 | `/admin/`, `/profile/`, `/auth/` route groups | Нет своих `error.tsx` → admin errors прыгают в корневой generic UX |
-| F21 | `salon/[id]/page.tsx:126,133`, `schedule/page.tsx:133,156` | `'DAY_OFF' as ScheduleExceptionType` — лишний cast (literal union сам себя проверяет) |
+| F19 | `AvatarUpload.tsx:48`, `ImageUpload.tsx:31` | `e.target?.result as string` без typeof check | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
+| F20 | `/admin/`, `/profile/`, `/auth/` route groups | Нет своих `error.tsx` → admin errors прыгают в корневой generic UX | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
+| F21 | `salon/[id]/page.tsx:126,133`, `schedule/page.tsx:133,156` | `'DAY_OFF' as ScheduleExceptionType` — лишний cast (literal union сам себя проверяет) | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F22 | `app/master/profile/page.tsx:371` | `NEXT_PUBLIC_API_URL` в `<Image src>` → прямой fetch из браузера в обход BFF |
 | F23 | `tsconfig.json` | Нет `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` (не в `strict`) |
 
