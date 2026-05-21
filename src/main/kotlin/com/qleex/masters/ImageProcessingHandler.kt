@@ -34,6 +34,28 @@ class ImageProcessingHandler(
 
         log.info("Processing image for photo={}, key={}", data.photoId, data.storageKey)
 
+        // Wave 2b.5 — entity-level idempotency guard. If a prior outbox
+        // invocation already produced the thumb/medium variants (or
+        // rejected the upload), short-circuit here so an outbox replay
+        // doesn't re-download the original, re-resize, and re-PUT to S3.
+        // This is the "early-exit if portfolio_photos.thumbnailUrl IS NOT
+        // NULL" recommended by the Wave 0 baseline. We deliberately load
+        // BEFORE the size HEAD-check so a deleted-after-publish photo is
+        // a no-op rather than wasting an S3 HEAD round-trip.
+        val photoSnapshot = masterPortfolioPhotoRepository.findById(data.photoId).orElse(null)
+        if (photoSnapshot == null) {
+            log.warn("Photo {} not found (deleted before processing), skipping", data.photoId)
+            return
+        }
+        if (photoSnapshot.moderationStatus == ModerationStatus.REJECTED) {
+            log.debug("Photo {} already rejected, skipping replay", data.photoId)
+            return
+        }
+        if (photoSnapshot.thumbnailUrl != null && photoSnapshot.mediumUrl != null) {
+            log.debug("Photo {} already has variants, skipping replay", data.photoId)
+            return
+        }
+
         // F81: HEAD-check the object size BEFORE downloading. Presigned-URL upload
         // declares contentLength as advisory only — AWS S3 does not enforce it on
         // PUT, so an attacker can upload arbitrarily large bodies through a 5 MB

@@ -60,6 +60,45 @@ class ImageProcessingHandlerTest {
     }
 
     @Test
+    fun `outbox replay short-circuits when photo already has variants`() {
+        // Wave 2b.5 — entity-level idempotency. A second outbox invocation
+        // for the same photo must NOT re-download + re-resize + re-PUT.
+        val photo = stubPhoto().apply {
+            thumbnailUrl = "https://example.com/thumb.jpg"
+            mediumUrl = "https://example.com/medium.jpg"
+        }
+        whenever(photoRepository.findById(photoId)).thenReturn(Optional.of(photo))
+
+        handler.handle(DomainEventType.IMAGE_PROCESSING_REQUESTED, payload())
+
+        verify(storageService, never()).downloadObject(any())
+        verify(storageService, never()).uploadObject(any(), any(), any())
+        verify(photoRepository, never()).save(any())
+    }
+
+    @Test
+    fun `outbox replay short-circuits when photo was previously REJECTED`() {
+        val photo = stubPhoto().apply { moderationStatus = ModerationStatus.REJECTED }
+        whenever(photoRepository.findById(photoId)).thenReturn(Optional.of(photo))
+
+        handler.handle(DomainEventType.IMAGE_PROCESSING_REQUESTED, payload())
+
+        verify(storageService, never()).downloadObject(any())
+        verify(storageService, never()).uploadObject(any(), any(), any())
+        verify(storageService, never()).deleteObject(any())
+    }
+
+    @Test
+    fun `outbox replay short-circuits when photo was hard-deleted`() {
+        whenever(photoRepository.findById(photoId)).thenReturn(Optional.empty())
+
+        handler.handle(DomainEventType.IMAGE_PROCESSING_REQUESTED, payload())
+
+        verify(storageService, never()).getObjectSize(any())
+        verify(storageService, never()).downloadObject(any())
+    }
+
+    @Test
     fun `valid magic bytes proceeds to thumbnail generation normally`() {
         val jpegBytes = createValidJpeg()
         whenever(storageService.downloadObject(storageKey)).thenReturn(jpegBytes)
