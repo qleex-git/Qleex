@@ -71,6 +71,14 @@ class AppleOAuthService(
                 throw BadCredentialsException("Authentication failed")
             }
 
+            // M8 — see GoogleOAuthService.verifyIdToken for rationale.
+            // Apple's `azp` is rare in id_tokens (typically uses single
+            // aud), but when present it MUST match our clientId.
+            val azp = claims.getStringClaim("azp")
+            if (azp != null && azp != props.clientId) {
+                throw BadCredentialsException("Authentication failed")
+            }
+
             return claims
         } catch (ex: BadCredentialsException) {
             throw ex

@@ -129,7 +129,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 | # | Файл | Что |
 |---|---|---|
-| M8 | OAuth audience: `azp` не проверяется (`GoogleOAuthService.kt:70-73`) | RFC 7519 §4.1.3 — best-practice gap |
+| M8 | OAuth audience: `azp` не проверяется (`GoogleOAuthService.kt:70-73`) | RFC 7519 §4.1.3 — best-practice gap | **[CLOSED in WAVE 3 part 2 (mac-dev)] — applied to both Google and Apple** |
 | M9 | `SalonAnalyticsQueries.kt:259-274` — `AT TIME ZONE ?4` без allowlist | Низкий риск SQL-инъекции; добавить `safeZoneId()` | **[CLOSED in WAVE 3 part 1 (mac-dev)]** |
 | M10 | `POST /api/v1/public/events` — analytics без отдельной rate-limit категории | Засорение `analytics_events`; добавить `@Size(max=50)` на `events` |
 | M11 | Presigned URL — нет проверки magic bytes до confirm attach (`storage/UploadController.kt:47-85`) | Polyglot-image, XSS через SVG |
@@ -149,9 +149,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | L1 | `NotificationDeliveryRetryProcessor` — `Clock` не инжектирован вообще | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
 | L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) |
 | L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции |
-| L4 | T-Bank webhook IP allowlist — только метрика, нет alert |
+| L4 | T-Bank webhook IP allowlist — только метрика, нет alert | **[DEFERRED-WITH-MONITORING in WAVE 3 part 2 (mac-dev)] — T-Bank does not publish stable webhook IPs (Wave 0 windows-side-commands.md unverified). Hard reject blocked until that data exists; Prometheus alert wired in `deploy/monitoring/prometheus/rules/audit-2026-05-21.yml` (TbankWebhookIpMismatchElevated)** |
 | L5 | `POST /auth/email/verify` — Turnstile не требуется (5-attempt cap защищает) | **[FALSE POSITIVE: security-reviewer flagged this with explicit "defence-in-depth достаточна" verdict; not a real finding]** |
-| L6 | PII в `analytics_events.properties` через SEARCH-query |
+| L6 | PII в `analytics_events.properties` через SEARCH-query | **[CLOSED in WAVE 3 part 2 (mac-dev)] — email + phone patterns redacted in value strings, `qleex.analytics.pii.redacted` counter, alert AnalyticsPiiRedactionSpike** |
 | L7 | `alert_incidents.acknowledged_by` — FK без индекса + RESTRICT | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
 | L8 | `subscriptions` остался в V1 schema dump (после V24 DROP) |
 | L9 | `AuthController.telegramLoginService` — `@Autowired(required=false)` создаёт мёртвые row-ы при misconfig |

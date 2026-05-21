@@ -122,11 +122,19 @@ class AnalyticsEventService(
                 rawKey
             }
             val value = when (rawValue) {
-                is String -> if (rawValue.length > TrackEventConstraints.MAX_PROPERTY_VALUE_LEN) {
-                    truncated += key
-                    rawValue.substring(0, TrackEventConstraints.MAX_PROPERTY_VALUE_LEN)
-                } else {
-                    rawValue
+                is String -> {
+                    val truncatedValue = if (rawValue.length > TrackEventConstraints.MAX_PROPERTY_VALUE_LEN) {
+                        truncated += key
+                        rawValue.substring(0, TrackEventConstraints.MAX_PROPERTY_VALUE_LEN)
+                    } else {
+                        rawValue
+                    }
+                    // L6 — redact PII patterns inside value strings for keys
+                    // that aren't on the explicit PII_KEYS strip-list.
+                    // Without this, a search-query event like
+                    // `track('search', { query: 'Анна Петровна anna@x.com 79161234567' })`
+                    // persists real PII even though `query` isn't a PII key.
+                    redactPiiPatterns(truncatedValue)
                 }
                 else -> rawValue
             }
@@ -137,7 +145,45 @@ class AnalyticsEventService(
         return result.ifEmpty { null }
     }
 
+    /**
+     * L6 — Redact obvious PII patterns inside value strings before persisting
+     * to `analytics_events.properties`. Conservative: only redacts patterns
+     * that are unambiguously PII (email, RU/international phone, long digit
+     * runs that match card / passport shapes). Free-form text is preserved
+     * so that `query: 'haircut near me'` is still a useful analytics signal.
+     *
+     * Email: standard local@domain.tld pattern.
+     * Phone: 10-16 contiguous digits (after stripping separators) → covers
+     *        RU mobile `+7 (916) 123-45-67`, INT `+1-555-...`, plain
+     *        `89161234567`. Below 10 digits = could be product IDs / years.
+     * 152-ФЗ minimisation: better to lose some analytics signal than to
+     * persist user PII without consent. Counters track redaction rate for
+     * dashboard.
+     */
+    private fun redactPiiPatterns(value: String): String {
+        var result = value
+        if (EMAIL_REGEX.containsMatchIn(result)) {
+            result = EMAIL_REGEX.replace(result, "[redacted-email]")
+            meterRegistry.counter(MetricNames.ANALYTICS_PII_REDACTED, "kind", "email").increment()
+        }
+        // Strip phone-shape sequences (≥10 digits ignoring +(), -. and whitespace).
+        if (PHONE_REGEX.containsMatchIn(result)) {
+            result = PHONE_REGEX.replace(result, "[redacted-phone]")
+            meterRegistry.counter(MetricNames.ANALYTICS_PII_REDACTED, "kind", "phone").increment()
+        }
+        return result
+    }
+
     companion object {
+        // L6 — email + phone regex used by redactPiiPatterns. Defensive,
+        // not exhaustive: covers the common shapes that show up in RU+EN
+        // search queries.
+        private val EMAIL_REGEX = Regex("""\b[\w._%+-]+@[\w.-]+\.[A-Za-z]{2,}\b""")
+        // Phone: optional + and grouping, then 10-15 actual digits. The
+        // `(?:[\s().-]?\d){10,15}` lets us match formatted RU/INT numbers
+        // without over-matching e.g. "covid-19" or order IDs <10 digits.
+        private val PHONE_REGEX = Regex("""\+?(?:[\s().-]?\d){10,15}""")
+
         private val PII_KEYS = setOf(
             "email", "mail", "email_address",
             "phone", "telephone", "tel", "phone_number",
