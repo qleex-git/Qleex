@@ -239,29 +239,29 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | F15 | `RescheduleSheet.tsx:171`, `VacationSection.tsx:88` | `min={todayISO()}` напрямую в JSX → timezone off-by-one | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F16 | `useOnboardingCelebration.ts:17` | `shouldCelebrate` в `useMemo` без lazy init → SSR shows nothing, client shows modal | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F17 | `email-campaigns/[id]/page.tsx:300` | `key={i}` на реальных preview data | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
-| F18 | `AvatarUpload.tsx:86`, `ImageUpload.tsx:87` | `<img>` без `loading="lazy"`, без `URL.revokeObjectURL` cleanup |
+| F18 | `AvatarUpload.tsx:86`, `ImageUpload.tsx:87` | `<img>` без `loading="lazy"`, без `URL.revokeObjectURL` cleanup | **[CLOSED in WAVE 8 part 2 (qleex-web c87ca7c)]** — `loading="lazy"` + `decoding="async"` added; URL.revokeObjectURL N/A (FileReader → data: URLs, not blob:) |
 | F19 | `AvatarUpload.tsx:48`, `ImageUpload.tsx:31` | `e.target?.result as string` без typeof check | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F20 | `/admin/`, `/profile/`, `/auth/` route groups | Нет своих `error.tsx` → admin errors прыгают в корневой generic UX | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
 | F21 | `salon/[id]/page.tsx:126,133`, `schedule/page.tsx:133,156` | `'DAY_OFF' as ScheduleExceptionType` — лишний cast (literal union сам себя проверяет) | **[CLOSED in WAVE 8 part 1 (qleex-web 05f8251)]** |
-| F22 | `app/master/profile/page.tsx:371` | `NEXT_PUBLIC_API_URL` в `<Image src>` → прямой fetch из браузера в обход BFF |
+| F22 | `app/master/profile/page.tsx:371` | `NEXT_PUBLIC_API_URL` в `<Image src>` → прямой fetch из браузера в обход BFF | **[CLOSED in WAVE 8 part 2 (qleex-web c87ca7c)]** — new BFF route `/api/masters/[id]/qr` proxies the QR; `<Image src>` updated |
 | F23 | `tsconfig.json` | Нет `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` (не в `strict`) |
 
 ## MED — Security
 
 | # | Файл | Что |
 |---|---|---|
-| F24 | `next.config.ts:56`, `middleware.ts:56` | Sentry не получает nonce → или блокируется, или strict-dynamic пропускает по trust |
-| F25 | `bff-security.ts:30` `sameOrigin()` | `if (!origin) return false` ломает запросы без Origin (server-to-server, navigation) |
-| F26 | `bff-security.ts:52-55` | XFF leftmost trustworthy только за CF/Nginx; staging/dev = spoofing → rate-limit bypass |
-| F27 | `lib/routes.ts:479` | `support.qleex.com` в `dev-passthrough` — нет policy, denyRules, allowlist |
+| F24 | `next.config.ts:56`, `middleware.ts:56` | Sentry не получает nonce → или блокируется, или strict-dynamic пропускает по trust | **[ARCHITECTURALLY-COVERED in WAVE 8 part 2 (qleex-web c87ca7c)]** — `script-src 'strict-dynamic'` already propagates trust to Sentry SDK (loaded via Next.js bundle, nonced root); no SDK config change needed. Documented inline in `marketing-sinks.ts` GA4 load path for the same reason. |
+| F25 | `bff-security.ts:30` `sameOrigin()` | `if (!origin) return false` ломает запросы без Origin (server-to-server, navigation) | **[CLOSED in WAVE 8 part 2 (qleex-web c87ca7c)]** — missing Origin now treated as same-origin; SameSite=Strict covers cross-site CSRF |
+| F26 | `bff-security.ts:52-55` | XFF leftmost trustworthy только за CF/Nginx; staging/dev = spoofing → rate-limit bypass | **[CLOSED in WAVE 8 part 2 (qleex-web c87ca7c)]** — `cf-connecting-ip` trusted only when upstream IP is inside CF's 15 IPv4 + 7 IPv6 CIDR ranges (annual review) |
+| F27 | `lib/routes.ts:479` | `support.qleex.com` в `dev-passthrough` — нет policy, denyRules, allowlist | **[DEFERRED in WAVE 8 part 2]** — per Wave 0 baseline `support-host-status.md`, support.qleex.com DNS not configured; SUPPORT_POLICY would be dead code today. Re-open when DNS A record lands. |
 
 ## LOW
 
 | # | Что |
 |---|---|
-| F28 | `marketing-sinks.ts:27-33` — динамический GA4 script через `createElement` без nonce; следует переключить на `next/script` |
-| F29 | `/api/runtime-config` — `Cache-Control: public, max-age=60` → может попасть в shared CDN |
-| F30 | `console.warn` в server paths (redis, rate-limit, dadata) — следует унифицировать в structured logger |
+| F28 | `marketing-sinks.ts:27-33` — динамический GA4 script через `createElement` без nonce; следует переключить на `next/script` | **[CLOSED in WAVE 9 (qleex-web ae69deb)]** — gtag.js + inline init script already carry the per-request nonce (lines 27 + 32 pre-fix); production CSP `script-src 'strict-dynamic'` propagates trust to GA4's subsequent measurement-script injections. Comment added in source documenting the load-path trust chain. |
+| F29 | `/api/runtime-config` — `Cache-Control: public, max-age=60` → может попасть в shared CDN | **[CLOSED in WAVE 9 (qleex-web ae69deb)]** — flipped to `private, max-age=60`; 60s smoke-loop ergonomics preserved, shared-CDN information-disclosure surface closed |
+| F30 | `console.warn` в server paths (redis, rate-limit, dadata) — следует унифицировать в structured logger | **[DEFERRED in WAVE 9]** — behaviour-equivalent to Pino JSON output but introduces a runtime dep + touches every server module + needs request-correlation plumbing. Not LOW-severity-actionable; tracked as unresolved technical debt rather than ship-blocker |
 
 ---
 
