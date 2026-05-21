@@ -1,118 +1,204 @@
 /**
- * OTP_LOGIN email — ADR 0012 Phase 1.4a pilot port of `otp-login.mjml`.
+ * OTP_LOGIN email — v2k canonical motif (locked 2026-05-21 after user sign-off
+ * on build/email-previews/otp-login__v2k.html). This template is the reference
+ * implementation: all other security-emails (magic-link-login, new-device-login,
+ * password-changed, email-change-{alert,verify}) should compose from the same
+ * primitives in `_local/`. See `email-v2k-motif.md` in agent memory.
  *
- * Recipient: end user requesting a sign-in code.
+ * Engine: TRANSACTIONAL_UNTRACKED (set by OtpEmailService.send). Open/click
+ * tracking on a sign-in code email would leak a per-recipient sign-in trail
+ * to the Postbox dashboard regardless of ANALYTICS consent.
  *
  * Thymeleaf model (set by OtpEmailService.send):
- *   subject, previewText        — i18n-resolved by EmailTemplateRenderer
- *   code                        — the 6-digit OTP (validated upstream)
- *   ttlText                     — locale-aware validity-window text
- *   reasonForReceipt            — auto-injected (PurposeCategory.OTP)
- *   manageUrl, manageLabel      — preferences URL + localised label
- *   legalEntity{Name,Inn,Ogrn,Address}  — from app.legal.* env
- *   supportEmail, privacyUrl, termsUrl  — from AppUrlProperties
+ *   subject, previewText                 — i18n-resolved upstream
+ *                                          PREHEADER MUST CONTAIN CODE for
+ *                                          iOS Mail QuickType autofill above
+ *                                          keyboard. Pattern: "Код 634892.
+ *                                          Действителен 5 минут."
+ *   code                                 — the 6-digit OTP (validated upstream)
+ *   ttlText                              — locale-aware validity-window text
+ *   accountEmail            (NEW)        — masked email "a***@gmail.com"
+ *   magicLinkUrl, magicLinkLabel (NEW)   — optional alternative login. If absent,
+ *                                          magic-link CTA hidden.
+ *   deviceLabel             (NEW)        — pre-formatted "iPhone · Москва · 14:32"
+ *   changePasswordUrl, blockDeviceUrl (NEW)
+ *   reasonForReceipt, manageUrl, manageLabel
+ *   legalEntity{Name,Inn,Ogrn,Address}
+ *   supportEmail, privacyUrl, termsUrl
  *
- * Engine selection: this template hardcodes TRANSACTIONAL_UNTRACKED in
- * OtpEmailService — open/click tracking on a security email would leak a
- * per-recipient sign-in trail to the Postbox dashboard regardless of the
- * user's ANALYTICS consent. The engine flag (mjml vs react_email) does
- * NOT change that decision; the analytics gate sits outside the template
- * engine.
+ * Backend follow-ups needed (tracked in `email-v2k-motif.md` roll-out):
+ *   - OtpEmailService.send must put the code in previewText for iOS QuickType.
+ *   - Subject line pattern: "{code} — код для входа в Qleex".
+ *   - New Thymeleaf vars listed above.
  */
-import { Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
-import { I18n, Var } from '@qleex/email-components/bridge';
-import { Header } from '@qleex/email-components/components/Header';
-import { Layout } from '@qleex/email-components/components/Layout';
+import { I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
-import { colors, layout } from '@qleex/email-components/tokens';
+import { LayoutV2 } from './_local/LayoutV2.js';
+import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
+import { HeroHeading } from './_local/HeroHeading.js';
+import { CodeFrame } from './_local/CodeFrame.js';
+import { AntiPhishingBlock } from './_local/AntiPhishingBlock.js';
+import { DeviceHint } from './_local/DeviceHint.js';
+import { ActionLinks } from './_local/ActionLinks.js';
+import { ButtonV2 } from './_local/ButtonV2.js';
+import { Section, Text } from '@react-email/components';
+import { colorsV2, spacingV2 } from './_local/tokensV2.js';
 
-const cardStyle = {
-  backgroundColor: colors.surfaceCard,
-  padding: layout.cardPadding,
-} as const;
-
-const cardNoBottom = {
-  backgroundColor: colors.surfaceCard,
-  padding: `0 ${layout.cardPadding} 24px ${layout.cardPadding}`,
-} as const;
-
-const cardEndStyle = {
-  backgroundColor: colors.surfaceCard,
-  padding: `0 ${layout.cardPadding} 32px ${layout.cardPadding}`,
-} as const;
-
-const headingStyle = {
-  color: colors.dark,
-  fontSize: '24px',
-  lineHeight: '32px',
-  fontWeight: 600,
-  margin: '0 0 8px 0',
-  fontFamily: "'Lora', Georgia, 'Times New Roman', serif",
-} as const;
-
-const introStyle = {
-  color: colors.textSecondary,
-  fontSize: '15px',
-  lineHeight: '22px',
-  margin: '0 0 24px 0',
-} as const;
-
-const codeBoxStyle = {
-  backgroundColor: colors.surfaceAccent,
-  borderRadius: '14px',
-  padding: '20px',
+// — local subhead + caption styles (one-offs not yet promoted to primitives) —
+const subheadSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 36px ${spacingV2.cardPadding}`,
   textAlign: 'center' as const,
 } as const;
 
-const codeTextStyle = {
-  color: colors.dark,
-  fontSize: '40px',
-  lineHeight: '52px',
-  fontWeight: 700,
-  letterSpacing: '12px',
+const subheadTextStyle = {
   margin: 0,
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '14px',
+  lineHeight: '22px',
+  color: '#6B5F85',
+} as const;
+
+const subheadStrongStyle = {
+  color: colorsV2.dark,
+  fontWeight: 600 as const,
+} as const;
+
+const expirySectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `12px ${spacingV2.cardPadding} 32px ${spacingV2.cardPadding}`,
   textAlign: 'center' as const,
 } as const;
 
-const muteStyle = {
-  color: colors.textMuted,
+const expiryTextStyle = {
+  margin: 0,
+  fontFamily: "'Inter',sans-serif",
   fontSize: '13px',
   lineHeight: '20px',
+  color: '#9C8FB8',
+} as const;
+
+const ctaWrapperStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 16px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const ctaCaptionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 40px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const ctaCaptionTextStyle = {
   margin: 0,
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '12px',
+  lineHeight: '18px',
+  color: '#9C8FB8',
+} as const;
+
+const reassuranceSectionStyle = {
+  backgroundColor: colorsV2.surfaceCard,
+  padding: `0 ${spacingV2.cardPadding} 16px ${spacingV2.cardPadding}`,
+  textAlign: 'center' as const,
+} as const;
+
+const reassuranceTextStyle = {
+  margin: 0,
+  fontFamily: "'Inter',sans-serif",
+  fontSize: '13px',
+  lineHeight: '20px',
+  color: '#6E6188',
 } as const;
 
 export default function OtpLogin(): ReactNode {
   return (
-    <Layout lang="ru">
-      <Header />
-      <Section style={cardStyle} className="qleex-card">
-        <Text style={headingStyle} className="qleex-display qleex-text">
-          <I18n k="otpLogin.heading" />
-        </Text>
-        <Text style={introStyle} className="qleex-text-secondary">
-          <I18n k="otpLogin.intro" />
-        </Text>
-      </Section>
+    <LayoutV2 lang="ru">
+      {/* Editorial small-caps gold label */}
+      <SmallCapsLabel>
+        <I18n k="otpLogin.smallCapsLabel" />
+      </SmallCapsLabel>
 
-      <Section style={cardNoBottom} className="qleex-card">
-        <div style={codeBoxStyle}>
-          <Text style={codeTextStyle} className="qleex-text qleex-text-mso">
-            <Var k="code" />
+      {/* Hero headline */}
+      <HeroHeading>
+        <I18n k="otpLogin.heading" />
+      </HeroHeading>
+
+      {/* Account email — masked, shown only if backend provides accountEmail */}
+      <Show when="accountEmail">
+        <Section style={subheadSectionStyle} className="qleex-card">
+          <Text style={subheadTextStyle} className="qleex-text-secondary">
+            <I18n k="otpLogin.forAccount" />{' '}
+            <strong className="qleex-text-bright" style={subheadStrongStyle}>
+              <Var k="accountEmail" />
+            </strong>
           </Text>
-        </div>
-      </Section>
+        </Section>
+      </Show>
 
-      <Section style={cardEndStyle} className="qleex-card">
-        <Text style={{ ...muteStyle, paddingBottom: '4px' }} className="qleex-mute">
+      {/* Gold-framed OTP code */}
+      <CodeFrame>
+        <Var k="code" />
+      </CodeFrame>
+
+      {/* Expiry */}
+      <Section style={expirySectionStyle} className="qleex-card">
+        <Text style={expiryTextStyle} className="qleex-mute">
           <Var k="ttlText" />
         </Text>
-        <Text style={muteStyle} className="qleex-mute">
+      </Section>
+
+      {/* Magic-link CTA — alternative login (optional) */}
+      <Show when="magicLinkUrl">
+        <Section style={ctaWrapperStyle} className="qleex-card">
+          <ButtonV2
+            href={'[[${magicLinkUrl}]]'}
+            label={'[[${magicLinkLabel}]]'}
+            mode="violet"
+            width={280}
+          />
+        </Section>
+        <Section style={ctaCaptionStyle} className="qleex-card">
+          <Text style={ctaCaptionTextStyle} className="qleex-mute">
+            <I18n k="otpLogin.orEnterCode" />
+          </Text>
+        </Section>
+      </Show>
+
+      {/* Anti-phishing trust callout */}
+      <AntiPhishingBlock
+        title={<I18n k="otpLogin.antiPhishingTitle" />}
+        body={<I18n k="otpLogin.antiPhishingBody" />}
+      />
+
+      {/* Reassurance — "if you didn't request this, ignore" */}
+      <Section style={reassuranceSectionStyle} className="qleex-card">
+        <Text style={reassuranceTextStyle} className="qleex-mute">
           <I18n k="otpLogin.didNotRequest" />
         </Text>
       </Section>
 
+      {/* Device hint — backend pre-formats "iPhone · Москва · 21 мая 2026, 14:32" */}
+      <Show when="deviceLabel">
+        <DeviceHint>
+          <Var k="deviceLabel" />
+        </DeviceHint>
+      </Show>
+
+      {/* Mercury-style "Not you?" action links */}
+      <Show when="changePasswordUrl">
+        <ActionLinks
+          prompt={'[[#{otpLogin.notYou}]]'}
+          action1Label={'[[#{otpLogin.changePassword}]]'}
+          action1Href={'[[${changePasswordUrl}]]'}
+          action2Label={'[[#{otpLogin.blockDevice}]]'}
+          action2Href={'[[${blockDeviceUrl}]]'}
+        />
+      </Show>
+
       <LegalFooter />
-    </Layout>
+    </LayoutV2>
   );
 }
