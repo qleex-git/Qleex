@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,7 +11,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
-import org.mockito.kotlin.*
+import org.mockito.Mockito
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
@@ -22,30 +28,45 @@ class BookingNotificationHandlerTest {
 
     @Mock lateinit var objectMapper: ObjectMapper
 
+    @Mock lateinit var dedup: TelegramDeliveryDedup
+
     private lateinit var handler: BookingNotificationHandler
+
+    private val aggregateId = UUID.randomUUID()
+    private val masterId = UUID.randomUUID()
+    private val clientId = UUID.randomUUID()
 
     private val sampleData = BookingNotificationData(
         masterChatId = 123L,
         clientChatId = 456L,
-        masterId = UUID.randomUUID(),
-        clientId = UUID.randomUUID(),
+        masterId = masterId,
+        clientId = clientId,
         masterDisplayName = "Master",
         serviceName = "Haircut",
         startsAt = Instant.parse("2025-06-01T10:00:00Z"),
     )
 
-    @BeforeEach
-    fun setUp() {
-        handler = BookingNotificationHandler(notificationService, objectMapper)
-    }
-
     private val reviewReplyData = ReviewReplyEventData(
         reviewId = UUID.randomUUID(),
-        clientId = UUID.randomUUID(),
+        clientId = clientId,
         clientChatId = 456L,
         masterDisplayName = "Master",
         serviceName = "Haircut",
     )
+
+    @BeforeEach
+    fun setUp() {
+        handler = BookingNotificationHandler(notificationService, objectMapper, dedup)
+        // Wave 2b.5 — default the dedup helper to "no prior delivery"
+        // (return true + invoke the lambda). Individual tests can override
+        // the stub to simulate an already-delivered event. lenient()
+        // because `supportedTypes()` and a couple of router tests don't
+        // touch the dedup path.
+        Mockito.lenient().`when`(dedup.onceForEvent(any(), any(), any(), any())).thenAnswer { inv ->
+            (inv.arguments[3] as () -> Unit).invoke()
+            true
+        }
+    }
 
     @Test
     fun `supportedTypes returns all 18 event types`() {
@@ -78,110 +99,124 @@ class BookingNotificationHandlerTest {
     }
 
     @Test
-    fun `handle BOOKING_CREATED calls notifyMasterNewBooking`() {
+    fun `handle BOOKING_CREATED calls notifyMasterNewBooking through dedup`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.BOOKING_CREATED, "{}")
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("BOOKING_CREATED"), any())
         verify(notificationService).notifyMasterNewBooking(sampleData)
     }
 
     @Test
-    fun `handle BOOKING_CONFIRMED calls notifyClientBookingConfirmed`() {
+    fun `handle BOOKING_CONFIRMED routes marker user to client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}")
+        handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_CONFIRMED"), any())
         verify(notificationService).notifyClientBookingConfirmed(sampleData)
     }
 
     @Test
-    fun `handle BOOKING_CANCELLED calls notifyBookingCancelled`() {
+    fun `handle BOOKING_CANCELLED routes marker by cancelledBy`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}")
+        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}", aggregateId)
 
+        // cancelledBy defaults to null in sampleData → not CLIENT → falls
+        // through to data.clientId branch. The handler's recipient logic
+        // matches BookingPushNotificationHandler.resolveRecipients.
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_CANCELLED"), any())
         verify(notificationService).notifyBookingCancelled(sampleData)
     }
 
     @Test
-    fun `handle AUTO_NO_SHOW calls notifyAutoNoShow`() {
+    fun `handle AUTO_NO_SHOW routes marker to master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.AUTO_NO_SHOW, "{}")
+        handler.handle(DomainEventType.AUTO_NO_SHOW, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("AUTO_NO_SHOW"), any())
         verify(notificationService).notifyAutoNoShow(sampleData)
     }
 
     @Test
-    fun `handle REMINDER_24H calls notifyReminder with 24`() {
+    fun `handle REMINDER_24H notifies through dedup with client marker`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.REMINDER_24H, "{}")
+        handler.handle(DomainEventType.REMINDER_24H, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("REMINDER_24H"), any())
         verify(notificationService).notifyReminder(sampleData, 24)
     }
 
     @Test
-    fun `handle REMINDER_1H calls notifyReminder with 1`() {
+    fun `handle REMINDER_1H notifies through dedup with client marker`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.REMINDER_1H, "{}")
+        handler.handle(DomainEventType.REMINDER_1H, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("REMINDER_1H"), any())
         verify(notificationService).notifyReminder(sampleData, 1)
     }
 
     @Test
-    fun `handle BOOKING_COMPLETED calls notifyClientBookingCompleted`() {
+    fun `handle BOOKING_COMPLETED routes to client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.BOOKING_COMPLETED, "{}")
+        handler.handle(DomainEventType.BOOKING_COMPLETED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("BOOKING_COMPLETED"), any())
         verify(notificationService).notifyClientBookingCompleted(sampleData)
     }
 
     @Test
-    fun `handle BOOKING_NO_SHOW calls notifyMasterBookingNoShow`() {
+    fun `handle BOOKING_NO_SHOW routes to master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}")
+        handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("BOOKING_NO_SHOW"), any())
         verify(notificationService).notifyMasterBookingNoShow(sampleData)
     }
 
     @Test
-    fun `handle AUTO_COMPLETED calls notifyClientBookingCompleted`() {
+    fun `handle AUTO_COMPLETED routes to client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.AUTO_COMPLETED, "{}")
+        handler.handle(DomainEventType.AUTO_COMPLETED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(clientId), eq("AUTO_COMPLETED"), any())
         verify(notificationService).notifyClientBookingCompleted(sampleData)
     }
 
     @Test
-    fun `handle REVIEW_CREATED calls notifyMasterNewReview`() {
+    fun `handle REVIEW_CREATED routes to master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
 
-        handler.handle(DomainEventType.REVIEW_CREATED, "{}")
+        handler.handle(DomainEventType.REVIEW_CREATED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("REVIEW_CREATED"), any())
         verify(notificationService).notifyMasterNewReview(sampleData)
     }
 
     @Test
-    fun `handle REVIEW_REPLY calls notifyClientReviewReply`() {
+    fun `handle REVIEW_REPLY routes to client through dedup`() {
         whenever(objectMapper.readValue(eq("{}"), eq(ReviewReplyEventData::class.java))).thenReturn(reviewReplyData)
 
-        handler.handle(DomainEventType.REVIEW_REPLY, "{}", UUID.randomUUID())
+        handler.handle(DomainEventType.REVIEW_REPLY, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(reviewReplyData.clientId), eq("REVIEW_REPLY"), any())
         verify(notificationService).notifyClientReviewReply(reviewReplyData)
     }
 
     @Test
-    fun `handle TIP_RECEIVED calls notifyMasterTipReceived`() {
+    fun `handle TIP_RECEIVED routes to master through dedup`() {
         val tipData = TipEventData(
             tipPaymentId = UUID.randomUUID(),
             bookingId = UUID.randomUUID(),
-            masterId = UUID.randomUUID(),
+            masterId = masterId,
             masterChatId = 123L,
             clientName = "Client",
             amountRubles = 500,
@@ -189,8 +224,22 @@ class BookingNotificationHandlerTest {
         )
         whenever(objectMapper.readValue(eq("{}"), eq(TipEventData::class.java))).thenReturn(tipData)
 
-        handler.handle(DomainEventType.TIP_RECEIVED, "{}", UUID.randomUUID())
+        handler.handle(DomainEventType.TIP_RECEIVED, "{}", aggregateId)
 
+        verify(dedup).onceForEvent(eq(aggregateId), eq(masterId), eq("TIP_RECEIVED"), any())
         verify(notificationService).notifyMasterTipReceived(tipData)
+    }
+
+    @Test
+    fun `dedup skip short-circuits the notify call`() {
+        // Wave 2b.5 — verify the retry-replay guard: when the dedup helper
+        // reports a prior delivery, the notify path must not fire even
+        // though the handler was invoked again.
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
+        whenever(dedup.onceForEvent(any(), any(), any(), any())).thenReturn(false)
+
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+
+        verify(notificationService, never()).notifyMasterNewBooking(any())
     }
 }
