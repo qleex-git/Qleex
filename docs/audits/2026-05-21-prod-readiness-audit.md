@@ -179,12 +179,12 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 - `BOOKINGS_KEY = ['bookings']` без userId → switch accounts на shared device → юзер B видит данные A до refetch.
 - **Fix**: `BOOKINGS_KEY = (userId: string) => ['bookings', userId] as const` OR `queryClient.resetQueries()` при смене userId.
 
-### [F4] `calendarDays`/`blockFrom`/`blockTo` с empty deps — протухают при смене суток
+### [F4] `calendarDays`/`blockFrom`/`blockTo` с empty deps — протухают при смене суток  [CLOSED in WAVE 6 part 2 (qleex-web 13e3610)]
 - **File**: `src/app/master/salon/[id]/page.tsx:115,168,169`
 - Мастер открыл страницу в 23:59 — весь следующий день видит вчерашний диапазон. Может принять запись поверх time-block.
 - **Fix**: `useToday()` в deps, либо refresh при focus.
 
-### [F5] `new Date()` в render body клиентского компонента → SSR/CSR mismatch
+### [F5] `new Date()` в render body клиентского компонента → SSR/CSR mismatch  [CLOSED in WAVE 6 part 2 (qleex-web 13e3610)]
 - **File**: `src/components/shared/FavoriteMasterCard.tsx:27,35,135,237,247`, `app/notifications/page.tsx:16`, `app/master/notifications/page.tsx:16`
 - Hydration error → React откатывается к client render → flash контента.
 - **Fix**: `useToday()` (уже есть в проекте), либо `useMemo(() => ..., [])` внутри компонента.
