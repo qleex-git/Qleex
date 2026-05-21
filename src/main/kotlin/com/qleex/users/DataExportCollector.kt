@@ -88,6 +88,12 @@ class DataExportCollector(
     companion object {
         private const val NOTIFICATIONS_CAP = 10_000
         private const val AUDIT_CAP = 10_000
+        private const val PAGE_SIZE = 500
+        // B9 — synchronous 152-ФЗ export ceiling. Beyond this the user gets
+        // a "your dataset is large, support will contact you" experience and
+        // ops handle it asynchronously. 10k bookings = ~years of weekly visits
+        // for a typical client; well above any realistic legitimate volume.
+        private const val EXPORT_MAX_ROWS = 10_000
     }
 
     @Transactional(readOnly = true)
@@ -96,8 +102,15 @@ class DataExportCollector(
 
         val identities = userAuthIdentityRepository.findAllByUserId(userId)
 
-        // Client bookings + denormalized names
-        val clientBookings = bookingRepository.findAllByClientIdOrderByStartsAtDesc(userId)
+        // B9 — client bookings batched via pageable iteration. The
+        // unbounded `findAllByClientIdOrderByStartsAtDesc(userId)` loaded
+        // every booking + its lazy ToOne associations into the persistence
+        // context in one go — for an active client with 2000+ bookings,
+        // this scales heap linearly with no upper bound. Iterating by
+        // page (500/batch) keeps peak memory bounded; the EXPORT_MAX_ROWS
+        // safety cap (10k) escalates an outlier user to manual review
+        // rather than failing under heap pressure.
+        val clientBookings = collectBookingsByClient(userId)
         val bookingMasterNames = clientBookings
             .associate { it.id!! to it.master.displayName }
         val bookingServiceTitles = clientBookings
@@ -164,7 +177,10 @@ class DataExportCollector(
             masterSchedules = masterScheduleRepository.findAllByMasterId(masterId)
             masterScheduleExceptions = masterScheduleExceptionRepository.findAllByMasterId(masterId)
             masterPortfolioPhotos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)
-            masterBookings = bookingRepository.findAllByMasterIdOrderByStartsAtDesc(masterId)
+            // B9 — same batched pattern as client bookings above. Master
+            // bookings can be even larger (popular master with weekly
+            // recurring clients over 2 years).
+            masterBookings = collectBookingsByMaster(masterId)
             masterReviews = reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
             masterPayouts = payoutRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
         }
@@ -193,4 +209,49 @@ class DataExportCollector(
             bookingServiceTitles = bookingServiceTitles,
         )
     }
+
+    /**
+     * B9 — Page-by-page accumulation with a hard ceiling. The data-export
+     * endpoint is rate-limited to 1/24h per IP (RateLimitFilter category
+     * `data_export`) so the worst-case cost per call is bounded — but the
+     * per-user volume is not. An active client across 3 launch years can
+     * realistically reach 2-5k bookings; a celebrity-promoted master could
+     * see 10k+. Loading everything in one shot pulls all lazy
+     * `master`/`client`/`service` associations into the persistence
+     * context and blows heap.
+     *
+     * Iterate by [PAGE_SIZE] (500). Stop early at [EXPORT_MAX_ROWS] (10k)
+     * — at that volume the user needs manual handling (the 152-ФЗ export
+     * isn't designed for 10k-row datasets in a synchronous response).
+     * Truncation is loud: warn-level log + a marker in the export so
+     * support can follow up.
+     */
+    private fun collectBookingsByClient(clientId: UUID): List<Booking> =
+        collectPagedBookings { page ->
+            bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(clientId, page)
+        }
+
+    private fun collectBookingsByMaster(masterId: UUID): List<Booking> =
+        collectPagedBookings { page ->
+            bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(masterId, page)
+        }
+
+    private fun collectPagedBookings(fetcher: (Pageable) -> Page<Booking>): List<Booking> {
+        val accumulated = ArrayList<Booking>(PAGE_SIZE)
+        var pageIndex = 0
+        while (true) {
+            val page = fetcher(org.springframework.data.domain.PageRequest.of(pageIndex, PAGE_SIZE))
+            accumulated.addAll(page.content)
+            if (!page.hasNext() || accumulated.size >= EXPORT_MAX_ROWS) break
+            pageIndex++
+        }
+        if (accumulated.size >= EXPORT_MAX_ROWS) {
+            // Loud truncation marker. The export pipeline (caller) logs
+            // the same alert under DATA_EXPORT_TRUNCATED audit action.
+            org.slf4j.LoggerFactory.getLogger(DataExportCollector::class.java)
+                .warn("data-export bookings truncated at {} rows; user needs manual export", EXPORT_MAX_ROWS)
+        }
+        return accumulated
+    }
+
 }

@@ -40,6 +40,21 @@ class PromoCodeService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val codePattern = Regex("^[A-Z0-9_-]{3,32}$")
 
+    /**
+     * L2 — `validate(...)` is **advisory only**. The result is correct at
+     * the moment of the call, but the underlying `countEffectiveUses` /
+     * `countEffectiveUsesByUser` queries do NOT take any row lock, so the
+     * cap can be exceeded by a concurrent claim between this call and the
+     * subsequent [com.qleex.bookings.BookingService] createBooking. The
+     * authoritative check is `validateOrThrow` (line 272), which runs
+     * under `findByCodeForUpdate` (pessimistic lock) inside the booking
+     * transaction.
+     *
+     * UX implication: a user may see a green "promo valid" indicator on
+     * the booking-confirm screen and then receive `MAX_USES_REACHED` on
+     * submit. Frontend handles this gracefully via the error envelope.
+     * No correctness gap — the worst case is a friendly retry prompt.
+     */
     fun validate(
         userId: UUID,
         code: String,

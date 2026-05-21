@@ -193,6 +193,13 @@ class RateLimitFilter(
         // means an attacker scanning a leaked log of revert URLs is forced to
         // distribute across many IPs.
         path == "/api/v1/public/email/revert" && method == "POST" -> "email_revert"
+        // M10 — public analytics ingestion. TrackEventsDto already caps the
+        // batch size at 50 via @Size, but without a category the endpoint
+        // falls into "default" (100/min) and a single IP can flood
+        // analytics_events with 5000 events/min. Keep authenticated
+        // /app/events in "default" because authenticated users have
+        // user-level rate-limits via the auth flow.
+        path == "/api/v1/public/events" && method == "POST" -> "analytics"
         else -> "default"
     }
 
@@ -253,6 +260,12 @@ class RateLimitFilter(
         // refresh. Composite key (see buildRateLimitKey) means an attacker
         // with many leaked tokens can't bulk-invalidate from one IP.
         "email_revert" -> CategoryLimit(5, Duration.ofHours(1))
+        // M10 — anonymous analytics. 20/min × @Size(max=50) per batch = up
+        // to 1000 events/min/IP which is plenty for legitimate SPA-on-a-
+        // browser-tab usage and well below DB-saturation thresholds. Not
+        // SECURITY_CRITICAL — failing open during a Redis blip on a
+        // loss-tolerant analytics pipe is acceptable.
+        "analytics" -> CategoryLimit(20, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

@@ -71,7 +71,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_failed_at_scrub
 
 ## HIGH (DB)
 
-### [B9] `DataExportCollector` — unbounded `findAllBy*` на bookings
+### [B9] `DataExportCollector` — unbounded `findAllBy*` на bookings  [CLOSED in WAVE 5 part 1 (mac-dev)]
 - **File**: `users/DataExportCollector.kt:100,167`; `BookingRepository.kt:65,69`
 - Активный клиент = 500-2000 записей со всеми lazy ассоциациями → OOM на GDPR batch.
 - **Fix**: pageable iteration через `findAllByClientIdOrderByStartsAtDescIdDesc(userId, PageRequest.of(page, 200))`.
@@ -131,7 +131,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 |---|---|---|
 | M8 | OAuth audience: `azp` не проверяется (`GoogleOAuthService.kt:70-73`) | RFC 7519 §4.1.3 — best-practice gap | **[CLOSED in WAVE 3 part 2 (mac-dev)] — applied to both Google and Apple** |
 | M9 | `SalonAnalyticsQueries.kt:259-274` — `AT TIME ZONE ?4` без allowlist | Низкий риск SQL-инъекции; добавить `safeZoneId()` | **[CLOSED in WAVE 3 part 1 (mac-dev)]** |
-| M10 | `POST /api/v1/public/events` — analytics без отдельной rate-limit категории | Засорение `analytics_events`; добавить `@Size(max=50)` на `events` |
+| M10 | `POST /api/v1/public/events` — analytics без отдельной rate-limit категории | Засорение `analytics_events`; добавить `@Size(max=50)` на `events` | **[CLOSED in WAVE 5 part 1 (mac-dev)] — @Size(max=50) was already present in TrackEventsDto; added `analytics` category (20/min, fail-open) to RateLimitFilter** |
 | M11 | Presigned URL — нет проверки magic bytes до confirm attach (`storage/UploadController.kt:47-85`) | Polyglot-image, XSS через SVG |
 | M12 | `EmailAdHocSendController` — `model: Map<String, Any?>` без depth-limit | DoS через deeply-nested JSON (требует ADMIN) | **[CLOSED in WAVE 3 part 1 (mac-dev)] — @Size(max=50) on keys; deep-nesting depth is a separate Jackson global config out of scope for this wave** |
 | M13 | `notification_deliveries.retryable` — нет partial индекса с `attempts < max_attempts` | При накоплении exhausted строк — лишнее чтение | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
@@ -139,7 +139,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | M15 | `master_services`, `booking_services` — проверить Kotlin entity `priceKopecks: Long` | V21 расширил БД, но entity мог остаться Int | **[FALSE POSITIVE: Wave 0 verified entity is already `Long` at MasterService.kt:28-29]** |
 | M16 | `notification_category_opt_outs` — нет `UNIQUE(user_id, category)` | Дубли строк, потенциальный deadlock | **[CLOSED in WAVE 1c (mac-dev)]** |
 | M17 | `audit_events` — `findTamperedEvents` полный window scan | KDoc уже отмечает риск при >5M строк |
-| M18 | `bookings.findRebookCandidates` (OFFSET-версия) — мёртвый код | Опасный паттерн, должен быть удалён |
+| M18 | `bookings.findRebookCandidates` (OFFSET-версия) — мёртвый код | Опасный паттерн, должен быть удалён | **[CLOSED in WAVE 5 part 1 (mac-dev)]** |
 | M19 | HTML-страницы revert/confirm без targeted CSP (`EmailManagementController.kt:363-399`) | Architectural gap (HTML в JSON API) | **[CLOSED in WAVE 3 part 1 (mac-dev)]** |
 
 ## LOW
@@ -147,13 +147,13 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 | # | Что |
 |---|---|
 | L1 | `NotificationDeliveryRetryProcessor` — `Clock` не инжектирован вообще | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
-| L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) |
+| L2 | `PromoCodeService.validate` — TOCTOU vs `applyToBooking` (UX bug, не security) | **[CLOSED in WAVE 5 part 1 (mac-dev)] — KDoc explicitly documents advisory-only semantics; authoritative check is `validateOrThrow` under pessimistic lock** |
 | L3 | `BookingEmailSmsNotificationHandler` — email send внутри outbox-транзакции |
 | L4 | T-Bank webhook IP allowlist — только метрика, нет alert | **[DEFERRED-WITH-MONITORING in WAVE 3 part 2 (mac-dev)] — T-Bank does not publish stable webhook IPs (Wave 0 windows-side-commands.md unverified). Hard reject blocked until that data exists; Prometheus alert wired in `deploy/monitoring/prometheus/rules/audit-2026-05-21.yml` (TbankWebhookIpMismatchElevated)** |
 | L5 | `POST /auth/email/verify` — Turnstile не требуется (5-attempt cap защищает) | **[FALSE POSITIVE: security-reviewer flagged this with explicit "defence-in-depth достаточна" verdict; not a real finding]** |
 | L6 | PII в `analytics_events.properties` через SEARCH-query | **[CLOSED in WAVE 3 part 2 (mac-dev)] — email + phone patterns redacted in value strings, `qleex.analytics.pii.redacted` counter, alert AnalyticsPiiRedactionSpike** |
 | L7 | `alert_incidents.acknowledged_by` — FK без индекса + RESTRICT | **[CLOSED in WAVE 1a (mac-dev 089835a)]** |
-| L8 | `subscriptions` остался в V1 schema dump (после V24 DROP) |
+| L8 | `subscriptions` остался в V1 schema dump (после V24 DROP) | **[CLOSED in WAVE 5 part 1 (mac-dev)] — docs/db-baseline.md documents the V1-frozen rule + the V24 drop archaeology** |
 | L9 | `AuthController.telegramLoginService` — `@Autowired(required=false)` создаёт мёртвые row-ы при misconfig |
 
 ---
