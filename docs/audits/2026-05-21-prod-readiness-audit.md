@@ -117,10 +117,10 @@ CREATE INDEX IF NOT EXISTS idx_bookings_aftercare
 
 | # | Файл | Что |
 |---|---|---|
-| M1 | `GiftCardDto`, `GiftCardCheckResultDto` | `amount/balance: Int` (рубли) — нарушает money-Long инвариант, ловушка при росте лимита |
-| M2 | `BookingPromoDto.discountRubles`, `BookingReadEnrichmentService:157` | `discountRubles: Int` (рубли) — переполнение при крупных промо |
-| M3 | `ReceiptLineDto.amount: Int` (`bookings/dto/BookingDto.kt:243`) | Чек со сломанной суммой → ФНС риск |
-| M4 | `BookingMasterServiceDto.price: Int`, `AnyMasterSlotDto.price: Int` | Услуги high-end (свадебный стилист) выпадают из API с минусом |
+| M1 | `GiftCardDto`, `GiftCardCheckResultDto` | `amount/balance: Int` (рубли) — нарушает money-Long инвариант, ловушка при росте лимита | **[CLOSED in WAVE 4 (mac-dev)]** |
+| M2 | `BookingPromoDto.discountRubles`, `BookingReadEnrichmentService:157` | `discountRubles: Int` (рубли) — переполнение при крупных промо | **[CLOSED in WAVE 4 (mac-dev)] — also flipped UserPromoCodeDto.minOrderRubles → Long** |
+| M3 | `ReceiptLineDto.amount: Int` (`bookings/dto/BookingDto.kt:243`) | Чек со сломанной суммой → ФНС риск | **[CLOSED in WAVE 4 (mac-dev)] — BookingReceiptDto.total also flipped** |
+| M4 | `BookingMasterServiceDto.price: Int`, `AnyMasterSlotDto.price: Int` | Услуги high-end (свадебный стилист) выпадают из API с минусом | **[CLOSED in WAVE 4 (mac-dev)] — BookingServiceDto + BookingServiceItemDto + AnyMasterSlotDto** |
 | M5 | `OutboxProcessingService:58` — один handler throw ломает batch | Двойная доставка email/SMS при transient ошибке одного из handlers |
 | M6 | `AnalyticsEventService.storeEvents` — `Instant.now()` без Clock | Нарушение testability инварианта | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |
 | M7 | `ConsentService.mergeOnLogin` — `catch (e: Exception)` | Проглатывает TransactionException → потеря consent при DB-проблемах, 152-ФЗ | **[CLOSED in WAVE 2a part 1 (mac-dev 2f9030f)]** |

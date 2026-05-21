@@ -96,7 +96,9 @@ class PromoCodeService(
         return PromoValidationResultDto(
             valid = true,
             code = promo.code,
-            discountRubles = (discount / 100).toInt(),
+            // M2 — Long arithmetic. See PromoCodeDtos.kt for the project-wide
+            // "money is Long, never Int" invariant rationale.
+            discountRubles = discount / 100,
             discountKopecks = discount,
             promoCodeId = promo.id,
             discountType = promo.discountType,
@@ -249,7 +251,7 @@ class PromoCodeService(
                 type = promo.type,
                 typeLabel = typeLabel(promo.type),
                 discountLabel = formatDiscountLabel(promo),
-                minOrderRubles = (promo.minOrderKopecks / 100).toInt(),
+                minOrderRubles = promo.minOrderKopecks / 100,
                 validUntil = promo.validUntil,
                 usedAt = lastUsage?.createdAt,
                 availability = availability,

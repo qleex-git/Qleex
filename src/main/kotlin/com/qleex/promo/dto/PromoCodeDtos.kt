@@ -19,7 +19,10 @@ data class ValidatePromoCodeDto(
 data class PromoValidationResultDto(
     val valid: Boolean,
     val code: String,
-    val discountRubles: Int = 0,
+    // M2 — Long. discountKopecks (computed from BookingService) is already Long;
+    // the Rubles field was Int, which silently truncates for promo discounts
+    // > 21 475 ₽ (B2B / corporate promo). Project invariant: money is Long.
+    val discountRubles: Long = 0L,
     val discountKopecks: Long = 0L,
     val reasonCode: PromoValidationFailure? = null,
     val promoCodeId: UUID? = null,
@@ -33,7 +36,10 @@ data class UserPromoCodeDto(
     val type: PromoCodeType,
     val typeLabel: String,
     val discountLabel: String,
-    val minOrderRubles: Int,
+    // M2 — Long. Min-order check needs same domain as the price it's compared
+    // against (also Long). Int kept reaching here only because minOrderKopecks
+    // was capped at ~1_000_000_000 — defensive; still wrong shape.
+    val minOrderRubles: Long,
     val validUntil: Instant?,
     val usedAt: Instant?,
     val availability: String,
@@ -42,7 +48,8 @@ data class UserPromoCodeDto(
 
 data class BookingPromoDto(
     val code: String,
-    val discountRubles: Int,
+    // M2 — Long.
+    val discountRubles: Long,
     val promoCodeId: UUID,
 )
 

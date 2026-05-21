@@ -63,7 +63,8 @@ class GiftCardService(
         val card = giftCardRepository.findByCode(normalized)
             ?: throw NotFoundException("Сертификат не найден")
         return GiftCardCheckResultDto(
-            balance = (card.balanceKopecks / 100).toInt(),
+            // M1 — Long throughout, no Int downcast.
+            balance = card.balanceKopecks / 100,
             status = card.status,
             expiresAt = card.expiresAt,
             masterName = card.master?.displayName,

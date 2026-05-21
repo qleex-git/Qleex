@@ -135,7 +135,8 @@ class BookingReadEnrichmentService(
                     serviceId = it.service?.id,
                     title = it.serviceName,
                     durationMinutes = it.durationMinutes,
-                    price = (it.priceKopecks / 100).toInt(),
+                    // M4 — Long arithmetic, no truncation.
+                    price = it.priceKopecks / 100,
                     variantId = it.variantId,
                     variantName = it.variantName,
                 )
@@ -146,15 +147,18 @@ class BookingReadEnrichmentService(
                     serviceId = booking.service.id!!,
                     title = booking.service.name,
                     durationMinutes = booking.service.durationMinutes,
-                    price = (booking.service.priceKopecks / 100).toInt(),
+                    // M4 — Long arithmetic, no truncation.
+                    price = booking.service.priceKopecks / 100,
                 )
             )
         }
 
         val promoDto = if (booking.promoCode != null && booking.discountAmountKopecks > 0) {
+            // M2 — Long arithmetic; previously `(... / 100).toInt()` would
+            // wrap for promo discounts > 21 475 ₽.
             BookingPromoDto(
                 code = booking.promoCode!!.code,
-                discountRubles = (booking.discountAmountKopecks / 100).toInt(),
+                discountRubles = booking.discountAmountKopecks / 100,
                 promoCodeId = booking.promoCode!!.id!!,
             )
         } else {
@@ -284,15 +288,16 @@ class BookingReadEnrichmentService(
 
         val lines = mutableListOf<ReceiptLineDto>()
 
-        // Service lines
+        // Service lines — M3: Long arithmetic; ФНС fiscal record cannot
+        // tolerate Int truncation on legitimately high-value services.
         if (serviceItems.isNotEmpty()) {
             serviceItems.forEach {
-                lines += ReceiptLineDto(label = it.serviceName, amount = (it.priceKopecks / 100).toInt(), type = "SERVICE")
+                lines += ReceiptLineDto(label = it.serviceName, amount = it.priceKopecks / 100, type = "SERVICE")
             }
         } else {
             lines += ReceiptLineDto(
                 label = booking.service.name,
-                amount = (booking.service.priceKopecks / 100).toInt(),
+                amount = booking.service.priceKopecks / 100,
                 type = "SERVICE",
             )
         }
@@ -301,7 +306,7 @@ class BookingReadEnrichmentService(
         if (booking.discountAmountKopecks > 0) {
             lines += ReceiptLineDto(
                 label = "Скидка" + (booking.promoCode?.let { " (${it.code})" } ?: ""),
-                amount = -(booking.discountAmountKopecks / 100).toInt(),
+                amount = -(booking.discountAmountKopecks / 100),
                 type = "DISCOUNT",
             )
         }
@@ -310,13 +315,13 @@ class BookingReadEnrichmentService(
         if (tip != null && tip.status == PaymentStatus.CAPTURED) {
             lines += ReceiptLineDto(
                 label = "Чаевые",
-                amount = ((tip.capturedAmountKopecks ?: tip.amountKopecks) / 100).toInt(),
+                amount = (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100,
                 type = "TIP",
             )
         }
 
-        val depositAmount = ((deposit.capturedAmountKopecks ?: deposit.amountKopecks) / 100).toInt()
-        val tipAmount = if (tip?.status == PaymentStatus.CAPTURED) ((tip.capturedAmountKopecks ?: tip.amountKopecks) / 100).toInt() else 0
+        val depositAmount: Long = (deposit.capturedAmountKopecks ?: deposit.amountKopecks) / 100
+        val tipAmount: Long = if (tip?.status == PaymentStatus.CAPTURED) (tip.capturedAmountKopecks ?: tip.amountKopecks) / 100 else 0L
 
         val card = deposit.savedPaymentMethod
         return BookingReceiptDto(
