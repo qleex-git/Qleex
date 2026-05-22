@@ -20,7 +20,7 @@
  *   reasonForReceipt, manageUrl, …   — footer-common
  */
 import type { ReactNode } from 'react';
-import { I18n, Show, Var } from '@qleex/email-components/bridge';
+import { Hide, I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
 import { LayoutV2 } from './_local/LayoutV2.js';
@@ -65,7 +65,12 @@ export default function NewDeviceLogin(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <I18n k="newDeviceLogin.heading" />
+        <Show when="isUnfamiliarLocation">
+          <I18n k="newDeviceLogin.heading.unfamiliarLocation" />
+        </Show>
+        <Hide when="isUnfamiliarLocation">
+          <I18n k="newDeviceLogin.heading.newDevice" />
+        </Hide>
       </HeroHeading>
 
       <Show when="accountEmail">

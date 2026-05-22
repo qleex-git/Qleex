@@ -56,12 +56,12 @@ export default function RecurringSeriesCreated(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <Var k="heading" />
+        <I18n k="recurringSeriesCreated.heading" />
       </HeroHeading>
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Var k="intro" />
+          <I18n k="recurringSeriesCreated.intro" args={['masterDisplayName']} />
         </Text>
       </Section>
 

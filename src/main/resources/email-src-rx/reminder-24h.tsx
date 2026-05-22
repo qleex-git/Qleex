@@ -3,7 +3,7 @@
  * Composes from primitives in `_local/`. See `email-v2k-motif.md`.
  */
 import type { ReactNode } from 'react';
-import { I18n, Var } from '@qleex/email-components/bridge';
+import { Hide, I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
 import { LayoutV2 } from './_local/LayoutV2.js';
@@ -41,12 +41,17 @@ export default function Reminder24h(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <Var k="heading" />
+        <I18n k="reminder24h.heading" />
       </HeroHeading>
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Var k="intro" />
+          <Show when="isClient">
+            <I18n k="reminder24h.intro.client" />
+          </Show>
+          <Hide when="isClient">
+            <I18n k="reminder24h.intro.master" />
+          </Hide>
         </Text>
       </Section>
 

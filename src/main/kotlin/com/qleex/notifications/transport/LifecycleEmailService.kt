@@ -73,8 +73,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "PASSWORD_CHANGED",
             extras = mapOf(
-                "heading" to (if (isRu) "Пароль изменён" else "Your password was changed"),
-                "intro" to (if (isRu) "Если это были вы — ничего делать не нужно." else "If this was you — no action required."),
+                // heading + intro live in i18n (passwordChanged.heading; template has no <Var intro>).
                 "changedAt" to formatDateTime(changedAt, locale),
                 "requesterContext" to requesterContext,
                 "ctaUrl" to recoveryUrl,
@@ -107,11 +106,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "ACCOUNT_LOCKED",
             extras = mapOf(
-                "heading" to (if (isRu) "Аккаунт временно заблокирован" else "Your account is temporarily locked"),
-                "intro" to (if (isRu)
-                    "Из-за нескольких неудачных попыток входа аккаунт временно заблокирован для защиты. После окончания периода вы сможете войти снова."
-                else
-                    "After several failed sign-in attempts, your account has been temporarily locked for protection. You will be able to sign in again after the period ends."),
+                // heading + intro live in i18n (accountLocked.heading / .intro).
                 "lockedUntil" to formatDateTime(lockedUntil, locale),
                 "ctaUrl" to recoveryUrl,
                 "ctaLabel" to (if (isRu) "Сбросить пароль" else "Reset password"),
@@ -140,24 +135,11 @@ class LifecycleEmailService(
             com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
-        val heading = when (reason) {
-            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
-                if (isRu) "Новый вход в аккаунт" else "Sign-in from a new device"
-            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
-                if (isRu) "Вход из незнакомого места" else "Sign-in from an unfamiliar location"
-        }
-        val intro = when (reason) {
-            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
-                if (isRu) "В ваш Qleex только что вошли с нового устройства."
-                else "Someone just signed in to your Qleex account from a new device."
-            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
-                // LOW-1 fix: drop the "no action required" reassurance — it
-                // contradicted the CTA below which says "Это был не я". The
-                // user is supposed to scan the location and react; the new
-                // wording invites that without softening the security tone.
-                if (isRu) "В ваш Qleex вошли из места, где вы давно не были — проверьте, что это были вы."
-                else "Someone signed in to your Qleex account from a location we haven't seen recently — please confirm it was you."
-        }
+        // heading lives in i18n (newDeviceLogin.heading.{newDevice,unfamiliarLocation}).
+        // The template branches via <Show when="isUnfamiliarLocation">. The intro Var
+        // was previously set but never displayed (template has no <Var intro> slot —
+        // the device-table conveys the message). isUnfamiliarLocation flag drives the
+        // heading variant.
         // LOW-1: NEW_DEVICE keeps the original "это был не я" reject CTA;
         // UNFAMILIAR_LOCATION uses a softer "review security" wording so
         // the higher false-positive rate doesn't burn user trust on real-
@@ -175,8 +157,8 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",
             extras = mapOf(
-                "heading" to heading,
-                "intro" to intro,
+                "isUnfamiliarLocation" to
+                    (reason == com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION),
                 "deviceLabel" to deviceLabel,
                 "locationLabel" to locationLabel,
                 "signInAt" to formatDateTime(signInAt, locale),
@@ -199,11 +181,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "ACCOUNT_WELCOME",
             extras = mapOf(
-                "heading" to (if (isRu) "Рады видеть вас в Qleex!" else "Welcome to Qleex — we're glad you're here!"),
-                "intro" to (if (isRu)
-                    "Теперь все проверенные мастера индустрии красоты в одном месте. Найдите подходящего, посмотрите портфолио и забронируйте в один клик. Если что-то непонятно — мы всегда рядом. Удачи!"
-                else
-                    "All the verified beauty professionals are now in one place. Find the right one, browse their portfolio and book in one click. If anything is unclear — we're always here to help. Best of luck!"),
+                // heading + intro live in i18n (accountWelcome.heading / .intro).
                 "userDisplayName" to userDisplayName,
                 "ctaUrl" to catalogUrl,
                 "ctaLabel" to (if (isRu) "Найти мастера" else "Find a master"),
@@ -224,11 +202,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "ACCOUNT_DELETED",
             extras = mapOf(
-                "heading" to (if (isRu) "Аккаунт удалён" else "Account deleted"),
-                "intro" to (if (isRu)
-                    "Ваш аккаунт Qleex полностью удалён, персональные данные очищены."
-                else
-                    "Your Qleex account has been fully deleted and your personal data erased."),
+                // heading + intro live in i18n (accountDeletionConfirmed.heading / .intro).
                 "requestedAt" to formatDateTime(requestedAt, locale),
                 "deletedAt" to formatDateTime(deletedAt, locale),
                 "recoveryWindowText" to (if (isRu)
@@ -253,11 +227,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "DATA_EXPORT_READY",
             extras = mapOf(
-                "heading" to (if (isRu) "Ваш архив готов" else "Your archive is ready"),
-                "intro" to (if (isRu)
-                    "Мы собрали экспорт ваших персональных данных — он готов к загрузке. Архив будет доступен до указанной даты ниже. Если возникнут вопросы — мы рядом."
-                else
-                    "We've compiled your personal-data export and it's ready for download. The archive is available until the date below. If you have any questions — we're here to help."),
+                // heading + intro live in i18n (dataExportReady.heading / .intro).
                 "downloadUrl" to downloadUrl,
                 "expiresAt" to formatDateTime(expiresAt, locale),
                 "fileSize" to fileSize,
@@ -305,11 +275,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "GIFT_CARD_ACTIVATED",
             extras = mapOf(
-                "heading" to (if (isRu) "Вам подарили сертификат" else "A gift card just for you"),
-                "intro" to (if (isRu)
-                    "Это приятно — кто-то выбрал именно вас для этого подарка. Сертификат уже активирован, его можно потратить на любую процедуру в Qleex. С наилучшими пожеланиями!"
-                else
-                    "Someone special chose you for this gift. The gift card is activated and ready to use at checkout for any procedure on Qleex. With warmest wishes!"),
+                // heading + intro live in i18n (giftCardActivated.heading / .intro).
                 "purchaserName" to purchaserName,
                 "serviceContextLine" to masterContextLine,
                 "amountDisplay" to amountDisplay,
@@ -346,11 +312,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "WAITLIST_SLOT_AVAILABLE",
             extras = mapOf(
-                "heading" to (if (isRu) "Слот, который вы ждали — свободен" else "The slot you were waiting for is open"),
-                "intro" to (if (isRu)
-                    "Хорошие новости! Слот по вашему листу ожидания только что открылся. Откройте Qleex и забронируйте — первый, кто это сделает, заберёт его себе. Не упустите!"
-                else
-                    "Great news! A slot from your waitlist just opened up. Open Qleex and book it — first one to confirm takes the slot. Don't miss it!"),
+                // heading + intro live in i18n (waitlistSlotAvailable.heading / .intro).
                 "masterDisplayName" to masterDisplayName,
                 "serviceName" to serviceName,
                 "desiredDate" to desiredDateDisplay,
@@ -371,11 +333,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "EMAIL_ADD_VERIFY",
             extras = mapOf(
-                "heading" to (if (isRu) "Подтвердите email" else "Verify your email"),
-                "intro" to (if (isRu)
-                    "Введите этот код в приложении, чтобы привязать email к аккаунту Qleex."
-                else
-                    "Enter this code in the app to attach this email to your Qleex account."),
+                // heading + intro live in i18n (emailAddVerify.heading / .intro).
                 "code" to code,
                 "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
                 "didNotRequest" to (if (isRu)
@@ -395,11 +353,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "EMAIL_CHANGE_VERIFY",
             extras = mapOf(
-                "heading" to (if (isRu) "Подтвердите смену email" else "Verify the email change"),
-                "intro" to (if (isRu)
-                    "Введите этот код в приложении, чтобы завершить смену email на этот адрес."
-                else
-                    "Enter this code in the app to complete the email change to this address."),
+                // heading + intro live in i18n (emailChangeVerify.heading; template has no <Var intro>).
                 "code" to code,
                 "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
                 "didNotRequest" to (if (isRu)
@@ -429,11 +383,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "EMAIL_CHANGE_ALERT",
             extras = mapOf(
-                "heading" to (if (isRu) "Изменён email на аккаунте" else "Account email was changed"),
-                "intro" to (if (isRu)
-                    "Кто-то изменил email на вашем аккаунте Qleex. Если это были вы — ничего делать не нужно."
-                else
-                    "Someone changed the email on your Qleex account. If this was you, no action is required."),
+                // heading + intro live in i18n (emailChangeAlert.heading; template has no <Var intro>).
                 "maskedNewEmail" to maskedNewEmail,
                 "revertExpiresAt" to formatDateTime(revertExpiresAt, locale),
                 "ctaUrl" to revertUrl,
@@ -461,11 +411,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "EMAIL_CHANGED_CONFIRMED",
             extras = mapOf(
-                "heading" to (if (isRu) "Email на аккаунте обновлён" else "Account email updated"),
-                "intro" to (if (isRu)
-                    "Готово — все следующие письма Qleex будут приходить на новый адрес. Если меняли email не вы, сразу напишите в поддержку."
-                else
-                    "All set — all future Qleex emails will be sent to the new address. If you didn't make this change, contact support right away."),
+                // heading + intro live in i18n (emailChangedConfirmed.heading / .intro).
                 "oldEmail" to oldEmail,
                 "newEmail" to newEmail,
                 "changedAt" to formatDateTime(changedAt, locale),
@@ -487,11 +433,7 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "EMAIL_REVERTED",
             extras = mapOf(
-                "heading" to (if (isRu) "Смена email отменена" else "Email change reverted"),
-                "intro" to (if (isRu)
-                    "Email на вашем аккаунте Qleex остался прежним — письма продолжат приходить на этот адрес. Если не вы отменяли смену, свяжитесь с поддержкой."
-                else
-                    "The email on your Qleex account remains unchanged — emails will continue to arrive at this address. If you didn't request the revert, please contact support."),
+                // heading + intro live in i18n (emailReverted.heading / .intro).
                 "restoredEmail" to restoredEmail,
                 "revertedAt" to formatDateTime(revertedAt, locale),
             ),

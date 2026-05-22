@@ -104,16 +104,18 @@ class NotificationContentBuilder(
         when (type) {
             DomainEventType.BOOKING_CREATED -> {
                 template = "booking-created"
-                heading = "У вас новая бронь"
-                intro = "Клиент только что забронировал у вас услугу. Загляните в расписание, чтобы быть в курсе. Хорошего дня и плодотворной работы!"
+                // heading + intro live in i18n (bookingCreated.heading / .intro).
+                heading = ""
+                intro = ""
                 extras["serviceName"] = data.serviceName
                 extras["clientDisplayName"] = (data.clientName ?: "Клиент")
                 extras["startsAt"] = "$time · $price"
             }
             DomainEventType.BOOKING_CONFIRMED -> {
                 template = "booking-confirmed"
-                heading = "Запись подтверждена"
-                intro = "Мастер ждёт вас в назначенное время."
+                // heading + intro live in i18n (bookingConfirmed.heading / .intro).
+                heading = ""
+                intro = ""
                 extras["serviceName"] = data.serviceName
                 extras["masterDisplayName"] = data.masterDisplayName
                 extras["startsAt"] = "$time · $price"
@@ -126,38 +128,38 @@ class NotificationContentBuilder(
                     CancelledBy.SYSTEM -> "системой"
                     null -> ""
                 }
-                val reasonSuffix = data.cancelReason?.let { " Причина: $it." } ?: ""
-                heading = "Бронь отменена"
-                intro = when (data.cancelledBy) {
-                    CancelledBy.CLIENT ->
-                        "Вы отменили бронь.$reasonSuffix Если планы изменятся, расписание мастера всегда открыто."
-                    CancelledBy.MASTER ->
-                        "К сожалению, мастер отменил вашу бронь.$reasonSuffix Найдём другое время в один клик — мы рядом."
-                    CancelledBy.SYSTEM ->
-                        "Бронь отменена системой.$reasonSuffix Если это ошибка — напишите в поддержку, разберёмся."
-                    null ->
-                        "Бронь отменена.$reasonSuffix"
-                }
+                // heading + intro live in i18n (bookingCancelled.heading / .intro.{client,master,system,unknown}
+                // + optional .reasonLine({0}=cancelReason)). Backend supplies booleans for Show/Hide branching.
+                heading = ""
+                intro = ""
+                extras["cancelledByClient"] = (data.cancelledBy == CancelledBy.CLIENT)
+                extras["cancelledByMaster"] = (data.cancelledBy == CancelledBy.MASTER)
+                extras["cancelledBySystem"] = (data.cancelledBy == CancelledBy.SYSTEM)
+                extras["cancelledByUnknown"] = (data.cancelledBy == null)
+                extras["hasCancelReason"] = (data.cancelReason != null)
+                extras["cancelReason"] = data.cancelReason ?: ""
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
                 extras["cancelledByText"] = "Отменено $by"
             }
             DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED -> {
                 template = "booking-completed"
-                heading = "Спасибо за визит"
-                intro = "Надеемся, всё прошло замечательно. Поделитесь впечатлениями — это очень помогает мастеру и другим клиентам. До встречи в следующий раз!"
+                // heading + intro live in i18n (bookingCompleted.heading / .intro).
+                heading = ""
+                intro = ""
                 extras["serviceName"] = data.serviceName
                 extras["masterDisplayName"] = data.masterDisplayName
             }
             DomainEventType.BOOKING_RESCHEDULED -> return null // handled by buildRescheduleEmail
             DomainEventType.REMINDER_24H -> {
                 template = "reminder-24h"
-                heading = "До встречи осталось совсем чуть-чуть"
-                intro = if (role == RecipientRole.CLIENT) {
-                    "Напоминаем: через 24 часа вас ждёт мастер. Всё будет готово к вашему приходу! Хорошего дня — встречаемся завтра."
-                } else {
-                    "Напоминаем: через 24 часа у вас бронь. Расписание готово, всё на своих местах. Хорошего дня — до встречи с клиентом."
-                }
+                // heading + intro live in i18n now (reminder24h.heading + reminder24h.intro.{client,master}).
+                // Template uses <Show when="isClient">/<Hide> for the role-branched intro. Backend
+                // only supplies the boolean. The heading/intro Vars assigned via renderTransactional
+                // are dead-but-harmless for this template — kept for source-compat with the helper.
+                heading = ""
+                intro = ""
+                extras["isClient"] = (role == RecipientRole.CLIENT)
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
                 extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
@@ -176,8 +178,10 @@ class NotificationContentBuilder(
             }
             DomainEventType.REVIEW_CREATED -> {
                 template = "review-created"
-                heading = "Клиент оставил отзыв"
-                intro = "Это всегда приятно — узнавать, что клиент написал о вашей работе за услугу ${data.serviceName}. Загляните в приложение и при желании ответьте. Хорошего дня!"
+                // heading + intro live in i18n (reviewCreated.heading / .intro({0}=serviceName)).
+                heading = ""
+                intro = ""
+                extras["serviceName"] = data.serviceName // required by reviewCreated.intro {0} arg
                 extras["clientDisplayName"] = (data.clientName ?: "Клиент")
                 // Without rating + body in BookingNotificationData, the template falls back
                 // to the intro line; future event payload extension wires real review text.
@@ -189,14 +193,10 @@ class NotificationContentBuilder(
             // because the client-facing impact is the same.
             DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW -> {
                 template = "booking-no-show"
-                heading = "Бронь зафиксирована как неявка"
-                intro = if (type == DomainEventType.AUTO_NO_SHOW) {
-                    "Бронь автоматически закрыта со статусом «неявка». " +
-                        "Если это ошибка, свяжитесь с мастером — мы поможем разобраться."
-                } else {
-                    "Мастер отметил бронь как неявку. " +
-                        "Если это ошибка, напишите мастеру — мы рядом, чтобы помочь."
-                }
+                // heading + intro live in i18n (bookingNoShow.heading / .intro.{auto,manual}).
+                heading = ""
+                intro = ""
+                extras["isAuto"] = (type == DomainEventType.AUTO_NO_SHOW)
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
                 // Template uses {counterpartyLabel}/{counterpartyDisplayName} in the
@@ -335,17 +335,12 @@ class NotificationContentBuilder(
         val oldTime = formatDateTime(data.oldStartsAt, tz)
         val newTime = formatDateTime(data.newStartsAt, tz)
 
-        val intro = if (role == RecipientRole.CLIENT) {
-            "Бронь перенесена — обратите внимание на новое время. Мастер ${data.masterDisplayName} уже в курсе. " +
-                "Если что-то не подходит, расписание всегда открыто для переноса. Хорошего дня!"
-        } else {
-            "Время брони изменилось — расписание обновлено. Хорошего дня!"
-        }
-
         val extras: MutableMap<String, Any?> = mutableMapOf(
             "serviceName" to data.serviceName,
             "oldStartsAt" to oldTime,
             "newStartsAt" to newTime,
+            "isClient" to (role == RecipientRole.CLIENT),
+            "masterDisplayName" to data.masterDisplayName,
         )
 
         return renderTransactional(
@@ -353,8 +348,10 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = "Время вашей брони изменилось",
-            intro = intro,
+            // heading + intro live in i18n (bookingRescheduled.heading / .intro.{client,master}
+            // — client variant uses {0}=masterDisplayName arg).
+            heading = "",
+            intro = "",
             cta = cta,
             extras = extras,
         )
@@ -400,8 +397,9 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = "Спасибо за визит — несколько советов по уходу",
-            intro = "Мастер ${data.masterName} оставил для вас рекомендации, чтобы результат радовал как можно дольше. Уделите минуту — этого вполне достаточно. Заботьтесь о себе!",
+            // heading + intro live in i18n (aftercareInstructions.heading / .intro({0}=masterName)).
+            heading = "",
+            intro = "",
             cta = cta,
             extras = extras,
         )
@@ -434,16 +432,9 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Your recurring booking is set up" else "Серия броней подтверждена",
-            intro = if (isEn) {
-                "All sessions of your recurring booking with ${data.masterDisplayName} are on the schedule. " +
-                    "The master will be ready at each chosen time. If anything changes — cancelling any session is one click away. " +
-                    "Best of luck with the new rhythm!"
-            } else {
-                "Все встречи серии у мастера ${data.masterDisplayName} в расписании. " +
-                    "Мастер будет ждать вас в каждое выбранное время. Если что-то изменится — отменить любую встречу можно в один клик. " +
-                    "Удачи в новом ритме!"
-            },
+            // heading + intro live in i18n (recurringSeriesCreated.heading / .intro({0}=masterDisplayName)).
+            heading = "",
+            intro = "",
             cta = cta,
             extras = extras,
         )
@@ -481,12 +472,9 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Recurring booking ended" else "Серия броней завершена",
-            intro = if (isEn) {
-                "Your recurring booking series has ended and is no longer active. Whenever you'd like to come back or start a new series — we're always here. Have a great day!"
-            } else {
-                "Серия повторяющихся броней завершена. Если решите вернуться или начать новую — мы всегда здесь. Хорошего дня!"
-            },
+            // heading + intro live in i18n (recurringSeriesCancelled.heading / .intro).
+            heading = "",
+            intro = "",
             cta = cta,
             extras = extras,
         )
@@ -667,24 +655,20 @@ class NotificationContentBuilder(
             "bookingCountText" to bookingCountText,
             "firstBookingHint" to firstBookingHint,
             "bookings" to bookingItems,
+            "masterName" to data.masterName, // required by dailySummary.heading {0} arg
         )
 
-        // heading uses the raw masterName because the template renders it
-        // via `[[${heading}]]` (Thymeleaf text-node escape). The per-row
-        // bookings map is the only model branch that uses raw render
-        // `[(${...})]`, and ONLY those fields are escaped server-side. Mixing
-        // the two would double-encode (e.g. `&amp;lt;` instead of `&lt;`).
+        // heading + intro live in i18n (dailySummary.heading({0}=masterName) / .intro).
+        // The per-row bookings map is the only model branch using raw render
+        // `[(${...})]`, with ONLY those fields escaped server-side — mixing escape
+        // contexts would double-encode (e.g. `&amp;lt;` instead of `&lt;`).
         return renderTransactional(
             template = "daily-summary",
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Good morning, ${data.masterName}!" else "Доброе утро, ${data.masterName}!",
-            intro = if (isEn) {
-                "Here is your schedule for today."
-            } else {
-                "Вот расписание на сегодня."
-            },
+            heading = "",
+            intro = "",
             cta = DeepLinkBuilder.EmailCta(
                 label = if (isEn) "Open today" else "Открыть сегодня",
                 url = ctaUrl,
@@ -743,12 +727,9 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Your slot is still waiting" else "Ваш слот ещё ждёт вас",
-            intro = if (isEn) {
-                "You started booking ${data.serviceName} with ${data.masterName} but didn't finish. The slot is still open — tap the button below to lock it in. See you soon!"
-            } else {
-                "Вы начинали бронировать «${data.serviceName}» у мастера ${data.masterName}, но не закончили. Слот всё ещё свободен — нажмите кнопку ниже, чтобы закрепить его за вами. До встречи!"
-            },
+            // heading + intro live in i18n (abandonedBookingRecovery.heading / .intro({0}=serviceName, {1}=masterDisplayName)).
+            heading = "",
+            intro = "",
             cta = DeepLinkBuilder.EmailCta(
                 label = if (isEn) "Finish booking" else "Завершить запись",
                 url = ctaUrl,
@@ -846,14 +827,9 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Your booking has a new master" else "У вашей брони новый мастер",
-            intro = if (isEn) {
-                "${data.masterDisplayName} swapped the master on your booking. Your time and service stay the same. " +
-                    "The new master is already in the loop and will be ready to meet you. Have a great day — see you soon!"
-            } else {
-                "Салон ${data.masterDisplayName} поменял мастера на вашей брони — время и услуга остаются прежними. " +
-                    "Новый мастер уже в курсе и готов к встрече. Хорошего дня — увидимся скоро!"
-            },
+            // heading + intro live in i18n (bookingReassigned.heading / .intro({0}=masterDisplayName=salon name)).
+            heading = "",
+            intro = "",
             cta = DeepLinkBuilder.EmailCta(
                 label = if (isEn) "Open booking" else "Открыть бронь",
                 url = ctaUrl,

@@ -3,7 +3,7 @@
  * Composes from primitives in `_local/`. See `email-v2k-motif.md`.
  */
 import type { ReactNode } from 'react';
-import { I18n, Var } from '@qleex/email-components/bridge';
+import { Hide, I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
 import { LayoutV2 } from './_local/LayoutV2.js';
@@ -55,12 +55,26 @@ export default function BookingCancelled(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <Var k="heading" />
+        <I18n k="bookingCancelled.heading" />
       </HeroHeading>
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Var k="intro" />
+          <Show when="cancelledByClient">
+            <I18n k="bookingCancelled.intro.client" />
+          </Show>
+          <Show when="cancelledByMaster">
+            <I18n k="bookingCancelled.intro.master" />
+          </Show>
+          <Show when="cancelledBySystem">
+            <I18n k="bookingCancelled.intro.system" />
+          </Show>
+          <Show when="cancelledByUnknown">
+            <I18n k="bookingCancelled.intro.unknown" />
+          </Show>
+          <Show when="hasCancelReason">
+            <I18n k="bookingCancelled.reasonLine" args={['cancelReason']} />
+          </Show>
         </Text>
       </Section>
 

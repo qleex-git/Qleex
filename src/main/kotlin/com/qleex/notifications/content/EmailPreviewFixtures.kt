@@ -96,8 +96,13 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Подтвердить"
             }
             "booking-cancelled" -> {
-                base["heading"] = "Бронь отменена"
-                base["intro"] = "К сожалению, мастер отменил вашу бронь. Найдём другое время в один клик — мы рядом."
+                // heading + intro live in i18n. Preview shows "cancelled by master" variant.
+                base["cancelledByClient"] = false
+                base["cancelledByMaster"] = true
+                base["cancelledBySystem"] = false
+                base["cancelledByUnknown"] = false
+                base["hasCancelReason"] = true
+                base["cancelReason"] = "Срочные обстоятельства"
                 base["serviceName"] = "Окрашивание волос"
                 base["startsAt"] = fmt(FIXED_INSTANT)
                 base["cancelledByText"] = "Отменено мастером"
@@ -113,8 +118,9 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Оставить отзыв"
             }
             "booking-rescheduled" -> {
-                base["heading"] = "Время вашей брони изменилось"
-                base["intro"] = "Бронь перенесена — обратите внимание на новое время. Мастер Анна Тестова уже в курсе. Если что-то не подходит, расписание всегда открыто для переноса. Хорошего дня!"
+                // heading + intro live in i18n. Preview shows client variant with masterDisplayName arg.
+                base["isClient"] = (role != "MASTER")
+                base["masterDisplayName"] = "Анна Тестова"
                 base["serviceName"] = "Депиляция"
                 base["oldStartsAt"] = fmt(OLD_INSTANT)
                 base["newStartsAt"] = fmt(NEW_INSTANT)
@@ -122,12 +128,9 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Открыть бронь"
             }
             "reminder-24h" -> {
-                base["heading"] = "До встречи осталось совсем чуть-чуть"
-                base["intro"] = if (role == "MASTER") {
-                    "Напоминаем: через 24 часа у вас бронь. Расписание готово, всё на своих местах. Хорошего дня — до встречи с клиентом."
-                } else {
-                    "Напоминаем: через 24 часа вас ждёт мастер. Всё будет готово к вашему приходу! Хорошего дня — встречаемся завтра."
-                }
+                // heading + intro live in i18n (reminder24h.heading + reminder24h.intro.{client,master}).
+                // Template branches via <Show when="isClient">/<Hide>; preview only supplies the flag.
+                base["isClient"] = (role != "MASTER")
                 base["serviceName"] = "Бровист — окрашивание + коррекция"
                 base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
                 base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
@@ -145,8 +148,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Открыть запись"
             }
             "review-created" -> {
-                base["heading"] = "Клиент оставил отзыв"
-                base["intro"] = "Это всегда приятно — узнавать, что клиент написал о вашей работе. Загляните и при желании ответьте. Хорошего дня!"
+                // heading + intro live in i18n. {0}=serviceName.
+                base["serviceName"] = "Маникюр классический"
                 base["clientDisplayName"] = "Иван Тестов"
                 base["ratingStars"] = "★★★★★"
                 base["reviewSnippet"] = "Очень довольна, всё прошло прекрасно. Рекомендую!"
@@ -249,8 +252,9 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Это был не я"
             }
             "new-device-login" -> {
-                base["heading"] = "Новый вход в аккаунт"
-                base["intro"] = "В ваш Qleex только что вошли с нового устройства."
+                // heading lives in i18n with Show/Hide branching by isUnfamiliarLocation.
+                // Preview shows the NEW_DEVICE variant (most common).
+                base["isUnfamiliarLocation"] = false
                 base["deviceLabel"] = "iPhone · Safari"
                 base["locationLabel"] = "Москва, Россия"
                 base["signInAt"] = fmt(FIXED_INSTANT)
@@ -290,8 +294,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Открыть бронь"
             }
             "booking-no-show" -> {
-                base["heading"] = "Бронь зафиксирована как неявка"
-                base["intro"] = "Мастер отметил бронь как неявку. Если это ошибка, напишите мастеру — мы рядом, чтобы помочь."
+                // heading + intro live in i18n. Preview shows manual variant.
+                base["isAuto"] = false
                 base["serviceName"] = "Стрижка"
                 base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
                 base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
@@ -367,12 +371,7 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = if (locale.language == "en") "Open booking" else "Открыть бронь"
             }
             "abandoned-booking-recovery" -> {
-                base["heading"] = if (locale.language == "en") "Your slot is still waiting" else "Ваш слот ещё ждёт вас"
-                base["intro"] = if (locale.language == "en") {
-                    "You started booking Маникюр + покрытие with Анна Тестова but didn't finish. The slot is still open — tap the button below to lock it in. See you soon!"
-                } else {
-                    "Вы начинали бронировать «Маникюр + покрытие» у мастера Анна Тестова, но не закончили. Слот всё ещё свободен — нажмите кнопку ниже, чтобы закрепить его за вами. До встречи!"
-                }
+                // heading + intro live in i18n. {0}=serviceName, {1}=masterDisplayName.
                 base["serviceName"] = "Маникюр + покрытие"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["desiredStartDisplay"] = fmt(FIXED_INSTANT.plusSeconds(2 * 3600))
@@ -380,8 +379,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = if (locale.language == "en") "Finish booking" else "Завершить бронь"
             }
             "daily-summary" -> {
-                base["heading"] = if (locale.language == "en") "Good morning, Анна Тестова!" else "Доброе утро, Анна Тестова!"
-                base["intro"] = if (locale.language == "en") "Here is your schedule for today." else "Вот расписание на сегодня."
+                // heading + intro live in i18n. {0}=masterName.
+                base["masterName"] = "Анна Тестова"
                 base["bookingCountText"] = if (locale.language == "en") "Today: 3 bookings" else "Сегодня 3 записи"
                 base["firstBookingHint"] = if (locale.language == "en") "First booking in 1h 30min" else "Первая запись через 1ч 30мин"
                 base["bookings"] = listOf(
