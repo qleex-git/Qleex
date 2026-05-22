@@ -105,7 +105,11 @@ The script will:
    must verify the 30-day window + no rollback events + no incidents.
 3. `git rm` the 4 source files + 2 Grafana/runbook artefacts.
 4. sed-patch the 4 single-line edits (`engine` metric tags + test seeds).
-5. awk block-delete the `app.email.engine` config in application.yml.
+5. sed-range delete the `app.email.engine` config in application.yml.
+   (Original awk pattern over-deleted 3 Postbox-section comments above
+   `postbox:` because they share the same `    #` indent prefix as the
+   engine-block's trailing comments. 2026-05-22 dry-run debug switched
+   to a sed-range bounded by the Postbox comment header instead.)
 6. sed-delete `engine: react_email` from application-prod.yml.
 7. Run `./gradlew compileKotlin` — **EXPECTED to FAIL** because the
    multi-line operator-checklist edits haven't been applied yet

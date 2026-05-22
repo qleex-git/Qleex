@@ -34,7 +34,7 @@
 #        - ReactEmailPilotSmokeTest.kt:159 — drop `engineByTemplate` map
 #          (refactor to no-engine boot).
 #        - ReactEmailPhase1GateTest.kt:307 — same.
-#   D. CONFIG CLEANUP — awk block-delete:
+#   D. CONFIG CLEANUP — sed-range delete:
 #        - application.yml — drop the `app.email.engine` + `engine-by-template`
 #          block (both keys are now redundant; there is only one engine).
 #        - application-prod.yml — drop the `engine: react_email` cutover line.
@@ -214,17 +214,24 @@ op "rm -f src/test/kotlin/com/qleex/notifications/content/ReactEmailPhase1GateTe
 warn "ReactEmailPhase1GateTest.kt — same caveat as C.3."
 
 # ───── D. CONFIG CLEANUP ────────────────────────────────────────────────
-section "D. CONFIG CLEANUP (awk block-delete)"
+section "D. CONFIG CLEANUP (sed range)"
 
-# Both yml files have a multi-line `app.email.engine` + `engine-by-template`
-# block. Awk pattern: from the `# ADR 0012 — template-engine flag` comment
-# (or `engine: ${...:mjml}` line, whichever appears first) to the closing
-# of the `engine-by-template` block (blank line or next top-level config).
-# We use awk's range pattern; back up the original file as a .bak.
+# application.yml has a multi-line engine block (lines ≈ 171-182 today):
+# - 6 lines of `# ADR 0012 — template-engine flag` doc comments
+# - `engine: ${EMAIL_ENGINE:mjml}` + `engine-by-template: {}` + 4 indented
+#   example comments under engine-by-template.
+# The block is followed IMMEDIATELY by the Postbox section's own comments
+# (`    # Yandex Cloud Postbox transport...` 3 lines, then `    postbox:`).
 #
-# Operator MUST review the .yml diff after this step — awk block-delete can
-# miss the upper boundary if the comment text drifted.
-op "awk 'BEGIN{skip=0} /# ADR 0012 — template-engine flag/{skip=1} skip==0{print} /^    [a-z]/&&skip==1&&!/engine/{skip=0; print}' src/main/resources/application.yml > src/main/resources/application.yml.new && mv src/main/resources/application.yml.new src/main/resources/application.yml"
+# Original awk used `/^    [a-z]/` as stop condition, which matched the
+# Postbox key but DELETED the 3 Postbox comments above it (they don't match
+# `[a-z]` start). 2026-05-22 dry-run debug switched to a sed-range with the
+# Postbox COMMENT header as the upper boundary — that preserves the comments.
+#
+# Operator MUST still review the .yml diff after — boundary is text-anchor
+# based and any rewrite of the Postbox comment first-line would break this.
+op "sed -i.bak '/# ADR 0012 — template-engine flag/,/^    # Yandex Cloud Postbox/{/^    # Yandex Cloud Postbox/!d;}' src/main/resources/application.yml"
+op "rm -f src/main/resources/application.yml.bak"
 
 # For application-prod.yml: the cutover commit added `engine: react_email`.
 # Sed-delete is safer than awk-block here (single line, surrounded by
@@ -292,7 +299,28 @@ cat <<'EOF'
       deletes ONE line; the variable may be referenced 2-3 lines below
       in a metric-tag call that the operator must clean up manually).
 
-  ☐ application.yml — verify the awk block-delete cleanly removed:
+  ☐ ReactEmailPilotSmokeTest.kt + ReactEmailPhase1GateTest.kt — the
+      script's C.3/C.4 sed deleted ONE line (the `engineByTemplate = ...`
+      assignment) from each test's renderer-builder helper. The
+      surrounding 5-line setup is now broken:
+
+          // BEFORE (pre-Phase-4b):
+          val props = EmailEngineProperties().apply {
+              engineByTemplate = migrated.associateWith { EmailEngine.REACT_EMAIL }
+          }
+          val flag = EmailEngineFlag(props)
+          return EmailTemplateRenderer(engine, messageSource, flag)
+
+          // AFTER (post-Phase-4b, operator-applied):
+          return EmailTemplateRenderer(engine, messageSource)
+
+      Plus drop the dead `migrated` discovery (no longer feeds an engineByTemplate
+      map) AND remove these imports:
+          import com.qleex.notifications.content.EmailEngine
+          import com.qleex.notifications.content.EmailEngineFlag
+          import com.qleex.notifications.content.EmailEngineProperties
+
+  ☐ application.yml — verify the sed-range delete cleanly removed:
         app:
           email:
             engine: ${EMAIL_ENGINE:mjml}
