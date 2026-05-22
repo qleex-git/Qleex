@@ -150,9 +150,26 @@ class ReactEmailPhase1GateTest {
                         "$ctx: List-Unsubscribe-Post not one-click",
                     )
 
-                    // ── Brand logo image (Header partial) ──────────────────────
+                    // ── Brand identity ─────────────────────────────────────────
+                    // v2k canonical motif (locked 2026-05-21, commit 1703d6f) replaced
+                    // the brand-logo <img> header with a CSS-text wordmark:
+                    // <GradientText>Qleex</GradientText> with violet→gold gradient via
+                    // background-clip:text. See LayoutV2.tsx + GradientText.tsx.
+                    // The structural invariant is now wordmark presence, not <img>.
+                    assertTrue(
+                        html.contains(">Qleex<"),
+                        "$ctx: brand wordmark text 'Qleex' missing — LayoutV2 wordmark element absent",
+                    )
+                    assertTrue(
+                        html.contains("background-clip:text"),
+                        "$ctx: wordmark gradient (background-clip:text) missing — v2k brand motif broken",
+                    )
+
+                    // Img validation (kept for any template that still embeds images
+                    // — e.g. for portfolio thumbnails, attachments, decoration. v2k
+                    // doesn't ship any in pilots, but the contract MUST hold for
+                    // future templates: every <img> qleex.com-hosted (or cid:) + alt).
                     val imgMatches = Regex("""<img\b[^>]*>""").findAll(html).toList()
-                    assertTrue(imgMatches.isNotEmpty(), "$ctx: no <img> tag — brand header missing")
                     imgMatches.forEach { imgTag ->
                         val s = imgTag.value
                         assertTrue(

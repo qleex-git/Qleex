@@ -82,7 +82,7 @@ export default function EmailChangeAlert(): ReactNode {
 
       <Section style={expirySectionStyle} className="qleex-card">
         <Text style={expiryTextStyle} className="qleex-mute">
-          <I18n k="security.revertExpires" />: <Var k="revertExpiresAt" />
+          <I18n k="security.revertExpiresValue" args={['revertExpiresAt']} />
         </Text>
       </Section>
 

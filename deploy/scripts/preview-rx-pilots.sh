@@ -22,7 +22,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-PILOTS=("otp-login" "booking-confirmed" "reminder-1h")
+PILOTS=("otp-login" "booking-confirmed" "reminder-24h")
 LOCALES=("ru" "en")
 
 # Build the per-template override args for bootRun.

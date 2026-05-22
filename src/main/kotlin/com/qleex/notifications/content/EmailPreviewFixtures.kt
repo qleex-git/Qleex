@@ -87,8 +87,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = if (locale.language == "en") "View booking" else "Посмотреть запись"
             }
             "booking-created" -> {
-                base["heading"] = "Новая запись"
-                base["intro"] = "У вас новая запись от клиента."
+                base["heading"] = "У вас новая бронь"
+                base["intro"] = "Клиент только что забронировал у вас услугу. Загляните в расписание, чтобы быть в курсе. Хорошего дня и плодотворной работы!"
                 base["serviceName"] = "Маникюр классический"
                 base["clientDisplayName"] = "Иван Тестов"
                 base["startsAt"] = fmt(FIXED_INSTANT)
@@ -96,40 +96,44 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Подтвердить"
             }
             "booking-cancelled" -> {
-                base["heading"] = "Запись отменена"
-                base["intro"] = "К сожалению, запись была отменена."
+                base["heading"] = "Бронь отменена"
+                base["intro"] = "К сожалению, мастер отменил вашу бронь. Найдём другое время в один клик — мы рядом."
                 base["serviceName"] = "Окрашивание волос"
                 base["startsAt"] = fmt(FIXED_INSTANT)
-                base["cancelledByText"] = "Отменено клиентом"
+                base["cancelledByText"] = "Отменено мастером"
                 base["ctaUrl"] = "https://qleex.com/bookings"
                 base["ctaLabel"] = "Найти другое время"
             }
             "booking-completed" -> {
-                base["heading"] = "Спасибо за визит!"
-                base["intro"] = "Поделитесь впечатлениями — мастеру важна обратная связь."
+                base["heading"] = "Спасибо за визит"
+                base["intro"] = "Надеемся, всё прошло замечательно. Поделитесь впечатлениями — это очень помогает мастеру и другим клиентам. До встречи в следующий раз!"
                 base["serviceName"] = "Массаж лица"
                 base["masterDisplayName"] = "Ольга Тестова"
                 base["ctaUrl"] = "https://qleex.com/bookings/preview/review"
                 base["ctaLabel"] = "Оставить отзыв"
             }
             "booking-rescheduled" -> {
-                base["heading"] = "Запись перенесена"
-                base["intro"] = "Время вашей записи изменилось."
+                base["heading"] = "Время вашей брони изменилось"
+                base["intro"] = "Бронь перенесена — обратите внимание на новое время. Мастер Анна Тестова уже в курсе. Если что-то не подходит, расписание всегда открыто для переноса. Хорошего дня!"
                 base["serviceName"] = "Депиляция"
                 base["oldStartsAt"] = fmt(OLD_INSTANT)
                 base["newStartsAt"] = fmt(NEW_INSTANT)
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
-                base["ctaLabel"] = "Открыть запись"
+                base["ctaLabel"] = "Открыть бронь"
             }
             "reminder-24h" -> {
-                base["heading"] = "Напоминание: запись завтра"
-                base["intro"] = "Не забудьте про запись."
+                base["heading"] = "До встречи осталось совсем чуть-чуть"
+                base["intro"] = if (role == "MASTER") {
+                    "Напоминаем: через 24 часа у вас бронь. Расписание готово, всё на своих местах. Хорошего дня — до встречи с клиентом."
+                } else {
+                    "Напоминаем: через 24 часа вас ждёт мастер. Всё будет готово к вашему приходу! Хорошего дня — встречаемся завтра."
+                }
                 base["serviceName"] = "Бровист — окрашивание + коррекция"
                 base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
                 base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
                 base["startsAt"] = fmt(FIXED_INSTANT)
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
-                base["ctaLabel"] = "Открыть запись"
+                base["ctaLabel"] = "Открыть бронь"
             }
             "reminder-1h" -> {
                 base["heading"] = "Через час"
@@ -141,8 +145,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Открыть запись"
             }
             "review-created" -> {
-                base["heading"] = "Новый отзыв"
-                base["intro"] = "Клиент оставил отзыв о вашей работе."
+                base["heading"] = "Клиент оставил отзыв"
+                base["intro"] = "Это всегда приятно — узнавать, что клиент написал о вашей работе. Загляните и при желании ответьте. Хорошего дня!"
                 base["clientDisplayName"] = "Иван Тестов"
                 base["ratingStars"] = "★★★★★"
                 base["reviewSnippet"] = "Очень довольна, всё прошло прекрасно. Рекомендую!"
@@ -150,8 +154,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Посмотреть отзыв"
             }
             "account-welcome" -> {
-                base["heading"] = "Добро пожаловать в Qleex"
-                base["intro"] = "Найдите своего мастера и запишитесь в один тап. Платформа объединяет проверенных специалистов индустрии красоты в одном приложении."
+                base["heading"] = "Рады видеть вас в Qleex!"
+                base["intro"] = "Теперь все проверенные мастера индустрии красоты в одном месте. Найдите подходящего, посмотрите портфолио и забронируйте в один клик. Если что-то непонятно — мы всегда рядом. Удачи!"
                 base["userDisplayName"] = "Иван"
                 base["ctaUrl"] = "https://qleex.com/masters"
                 base["ctaLabel"] = "Найти мастера"
@@ -276,29 +280,29 @@ object EmailPreviewFixtures {
                 base["recoveryWindowText"] = "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
             }
             "aftercare-instructions" -> {
-                base["heading"] = "Уход после процедуры"
-                base["intro"] = "Анна Тестова прислала рекомендации по уходу — сохраните их."
+                base["heading"] = "Спасибо за визит — несколько советов по уходу"
+                base["intro"] = "Мастер Анна Тестова оставила для вас рекомендации, чтобы результат радовал как можно дольше. Уделите минуту — этого вполне достаточно. Заботьтесь о себе!"
                 base["serviceName"] = "Окрашивание волос"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["instructionsHtml"] = "<p>Первые 48 часов:</p><ul><li>Не мыть голову</li><li>Избегать высоких температур (сауна, фен на максимуме)</li></ul><p>Дальше — мягкий шампунь без сульфатов, маска раз в неделю.</p>"
                 base["instructionsPlain"] = "Первые 48 часов: не мыть голову, избегать высоких температур.\nДальше — мягкий шампунь без сульфатов, маска раз в неделю."
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
-                base["ctaLabel"] = "Открыть запись"
+                base["ctaLabel"] = "Открыть бронь"
             }
             "booking-no-show" -> {
-                base["heading"] = "Запись отмечена как неявка"
-                base["intro"] = "Запись зафиксирована как неявка."
+                base["heading"] = "Бронь зафиксирована как неявка"
+                base["intro"] = "Мастер отметил бронь как неявку. Если это ошибка, напишите мастеру — мы рядом, чтобы помочь."
                 base["serviceName"] = "Стрижка"
                 base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
                 base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Анна Тестова"
                 base["startsAt"] = fmt(FIXED_INSTANT)
                 base["feeText"] = "Удержано: 30% от стоимости услуги"
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
-                base["ctaLabel"] = "Открыть запись"
+                base["ctaLabel"] = "Открыть бронь"
             }
             "gift-card-activated" -> {
                 base["heading"] = "Вам подарили сертификат"
-                base["intro"] = "Сертификат активирован. Используйте код при бронировании любой процедуры на Qleex."
+                base["intro"] = "Это приятно — кто-то выбрал именно вас для этого подарка. Сертификат уже активирован, его можно потратить на любую процедуру в Qleex. С наилучшими пожеланиями!"
                 base["purchaserName"] = "Анна Тестова"
                 base["serviceContextLine"] = "Доступно у любого мастера"
                 base["amountDisplay"] = "5 000 ₽"
@@ -310,19 +314,21 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Выбрать мастера"
             }
             "waitlist-slot-available" -> {
-                base["heading"] = "Появился свободный слот"
-                base["intro"] = "Слот по вашему листу ожидания открылся. Откройте Qleex и выберите время — слот достанется первому, кто запишется."
+                base["heading"] = "Слот, который вы ждали — свободен"
+                base["intro"] = "Хорошие новости! Слот по вашему листу ожидания только что открылся. Откройте Qleex и забронируйте — первый, кто это сделает, заберёт его себе. Не упустите!"
                 base["serviceName"] = "Окрашивание волос"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["desiredDate"] = "30.05.2026"
                 base["ctaUrl"] = "https://qleex.com/m/anna-testova/slots?date=2026-05-30"
-                base["ctaLabel"] = "Записаться"
+                base["ctaLabel"] = "Забронировать"
             }
             "recurring-series-created" -> {
-                base["heading"] = if (locale.language == "en") "Recurring booking is set up" else "Регулярная запись создана"
-                base["intro"] = if (locale.language == "en")
-                    "Your recurring booking series with Анна Тестова is confirmed."
-                else "Серия повторяющихся записей у мастера Анна Тестова подтверждена."
+                base["heading"] = if (locale.language == "en") "Your recurring booking is set up" else "Серия броней подтверждена"
+                base["intro"] = if (locale.language == "en") {
+                    "All sessions of your recurring booking with Анна Тестова are on the schedule. The master will be ready at each chosen time. If anything changes — cancelling any session is one click away. Best of luck with the new rhythm!"
+                } else {
+                    "Все встречи серии у мастера Анна Тестова в расписании. Мастер будет ждать вас в каждое выбранное время. Если что-то изменится — отменить любую встречу можно в один клик. Удачи в новом ритме!"
+                }
                 base["serviceName"] = "Маникюр + покрытие"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["intervalLabel"] = if (locale.language == "en") "Every 2 weeks" else "Каждые 2 недели"
@@ -332,40 +338,46 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = if (locale.language == "en") "Open series" else "Открыть серию"
             }
             "recurring-series-cancelled" -> {
-                base["heading"] = if (locale.language == "en") "Recurring booking cancelled" else "Регулярная запись отменена"
-                base["intro"] = if (locale.language == "en")
-                    "Your recurring booking series is no longer active."
-                else "Серия повторяющихся записей больше не активна."
+                base["heading"] = if (locale.language == "en") "Recurring booking ended" else "Серия броней завершена"
+                base["intro"] = if (locale.language == "en") {
+                    "Your recurring booking series has ended and is no longer active. Whenever you'd like to come back or start a new series — we're always here. Have a great day!"
+                } else {
+                    "Серия повторяющихся броней завершена. Если решите вернуться или начать новую — мы всегда здесь. Хорошего дня!"
+                }
                 base["serviceName"] = "Маникюр + покрытие"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["reasonText"] = if (locale.language == "en")
-                    "Анна Тестова cancelled the series."
-                else "Мастер Анна Тестова отменил вашу регулярную запись."
+                    "The master ended the series."
+                else "Мастер Анна Тестова завершила серию."
                 base["ctaUrl"] = "https://qleex.com/profile/recurring?series=preview"
                 base["ctaLabel"] = if (locale.language == "en") "Find another time" else "Найти другое время"
             }
             "booking-reassigned" -> {
-                base["heading"] = if (locale.language == "en") "Booking reassigned" else "Запись переназначена"
-                base["intro"] = if (locale.language == "en")
-                    "Beauty Studio swapped your stylist. Your time and service are unchanged."
-                else "Салон Beauty Studio переназначил мастера на вашей записи. Время и услуга остались прежними."
+                base["heading"] = if (locale.language == "en") "Your booking has a new master" else "У вашей брони новый мастер"
+                base["intro"] = if (locale.language == "en") {
+                    "Beauty Studio swapped the master on your booking. Your time and service stay the same. The new master is already in the loop and will be ready to meet you. Have a great day — see you soon!"
+                } else {
+                    "Салон Beauty Studio поменял мастера на вашей брони — время и услуга остаются прежними. Новый мастер уже в курсе и готов к встрече. Хорошего дня — увидимся скоро!"
+                }
                 base["serviceName"] = "Окрашивание волос"
                 base["masterDisplayName"] = "Beauty Studio"
                 base["startsAtDisplay"] = fmt(FIXED_INSTANT.plusSeconds(86_400))
                 base["transitionLine"] = "Марина Тестова → Ольга Тестова"
                 base["ctaUrl"] = "https://qleex.com/bookings?open=preview"
-                base["ctaLabel"] = if (locale.language == "en") "View booking" else "Посмотреть запись"
+                base["ctaLabel"] = if (locale.language == "en") "Open booking" else "Открыть бронь"
             }
             "abandoned-booking-recovery" -> {
-                base["heading"] = if (locale.language == "en") "Your slot is still open" else "Слот ещё свободен"
-                base["intro"] = if (locale.language == "en")
-                    "You started booking Маникюр + покрытие with Анна Тестова but didn't finish. The slot is still available — finish to lock it in."
-                else "Вы начали запись на «Маникюр + покрытие» к мастеру Анна Тестова, но не завершили её. Слот пока свободен — завершите запись, чтобы закрепить его."
+                base["heading"] = if (locale.language == "en") "Your slot is still waiting" else "Ваш слот ещё ждёт вас"
+                base["intro"] = if (locale.language == "en") {
+                    "You started booking Маникюр + покрытие with Анна Тестова but didn't finish. The slot is still open — tap the button below to lock it in. See you soon!"
+                } else {
+                    "Вы начинали бронировать «Маникюр + покрытие» у мастера Анна Тестова, но не закончили. Слот всё ещё свободен — нажмите кнопку ниже, чтобы закрепить его за вами. До встречи!"
+                }
                 base["serviceName"] = "Маникюр + покрытие"
                 base["masterDisplayName"] = "Анна Тестова"
                 base["desiredStartDisplay"] = fmt(FIXED_INSTANT.plusSeconds(2 * 3600))
                 base["ctaUrl"] = "https://qleex.com/masters/anna-testova?date=2026-05-15&service=preview&source=recovery"
-                base["ctaLabel"] = if (locale.language == "en") "Finish booking" else "Завершить запись"
+                base["ctaLabel"] = if (locale.language == "en") "Finish booking" else "Завершить бронь"
             }
             "daily-summary" -> {
                 base["heading"] = if (locale.language == "en") "Good morning, Анна Тестова!" else "Доброе утро, Анна Тестова!"

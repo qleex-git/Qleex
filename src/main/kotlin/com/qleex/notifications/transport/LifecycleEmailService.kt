@@ -199,11 +199,11 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "ACCOUNT_WELCOME",
             extras = mapOf(
-                "heading" to (if (isRu) "Добро пожаловать в Qleex" else "Welcome to Qleex"),
+                "heading" to (if (isRu) "Рады видеть вас в Qleex!" else "Welcome to Qleex — we're glad you're here!"),
                 "intro" to (if (isRu)
-                    "Найдите своего мастера и запишитесь в один тап. Платформа объединяет проверенных специалистов индустрии красоты в одном приложении."
+                    "Теперь все проверенные мастера индустрии красоты в одном месте. Найдите подходящего, посмотрите портфолио и забронируйте в один клик. Если что-то непонятно — мы всегда рядом. Удачи!"
                 else
-                    "Find your master and book in one tap. Qleex brings together verified beauty professionals in one app."),
+                    "All the verified beauty professionals are now in one place. Find the right one, browse their portfolio and book in one click. If anything is unclear — we're always here to help. Best of luck!"),
                 "userDisplayName" to userDisplayName,
                 "ctaUrl" to catalogUrl,
                 "ctaLabel" to (if (isRu) "Найти мастера" else "Find a master"),
@@ -305,11 +305,11 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "GIFT_CARD_ACTIVATED",
             extras = mapOf(
-                "heading" to (if (isRu) "Вам подарили сертификат" else "You received a gift card"),
+                "heading" to (if (isRu) "Вам подарили сертификат" else "A gift card just for you"),
                 "intro" to (if (isRu)
-                    "Сертификат активирован. Используйте код при бронировании любой процедуры на Qleex."
+                    "Это приятно — кто-то выбрал именно вас для этого подарка. Сертификат уже активирован, его можно потратить на любую процедуру в Qleex. С наилучшими пожеланиями!"
                 else
-                    "The gift card is activated. Use the code at checkout for any procedure on Qleex."),
+                    "Someone special chose you for this gift. The gift card is activated and ready to use at checkout for any procedure on Qleex. With warmest wishes!"),
                 "purchaserName" to purchaserName,
                 "serviceContextLine" to masterContextLine,
                 "amountDisplay" to amountDisplay,
@@ -346,11 +346,11 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "WAITLIST_SLOT_AVAILABLE",
             extras = mapOf(
-                "heading" to (if (isRu) "Появился свободный слот" else "A waitlisted slot just opened"),
+                "heading" to (if (isRu) "Слот, который вы ждали — свободен" else "The slot you were waiting for is open"),
                 "intro" to (if (isRu)
-                    "Слот по вашему листу ожидания открылся. Откройте Qleex и выберите время — слот достанется первому, кто запишется."
+                    "Хорошие новости! Слот по вашему листу ожидания только что открылся. Откройте Qleex и забронируйте — первый, кто это сделает, заберёт его себе. Не упустите!"
                 else
-                    "A slot from your waitlist just opened. Open Qleex to pick a time — first to book wins the slot."),
+                    "Great news! A slot from your waitlist just opened up. Open Qleex and book it — first one to confirm takes the slot. Don't miss it!"),
                 "masterDisplayName" to masterDisplayName,
                 "serviceName" to serviceName,
                 "desiredDate" to desiredDateDisplay,

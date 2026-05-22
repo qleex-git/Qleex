@@ -104,8 +104,8 @@ class NotificationContentBuilder(
         when (type) {
             DomainEventType.BOOKING_CREATED -> {
                 template = "booking-created"
-                heading = "Новая запись"
-                intro = "Клиент только что записался к вам."
+                heading = "У вас новая бронь"
+                intro = "Клиент только что забронировал у вас услугу. Загляните в расписание, чтобы быть в курсе. Хорошего дня и плодотворной работы!"
                 extras["serviceName"] = data.serviceName
                 extras["clientDisplayName"] = (data.clientName ?: "Клиент")
                 extras["startsAt"] = "$time · $price"
@@ -126,10 +126,18 @@ class NotificationContentBuilder(
                     CancelledBy.SYSTEM -> "системой"
                     null -> ""
                 }
-                heading = "Запись отменена"
-                intro = data.cancelReason
-                    ?.let { "Запись отменена $by. Причина: $it" }
-                    ?: "Запись отменена $by."
+                val reasonSuffix = data.cancelReason?.let { " Причина: $it." } ?: ""
+                heading = "Бронь отменена"
+                intro = when (data.cancelledBy) {
+                    CancelledBy.CLIENT ->
+                        "Вы отменили бронь.$reasonSuffix Если планы изменятся, расписание мастера всегда открыто."
+                    CancelledBy.MASTER ->
+                        "К сожалению, мастер отменил вашу бронь.$reasonSuffix Найдём другое время в один клик — мы рядом."
+                    CancelledBy.SYSTEM ->
+                        "Бронь отменена системой.$reasonSuffix Если это ошибка — напишите в поддержку, разберёмся."
+                    null ->
+                        "Бронь отменена.$reasonSuffix"
+                }
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
                 extras["cancelledByText"] = "Отменено $by"
@@ -137,15 +145,19 @@ class NotificationContentBuilder(
             DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED -> {
                 template = "booking-completed"
                 heading = "Спасибо за визит"
-                intro = "Поделитесь впечатлениями — мастеру важна ваша обратная связь."
+                intro = "Надеемся, всё прошло замечательно. Поделитесь впечатлениями — это очень помогает мастеру и другим клиентам. До встречи в следующий раз!"
                 extras["serviceName"] = data.serviceName
                 extras["masterDisplayName"] = data.masterDisplayName
             }
             DomainEventType.BOOKING_RESCHEDULED -> return null // handled by buildRescheduleEmail
             DomainEventType.REMINDER_24H -> {
                 template = "reminder-24h"
-                heading = "Напоминание: запись завтра"
-                intro = if (role == RecipientRole.CLIENT) "Не забудьте про визит к мастеру." else "Напоминание: завтра у вас приём."
+                heading = "До встречи осталось совсем чуть-чуть"
+                intro = if (role == RecipientRole.CLIENT) {
+                    "Напоминаем: через 24 часа вас ждёт мастер. Всё будет готово к вашему приходу! Хорошего дня — встречаемся завтра."
+                } else {
+                    "Напоминаем: через 24 часа у вас бронь. Расписание готово, всё на своих местах. Хорошего дня — до встречи с клиентом."
+                }
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
                 extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
@@ -164,8 +176,8 @@ class NotificationContentBuilder(
             }
             DomainEventType.REVIEW_CREATED -> {
                 template = "review-created"
-                heading = "Новый отзыв"
-                intro = "Клиент оставил отзыв за услугу ${data.serviceName}. Откройте приложение, чтобы ответить."
+                heading = "Клиент оставил отзыв"
+                intro = "Это всегда приятно — узнавать, что клиент написал о вашей работе за услугу ${data.serviceName}. Загляните в приложение и при желании ответьте. Хорошего дня!"
                 extras["clientDisplayName"] = (data.clientName ?: "Клиент")
                 // Without rating + body in BookingNotificationData, the template falls back
                 // to the intro line; future event payload extension wires real review text.
@@ -177,13 +189,13 @@ class NotificationContentBuilder(
             // because the client-facing impact is the same.
             DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW -> {
                 template = "booking-no-show"
-                heading = "Запись отмечена как неявка"
+                heading = "Бронь зафиксирована как неявка"
                 intro = if (type == DomainEventType.AUTO_NO_SHOW) {
-                    "Запись автоматически закрыта со статусом неявки. " +
-                        "Если это ошибка, свяжитесь с мастером."
+                    "Бронь автоматически закрыта со статусом «неявка». " +
+                        "Если это ошибка, свяжитесь с мастером — мы поможем разобраться."
                 } else {
-                    "Мастер отметил запись как неявку. " +
-                        "Если это ошибка, свяжитесь с мастером."
+                    "Мастер отметил бронь как неявку. " +
+                        "Если это ошибка, напишите мастеру — мы рядом, чтобы помочь."
                 }
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
@@ -323,10 +335,12 @@ class NotificationContentBuilder(
         val oldTime = formatDateTime(data.oldStartsAt, tz)
         val newTime = formatDateTime(data.newStartsAt, tz)
 
-        val intro = if (role == RecipientRole.CLIENT)
-            "Время вашей записи изменилось. Мастер ${data.masterDisplayName}."
-        else
-            "Время записи изменилось."
+        val intro = if (role == RecipientRole.CLIENT) {
+            "Бронь перенесена — обратите внимание на новое время. Мастер ${data.masterDisplayName} уже в курсе. " +
+                "Если что-то не подходит, расписание всегда открыто для переноса. Хорошего дня!"
+        } else {
+            "Время брони изменилось — расписание обновлено. Хорошего дня!"
+        }
 
         val extras: MutableMap<String, Any?> = mutableMapOf(
             "serviceName" to data.serviceName,
@@ -339,7 +353,7 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = "Запись перенесена",
+            heading = "Время вашей брони изменилось",
             intro = intro,
             cta = cta,
             extras = extras,
@@ -386,8 +400,8 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = "Уход после процедуры",
-            intro = "Мастер ${data.masterName} оставил для вас рекомендации по уходу.",
+            heading = "Спасибо за визит — несколько советов по уходу",
+            intro = "Мастер ${data.masterName} оставил для вас рекомендации, чтобы результат радовал как можно дольше. Уделите минуту — этого вполне достаточно. Заботьтесь о себе!",
             cta = cta,
             extras = extras,
         )
@@ -420,11 +434,15 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Recurring booking is set up" else "Регулярная запись создана",
+            heading = if (isEn) "Your recurring booking is set up" else "Серия броней подтверждена",
             intro = if (isEn) {
-                "Your recurring booking series with ${data.masterDisplayName} is confirmed."
+                "All sessions of your recurring booking with ${data.masterDisplayName} are on the schedule. " +
+                    "The master will be ready at each chosen time. If anything changes — cancelling any session is one click away. " +
+                    "Best of luck with the new rhythm!"
             } else {
-                "Серия повторяющихся записей у мастера ${data.masterDisplayName} подтверждена."
+                "Все встречи серии у мастера ${data.masterDisplayName} в расписании. " +
+                    "Мастер будет ждать вас в каждое выбранное время. Если что-то изменится — отменить любую встречу можно в один клик. " +
+                    "Удачи в новом ритме!"
             },
             cta = cta,
             extras = extras,
@@ -463,11 +481,11 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Recurring booking cancelled" else "Регулярная запись отменена",
+            heading = if (isEn) "Recurring booking ended" else "Серия броней завершена",
             intro = if (isEn) {
-                "Your recurring booking series is no longer active."
+                "Your recurring booking series has ended and is no longer active. Whenever you'd like to come back or start a new series — we're always here. Have a great day!"
             } else {
-                "Серия повторяющихся записей больше не активна."
+                "Серия повторяющихся броней завершена. Если решите вернуться или начать новую — мы всегда здесь. Хорошего дня!"
             },
             cta = cta,
             extras = extras,
@@ -725,11 +743,11 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Your slot is still open" else "Слот ещё свободен",
+            heading = if (isEn) "Your slot is still waiting" else "Ваш слот ещё ждёт вас",
             intro = if (isEn) {
-                "You started booking ${data.serviceName} with ${data.masterName} but didn't finish. The slot is still available — finish to lock it in."
+                "You started booking ${data.serviceName} with ${data.masterName} but didn't finish. The slot is still open — tap the button below to lock it in. See you soon!"
             } else {
-                "Вы начали запись на «${data.serviceName}» к мастеру ${data.masterName}, но не завершили её. Слот пока свободен — завершите запись, чтобы закрепить его."
+                "Вы начинали бронировать «${data.serviceName}» у мастера ${data.masterName}, но не закончили. Слот всё ещё свободен — нажмите кнопку ниже, чтобы закрепить его за вами. До встречи!"
             },
             cta = DeepLinkBuilder.EmailCta(
                 label = if (isEn) "Finish booking" else "Завершить запись",
@@ -828,14 +846,16 @@ class NotificationContentBuilder(
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,
-            heading = if (isEn) "Booking reassigned" else "Запись переназначена",
+            heading = if (isEn) "Your booking has a new master" else "У вашей брони новый мастер",
             intro = if (isEn) {
-                "${data.masterDisplayName} swapped your stylist. Your time and service are unchanged."
+                "${data.masterDisplayName} swapped the master on your booking. Your time and service stay the same. " +
+                    "The new master is already in the loop and will be ready to meet you. Have a great day — see you soon!"
             } else {
-                "Салон ${data.masterDisplayName} переназначил мастера на вашей записи. Время и услуга остались прежними."
+                "Салон ${data.masterDisplayName} поменял мастера на вашей брони — время и услуга остаются прежними. " +
+                    "Новый мастер уже в курсе и готов к встрече. Хорошего дня — увидимся скоро!"
             },
             cta = DeepLinkBuilder.EmailCta(
-                label = if (isEn) "View booking" else "Посмотреть запись",
+                label = if (isEn) "Open booking" else "Открыть бронь",
                 url = ctaUrl,
             ),
             extras = extras,
