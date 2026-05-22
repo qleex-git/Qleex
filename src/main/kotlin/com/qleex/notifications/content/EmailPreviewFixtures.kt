@@ -67,7 +67,9 @@ object EmailPreviewFixtures {
         val footer = if (locale.language == "en") FOOTER_COMMON_EN else FOOTER_COMMON
         val base = footer.toMutableMap()
         when (template) {
-            "otp-login" -> {
+            // 2026-05-22 Phase C: per-staff-sub-site variants (admin /
+            // support) routed by Origin host at send time. Same fixture data.
+            "otp-login", "otp-login-admin", "otp-login-support" -> {
                 base["heading"] = "" // unused — template uses #{otpLogin.heading}
                 base["code"] = "634892"
                 base["ttlText"] = if (locale.language == "en")
@@ -241,7 +243,9 @@ object EmailPreviewFixtures {
                 base["requesterContext"] = "Запрошено с устройства Safari · Москва"
                 base["ctaLabel"] = "Войти"
             }
-            "password-changed" -> {
+            // 2026-05-22 Phase C+: admin variants share fixture data with
+            // client. Layout + i18n keys differ; payload is identical.
+            "password-changed", "password-changed-admin" -> {
                 base["heading"] = "Пароль изменён"
                 base["intro"] = "Если это были вы — ничего делать не нужно."
                 base["changedAt"] = fmt(FIXED_INSTANT)
@@ -249,9 +253,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
-            "new-device-login" -> {
-                // heading lives in i18n with Show/Hide branching by isUnfamiliarLocation.
-                // Preview shows the NEW_DEVICE variant (most common).
+            "new-device-login", "new-device-login-admin" -> {
                 base["isUnfamiliarLocation"] = false
                 base["deviceLabel"] = "iPhone · Safari"
                 base["locationLabel"] = "Москва, Россия"
@@ -259,7 +261,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
-            "account-locked" -> {
+            "account-locked", "account-locked-admin" -> {
                 base["heading"] = "Аккаунт временно заблокирован"
                 base["intro"] = "Из-за нескольких неудачных попыток входа аккаунт временно заблокирован для защиты."
                 base["lockedUntil"] = fmt(FIXED_INSTANT.plusSeconds(15 * 60))
@@ -433,7 +435,7 @@ object EmailPreviewFixtures {
      */
     fun primaryCtaVar(template: String): String? = when (template) {
         // Pure code/status emails — no CTA button.
-        "otp-login", "account-deletion-confirmed",
+        "otp-login", "otp-login-admin", "otp-login-support", "account-deletion-confirmed",
         "email-add-verify", "email-change-verify",
         "email-changed-confirmed", "email-reverted",
         // PR-§11.5 — campaign body has its CTA (if any) inside the
@@ -453,6 +455,8 @@ object EmailPreviewFixtures {
 
     val ALL_TEMPLATES: List<String> = listOf(
         "otp-login",
+        "otp-login-admin", // 2026-05-22 Phase C
+        "otp-login-support", // 2026-05-22 Phase C
         "booking-created",
         "booking-confirmed",
         "booking-cancelled",
@@ -473,7 +477,9 @@ object EmailPreviewFixtures {
         "email-reverted",
         "magic-link-login",
         "password-changed",
+        "password-changed-admin",
         "new-device-login",
+        "new-device-login-admin",
         "data-export-ready",
         "account-deletion-confirmed",
         "aftercare-instructions",
@@ -492,6 +498,7 @@ object EmailPreviewFixtures {
         "booking-reassigned",
         // Account-lockout email wired in PR-31 of email-system plan §9.4:
         "account-locked",
+        "account-locked-admin",
         // Admin marketing campaign body wired in PR-§11.5 B3:
         "campaign-body",
     )

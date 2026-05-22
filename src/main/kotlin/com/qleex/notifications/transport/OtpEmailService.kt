@@ -40,13 +40,24 @@ class OtpEmailService(
         code: String,
         locale: Locale = Locale.forLanguageTag("ru"),
         staff: Boolean = false,
+        staffAudience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val deliveryId = UUID.randomUUID()
         val unsubscribeUrl = "https://qleex.com/legal/email-types#otp"
 
+        // 2026-05-22 Phase C: staff OTPs route by sub-site Origin (admin vs
+        // support) to render the matching auth-page brand treatment. When
+        // staff=true but no audience hint (legacy callers / tests), default
+        // to ADMIN — the utility-style template works as a safe fallback.
+        // Client (non-staff) keeps the default `otp-login` template.
+        val templateName = when {
+            !staff -> "otp-login"
+            staffAudience == com.qleex.auth.StaffAudience.SUPPORT -> "otp-login-support"
+            else -> "otp-login-admin"
+        }
         val email = renderer.render(
             EmailTemplateRenderer.RenderInput(
-                template = "otp-login",
+                template = templateName,
                 locale = locale,
                 deliveryId = deliveryId,
                 unsubscribeUrl = unsubscribeUrl,

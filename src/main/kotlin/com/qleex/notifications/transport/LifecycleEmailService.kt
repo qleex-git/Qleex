@@ -65,10 +65,13 @@ class LifecycleEmailService(
         changedAt: Instant,
         requesterContext: String,
         recoveryUrl: String,
+        // 2026-05-22 Phase C+: routes admin recipients to the admin variant
+        // (LayoutAdminV2, utility-tone copy). Default null = client/master.
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "password-changed",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "password-changed-admin" else "password-changed",
             to = to,
             locale = locale,
             eventType = "PASSWORD_CHANGED",
@@ -98,10 +101,11 @@ class LifecycleEmailService(
         locale: Locale,
         lockedUntil: Instant,
         recoveryUrl: String,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "account-locked",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-locked-admin" else "account-locked",
             to = to,
             locale = locale,
             eventType = "ACCOUNT_LOCKED",
@@ -133,6 +137,7 @@ class LifecycleEmailService(
         recoveryUrl: String,
         reason: com.qleex.notifications.email.SignInAlertReason =
             com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         // heading lives in i18n (newDeviceLogin.heading.{newDevice,unfamiliarLocation}).
@@ -152,7 +157,7 @@ class LifecycleEmailService(
                 if (isRu) "Проверить безопасность" else "Review security"
         }
         return send(
-            template = "new-device-login",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "new-device-login-admin" else "new-device-login",
             to = to,
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",

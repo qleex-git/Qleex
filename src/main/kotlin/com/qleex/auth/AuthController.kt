@@ -262,7 +262,10 @@ class AuthController(
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_REQUEST)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
-        authService.requestStaffEmailOtp(dto.email)
+        // 2026-05-22 Phase C: derive admin vs support sub-site from request
+        // origin so OTP email picks the matching auth-page brand treatment.
+        val audience = StaffAudience.resolve(request.getHeader("Host"), request.getHeader("Origin"))
+        authService.requestStaffEmailOtp(dto.email, audience)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }
 

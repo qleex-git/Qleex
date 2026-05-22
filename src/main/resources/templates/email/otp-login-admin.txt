@@ -1,0 +1,15 @@
+[[#{otpLoginAdmin.heading}]]
+
+[[#{otpLoginAdmin.intro}]]
+
+[[#{otpLogin.codeLabel}]]: [[${code}]]
+
+[[${ttlText}]]
+[[#{otpLoginAdmin.didNotRequest}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

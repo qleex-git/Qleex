@@ -53,14 +53,27 @@ const outerPaddingTable = {
   padding: `${spacingV2.bodyOuterPadding} 0`,
 } as const;
 
+// 2026-05-22 (per user): match MasterAuthPage.tsx:341-345 card EXACTLY.
+// Splitting into TWO styles because most browsers + email clients DON'T
+// reliably round `<table>` corners — `border-radius` on table is hit-or-miss.
+// The fix: wrap the inner content table in a `<div>` (divs round reliably)
+// + `overflow:hidden` clips child corners. Container's table just provides
+// width centering; the div handles visual treatment.
+const wrapperDivStyle = {
+  maxWidth: spacingV2.emailWidth,
+  margin: '0 auto',
+  backgroundColor: '#0f0f14',
+  // rounded-2xl on auth page = 16px; bumped to 20px for email canvas scale.
+  borderRadius: '20px',
+  border: '1px solid #2A2640', // rgba(255,255,255,0.08) pre-composed over #0f0f14
+  boxShadow: '0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04)',
+  overflow: 'hidden' as const,
+} as const;
+
 const containerStyle = {
   maxWidth: spacingV2.emailWidth,
   margin: '0 auto',
   backgroundColor: '#0f0f14',
-  boxShadow: '0 8px 40px rgba(0,0,0,0.5)',
-  borderRadius: '20px',
-  border: '1px solid #1F1A2A', // solid fallback for rgba(255,255,255,0.08)
-  overflow: 'hidden' as const,
 } as const;
 
 const wordmarkSectionStyle = {
@@ -136,24 +149,28 @@ export function LayoutMasterV2({ lang = 'ru', children }: LayoutMasterV2Props) {
           <tbody>
             <tr>
               <td align="center">
-                <Container style={containerStyle}>
-                  {/* Wordmark — white "Qleex" + gold "Master" pill (auth-page exact) */}
-                  <Section style={wordmarkSectionStyle} className="qleex-card">
-                    <WordmarkPro />
-                    <p style={subtitleStyle}>{'[[#{master.layout.subtitle}]]'}</p>
-                  </Section>
-                  {/* 4px violet→gold gradient bar */}
-                  <Section style={gradientBarSectionStyle}>
-                    <table role="presentation" width="100%" cellPadding={0} cellSpacing={0} border={0}>
-                      <tbody>
-                        <tr>
-                          <td height={4} style={gradientBarTdStyle}>&nbsp;</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </Section>
-                  {children}
-                </Container>
+                {/* Outer div wraps the Container — divs honor border-radius +
+                    overflow:hidden across all major clients, tables don't. */}
+                <div style={wrapperDivStyle}>
+                  <Container style={containerStyle}>
+                    {/* Wordmark — white "Qleex" + gold "Master" pill (auth-page exact) */}
+                    <Section style={wordmarkSectionStyle} className="qleex-card">
+                      <WordmarkPro />
+                      <p style={subtitleStyle}>{'[[#{master.layout.subtitle}]]'}</p>
+                    </Section>
+                    {/* 4px violet→gold gradient bar */}
+                    <Section style={gradientBarSectionStyle}>
+                      <table role="presentation" width="100%" cellPadding={0} cellSpacing={0} border={0}>
+                        <tbody>
+                          <tr>
+                            <td height={4} style={gradientBarTdStyle}>&nbsp;</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </Section>
+                    {children}
+                  </Container>
+                </div>
               </td>
             </tr>
           </tbody>

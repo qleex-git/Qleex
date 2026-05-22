@@ -3,18 +3,22 @@
  *
  * Mirrors qleex-web auth-page brand treatment per audience (verified 2026-05-22
  * against `~/Documents/projects/qleex-web/src/features/auth/{Master,Admin,Support}AuthPage.tsx`):
- *   - Client  → "Qleex"                  (violet→gold gradient, default)
- *   - Master  → "Qleex" + gold "Pro"     (badge mirrors web's gold Master pill)
- *   - Admin   → "Qleex" + "АДМИНИСТРИРОВАНИЕ"  (uppercase tracked subtitle)
+ *   - Client  → "Qleex"                       (violet→gold gradient, default)
+ *   - Master  → "Qleex" + gold "Master" pill  (mirrors web's gold pill at auth)
+ *   - Admin   → "Qleex" + "АДМИНИСТРИРОВАНИЕ" (uppercase tracked subtitle)
  *   - Support → "Qleex Support" + "Панель поддержки"
+ *   - Staff   → "Qleex" + i18n subtitle       (universal — used by OTP send for
+ *                                              admin+support+finance because
+ *                                              OtpEmailService doesn't know
+ *                                              which staff sub-site at send time)
  *
  * Why one file: variants share enough markup that splitting would duplicate
  * Outlook-fallback gymnastics. Each component returns a single ReactNode meant
  * to slot directly into LayoutV2's `wordmark` prop.
  *
- * Outlook compatibility: the gold "Pro" badge uses `background-image` for the
- * gradient + `background-color: #D4AF37` solid fallback. Word renderer strips
- * background-image, sees the solid gold — still readable and on-brand.
+ * Outlook compatibility: the gold "Master" badge uses `background-image` for
+ * the gradient + `background-color: #D4AF37` solid fallback. Word renderer
+ * strips background-image, sees the solid gold — still readable and on-brand.
  */
 import type { ReactNode } from 'react';
 import { GradientText } from './GradientText.js';
@@ -39,31 +43,37 @@ export function WordmarkClient(): ReactNode {
 }
 
 export function WordmarkPro(): ReactNode {
-  // 2026-05-22 v2: mirrors MasterAuthPage.tsx:349-356 exactly (sign-off
-  // shifted from "MasterSidebar daily-use" to "Master auth-page" because
-  // the LayoutMasterV2 dark theme is anchored to that auth design).
-  //
-  // Auth-page source:
-  //   <span class="font-display text-[30px] font-bold text-white">Qleex</span>
-  //   <span class="rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider"
-  //         style="background: linear-gradient(135deg, var(--raw-gold) 0%, #F0D78C 100%);
-  //                color: #1A1625">Master</span>
-  //
-  // Email port: "Qleex" stays Lora 32px (matches client wordmark scale, not
-  // 30px — emails read at arm's length). Pill geometry copied verbatim:
-  // rounded-md 6px, padding 2px 8px, 11px bold uppercase, 0.05em tracking,
-  // gold gradient bg, dark text. Outlook MSO sees solid #D4AF37 fallback.
+  // 2026-05-22 v3: mirrors MasterAuthPage.tsx:349-356 (post-redesign):
+  //   <span class="font-display block text-[30px] font-bold text-white">Qleex</span>
+  //   <div class="mt-2">
+  //     <span class="font-display rounded-md px-2.5 py-0.5 text-[12px]
+  //                   font-semibold uppercase tracking-[0.18em]"
+  //           style="background: linear-gradient(135deg, gold 0%, #F0D78C 100%);
+  //                  color: #1A1625">Master</span>
+  //   </div>
+  // Gold "Master" pill UNDER the wordmark (parallels Admin's black pill
+  // pattern — consistent layout across staff sub-sites). Pill font is
+  // Lora serif to match the wordmark elegance. Outlook MSO sees solid
+  // #D4AF37 gold fallback (background-image stripped, color attribute
+  // honored).
   const wordmarkWhiteStyle = {
     ...typographyV2.wordmark,
     color: '#FFFFFF',
     margin: 0,
-    display: 'inline-block' as const,
+    display: 'block' as const,
+  };
+  const pillContainerStyle = {
+    margin: '10px 0 0 0',
+    textAlign: 'center' as const,
   };
   const badgeStyle = {
     display: 'inline-block' as const,
     backgroundColor: colorsV2.gradientEnd, // #D4AF37 — Outlook solid gold fallback
     backgroundImage: `linear-gradient(135deg, ${colorsV2.gradientEnd} 0%, #F0D78C 100%)`,
     color: '#1A1625',
+    // 2026-05-22 (revert per user): keep Inter sans-serif for the Master
+    // pill (the original auth-page style — Lora felt too dressed-up for
+    // the gold treatment). Admin pill stays Lora; Master stays Inter.
     fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif",
     fontSize: '11px',
     fontWeight: 700,
@@ -71,68 +81,113 @@ export function WordmarkPro(): ReactNode {
     letterSpacing: '0.05em',
     padding: '2px 8px',
     borderRadius: '6px',
-    marginLeft: '10px',
-    verticalAlign: 'middle' as const,
     lineHeight: '14px',
   };
   return (
     <>
       <span style={wordmarkWhiteStyle}>Qleex</span>
-      <span style={badgeStyle}>Master</span>
+      <div style={pillContainerStyle}>
+        <span style={badgeStyle}>Master</span>
+      </div>
     </>
   );
 }
 
 export function WordmarkAdmin(): ReactNode {
-  // Plain bold serif — admin.qleex.com uses utility-first treatment (no
-  // gradient, dark foreground). For email we use the brand violet so the
-  // header still feels like Qleex; subtitle stays uppercase-tracked to mirror
-  // the web pattern.
+  // Mirrors AdminAuthPage.tsx:140-146 (post 2026-05-22 redesign):
+  //   <h1 class="font-display text-[32px] font-bold ... text-foreground">Qleex</h1>
+  //   <div class="mt-2">
+  //     <span class="rounded-md bg-foreground px-2 py-0.5 text-[11px] font-bold
+  //                   uppercase tracking-wider text-background">Admin</span>
+  //   </div>
+  // Black "Admin" pill UNDER the wordmark (not inline like Master's gold pill).
+  // Pill text "Admin" is locale-stable (Latin) — matches the Master pill pattern.
+  // 2026-05-22 v3: class hooks added (`qleex-admin-wordmark` /
+  // `qleex-admin-pill`) so the dark-mode @media block in LayoutAdminV2 can
+  // invert colors. In light mode: dark wordmark, dark pill bg + white pill
+  // text (matches admin auth-page). In dark mode: white wordmark, white
+  // pill bg + dark pill text — keeps the contrast inverted but readable.
   const adminWordmarkStyle = {
     ...typographyV2.wordmark,
     fontWeight: 700,
-    color: '#1A1625', // dark slate-violet — near-black, on-brand
+    color: '#1A1625', // light-mode default; .qleex-admin-wordmark CSS flips in dark
     margin: 0,
     display: 'inline-block' as const,
   };
-  const adminSubtitleStyle = {
-    ...subtitleStyle,
+  const adminPillContainerStyle = {
+    margin: '10px 0 0 0',
+    textAlign: 'center' as const,
+  };
+  const adminPillStyle = {
+    display: 'inline-block' as const,
+    backgroundColor: '#1A1625', // light-mode default; flipped in dark via class
+    color: '#FAFAF8',
+    fontFamily: typographyV2.wordmark.fontFamily,
+    fontSize: '12px',
     fontWeight: 600,
     textTransform: 'uppercase' as const,
-    letterSpacing: '0.2em',
-    color: '#6E6188',
+    letterSpacing: '0.18em',
+    padding: '2px 10px',
+    borderRadius: '6px',
+    lineHeight: '16px',
   };
   return (
     <>
-      <div style={adminWordmarkStyle}>Qleex</div>
-      <div style={adminSubtitleStyle}>Администрирование</div>
+      <div className="qleex-admin-wordmark" style={adminWordmarkStyle}>Qleex</div>
+      <div style={adminPillContainerStyle}>
+        <span className="qleex-admin-pill" style={adminPillStyle}>Admin</span>
+      </div>
     </>
   );
 }
 
 export function WordmarkSupport(): ReactNode {
-  // "Qleex Support" — qleex-web pairs this with a headphones icon; in email
-  // we drop the icon (no reliable SVG/icon support across mail clients) and
-  // keep just the text + subtitle. "Qleex" stays gradient to anchor the brand.
-  const supportRowStyle = {
+  // 2026-05-22 v2: matches SupportAuthPage.tsx post-redesign — "Qleex"
+  // wordmark + violet "Support" pill UNDER it (parallels Master gold
+  // and Admin black pill pattern). HeadphonesIcon dropped per user.
+  //
+  // Auth source:
+  //   <h1 class="font-display text-[32px] font-bold ...">Qleex</h1>
+  //   <span class="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold
+  //                uppercase tracking-wider text-white">Support</span>
+  //   <p class="mt-2 text-[13px] text-text-muted">Панель поддержки</p>
+  const wordmarkStyle = {
+    ...typographyV2.wordmark,
+    fontWeight: 700,
+    color: '#1A1625',
     margin: 0,
-    fontFamily: typographyV2.wordmark.fontFamily,
-    fontSize: '26px',
-    lineHeight: '32px',
-    fontWeight: 600,
     display: 'inline-block' as const,
   };
-  const supportTextStyle = {
-    color: '#1A1625',
-    marginLeft: '4px',
+  const pillContainerStyle = {
+    margin: '10px 0 0 0',
+    textAlign: 'center' as const,
+  };
+  const pillStyle = {
+    display: 'inline-block' as const,
+    backgroundColor: colorsV2.gradientStart, // #7C3AED brand violet
+    color: '#FFFFFF',
+    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif",
+    fontSize: '11px',
+    fontWeight: 700,
+    textTransform: 'uppercase' as const,
+    letterSpacing: '0.05em',
+    padding: '2px 8px',
+    borderRadius: '6px',
+    lineHeight: '14px',
+  };
+  const supportSubtitleStyle = {
+    ...subtitleStyle,
+    fontSize: '13px',
+    color: '#6E6188',
+    margin: '12px 0 0 0',
   };
   return (
     <>
-      <div style={supportRowStyle}>
-        <GradientText>Qleex</GradientText>
-        <span style={supportTextStyle}>Support</span>
+      <div style={wordmarkStyle}>Qleex</div>
+      <div style={pillContainerStyle}>
+        <span style={pillStyle}>Support</span>
       </div>
-      <div style={subtitleStyle}>Панель поддержки</div>
+      <div style={supportSubtitleStyle}>{'[[#{support.layout.subtitle}]]'}</div>
     </>
   );
 }

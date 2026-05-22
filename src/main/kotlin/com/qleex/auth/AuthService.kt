@@ -130,13 +130,15 @@ class AuthService(
             metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
     }
 
-    fun requestStaffEmailOtp(email: String) {
+    fun requestStaffEmailOtp(email: String, audience: StaffAudience = StaffAudience.ADMIN) {
         val normalized = EmailNormalizer.normalize(email)
         val issue = otpCodeService.generate(normalized, OtpType.EMAIL_STAFF)
-        otpEmailService.sendCode(to = normalized, code = issue.code, staff = true)
+        // 2026-05-22 Phase C: `audience` picks otp-login-admin vs -support
+        // template — derived from the request's Origin/Host in AuthController.
+        otpEmailService.sendCode(to = normalized, code = issue.code, staff = true, staffAudience = audience)
         meterRegistry.counter("otp.requests", "type", "EMAIL_STAFF").increment()
         auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized))))
+            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized), "audience" to audience.name)))
     }
 
     @Transactional
