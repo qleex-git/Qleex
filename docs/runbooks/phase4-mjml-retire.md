@@ -65,8 +65,14 @@ The script will:
    `yes` only after you've verified the 14-day soak + zero regressions.
 3. Execute file ops via `git rm` + `git mv` (changes staged
    automatically).
-4. Apply sed-patches to the 3 Kotlin files that reference
-   `email-rx/` paths.
+4. Apply sed-patches to the files that reference `email-rx/`/`email-src-rx/`
+   paths — 3 Kotlin main-sources (EmailTemplateRenderer, EmailTemplateConfig,
+   EmailEngineFlag), 4 test files (ReactEmailPhase1GateTest, ReactEmailPilotSmokeTest,
+   OutlookButtonHasVmlFallbackTest, EmailHeadDarkModeTest), 3 JS/sh scripts
+   (build-email-templates.js, check-email-size-cap.sh, check-email-no-utext.sh),
+   the preview-render-thymeleaf.mjs dev tool, and one comment in application.yml.
+   (List expanded 2026-05-22 — original script missed the test files and the
+   helper scripts; without those patches the post-retire build failed.)
 5. Drop `mjml` + `juice` from package.json + `npm install`.
 6. `git rm` the now-obsolete MjmlVsReactEmailSemanticDiffTest.kt.
 7. Run `./gradlew compileEmailTemplates && ./gradlew test ktlintMainSourceSetCheck`

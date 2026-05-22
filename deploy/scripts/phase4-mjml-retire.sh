@@ -231,12 +231,48 @@ op "sed -i.bak 's|templates/email-rx/|templates/email/|g' src/main/kotlin/com/ql
 op "sed -i.bak \"s|'src/main/resources/email-src-rx'|'src/main/resources/email-src'|\" scripts/build-email-templates.js"
 op "sed -i.bak \"s|'src/main/resources/templates/email-rx'|'src/main/resources/templates/email'|\" scripts/build-email-templates.js"
 
-# C.5 — Remove the .bak files sed created (Linux + macOS sed both need this
+# C.5 — Tests: 4 files hard-code `rxOutputDir = File("src/main/resources/templates/email-rx")`.
+#       After step B's rename, those paths no longer exist → tests fail with
+#       FileNotFoundException-style errors. Repoint each to the post-rename path.
+#       (Added 2026-05-22 — dry-run revealed these were missed by the original
+#       5 sed patches above.)
+op "sed -i.bak 's|src/main/resources/templates/email-rx|src/main/resources/templates/email|g' src/test/kotlin/com/qleex/notifications/content/ReactEmailPhase1GateTest.kt"
+op "sed -i.bak 's|src/main/resources/templates/email-rx|src/main/resources/templates/email|g' src/test/kotlin/com/qleex/notifications/content/ReactEmailPilotSmokeTest.kt"
+op "sed -i.bak 's|src/main/resources/templates/email-rx|src/main/resources/templates/email|g' src/test/kotlin/com/qleex/notifications/content/OutlookButtonHasVmlFallbackTest.kt"
+op "sed -i.bak 's|src/main/resources/templates/email-rx|src/main/resources/templates/email|g' src/test/kotlin/com/qleex/notifications/content/EmailHeadDarkModeTest.kt"
+
+# C.6 — Helper scripts: check-email-size-cap iterates BOTH email/ + email-rx/
+#       directories. Post-rename only email/ exists; the loop should iterate
+#       email/ alone. check-email-no-utext scans email-src-rx (the soon-to-be-
+#       renamed source tree) — needs to point at the renamed email-src/ path.
+op "sed -i.bak 's|\"src/main/resources/templates/email\" \"src/main/resources/templates/email-rx\"|\"src/main/resources/templates/email\"|' scripts/check-email-size-cap.sh"
+op "sed -i.bak 's|\"src/main/resources/email-src-rx\"|\"src/main/resources/email-src\"|' scripts/check-email-no-utext.sh"
+
+# C.7 — application.yml — line 173 has a doc-comment referencing the legacy
+#       email-rx/ path. Cosmetic but worth aligning so future readers don't
+#       chase a non-existent directory.
+op "sed -i.bak 's|classpath:/templates/email-rx/|classpath:/templates/email/|' src/main/resources/application.yml"
+
+# C.7b — preview-render-thymeleaf.mjs (dev tool) reads from email-rx/ for the
+#        Phase 1.x preview rendering. After Phase 4 it should read from the
+#        renamed email/ path — otherwise the dev tool breaks when an engineer
+#        tries to preview a template.
+op "sed -i.bak \"s|'src/main/resources/templates/email-rx'|'src/main/resources/templates/email'|\" scripts/preview-render-thymeleaf.mjs"
+
+# C.8 — Remove the .bak files sed created (Linux + macOS sed both need this
 #       for in-place edits without losing portability).
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailTemplateRenderer.kt.bak"
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailTemplateConfig.kt.bak"
 op "rm -f src/main/kotlin/com/qleex/notifications/content/EmailEngineFlag.kt.bak"
 op "rm -f scripts/build-email-templates.js.bak"
+op "rm -f src/test/kotlin/com/qleex/notifications/content/ReactEmailPhase1GateTest.kt.bak"
+op "rm -f src/test/kotlin/com/qleex/notifications/content/ReactEmailPilotSmokeTest.kt.bak"
+op "rm -f src/test/kotlin/com/qleex/notifications/content/OutlookButtonHasVmlFallbackTest.kt.bak"
+op "rm -f src/test/kotlin/com/qleex/notifications/content/EmailHeadDarkModeTest.kt.bak"
+op "rm -f scripts/check-email-size-cap.sh.bak"
+op "rm -f scripts/check-email-no-utext.sh.bak"
+op "rm -f src/main/resources/application.yml.bak"
+op "rm -f scripts/preview-render-thymeleaf.mjs.bak"
 
 # ───── D. NPM DEPS ──────────────────────────────────────────────────────
 section "D. NPM DEPS"
@@ -295,6 +331,13 @@ cat <<'EOF'
   ☐ CLAUDE.md — search for "MJML" mentions + replace with "react-email" in
       doc-level prose. Update the "## TEMP — Infra ops run from Windows"
       section's removal condition if Phase 4 closeout coincides.
+
+  ☐ deploy/scripts/preview-rx-pilots.sh — Phase 1.5 GATE helper. Post-retire
+      it's vestigial (no MJML branch to test against, no per-template engine
+      override needed). Consider `git rm` after Phase 4, OR keep as a generic
+      preview-server helper after renaming/simplifying. Decision deferred to
+      operator. Comments still reference `email-rx-phase1-gate.md` (the
+      gate runbook); fine — runbook is also closed by then.
 
   ☐ ~/.claude/rules/common/email-templating.md — update the migration-stage
       language. "MJML" mentions become "the legacy MJML toolchain (retired
