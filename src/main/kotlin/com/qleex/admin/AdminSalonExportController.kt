@@ -26,6 +26,8 @@ import java.time.format.DateTimeFormatter
 @RestController
 class AdminSalonExportController(
     private val salonService: SalonService,
+    private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
+    private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
 ) {
     // F35: salon CSV export carries addresses/coordinates/landmark. SUPPORT
     // does not need bulk export — the management permission is the right gate.
@@ -35,7 +37,9 @@ class AdminSalonExportController(
         produces = ["text/csv; charset=UTF-8"],
     )
     @PreAuthorize("hasAuthority('PERM_MANAGE_SALONS')")
-    fun exportCsv(): ResponseEntity<ByteArray> {
+    fun exportCsv(
+        @org.springframework.security.core.annotation.AuthenticationPrincipal actor: com.qleex.users.entity.User,
+    ): ResponseEntity<ByteArray> {
         val dateStamp = DateTimeFormatter.ofPattern("yyyy-MM-dd")
             .withZone(ZoneOffset.UTC)
             .format(java.time.Instant.now())
@@ -66,6 +70,29 @@ class AdminSalonExportController(
         }
 
         val bytes = body.toByteArray(Charsets.UTF_8)
+
+        // Phase C+ part 4: email confirmation to the admin — paper-trail
+        // for non-trivial CSV exports. Best-effort; failure does not block
+        // CSV delivery.
+        val salonCount = salonService.listActiveSalonEntities().size.toLong()
+        runCatching {
+            val email = userAuthIdentityRepository
+                .findAllByUserId(actor.id!!)
+                .firstOrNull { it.provider == com.qleex.users.enums.AuthProvider.EMAIL && it.verified }
+                ?.providerUserId ?: return@runCatching
+            val locale = java.util.Locale.forLanguageTag(actor.preferredLanguage.name.lowercase())
+            val fileSize = "%.1f КБ".format(bytes.size / 1024.0)
+            val expiresAt = java.time.Instant.now().plusSeconds(7L * 24 * 3600)
+            lifecycleEmailService.sendSalonExportReady(
+                to = email,
+                locale = locale,
+                salonCount = salonCount,
+                fileSize = fileSize,
+                downloadUrl = "https://admin.qleex.com/salons",
+                expiresAt = expiresAt,
+            )
+        }
+
         return ResponseEntity.ok()
             .header(
                 HttpHeaders.CONTENT_DISPOSITION,

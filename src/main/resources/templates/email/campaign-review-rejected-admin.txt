@@ -1,0 +1,12 @@
+[[#{campaignReviewRejectedAdmin.smallCapsLabel}]]
+
+[[#{campaignReviewRejectedAdmin.intro}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

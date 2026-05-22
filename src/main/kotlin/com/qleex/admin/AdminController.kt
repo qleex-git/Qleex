@@ -66,6 +66,8 @@ class AdminController(
     private val bookingQueryService: BookingQueryService,
     private val reviewService: ReviewService,
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
+    private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
+    private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
 ) {
 
     @GetMapping("/stats")
@@ -369,10 +371,48 @@ class AdminController(
                 ).joinToString(","))
             }
         }
+        val bytes = csv.toByteArray()
+
+        // Phase C+ part 4: email a confirmation to the admin for non-trivial
+        // exports (>100 rows). Useful as a paper-trail "you exported X rows
+        // on Y date" — admin's mailbox becomes a self-audit log. Best-effort.
+        if (events.size > 100) {
+            sendAuditExportConfirmation(actor, events.size.toLong(), bytes.size.toLong(), from, to)
+        }
+
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=audit_log.csv")
             .contentType(MediaType.parseMediaType("text/csv"))
-            .body(csv.toByteArray())
+            .body(bytes)
+    }
+
+    /** Phase C+ part 4 — admin self-audit "you exported X rows" email. */
+    private fun sendAuditExportConfirmation(
+        actor: com.qleex.users.entity.User,
+        rowCount: Long,
+        fileSizeBytes: Long,
+        from: java.time.LocalDate?,
+        to: java.time.LocalDate?,
+    ) {
+        runCatching {
+            val email = userAuthIdentityRepository
+                .findAllByUserId(actor.id!!)
+                .firstOrNull { it.provider == com.qleex.users.enums.AuthProvider.EMAIL && it.verified }
+                ?.providerUserId ?: return
+            val locale = java.util.Locale.forLanguageTag(actor.preferredLanguage.name.lowercase())
+            val dateRange = "${from?.toString() ?: "—"} → ${to?.toString() ?: "—"}"
+            val fileSize = "%.1f КБ".format(fileSizeBytes / 1024.0)
+            val expiresAt = java.time.Instant.now().plusSeconds(7L * 24 * 3600)
+            lifecycleEmailService.sendAuditExportReady(
+                to = email,
+                locale = locale,
+                dateRange = dateRange,
+                rowCount = rowCount,
+                fileSize = fileSize,
+                downloadUrl = "https://admin.qleex.com/audit",
+                expiresAt = expiresAt,
+            )
+        }.onFailure { /* fire-and-forget; sync CSV delivery already succeeded */ }
     }
 
     private fun csvSafe(value: String): String {

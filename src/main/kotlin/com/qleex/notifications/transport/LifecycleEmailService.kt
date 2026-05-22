@@ -681,4 +681,131 @@ class LifecycleEmailService(
             ),
         )
     }
+
+    // ─── Phase C+ part 4: caller-integration sweep methods ─────────────
+
+    fun sendCampaignReviewApproved(
+        to: String,
+        locale: Locale,
+        campaignTitle: String,
+        approverName: String,
+        approvedAt: Instant,
+        reviewNotes: String?,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        val extras = mutableMapOf<String, Any?>(
+            "campaignTitle" to campaignTitle,
+            "approverName" to approverName,
+            "approvedAt" to formatDateTime(approvedAt, locale),
+            "ctaUrl" to ctaUrl,
+            "ctaLabel" to (if (isRu) "Открыть кампанию" else "Open campaign"),
+        )
+        if (!reviewNotes.isNullOrBlank()) extras["reviewNotes"] = reviewNotes
+        return send(
+            template = "campaign-review-approved-admin",
+            to = to,
+            locale = locale,
+            eventType = "CAMPAIGN_REVIEW_APPROVED_ADMIN",
+            extras = extras,
+        )
+    }
+
+    fun sendCampaignReviewRejected(
+        to: String,
+        locale: Locale,
+        campaignTitle: String,
+        reviewerName: String,
+        reviewedAt: Instant,
+        reviewNotes: String?,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        val extras = mutableMapOf<String, Any?>(
+            "campaignTitle" to campaignTitle,
+            "reviewerName" to reviewerName,
+            "reviewedAt" to formatDateTime(reviewedAt, locale),
+            "ctaUrl" to ctaUrl,
+            "ctaLabel" to (if (isRu) "Доработать" else "Edit campaign"),
+        )
+        if (!reviewNotes.isNullOrBlank()) extras["reviewNotes"] = reviewNotes
+        return send(
+            template = "campaign-review-rejected-admin",
+            to = to,
+            locale = locale,
+            eventType = "CAMPAIGN_REVIEW_REJECTED_ADMIN",
+            extras = extras,
+        )
+    }
+
+    fun sendPayoutSettingsVerified(
+        to: String,
+        locale: Locale,
+        verifiedAt: Instant,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "payout-settings-verified-master",
+            to = to,
+            locale = locale,
+            eventType = "PAYOUT_SETTINGS_VERIFIED_MASTER",
+            extras = mapOf(
+                "verifiedAt" to formatDateTime(verifiedAt, locale),
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть выплаты" else "Open payouts"),
+            ),
+        )
+    }
+
+    fun sendPayoutSettingsRejected(
+        to: String,
+        locale: Locale,
+        rejectedAt: Instant,
+        rejectReason: String?,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        val extras = mutableMapOf<String, Any?>(
+            "rejectedAt" to formatDateTime(rejectedAt, locale),
+            "ctaUrl" to ctaUrl,
+            "ctaLabel" to (if (isRu) "Обновить реквизиты" else "Update details"),
+        )
+        if (!rejectReason.isNullOrBlank()) extras["rejectReason"] = rejectReason
+        return send(
+            template = "payout-settings-rejected-master",
+            to = to,
+            locale = locale,
+            eventType = "PAYOUT_SETTINGS_REJECTED_MASTER",
+            extras = extras,
+        )
+    }
+
+    fun sendPayoutBatchComplete(
+        to: String,
+        locale: Locale,
+        processedCount: Long,
+        succeededCount: Long,
+        failedCount: Long,
+        totalAmountFormatted: String,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "payout-batch-complete-admin",
+            to = to,
+            locale = locale,
+            eventType = "PAYOUT_BATCH_COMPLETE_ADMIN",
+            extras = mapOf(
+                "hasFailures" to (failedCount > 0),
+                "allSucceeded" to (failedCount == 0L),
+                "processedCount" to processedCount.toString(),
+                "succeededCount" to succeededCount.toString(),
+                "failedCount" to failedCount.toString(),
+                "totalAmount" to totalAmountFormatted,
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть цикл" else "Open batch"),
+            ),
+        )
+    }
 }

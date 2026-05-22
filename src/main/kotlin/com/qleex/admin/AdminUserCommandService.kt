@@ -6,14 +6,17 @@ import com.qleex.admin.dto.ChangePlatformFeeDto
 import com.qleex.admin.dto.ChangeRoleDto
 import com.qleex.admin.dto.ChangeStatusDto
 import com.qleex.audit.AdminAuditService
+import com.qleex.users.enums.AuthProvider
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Caching
 import org.springframework.stereotype.Service
@@ -30,8 +33,10 @@ class AdminUserCommandService(
     private val identityRepository: UserAuthIdentityRepository,
     private val masterRepository: MasterProfileRepository,
     private val adminAuditService: AdminAuditService,
+    private val lifecycleEmailService: LifecycleEmailService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(AdminUserCommandService::class.java)
 
     @Transactional
     fun changeRole(id: UUID, dto: ChangeRoleDto, actor: User, request: HttpServletRequest): AdminUserDto {
@@ -64,6 +69,29 @@ class AdminUserCommandService(
             .orElseThrow { NotFoundException("Пользователь не найден после обновления роли") }
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
+
+        // Phase C+ part 4: notify the target user when staff role is granted
+        // (skip when role is unchanged, demoted-from-staff, or no email on file).
+        val isStaffPromotion = dto.role.isStaff && !target.role.isStaff
+        if (isStaffPromotion) {
+            val email = identities.firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }?.providerUserId
+            if (email != null) {
+                runCatching {
+                    lifecycleEmailService.sendAdminRoleGranted(
+                        to = email,
+                        locale = java.util.Locale.forLanguageTag(updated.preferredLanguage.name.lowercase()),
+                        grantedRole = dto.role.name,
+                        grantedBy = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex super-admin",
+                        grantedAt = Instant.now(clock),
+                        ctaUrl = "https://admin.qleex.com",
+                    )
+                }.onFailure { ex ->
+                    // Best-effort — role change already committed; log + move on.
+                    log.warn("sendAdminRoleGranted failed for user={} role={}: {}", id, dto.role.name, ex.message)
+                }
+            }
+        }
+
         return AdminUserDto.from(updated, identities, master)
     }
 

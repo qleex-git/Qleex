@@ -4,9 +4,11 @@ import com.qleex.audit.AuditService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.entity.User
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
+import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -15,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -53,8 +56,10 @@ class EmailCampaignService(
     private val clock: Clock,
     private val audienceQueryService: AudienceQueryService,
     private val campaignsProperties: EmailCampaignsProperties,
+    private val lifecycleEmailService: LifecycleEmailService,
     @PersistenceContext private val em: EntityManager,
 ) {
+    private val log = LoggerFactory.getLogger(EmailCampaignService::class.java)
     @Transactional
     fun create(request: CreateEmailCampaignRequest, actor: User, actorEmail: String): EmailCampaign {
         // Idempotency check FIRST — a double-clicking admin form-submit
@@ -292,6 +297,28 @@ class EmailCampaignService(
             ),
             reason = reviewNotes,
         )
+
+        // Phase C+ part 4: notify the campaign creator (Operator A) that
+        // their draft was approved. Best-effort — failure here does NOT
+        // roll back the approval; the audit row + db state are authoritative.
+        val creatorEmail = campaign.createdByEmailSnapshot
+        if (!creatorEmail.isNullOrBlank()) {
+            runCatching {
+                lifecycleEmailService.sendCampaignReviewApproved(
+                    to = creatorEmail,
+                    locale = campaign.createdByUser?.preferredLanguage
+                        ?.let { Locale.forLanguageTag(it.name.lowercase()) }
+                        ?: Locale.forLanguageTag("ru"),
+                    campaignTitle = campaign.title,
+                    approverName = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex admin",
+                    approvedAt = campaign.approvedAt!!,
+                    reviewNotes = reviewNotes.takeIf { it.isNotBlank() },
+                    ctaUrl = "https://admin.qleex.com/campaigns/${campaign.id}",
+                )
+            }.onFailure { ex ->
+                log.warn("sendCampaignReviewApproved failed for campaign={}: {}", campaign.id, ex.message)
+            }
+        }
         return saved
     }
 
@@ -334,6 +361,26 @@ class EmailCampaignService(
             ),
             reason = reviewNotes,
         )
+
+        // Phase C+ part 4: notify the creator that their draft was returned.
+        val creatorEmail = campaign.createdByEmailSnapshot
+        if (!creatorEmail.isNullOrBlank()) {
+            runCatching {
+                lifecycleEmailService.sendCampaignReviewRejected(
+                    to = creatorEmail,
+                    locale = campaign.createdByUser?.preferredLanguage
+                        ?.let { Locale.forLanguageTag(it.name.lowercase()) }
+                        ?: Locale.forLanguageTag("ru"),
+                    campaignTitle = campaign.title,
+                    reviewerName = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex admin",
+                    reviewedAt = campaign.updatedAt,
+                    reviewNotes = reviewNotes.takeIf { it.isNotBlank() },
+                    ctaUrl = "https://admin.qleex.com/campaigns/${campaign.id}",
+                )
+            }.onFailure { ex ->
+                log.warn("sendCampaignReviewRejected failed for campaign={}: {}", campaign.id, ex.message)
+            }
+        }
         return saved
     }
 

@@ -283,6 +283,44 @@ object EmailPreviewFixtures {
                 base["deletedAt"] = fmt(FIXED_INSTANT)
                 base["recoveryWindowText"] = "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
             }
+            // Phase C+ part 4: caller-integration sweep templates
+            "campaign-review-approved-admin" -> {
+                base["campaignTitle"] = "Майская акция · Подарок при первом заказе"
+                base["approverName"] = "Олег Тестов"
+                base["approvedAt"] = fmt(FIXED_INSTANT)
+                base["reviewNotes"] = "Текст и сегмент согласованы. Запускайте по графику."
+                base["ctaUrl"] = "https://admin.qleex.com/campaigns/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open campaign" else "Открыть кампанию"
+            }
+            "campaign-review-rejected-admin" -> {
+                base["campaignTitle"] = "Майская акция · Подарок при первом заказе"
+                base["reviewerName"] = "Олег Тестов"
+                base["reviewedAt"] = fmt(FIXED_INSTANT)
+                base["reviewNotes"] = "Тема письма слишком похожа на маркетинговый спам — переформулируйте под транзакционный тон."
+                base["ctaUrl"] = "https://admin.qleex.com/campaigns/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Edit campaign" else "Доработать"
+            }
+            "payout-settings-verified-master" -> {
+                base["verifiedAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://master.qleex.com/payouts"
+                base["ctaLabel"] = if (locale.language == "en") "Open payouts" else "Открыть выплаты"
+            }
+            "payout-settings-rejected-master" -> {
+                base["rejectedAt"] = fmt(FIXED_INSTANT)
+                base["rejectReason"] = "ИНН и БИК не совпадают с банковским договором. Пожалуйста, отправьте обновлённые данные."
+                base["ctaUrl"] = "https://master.qleex.com/payouts/settings"
+                base["ctaLabel"] = if (locale.language == "en") "Update details" else "Обновить реквизиты"
+            }
+            "payout-batch-complete-admin" -> {
+                base["hasFailures"] = false
+                base["allSucceeded"] = true
+                base["processedCount"] = "47"
+                base["succeededCount"] = "47"
+                base["failedCount"] = "0"
+                base["totalAmount"] = "1 248 360 ₽"
+                base["ctaUrl"] = "https://admin.qleex.com/payouts/batches/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open batch" else "Открыть цикл"
+            }
             // 2026-05-22 Phase C+ part 3: admin-unique workflow emails
             "audit-export-ready-admin" -> {
                 base["dateRange"] = "01.05.2026 — 22.05.2026"
@@ -539,6 +577,12 @@ object EmailPreviewFixtures {
         "moderation-queue-pending-admin",
         "security-incident-admin",
         "admin-role-granted-admin",
+        // Phase C+ part 4
+        "campaign-review-approved-admin",
+        "campaign-review-rejected-admin",
+        "payout-settings-verified-master",
+        "payout-settings-rejected-master",
+        "payout-batch-complete-admin",
         "aftercare-instructions",
         "booking-no-show",
         // Orphan-event templates wired in PR-12 of email-system plan §3:

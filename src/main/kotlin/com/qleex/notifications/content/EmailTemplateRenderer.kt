@@ -199,6 +199,13 @@ class EmailTemplateRenderer(
                 "moderation-queue-pending-admin" to LIFECYCLE,
                 "security-incident-admin" to SECURITY,
                 "admin-role-granted-admin" to SECURITY,
+                // Phase C+ part 4: caller-integration sweep — campaign review,
+                // master payout settings, payout batch summary.
+                "campaign-review-approved-admin" to LIFECYCLE,
+                "campaign-review-rejected-admin" to LIFECYCLE,
+                "payout-settings-verified-master" to LIFECYCLE,
+                "payout-settings-rejected-master" to LIFECYCLE,
+                "payout-batch-complete-admin" to LIFECYCLE,
                 // BOOKING: anything tied to a specific booking
                 "booking-created" to BOOKING,
                 "booking-confirmed" to BOOKING,

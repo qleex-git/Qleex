@@ -4,7 +4,12 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.payments.entity.MasterPayoutSettings
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
 import com.qleex.payments.enums.PayoutMethod
 import com.qleex.payments.payout.dto.PayoutDto
 import com.qleex.payments.payout.dto.PayoutSettingsDto
@@ -40,6 +45,10 @@ class PayoutService(
     private val auditService: AuditService,
     private val properties: PayoutProperties,
     private val meterRegistry: MeterRegistry,
+    private val masterRepository: MasterProfileRepository,
+    private val userRepository: UserRepository,
+    private val identityRepository: UserAuthIdentityRepository,
+    private val lifecycleEmailService: LifecycleEmailService,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -329,6 +338,9 @@ class PayoutService(
             entityId = settings.id.toString(),
             metadata = """{"masterId":"$masterId"}""",
         )
+
+        // Phase C+ part 4 — notify the master.
+        notifyPayoutSettingsStatus(masterId, verifiedAt = settings.verifiedAt, rejectReason = null)
     }
 
     @Transactional
@@ -347,6 +359,44 @@ class PayoutService(
             entityId = settings.id.toString(),
             metadata = """{"masterId":"$masterId","reason":"${reason?.take(200)}"}""",
         )
+
+        // Phase C+ part 4 — notify the master with the reason.
+        notifyPayoutSettingsStatus(masterId, verifiedAt = null, rejectReason = reason)
+    }
+
+    /**
+     * Phase C+ part 4 helper — resolves master's user + email + locale and
+     * dispatches the appropriate verified / rejected notification. Best-
+     * effort: any failure here logs + drops; the verify/reject DB state is
+     * authoritative regardless of email outcome.
+     */
+    private fun notifyPayoutSettingsStatus(masterId: UUID, verifiedAt: Instant?, rejectReason: String?) {
+        runCatching {
+            val master = masterRepository.findById(masterId).orElse(null) ?: return
+            val user = master.user
+            val email = identityRepository.findAllByUserId(user.id!!)
+                .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
+                ?.providerUserId ?: return
+            val locale = java.util.Locale.forLanguageTag(user.preferredLanguage.name.lowercase())
+            if (verifiedAt != null) {
+                lifecycleEmailService.sendPayoutSettingsVerified(
+                    to = email,
+                    locale = locale,
+                    verifiedAt = verifiedAt,
+                    ctaUrl = "https://master.qleex.com/payouts",
+                )
+            } else {
+                lifecycleEmailService.sendPayoutSettingsRejected(
+                    to = email,
+                    locale = locale,
+                    rejectedAt = Instant.now(clock),
+                    rejectReason = rejectReason,
+                    ctaUrl = "https://master.qleex.com/payouts/settings",
+                )
+            }
+        }.onFailure { ex ->
+            log.warn("notifyPayoutSettingsStatus failed for master={}: {}", masterId, ex.message)
+        }
     }
 
     // ─── Master-facing reads ────────────────────────────────────────────
