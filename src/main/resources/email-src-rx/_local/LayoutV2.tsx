@@ -36,6 +36,14 @@ import { GradientText } from './GradientText.js';
 
 interface LayoutV2Props {
   lang?: 'ru' | 'en';
+  /**
+   * Audience-specific wordmark slot. When omitted, defaults to the client
+   * "Qleex" violet→gold gradient. Master/admin/support templates should
+   * import the matching component from `./WordmarkVariants.js` and pass it.
+   * Role-branched templates (client OR master, decided at render time) pass
+   * a Show/Hide conditional containing both variants. See reminder-24h.tsx.
+   */
+  wordmark?: ReactNode;
   children: ReactNode;
 }
 
@@ -43,9 +51,11 @@ const bodyStyle = {
   margin: 0,
   padding: 0,
   fontFamily: fonts.body,
-  backgroundColor: colorsV2.bodyGradientBottom,
-  backgroundImage: `linear-gradient(180deg, ${colorsV2.bodyGradientTop} 0%, ${colorsV2.bodyGradientBottom} 320px)`,
-  backgroundRepeat: 'no-repeat',
+  // 2026-05-22: solid lavender frame (was lavender→cream gradient that
+  // bottomed out at #FAFAF8 past 320px, making the bottom padding-band
+  // read as white). Outlook MSO renderer ignores background-image so the
+  // solid colour keeps top + bottom strips consistent there too.
+  backgroundColor: colorsV2.bodyGradientTop,
 } as const;
 
 const outerPaddingTable = {
@@ -119,7 +129,11 @@ const v2kStyleBlock = `
   }
 `;
 
-export function LayoutV2({ lang = 'ru', children }: LayoutV2Props) {
+export function LayoutV2({ lang = 'ru', wordmark, children }: LayoutV2Props) {
+  // Default = client "Qleex" gradient. Audience variants (Pro / Admin /
+  // Support) come from `_local/WordmarkVariants.tsx`. Kept inline-default
+  // so existing client-only templates don't need to import a component.
+  const wordmarkNode = wordmark ?? <GradientText style={wordmarkTextStyle}>Qleex</GradientText>;
   return (
     <html lang={lang} dir="ltr" {...{ 'data-th-lang': 'langTag' }}>
       <Head>
@@ -133,9 +147,9 @@ export function LayoutV2({ lang = 'ru', children }: LayoutV2Props) {
             <tr>
               <td align="center">
                 <Container style={containerStyle}>
-                  {/* Wordmark — Lora 600 normal, violet→gold gradient */}
+                  {/* Wordmark — audience-aware (default = client gradient) */}
                   <Section style={wordmarkSectionStyle} className="qleex-card">
-                    <GradientText style={wordmarkTextStyle}>Qleex</GradientText>
+                    {wordmarkNode}
                   </Section>
                   {/* 4px full-width violet→gold gradient bar */}
                   <Section style={gradientBarSectionStyle}>

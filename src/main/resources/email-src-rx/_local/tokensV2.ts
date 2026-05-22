@@ -19,9 +19,15 @@ import { colors } from '@qleex/email-components/tokens';
 
 export const colorsV2 = {
   ...colors,
-  // ── atmospheric body gradient stops ────────────────────────────────────
-  bodyGradientTop: '#EEE7FB', // soft lavender wash at top
-  bodyGradientBottom: '#FAFAF8', // warm-white at bottom (matches existing surface)
+  // ── atmospheric body bg ────────────────────────────────────────────────
+  // 2026-05-22: collapsed the lavender→cream gradient into a single solid
+  // lavender tone after preview-walk feedback. Previous gradient faded to
+  // near-white (#FAFAF8) past 320px, so the bottom padding-band around the
+  // white card read as a "white strip". A single distinctly-lavender tone
+  // frames the card on BOTH top and bottom without overlapping the card
+  // border (#EAE3F2 hairline — slightly cooler, stays visible).
+  bodyGradientTop: '#E5D9F2', // solid lavender frame (RGB 229,217,242)
+  bodyGradientBottom: '#E5D9F2', // kept equal — LayoutV2 still references both
 
   // ── gradient stops for the violet→gold hero phrase ─────────────────────
   gradientStart: '#7C3AED', // brand violet

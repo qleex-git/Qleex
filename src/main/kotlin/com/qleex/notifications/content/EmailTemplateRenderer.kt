@@ -186,6 +186,9 @@ class EmailTemplateRenderer(
                 "booking-no-show" to BOOKING,
                 "booking-reassigned" to BOOKING,
                 "reminder-24h" to BOOKING,
+                // 2026-05-22 split: master gets dark-theme variant routed via
+                // NotificationContentBuilder. Same purpose (booking reminder).
+                "reminder-24h-master" to BOOKING,
                 "aftercare-instructions" to BOOKING,
                 "abandoned-booking-recovery" to BOOKING,
                 // RECEIPT: 54-ФЗ fiscal documents

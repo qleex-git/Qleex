@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { I18n, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
-import { LayoutV2 } from './_local/LayoutV2.js';
+import { LayoutMasterV2 } from './_local/LayoutMasterV2.js';
 import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
 import { HeroHeading } from './_local/HeroHeading.js';
 import { ButtonV2 } from './_local/ButtonV2.js';
@@ -73,7 +73,7 @@ const ctaSectionStyle = {
 
 export default function ReviewCreated(): ReactNode {
   return (
-    <LayoutV2 lang="ru">
+    <LayoutMasterV2 lang="ru">
       <SmallCapsLabel>
         <I18n k="reviewCreated.smallCapsLabel" />
       </SmallCapsLabel>
@@ -129,6 +129,6 @@ export default function ReviewCreated(): ReactNode {
       </Section>
 
       <LegalFooter />
-    </LayoutV2>
+    </LayoutMasterV2>
   );
 }

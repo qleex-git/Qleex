@@ -127,9 +127,9 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
                 base["ctaLabel"] = "Открыть бронь"
             }
-            "reminder-24h" -> {
-                // heading + intro live in i18n (reminder24h.heading + reminder24h.intro.{client,master}).
-                // Template branches via <Show when="isClient">/<Hide>; preview only supplies the flag.
+            // 2026-05-22 split: client → light `reminder-24h`,
+            // master → dark `reminder-24h-master`. Same fixture data.
+            "reminder-24h", "reminder-24h-master" -> {
                 base["isClient"] = (role != "MASTER")
                 base["serviceName"] = "Бровист — окрашивание + коррекция"
                 base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
@@ -371,13 +371,17 @@ object EmailPreviewFixtures {
             }
             "daily-summary" -> {
                 // heading + intro live in i18n. {0}=masterName.
+                // Booking-number format matches BookingNumberFormatter.format
+                // (`Q-` + zero-padded 5-digit sequence). firstBookingHint is
+                // concrete local time per 2026-05-22 builder change — emails
+                // are checked infrequently so relative time goes stale.
                 base["masterName"] = "Анна Тестова"
                 base["bookingCountText"] = if (locale.language == "en") "Today: 3 bookings" else "Сегодня 3 записи"
-                base["firstBookingHint"] = if (locale.language == "en") "First booking in 1h 30min" else "Первая запись через 1ч 30мин"
+                base["firstBookingHint"] = if (locale.language == "en") "First booking at 10:00" else "Первая запись в 10:00"
                 base["bookings"] = listOf(
-                    mapOf("time" to "10:00", "bookingNumber" to "B-2031", "serviceName" to "Маникюр классический", "clientLine" to "Иван Тестов · нужен бесцветный лак"),
-                    mapOf("time" to "12:30", "bookingNumber" to "B-2032", "serviceName" to "Окрашивание корней", "clientLine" to "Мария Тестова"),
-                    mapOf("time" to "16:00", "bookingNumber" to "B-2033", "serviceName" to "Стрижка + укладка", "clientLine" to "Ольга Тестова · опаздываю на 5 минут"),
+                    mapOf("time" to "10:00", "bookingNumber" to "Q-02031", "serviceName" to "Маникюр классический", "clientLine" to "Иван Тестов · нужен бесцветный лак"),
+                    mapOf("time" to "12:30", "bookingNumber" to "Q-02032", "serviceName" to "Окрашивание корней", "clientLine" to "Мария Тестова"),
+                    mapOf("time" to "16:00", "bookingNumber" to "Q-02033", "serviceName" to "Стрижка + укладка", "clientLine" to "Ольга Тестова · опаздываю на 5 минут"),
                 )
                 base["ctaUrl"] = "https://master.qleex.com/master/bookings?date=2026-05-15"
                 base["ctaLabel"] = if (locale.language == "en") "Open today" else "Открыть сегодня"

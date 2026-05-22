@@ -152,16 +152,20 @@ class NotificationContentBuilder(
             }
             DomainEventType.BOOKING_RESCHEDULED -> return null // handled by buildRescheduleEmail
             DomainEventType.REMINDER_24H -> {
-                template = "reminder-24h"
-                // heading + intro live in i18n now (reminder24h.heading + reminder24h.intro.{client,master}).
-                // Template uses <Show when="isClient">/<Hide> for the role-branched intro. Backend
-                // only supplies the boolean. The heading/intro Vars assigned via renderTransactional
-                // are dead-but-harmless for this template — kept for source-compat with the helper.
+                // 2026-05-22: split reminder-24h into client/master variants.
+                // Client gets light theme + violet wordmark; master gets full
+                // dark theme + "Qleex Master" pill mirroring master.qleex.com
+                // /auth. Routing happens here, not at template-render time —
+                // see `reminder-24h-master.tsx` + `_local/LayoutMasterV2.tsx`.
+                template = if (role == RecipientRole.CLIENT) "reminder-24h" else "reminder-24h-master"
                 heading = ""
                 intro = ""
                 extras["isClient"] = (role == RecipientRole.CLIENT)
                 extras["serviceName"] = data.serviceName
                 extras["startsAt"] = time
+                // counterpartyLabel kept for any pre-2026-05-22 templates that
+                // may still reference the Var; the new split templates source
+                // the label via i18n (booking.master / booking.client).
                 extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
                 extras["counterpartyDisplayName"] = if (role == RecipientRole.CLIENT) data.masterDisplayName else ((data.clientName ?: "Клиент"))
             }
@@ -631,17 +635,12 @@ class NotificationContentBuilder(
             // before 07:00 wouldn't be in the list, but defensively suppress
             // the hint if it would render a negative duration).
             if (totalMinutes < 0) return@let null
-            if (isEn) {
-                when {
-                    totalMinutes < 60 -> "First booking in $totalMinutes min"
-                    else -> "First booking in ${totalMinutes / 60}h ${totalMinutes % 60}min"
-                }
-            } else {
-                when {
-                    totalMinutes < 60 -> "Первая запись через $totalMinutes мин"
-                    else -> "Первая запись через ${totalMinutes / 60}ч ${totalMinutes % 60}мин"
-                }
-            }
+            // 2026-05-22 (per user feedback): emails are checked infrequently,
+            // so a relative-time hint ("через 1ч 30мин") goes stale by the
+            // time the recipient reads it. Show the concrete local time
+            // instead. Format mirrors the per-row time format above.
+            val concrete = timeFormatter.format(first)
+            if (isEn) "First booking at $concrete" else "Первая запись в $concrete"
         }
 
         val extras: MutableMap<String, Any?> = mutableMapOf(

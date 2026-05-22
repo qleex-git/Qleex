@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
-import { LayoutV2 } from './_local/LayoutV2.js';
+import { LayoutMasterV2 } from './_local/LayoutMasterV2.js';
 import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
 import { HeroHeading } from './_local/HeroHeading.js';
 import { ButtonV2 } from './_local/ButtonV2.js';
@@ -81,16 +81,22 @@ const ctaSectionStyle = {
 } as const;
 
 // Raw iteration block — passes through to Thymeleaf at render time. Per-row
-// values pre-escaped server-side. Row divider colour matches the v2k tile
-// substrate's chrome (#E0D7EE — slightly darker than violetTile #F4EFFA).
+// values pre-escaped server-side. Colors tuned for the dark master Layout
+// (daily-summary is master-only, so hardcoding dark values is safe — no
+// light-mode branching needed):
+//   time     #A78BFA (violet, lighter than brand #7C3AED for dark-bg readability)
+//   number   #9C8FB8 (.qleex-mute dark equivalent)
+//   service  #FAFAF8 (.qleex-text-bright dark equivalent — white)
+//   client   #C7BCDD (.qleex-text-secondary dark equivalent)
+//   divider  #1F1A2A (matches the card border / .qleex-divider dark)
 const ITERATION_HTML =
-  `<div th:each="b, bStat : \${bookings}" th:style="\${bStat.last} ? 'padding: 8px 0;' : 'padding: 8px 0; border-bottom: 1px solid #E0D7EE;'">` +
-  `<span style="color: ${colorsV2.violet}; font-weight: 600;">[(\${b.time})]</span>` +
-  `<span style="color: #6E6188;"> · [(\${b.bookingNumber})]</span>` +
+  `<div th:each="b, bStat : \${bookings}" th:style="\${bStat.last} ? 'padding: 8px 0;' : 'padding: 8px 0; border-bottom: 1px solid #1F1A2A;'">` +
+  `<span style="color: #A78BFA; font-weight: 600;">[(\${b.time})]</span>` +
+  `<span style="color: #9C8FB8;"> · [(\${b.bookingNumber})]</span>` +
   `<br>` +
-  `<span style="color: ${colorsV2.dark}; font-weight: 500;">[(\${b.serviceName})]</span>` +
+  `<span style="color: #FAFAF8; font-weight: 500;">[(\${b.serviceName})]</span>` +
   `<br>` +
-  `<span style="color: #6B5F85; font-size: 13px;">[(\${b.clientLine})]</span>` +
+  `<span style="color: #C7BCDD; font-size: 13px;">[(\${b.clientLine})]</span>` +
   `</div>`;
 
 const rowsContainerStyle = {
@@ -103,7 +109,7 @@ const rowsContainerStyle = {
 
 export default function DailySummary(): ReactNode {
   return (
-    <LayoutV2 lang="ru">
+    <LayoutMasterV2 lang="ru">
       <SmallCapsLabel>
         <I18n k="dailySummary.smallCapsLabel" />
       </SmallCapsLabel>
@@ -167,6 +173,6 @@ export default function DailySummary(): ReactNode {
       </Section>
 
       <LegalFooter />
-    </LayoutV2>
+    </LayoutMasterV2>
   );
 }

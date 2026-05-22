@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { Hide, I18n, Show, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
-import { LayoutV2 } from './_local/LayoutV2.js';
+import { LayoutMasterV2 } from './_local/LayoutMasterV2.js';
 import { SmallCapsLabel } from './_local/SmallCapsLabel.js';
 import { HeroHeading } from './_local/HeroHeading.js';
 import { InfoCard, InfoRow } from './_local/InfoCard.js';
@@ -55,7 +55,7 @@ const ctaSectionStyle = {
 
 export default function BookingCreated(): ReactNode {
   return (
-    <LayoutV2 lang="ru">
+    <LayoutMasterV2 lang="ru">
       <SmallCapsLabel>
         <I18n k="bookingCreated.smallCapsLabel" />
       </SmallCapsLabel>
@@ -101,6 +101,6 @@ export default function BookingCreated(): ReactNode {
       </Section>
 
       <LegalFooter />
-    </LayoutV2>
+    </LayoutMasterV2>
   );
 }

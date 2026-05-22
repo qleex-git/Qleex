@@ -1,0 +1,16 @@
+[[#{reminder24h.heading}]]
+
+[[#{reminder24h.intro.master}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[#{booking.client}]]: [[${counterpartyDisplayName}]]
+[[#{booking.when}]]: [[${startsAt}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

@@ -1,9 +1,14 @@
 /**
- * REMINDER_24H email — v2k motif. 24h-before reminder, calmer tone than 1h.
- * Composes from primitives in `_local/`. See `email-v2k-motif.md`.
+ * REMINDER_24H email — v2k motif, CLIENT recipient (light theme).
+ *
+ * Master recipients route to `reminder-24h-master.tsx` via NotificationContentBuilder.
+ * Split 2026-05-22: master gets full dark theme mirroring master.qleex.com auth
+ * page (LayoutMasterV2 + WordmarkPro), while client keeps the canonical
+ * violet→gold gradient on lavender. Keeping the two paths in separate files
+ * is cleaner than smuggling a Layout switch through Thymeleaf conditionals.
  */
 import type { ReactNode } from 'react';
-import { Hide, I18n, Show, Var } from '@qleex/email-components/bridge';
+import { I18n, Var } from '@qleex/email-components/bridge';
 import { LegalFooter } from '@qleex/email-components/components/LegalFooter';
 import { Section, Text } from '@react-email/components';
 import { LayoutV2 } from './_local/LayoutV2.js';
@@ -34,6 +39,8 @@ const ctaSectionStyle = {
 } as const;
 
 export default function Reminder24h(): ReactNode {
+  // CLIENT recipient — default LayoutV2 (light theme, violet→gold "Qleex"
+  // gradient wordmark). Master recipient routes to reminder-24h-master.tsx.
   return (
     <LayoutV2 lang="ru">
       <SmallCapsLabel>
@@ -46,21 +53,13 @@ export default function Reminder24h(): ReactNode {
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Show when="isClient">
-            <I18n k="reminder24h.intro.client" />
-          </Show>
-          <Hide when="isClient">
-            <I18n k="reminder24h.intro.master" />
-          </Hide>
+          <I18n k="reminder24h.intro.client" />
         </Text>
       </Section>
 
       <InfoCard>
         <InfoRow label={<I18n k="booking.service" />} value={<Var k="serviceName" />} />
-        <InfoRow
-          label={<Var k="counterpartyLabel" />}
-          value={<Var k="counterpartyDisplayName" />}
-        />
+        <InfoRow label={<I18n k="booking.master" />} value={<Var k="counterpartyDisplayName" />} />
         <InfoRow label={<I18n k="booking.when" />} value={<Var k="startsAt" />} last />
       </InfoCard>
 
