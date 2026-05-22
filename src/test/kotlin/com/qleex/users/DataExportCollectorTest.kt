@@ -97,7 +97,11 @@ class DataExportCollectorTest {
 
     private fun stubCommonRepos() {
         whenever(userAuthIdentityRepository.findAllByUserId(userId)).thenReturn(emptyList())
-        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDesc(userId)).thenReturn(emptyList())
+        // B9 — DataExportCollector uses paged keyset iteration now, not the
+        // legacy unbounded `findAllByClientIdOrderByStartsAtDesc`. Test mock
+        // updated to match — empty Page<Booking> from any pageable arg.
+        whenever(bookingRepository.findAllByClientIdOrderByStartsAtDescIdDesc(eq(userId), any()))
+            .thenReturn(PageImpl(emptyList()))
         whenever(reviewRepository.findAllByClientIdOrderByCreatedAtDesc(userId)).thenReturn(emptyList())
         whenever(favoriteRepository.findAllByUserIdOrderByCreatedAtDesc(userId)).thenReturn(emptyList())
         whenever(supportTicketRepository.findAllByAuthorIdOrderByUpdatedAtDesc(eq(userId), any()))
@@ -195,7 +199,8 @@ class DataExportCollectorTest {
         whenever(masterScheduleRepository.findAllByMasterId(profile.id!!)).thenReturn(emptyList())
         whenever(masterScheduleExceptionRepository.findAllByMasterId(profile.id!!)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)).thenReturn(emptyList())
-        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDesc(profile.id!!)).thenReturn(emptyList())
+        whenever(bookingRepository.findAllByMasterIdOrderByStartsAtDescIdDesc(eq(profile.id!!), any()))
+            .thenReturn(PageImpl(emptyList()))
         whenever(reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(profile.id!!)).thenReturn(emptyList())
         whenever(payoutRepository.findAllByMasterIdOrderByCreatedAtDesc(profile.id!!)).thenReturn(emptyList())
 

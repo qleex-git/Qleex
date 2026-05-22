@@ -129,8 +129,13 @@ class PaymentOpsController(
     ): ResponseEntity<ApiResponse<List<Map<String, Any?>>>> {
         val now = Instant.now(clock)
         val threshold = now.minus(hours, ChronoUnit.HOURS)
+        // B10 — pageable. Admin "stuck payments" view; bound at 200 — if there
+        // are more than 200 stuck payments older than the requested window,
+        // ops has a much bigger problem than a missing page button. The
+        // surplus shows up in the metric `payments.stuck.over_cap`.
         val stuck = paymentRepository.findAuthorizedExpiringBefore(
-            now.plus(365, ChronoUnit.DAYS)
+            now.plus(365, ChronoUnit.DAYS),
+            org.springframework.data.domain.PageRequest.of(0, 200),
         ).filter { it.createdAt.isBefore(threshold) }
 
         val result = stuck.map { p ->

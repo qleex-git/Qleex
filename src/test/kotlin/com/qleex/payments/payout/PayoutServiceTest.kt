@@ -182,7 +182,7 @@ class PayoutServiceTest {
         val payment = testPayment(booking)
         val settings = testSettings(master)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(any())).thenReturn(null)
         whenever(settingsRepository.findByMasterId(master.id!!)).thenReturn(settings)
         whenever(payoutRepository.save(any<Payout>())).thenAnswer { it.arguments[0] }
@@ -203,7 +203,7 @@ class PayoutServiceTest {
         val booking = testBooking(master, svc, BookingStatus.CONFIRMED)
         val payment = testPayment(booking)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
 
         service.createPendingPayouts()
 
@@ -217,7 +217,7 @@ class PayoutServiceTest {
         val booking = testBooking(master, svc)
         val payment = testPayment(booking, capturedAt = null)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
 
         service.createPendingPayouts()
 
@@ -231,7 +231,7 @@ class PayoutServiceTest {
         val booking = testBooking(master, svc)
         val payment = testPayment(booking)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(any())).thenReturn(null)
         whenever(settingsRepository.findByMasterId(master.id!!)).thenReturn(null)
 
@@ -248,7 +248,7 @@ class PayoutServiceTest {
         val payment = testPayment(booking)
         val settings = testSettings(master, VerificationStatus.PENDING_REVIEW)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(any())).thenReturn(null)
         whenever(settingsRepository.findByMasterId(master.id!!)).thenReturn(settings)
 
@@ -265,7 +265,7 @@ class PayoutServiceTest {
         val payment = testPayment(booking)
         val existingPayout = testPayout(payment, master)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(payment.id!!)).thenReturn(existingPayout)
 
         service.createPendingPayouts()
@@ -281,7 +281,7 @@ class PayoutServiceTest {
         // capturedAt only 1 hour ago — availableAt = capturedAt + 24h = 23h in the future
         val payment = testPayment(booking, capturedAt = now.minus(Duration.ofHours(1)))
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
 
         service.createPendingPayouts()
 
@@ -297,7 +297,7 @@ class PayoutServiceTest {
         val payment = testPayment(booking, capturedAt = capturedAt)
         val settings = testSettings(master)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(any())).thenReturn(null)
         whenever(settingsRepository.findByMasterId(master.id!!)).thenReturn(settings)
         whenever(payoutRepository.save(any<Payout>())).thenAnswer { it.arguments[0] }
@@ -317,7 +317,7 @@ class PayoutServiceTest {
         val payment = testPayment(booking)
         val settings = testSettings(master)
 
-        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findCapturedDepositsWithoutPayout(any(), any())).thenReturn(listOf(payment))
         whenever(payoutRepository.findByPaymentId(any())).thenReturn(null)
         whenever(settingsRepository.findByMasterId(master.id!!)).thenReturn(settings)
         whenever(payoutRepository.save(any<Payout>())).thenAnswer { it.arguments[0] }

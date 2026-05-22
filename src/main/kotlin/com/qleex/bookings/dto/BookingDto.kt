@@ -175,7 +175,9 @@ data class BookingDto(
                 id = b.service.id!!,
                 title = b.service.name,
                 durationMinutes = b.service.durationMinutes,
-                price = (b.service.priceKopecks / 100).toInt(),
+                // M4 — Long arithmetic; service price is the price-domain
+                // canonical scale, used as the same Long elsewhere.
+                price = b.service.priceKopecks / 100,
             ),
             cancellation = cancellation,
             hasReview = hasReview,
@@ -232,7 +234,10 @@ data class BookingDto(
 
 data class BookingReceiptDto(
     val lines: List<ReceiptLineDto>,
-    val total: Int,
+    // M3 — Long. Receipt total = sum of line amounts. ФНС receipts for
+    // high-end services (свадебный стилист, выезды) hit > 21 475 ₽ regularly;
+    // truncating breaks the fiscal record's authoritative value.
+    val total: Long,
     val cardType: String?,
     val cardLast4: String?,
     val paidAt: Instant?,
@@ -240,7 +245,8 @@ data class BookingReceiptDto(
 
 data class ReceiptLineDto(
     val label: String,
-    val amount: Int,
+    // M3 — Long. See BookingReceiptDto.total for rationale.
+    val amount: Long,
     val type: String,
 )
 
@@ -294,14 +300,17 @@ data class BookingServiceDto(
     val id: UUID,
     val title: String,
     val durationMinutes: Int,
-    val price: Int,
+    // M4 — Long. Service price is the same scale as Master profile prices —
+    // high-end services blow past Int 21 475 ₽ regularly.
+    val price: Long,
 )
 
 data class BookingServiceItemDto(
     val serviceId: UUID?,
     val title: String,
     val durationMinutes: Int,
-    val price: Int,
+    // M4 — Long, same rationale as BookingServiceDto.price above.
+    val price: Long,
     val variantId: UUID? = null,
     val variantName: String? = null,
 )

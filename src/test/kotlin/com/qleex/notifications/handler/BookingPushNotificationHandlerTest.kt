@@ -25,7 +25,9 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Optional
 import java.util.UUID
 
@@ -45,6 +47,7 @@ class BookingPushNotificationHandlerTest {
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val pushProperties = WebPushProperties(enabled = true)
+    private val clock: Clock = Clock.fixed(Instant.parse("2026-05-21T12:00:00Z"), ZoneOffset.UTC)
 
     private lateinit var handler: BookingPushNotificationHandler
 
@@ -67,7 +70,7 @@ class BookingPushNotificationHandlerTest {
     fun setUp() {
         handler = BookingPushNotificationHandler(
             deliveryRepository, preferenceService, pushContentBuilder,
-            pushOrchestrator, userRepository, objectMapper, meterRegistry, pushProperties,
+            pushOrchestrator, userRepository, objectMapper, meterRegistry, pushProperties, clock,
         )
     }
 
@@ -161,7 +164,7 @@ class BookingPushNotificationHandlerTest {
         val disabledHandler = BookingPushNotificationHandler(
             deliveryRepository, preferenceService, pushContentBuilder,
             pushOrchestrator, userRepository, objectMapper, meterRegistry,
-            WebPushProperties(enabled = false),
+            WebPushProperties(enabled = false), clock,
         )
         val data = bookingData()
 

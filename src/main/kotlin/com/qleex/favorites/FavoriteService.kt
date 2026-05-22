@@ -126,8 +126,16 @@ class FavoriteService(
             .groupBy { it.master.id!! }
             .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
 
-        // Batch-load last completed bookings
-        val completedBookings = bookingRepository.findCompletedByClientAndMasters(user.id!!, masterIds)
+        // Batch-load last completed bookings. M14 — cap at 500 most recent
+        // per client (across all favorite masters). 500 ≈ ~3 visits/week ×
+        // 3 years which is well above any realistic favorite-list user.
+        // The `completedBookingsCount` derivation is best-effort beyond
+        // this cap; for the UI it just means "≥500" — acceptable for a
+        // unicorn user, and the favorites card already truncates display.
+        val completedBookings = bookingRepository.findCompletedByClientAndMasters(
+            user.id!!, masterIds,
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
         val lastBookingByMaster = completedBookings.groupBy { it.master.id!! }
             .mapValues { (_, bookings) -> bookings.first() } // already sorted DESC
         val completedCountByMaster = completedBookings.groupBy { it.master.id!! }
@@ -167,7 +175,11 @@ class FavoriteService(
     fun getViewerContext(user: User, masterId: UUID): ViewerContextDto {
         val isFavorite = favoriteRepository.existsByUserIdAndMasterId(user.id!!, masterId)
 
-        val completedBookings = bookingRepository.findCompletedByClientAndMasters(user.id!!, listOf(masterId))
+        // M14 — only need the most recent visit; cap at 1.
+        val completedBookings = bookingRepository.findCompletedByClientAndMasters(
+            user.id!!, listOf(masterId),
+            org.springframework.data.domain.PageRequest.of(0, 1),
+        )
         val lastBooking = completedBookings.firstOrNull()
 
         val activeServiceIds = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))

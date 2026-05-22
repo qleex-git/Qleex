@@ -254,6 +254,16 @@ class SalonAnalyticsQueries(
         val meta = AnalyticsResponseMeta.from(period)
         if (salonMasterIds.isEmpty()) return SalonPeakTimesDto(meta, emptyList(), emptyList())
 
+        // M9 — Normalise the timezone identifier via java.time.ZoneId allow-list
+        // before passing it to PostgreSQL. JPA parameter substitution already
+        // prevents classical SQL injection, but an unrecognised zone string
+        // gives an error back from PG whose message contains the raw input —
+        // log injection / observability noise vector. ZoneId.of() throws
+        // DateTimeException on invalid input; caught and fall back to UTC,
+        // which always works and is a safe default for "I don't know the
+        // owner's timezone" cases.
+        val safeTz = safeZoneId(ownerTimezone)
+
         val ids = salonMasterIds.toTypedArray()
         val hours = salonQueryRowsTz(
             """SELECT EXTRACT(HOUR FROM b.starts_at AT TIME ZONE ?4)::INT AS hour, COUNT(*)
@@ -261,7 +271,7 @@ class SalonAnalyticsQueries(
                WHERE b.salon_master_id = ANY(?1) AND b.status != 'CANCELLED'
                  AND b.starts_at >= ?2 AND b.starts_at < ?3
                GROUP BY hour ORDER BY count DESC""",
-            ids, period.fromInstant, period.toInstant, ownerTimezone,
+            ids, period.fromInstant, period.toInstant, safeTz,
         ).map { HourCount((it[0] as Number).toInt(), (it[1] as Number).toLong()) }
 
         val dayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
@@ -271,10 +281,23 @@ class SalonAnalyticsQueries(
                WHERE b.salon_master_id = ANY(?1) AND b.status != 'CANCELLED'
                  AND b.starts_at >= ?2 AND b.starts_at < ?3
                GROUP BY dow ORDER BY count DESC""",
-            ids, period.fromInstant, period.toInstant, ownerTimezone,
+            ids, period.fromInstant, period.toInstant, safeTz,
         ).map { DayCount(dayNames[(it[0] as Number).toInt()], (it[1] as Number).toLong()) }
 
         return SalonPeakTimesDto(meta, hours, days)
+    }
+
+    /**
+     * M9 — Return a PostgreSQL-safe timezone identifier. Routes the input
+     * through `java.time.ZoneId.of()` which validates against the bundled
+     * IANA tzdata; on failure (typo, attacker-controlled input, legacy
+     * BC-prefix variants PG rejects), falls back to UTC rather than letting
+     * a malformed string reach `AT TIME ZONE`.
+     */
+    private fun safeZoneId(input: String): String = try {
+        java.time.ZoneId.of(input).id
+    } catch (_: java.time.DateTimeException) {
+        "UTC"
     }
 
     // ── Client Mix ──────────────────────────────────────────────────────────

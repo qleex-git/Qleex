@@ -1,0 +1,108 @@
+# Prometheus alerts emitted by the 2026-05-21 prod-readiness audit fix sweep.
+#
+# See docs/audits/2026-05-21-prod-readiness-audit.md for context per audit-ID.
+# All counters referenced below are emitted by code that landed in Waves 2b,
+# 3 part 1/2 of plans/bright-strolling-cookie.md.
+
+groups:
+
+  # ── Outbox per-handler (Wave 2b observability) ─────────────────────────
+  - name: outbox-handler
+    interval: 30s
+    rules:
+      # Non-transient handler failure = code bug or data corruption (not
+      # external dep degradation). One occurrence over 5m → page on-call
+      # because the same event will keep failing on every retry until
+      # someone ships a fix or dead-letters it.
+      - alert: OutboxHandlerNonTransientFailure
+        expr: sum by (handler, event_type) (rate(outbox_handler_failure_total{transient="false"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: page
+          team: backend
+        annotations:
+          summary: "Outbox handler {{ $labels.handler }} non-transient failure ({{ $labels.event_type }})"
+          description: |
+            `outbox.handler.failure{transient=false}` is firing for handler
+            `{{ $labels.handler }}` on event type `{{ $labels.event_type }}`.
+            Non-transient = caller code bug, schema mismatch, or permanent
+            external rejection. Replays will keep failing until dead-letter
+            threshold. See docs/runbooks/outbox-partial-failure.md once it
+            lands in Wave 2c.
+
+      # Transient failure burst = external dep degraded. Warn at >5/5m;
+      # auto-retry will heal but operator should know which dependency to
+      # watch.
+      - alert: OutboxHandlerTransientFailureBurst
+        expr: sum by (handler, event_type) (rate(outbox_handler_failure_total{transient="true"}[5m])) > 5 / 60
+        for: 5m
+        labels:
+          severity: warn
+          team: backend
+        annotations:
+          summary: "Outbox handler {{ $labels.handler }} transient failures elevated"
+          description: |
+            `outbox.handler.failure{transient=true}` exceeding 5/5m for
+            `{{ $labels.handler }}`. Likely external dep (Postbox/Telegram/
+            T-Bank) degraded. Auto-retry continues; track external status
+            page or escalate if sustained > 30 min.
+
+  # ── T-Bank webhook IP allowlist (L4 deferred-with-monitoring) ──────────
+  - name: payments-webhook
+    interval: 30s
+    rules:
+      # L4 — T-Bank does not publish a stable list of source IPs for their
+      # webhook callbacks. Per Wave 0 windows-side-commands.md, we could
+      # not verify a documented allowlist. So WebhookController stays
+      # non-blocking on IP mismatch but EMITS payments.webhook.ip_mismatch.
+      #
+      # If T-Bank later publishes the allowlist, this alert is replaced by
+      # a hard reject in WebhookController; until then the alert is the
+      # only operator signal for "an off-list IP delivered a webhook".
+      # Five mismatches over 5m → warn; baseline should be 0/5m.
+      - alert: TbankWebhookIpMismatchElevated
+        expr: sum (rate(payments_webhook_ip_mismatch_total{provider="TBANK"}[5m])) > 5 / 60
+        for: 5m
+        labels:
+          severity: warn
+          team: backend
+          audit_id: L4
+        annotations:
+          summary: "T-Bank webhook IP-mismatch rate elevated"
+          description: |
+            T-Bank webhooks delivering from off-allowlist source IPs faster
+            than 5/5m. HMAC token still authenticates the payload — this is
+            not necessarily an attack — but the rate spike suggests either
+            T-Bank changed their egress range (operator action: update
+            `app.payments.tbank.webhook.allowed-ips` Lockbox value) or an
+            attacker is probing. See `docs/audits/2026-05-21-pre-wave-
+            baselines/windows-side-commands.md` for re-checking T-Bank's
+            published webhook IPs.
+
+  # ── Analytics PII redaction signal (L6) ────────────────────────────────
+  - name: analytics-pii
+    interval: 1m
+    rules:
+      # L6 — analytics value-string redaction fires when a producer pipes a
+      # `query` or similar free-form field containing an email/phone. Some
+      # baseline rate is expected (users do search by name + phone in some
+      # flows), but a sudden 10× spike signals a regression in upstream
+      # tracking code that started forwarding raw PII.
+      - alert: AnalyticsPiiRedactionSpike
+        expr: |
+          sum (rate(qleex_analytics_pii_redacted_total[10m]))
+          >
+          5 * sum (rate(qleex_analytics_pii_redacted_total[24h] offset 1d))
+        for: 15m
+        labels:
+          severity: warn
+          team: backend
+          audit_id: L6
+        annotations:
+          summary: "Analytics PII redaction rate 5× above yesterday's baseline"
+          description: |
+            `qleex.analytics.pii.redacted_total` is firing 5× faster than the
+            equivalent window 24h ago. Likely a frontend / SDK change started
+            forwarding raw PII in event property values. Inspect recent
+            commits to qleex-web/src/lib/analytics.ts and add the offending
+            field to PII_KEYS or fix the producer.

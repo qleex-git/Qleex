@@ -30,6 +30,10 @@ class AnalyticsConsentEnforcementTest {
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val reducer = AnalyticsEventReducer()
+    private val clock: java.time.Clock = java.time.Clock.fixed(
+        java.time.Instant.parse("2026-05-21T12:00:00Z"),
+        java.time.ZoneOffset.UTC,
+    )
 
     private lateinit var service: AnalyticsEventService
 
@@ -40,7 +44,7 @@ class AnalyticsConsentEnforcementTest {
         val props = ConsentProperties(enabled = true, policyVersion = 1, enforceOnAnalytics = enforce)
         service = AnalyticsEventService(
             analyticsEventRepository, objectMapper, eventValidator, meterRegistry,
-            consentService, props, reducer,
+            consentService, props, reducer, clock,
         )
     }
 

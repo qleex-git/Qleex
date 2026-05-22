@@ -13,7 +13,8 @@ data class AnyMasterSlotDto(
     val masterRating: Double?,
     val serviceId: UUID,
     val serviceTitle: String,
-    val price: Int,
+    // M4 — Long. Slot price = master service price; same scale + rationale.
+    val price: Long,
     val variantId: UUID?,
     val variantName: String?,
 )

@@ -8,11 +8,17 @@ import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
+// M1 — money fields → Long. Project invariant ("money is Long, never Int") was
+// breached here: amountKopecks/balanceKopecks are Long in the entity (V21),
+// but the API DTO downcast via `.toInt()`. Currently safe only because
+// PurchaseGiftCardDto.amount has @Max(50_000) — but the moment that cap is
+// relaxed (corporate gift certificates, multi-card bundles) the downcast
+// silently wraps. Removing the trap proactively.
 data class GiftCardDto(
     val id: UUID,
     val code: String,
-    val amount: Int,
-    val balance: Int,
+    val amount: Long,
+    val balance: Long,
     val status: GiftCardStatus,
     val recipientName: String?,
     val message: String?,
@@ -25,8 +31,8 @@ data class GiftCardDto(
         fun from(g: GiftCard) = GiftCardDto(
             id = g.id!!,
             code = g.code,
-            amount = (g.amountKopecks / 100).toInt(),
-            balance = (g.balanceKopecks / 100).toInt(),
+            amount = g.amountKopecks / 100,
+            balance = g.balanceKopecks / 100,
             status = g.status,
             recipientName = g.recipientName,
             message = g.message,
@@ -51,7 +57,7 @@ data class PurchaseGiftCardDto(
 data class GiftCardCheckDto(val code: String)
 
 data class GiftCardCheckResultDto(
-    val balance: Int,
+    val balance: Long,
     val status: GiftCardStatus,
     val expiresAt: Instant,
     val masterName: String?,

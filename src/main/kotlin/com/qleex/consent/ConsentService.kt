@@ -15,6 +15,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -82,13 +83,35 @@ class ConsentService(
         return updatePreferences(deviceId, userId, dto, ip, ua)
     }
 
-    @Async
+    // B7 — Route through `auditExecutor` (bounded + CALLER_RUNS) instead of
+    // the unnamed default executor. With `spring.threads.virtual.enabled=true`,
+    // the default executor is an unbounded virtual-thread pool: under a burst
+    // of logins thousands of virtual threads would race for the HikariCP pool
+    // (10 connections) holding consent-merge transactions. CALLER_RUNS pushes
+    // back-pressure to the caller; bounded queue caps total concurrency.
+    //
+    // M7 — split the catch into a fine-grained pair so transient DB problems
+    // page on-call (`consent.merge.error`) and expected race conditions (one
+    // device merges twice in parallel) stay quiet (`consent.merge.race`). The
+    // single `catch (e: Exception)` previously masked both as "warn" without
+    // distinguishing — losing a real consent merge under DB outage would
+    // breach 152-ФЗ obligation to honour the user's choice.
+    @Async("auditExecutor")
     fun mergeOnLogin(deviceId: String, userId: UUID) {
         try {
             doMerge(deviceId, userId)
+        } catch (e: DataIntegrityViolationException) {
+            // Expected race: two parallel login flows for the same device. The
+            // second loses the unique-key arbitration; the user's consent is
+            // already merged correctly.
+            log.debug("Consent merge race for user={} device={}", userId, deviceId)
+            meterRegistry.counter("consent.merge.race").increment()
         } catch (e: Exception) {
-            log.warn("Consent merge failed for user={} device={}: {}", userId, deviceId, e.message)
-            meterRegistry.counter("consent.merge.failure").increment()
+            // Genuine failure — DB outage, deserialisation bug, unexpected
+            // entity state. Page on-call so the consent record is not silently
+            // lost (152-ФЗ requires honouring the user's stated choice).
+            log.error("Consent merge failed for user={} device={}: {}", userId, deviceId, e.message, e)
+            meterRegistry.counter("consent.merge.error").increment()
         }
     }
 

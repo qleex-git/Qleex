@@ -59,7 +59,7 @@ class RateLimitFilter(
             clientIpResolver.resolve(request)
         }
         val limit = categoryLimit(category)
-        val key = "rate_limit:$category:$ip"
+        val key = buildRateLimitKey(category, ip, request)
 
         val allowed = try {
             val count = redisTemplate.opsForValue().increment(key) ?: 1L
@@ -110,6 +110,12 @@ class RateLimitFilter(
                 // operator retries when Redis is back. Negligible
                 // ergonomic cost vs abuse-prevention value.
                 "campaign_schedule",
+                // B15 — revert-token misuse risk: a compromised mailbox or
+                // leaked log can hand an attacker valid revert URLs. Without
+                // fail-closed, a Redis blip lets the attacker race-invalidate
+                // many tokens; with fail-closed, the operator owns the
+                // service-restore decision.
+                "email_revert",
             )
 
         /**
@@ -180,8 +186,50 @@ class RateLimitFilter(
         // bulk INSERT of up to 10k send rows. 5/hour per IP — a real
         // operator schedules at most a couple of campaigns per day.
         path.startsWith("/api/v1/admin/email-campaigns/") && path.endsWith("/schedule") -> "campaign_schedule"
+        // B15 — public revert endpoint. Token-based identity-swap-undo path.
+        // Without the per-token component in the rate-limit key, a single IP
+        // can chew through 100 distinct revert-token guesses per minute on
+        // the default category; with composite key, 5/hr per (IP, token-prefix)
+        // means an attacker scanning a leaked log of revert URLs is forced to
+        // distribute across many IPs.
+        path == "/api/v1/public/email/revert" && method == "POST" -> "email_revert"
+        // M10 — public analytics ingestion. TrackEventsDto already caps the
+        // batch size at 50 via @Size, but without a category the endpoint
+        // falls into "default" (100/min) and a single IP can flood
+        // analytics_events with 5000 events/min. Keep authenticated
+        // /app/events in "default" because authenticated users have
+        // user-level rate-limits via the auth flow.
+        path == "/api/v1/public/events" && method == "POST" -> "analytics"
         else -> "default"
     }
+
+    /**
+     * B15 — Build the Redis key. Most categories key on (category, IP). The
+     * `email_revert` category extends the key with the first 8 chars of a
+     * SHA-256 hash of the token query param, so the limit becomes per-IP-and-
+     * per-token-attempt rather than per-IP across all tokens. Defeats the
+     * abuse where one attacker IP holding leaked revert URLs probes the
+     * endpoint to invalidate them in bulk.
+     *
+     * Hashing the token rather than including the raw value avoids leaking
+     * the (random) token into Redis logs/dumps. 8 hex chars = 32 bits =
+     * 4.3e9-cardinality bucket — enough that legitimate retries (refresh
+     * within a minute) hit the same bucket, accidental collisions across
+     * distinct tokens are vanishingly rare.
+     */
+    private fun buildRateLimitKey(category: String, ip: String, request: HttpServletRequest): String =
+        when (category) {
+            "email_revert" -> {
+                val token = request.getParameter("token").orEmpty()
+                val hashPrefix = if (token.isBlank()) "no-token" else java.security.MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(token.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                    .take(8)
+                "rate_limit:$category:$ip:$hashPrefix"
+            }
+            else -> "rate_limit:$category:$ip"
+        }
 
     private fun categoryLimit(category: String): CategoryLimit = when (category) {
         "otp" -> CategoryLimit(5, Duration.ofMinutes(1))
@@ -207,6 +255,17 @@ class RateLimitFilter(
         "geo_detect" -> CategoryLimit(30, Duration.ofMinutes(1))
         "campaign_preview" -> CategoryLimit(30, Duration.ofMinutes(1))
         "campaign_schedule" -> CategoryLimit(5, Duration.ofHours(1))
+        // B15 — 5/hr per (IP, token-hash-prefix). Real human clicks the email
+        // link at most once; 5 is plenty for browser-prefetch + accidental
+        // refresh. Composite key (see buildRateLimitKey) means an attacker
+        // with many leaked tokens can't bulk-invalidate from one IP.
+        "email_revert" -> CategoryLimit(5, Duration.ofHours(1))
+        // M10 — anonymous analytics. 20/min × @Size(max=50) per batch = up
+        // to 1000 events/min/IP which is plenty for legitimate SPA-on-a-
+        // browser-tab usage and well below DB-saturation thresholds. Not
+        // SECURITY_CRITICAL — failing open during a Redis blip on a
+        // loss-tolerant analytics pipe is acceptable.
+        "analytics" -> CategoryLimit(20, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

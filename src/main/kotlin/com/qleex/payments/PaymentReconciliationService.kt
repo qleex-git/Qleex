@@ -32,7 +32,12 @@ class PaymentReconciliationService(
 
     fun reconcileStalePayments(): ReconcileSummary {
         val staleThreshold = Instant.now(clock).minus(30, ChronoUnit.MINUTES)
-        val stalePending = paymentRepository.findPendingOlderThan(staleThreshold)
+        // B10 — pageable bound (500/tick). T-Bank outage builds backlog;
+        // the remainder is picked up at the next scheduler tick.
+        val stalePending = paymentRepository.findPendingOlderThan(
+            staleThreshold,
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
         if (stalePending.isEmpty()) return ReconcileSummary(0, 0, 0)
 
         // Alert: stale pending payments found — indicates provider delay or missed webhook

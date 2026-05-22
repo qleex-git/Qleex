@@ -13,6 +13,9 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -27,6 +30,7 @@ class AnalyticsEventServiceTest {
     private val objectMapper = ObjectMapper()
     private val meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
     private val reducer = AnalyticsEventReducer()
+    private val clock: Clock = Clock.fixed(Instant.parse("2026-05-21T12:00:00Z"), ZoneOffset.UTC)
 
     // enforceOnAnalytics=false: existing tests bypass consent gate
     private val consentProperties = ConsentProperties(enabled = true, policyVersion = 1, enforceOnAnalytics = false)
@@ -37,7 +41,7 @@ class AnalyticsEventServiceTest {
     fun setUp() {
         service = AnalyticsEventService(
             analyticsEventRepository, objectMapper, eventValidator, meterRegistry,
-            consentService, consentProperties, reducer,
+            consentService, consentProperties, reducer, clock,
         )
     }
 
@@ -111,15 +115,20 @@ class AnalyticsEventServiceTest {
     }
 
     @Test
-    fun `trackEvents uses current time when timestamp is null`() {
+    fun `trackEvents uses injected clock when timestamp is null`() {
+        // Wave 2a + Wave 5 — AnalyticsEventService takes an injected Clock
+        // (M6). Test now pins `createdAt == clock.instant()` deterministically
+        // rather than against System.currentTimeMillis() (which used to work
+        // before Clock injection but now lies in the past relative to the
+        // fixed test clock at 2026-05-21T12:00:00Z).
         val events = listOf(TrackEventDto(eventName = "click"))
-        val before = System.currentTimeMillis()
+        val expectedInstant = clock.instant()
 
         service.trackEvents(events, null, null, null, null)
 
         verify(analyticsEventRepository).saveAll(argThat<List<AnalyticsEvent>> {
             val e = first()
-            e.createdAt.toEpochMilli() >= before
+            e.createdAt == expectedInstant
         })
     }
 

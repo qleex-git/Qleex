@@ -14,6 +14,7 @@ import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.storage.CdnPurgeClient
+import com.qleex.storage.S3ImageMagicBytesValidator
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import org.springframework.cache.annotation.CacheEvict
@@ -35,6 +36,12 @@ class MasterPortfolioService(
     private val storageService: StorageService,
     private val cdnPurgeClient: CdnPurgeClient,
     private val masterProfileService: MasterProfileService,
+    // M11 — magic-bytes validator at attach time. Closes the window between
+    // a presigned PUT (Content-Type checked, bytes not) and the async
+    // ImageProcessingHandler (full bytes downloaded + checked). Without
+    // this, a polyglot file is publicly visible for the duration of one
+    // outbox tick.
+    private val s3ImageMagicBytesValidator: S3ImageMagicBytesValidator,
 ) {
 
     @Transactional
@@ -49,6 +56,13 @@ class MasterPortfolioService(
             if (!storageService.verifyObjectExists(dto.storageKey)) {
                 throw BusinessRuleException("Файл не найден в хранилище — загрузка в S3 могла завершиться с ошибкой")
             }
+            // M11 — validate the magic bytes BEFORE attaching the storage key
+            // to the master's public portfolio. The async ImageProcessingHandler
+            // does a deeper full-bytes check, but that runs on the next outbox
+            // tick — until then a polyglot file (e.g. SVG-as-JPEG) would be
+            // publicly visible. Range read keeps the validator cost bounded
+            // even on the slow path.
+            s3ImageMagicBytesValidator.validate(dto.storageKey)
         }
         val linkedService = if (dto.serviceId != null) {
             val svc = masterServiceRepository.findByIdAndMasterId(dto.serviceId, profile.id!!)

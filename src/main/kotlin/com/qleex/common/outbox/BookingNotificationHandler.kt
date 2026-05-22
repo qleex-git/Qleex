@@ -1,5 +1,6 @@
 package com.qleex.common.outbox
 
+import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.NotificationService
 import com.qleex.bot.dto.BookingNotificationData
@@ -8,6 +9,7 @@ import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.RescheduleEventData
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.springframework.stereotype.Component
@@ -18,6 +20,11 @@ import java.util.UUID
 class BookingNotificationHandler(
     private val notificationService: NotificationService,
     private val objectMapper: ObjectMapper,
+    // Wave 2b.5 — per-event Telegram dedup so outbox retries (Wave 2c
+    // per-handler dedup + existing OutboxProcessingService all-or-nothing
+    // retry) don't double-fire Telegram messages. See [TelegramDeliveryDedup]
+    // kdoc for the at-least-once → exactly-once contract.
+    private val dedup: TelegramDeliveryDedup,
 ) : DomainEventHandler {
 
     override fun supportedTypes() = setOf(
@@ -42,64 +49,110 @@ class BookingNotificationHandler(
     )
 
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
-        if (type == DomainEventType.REVIEW_REPLY) {
-            val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
-            notificationService.notifyClientReviewReply(data)
-            return
+        // Wave 2b.5 — each branch wraps the notify call in `dedup.onceForUser`
+        // so an outbox retry doesn't re-emit the Telegram messages. The
+        // marker user is the representative recipient (the user that would
+        // see the message if the handler only ran one side). The dedup
+        // check ignores the marker — it gates the entire (event, TELEGRAM)
+        // pair.
+        when (type) {
+            DomainEventType.REVIEW_REPLY -> {
+                val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyClientReviewReply(data)
+                }
+            }
+            DomainEventType.BOOKING_RESCHEDULED -> {
+                val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyBookingRescheduled(data)
+                }
+            }
+            DomainEventType.TIP_RECEIVED -> {
+                val data = objectMapper.readValue(payload, TipEventData::class.java)
+                dedup.onceForUser(aggregateId, data.masterId, type.name) {
+                    notificationService.notifyMasterTipReceived(data)
+                }
+            }
+            DomainEventType.RECURRING_SERIES_CANCELLED -> {
+                val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyRecurringSeriesCancelled(data)
+                }
+            }
+            DomainEventType.DAILY_SUMMARY -> {
+                val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
+                dedup.onceForUser(aggregateId, data.masterId, type.name) {
+                    notificationService.notifyDailySummary(data)
+                }
+            }
+            DomainEventType.AFTERCARE_SENT -> {
+                val data = objectMapper.readValue(payload, AftercareEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyAftercare(data)
+                }
+            }
+            DomainEventType.BIRTHDAY_GREETING -> {
+                val data = objectMapper.readValue(payload, BirthdayGreetingEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyBirthdayToClient(data)
+                    notificationService.notifyBirthdayToMaster(data)
+                }
+            }
+            DomainEventType.ABANDONED_BOOKING_RECOVERY -> {
+                val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
+                dedup.onceForUser(aggregateId, data.clientId, type.name) {
+                    notificationService.notifyAbandonedBookingRecovery(data)
+                }
+            }
+            else -> handleBookingEvent(type, payload, aggregateId)
         }
-        if (type == DomainEventType.BOOKING_RESCHEDULED) {
-            val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
-            notificationService.notifyBookingRescheduled(data)
-            return
-        }
-        if (type == DomainEventType.TIP_RECEIVED) {
-            val data = objectMapper.readValue(payload, TipEventData::class.java)
-            notificationService.notifyMasterTipReceived(data)
-            return
-        }
-        if (type == DomainEventType.RECURRING_SERIES_CANCELLED) {
-            val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
-            notificationService.notifyRecurringSeriesCancelled(data)
-            return
-        }
-        if (type == DomainEventType.DAILY_SUMMARY) {
-            val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
-            notificationService.notifyDailySummary(data)
-            return
-        }
-        if (type == DomainEventType.AFTERCARE_SENT) {
-            val data = objectMapper.readValue(payload, AftercareEventData::class.java)
-            notificationService.notifyAftercare(data)
-            return
-        }
-        if (type == DomainEventType.BIRTHDAY_GREETING) {
-            val data = objectMapper.readValue(payload, BirthdayGreetingEventData::class.java)
-            notificationService.notifyBirthdayToClient(data)
-            notificationService.notifyBirthdayToMaster(data)
-            return
-        }
-        if (type == DomainEventType.ABANDONED_BOOKING_RECOVERY) {
-            val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
-            notificationService.notifyAbandonedBookingRecovery(data)
-            return
-        }
-        handle(type, payload)
     }
 
     override fun handle(type: DomainEventType, payload: String) {
+        // Legacy 2-arg entry point retained for the DomainEventHandler
+        // interface contract; new code uses the 3-arg variant so the dedup
+        // helper can key on the outbox event id. Production routes through
+        // OutboxProcessingService which always supplies aggregateId.
+    }
+
+    private fun handleBookingEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
-        when (type) {
-            DomainEventType.BOOKING_CREATED -> notificationService.notifyMasterNewBooking(data)
-            DomainEventType.BOOKING_CONFIRMED -> notificationService.notifyClientBookingConfirmed(data)
-            DomainEventType.BOOKING_CANCELLED -> notificationService.notifyBookingCancelled(data)
-            DomainEventType.AUTO_NO_SHOW -> notificationService.notifyAutoNoShow(data)
-            DomainEventType.REMINDER_24H -> notificationService.notifyReminder(data, 24)
-            DomainEventType.BOOKING_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
-            DomainEventType.AUTO_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
-            DomainEventType.BOOKING_NO_SHOW -> notificationService.notifyMasterBookingNoShow(data)
-            DomainEventType.REMINDER_1H -> notificationService.notifyReminder(data, 1)
-            DomainEventType.REVIEW_CREATED -> notificationService.notifyMasterNewReview(data)
-            else -> {}
+        // Pick the recipient who would see the message — same logic as
+        // BookingPushNotificationHandler.resolveRecipients first entry. The
+        // marker user only has to satisfy the FK; the dedup check ignores it.
+        val markerUserId: UUID = when (type) {
+            DomainEventType.BOOKING_CREATED,
+            DomainEventType.BOOKING_NO_SHOW,
+            DomainEventType.AUTO_NO_SHOW,
+            DomainEventType.REVIEW_CREATED -> data.masterId
+
+            DomainEventType.BOOKING_CONFIRMED,
+            DomainEventType.BOOKING_COMPLETED,
+            DomainEventType.AUTO_COMPLETED -> data.clientId
+
+            DomainEventType.BOOKING_CANCELLED ->
+                if (data.cancelledBy == CancelledBy.CLIENT) data.masterId else data.clientId
+
+            DomainEventType.REMINDER_24H,
+            DomainEventType.REMINDER_1H -> data.clientId
+
+            else -> return
+        }
+        dedup.onceForUser(aggregateId, markerUserId, type.name) {
+            when (type) {
+                DomainEventType.BOOKING_CREATED -> notificationService.notifyMasterNewBooking(data)
+                DomainEventType.BOOKING_CONFIRMED -> notificationService.notifyClientBookingConfirmed(data)
+                DomainEventType.BOOKING_CANCELLED -> notificationService.notifyBookingCancelled(data)
+                DomainEventType.AUTO_NO_SHOW -> notificationService.notifyAutoNoShow(data)
+                DomainEventType.REMINDER_24H -> notificationService.notifyReminder(data, 24)
+                DomainEventType.BOOKING_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
+                DomainEventType.AUTO_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
+                DomainEventType.BOOKING_NO_SHOW -> notificationService.notifyMasterBookingNoShow(data)
+                DomainEventType.REMINDER_1H -> notificationService.notifyReminder(data, 1)
+                DomainEventType.REVIEW_CREATED -> notificationService.notifyMasterNewReview(data)
+                else -> {}
+            }
         }
     }
 }

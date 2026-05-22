@@ -294,7 +294,13 @@ class ClientNoteService(
         val master = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
 
-        return bookingRepository.findCompletedByClientAndMasters(clientId, listOf(master.id!!))
+        // M14 — cap at 500 visits per client (already-DESC sorted; the CRM
+        // visits panel shows recent first). Heavy clients (>500 visits with
+        // one master) are well into "needs manual export" territory.
+        return bookingRepository.findCompletedByClientAndMasters(
+            clientId, listOf(master.id!!),
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
             .map { b ->
                 ClientVisitDto(
                     bookingId = b.id!!,

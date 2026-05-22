@@ -72,6 +72,22 @@ class GoogleOAuthService(
                 throw BadCredentialsException("Authentication failed")
             }
 
+            // M8 — RFC 7519 §4.1.3 recommends verifying `azp` (authorized
+            // party) when the token has multiple audiences. Google issues
+            // multi-aud tokens when the token was issued for a different
+            // app in the same Google Cloud Organization; `azp` identifies
+            // the actually-authorized client. Without this check, an
+            // attacker holding such a token for a sibling app of qleex's
+            // Google Cloud project could authenticate as qleex.
+            //
+            // Behaviour: if `azp` claim is present (always for Google) it
+            // MUST equal our clientId. If absent (rare; older issuers),
+            // single-aud check above is the only barrier — accept.
+            val azp = claims.getStringClaim("azp")
+            if (azp != null && azp != props.clientId) {
+                throw BadCredentialsException("Authentication failed")
+            }
+
             return claims
         } catch (ex: BadCredentialsException) {
             throw ex

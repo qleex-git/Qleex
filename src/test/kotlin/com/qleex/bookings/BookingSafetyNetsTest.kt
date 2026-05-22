@@ -434,7 +434,7 @@ class BookingSafetyNetsTest {
         val pendingBooking = testBooking(bookingId, BookingStatus.PENDING, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any()))
+        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(pendingBooking))
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(listOf(bookingId))
 
@@ -454,7 +454,7 @@ class BookingSafetyNetsTest {
         val confirmedBooking = testBooking(bookingId, BookingStatus.CONFIRMED, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any()))
+        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(confirmedBooking))
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(listOf(bookingId))
 
@@ -473,7 +473,7 @@ class BookingSafetyNetsTest {
         // findFutureInRange already filters by status — returns only PENDING/CONFIRMED
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any()))
+        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(emptyList())
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(emptyList())
 
@@ -494,7 +494,7 @@ class BookingSafetyNetsTest {
         val b2 = testBooking(bookingId2, BookingStatus.CONFIRMED, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any()))
+        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(b1, b2))
         whenever(systemCancellationService.cancelBookings(any(), any()))
             .thenReturn(listOf(bookingId, bookingId2))

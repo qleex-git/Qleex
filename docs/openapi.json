@@ -677,7 +677,7 @@
             "type": "string"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "serviceId": {
@@ -6342,7 +6342,7 @@
             "type": "string"
           },
           "discountRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "promoCodeId": {
@@ -6376,7 +6376,7 @@
             "type": "string"
           },
           "total": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           }
         },
@@ -6429,7 +6429,7 @@
             "type": "string"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "title": {
@@ -6451,7 +6451,7 @@
             "type": "integer"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "serviceId": {
@@ -8366,7 +8366,7 @@
       "GiftCardCheckResultDto": {
         "properties": {
           "balance": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "expiresAt": {
@@ -8402,11 +8402,11 @@
       "GiftCardDto": {
         "properties": {
           "amount": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "balance": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "code": {
@@ -10783,7 +10783,7 @@
             "type": "string"
           },
           "discountRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "discountType": {
@@ -11003,7 +11003,7 @@
       "ReceiptLineDto": {
         "properties": {
           "amount": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "label": {
@@ -15023,7 +15023,7 @@
             "type": "string"
           },
           "minOrderRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "type": {

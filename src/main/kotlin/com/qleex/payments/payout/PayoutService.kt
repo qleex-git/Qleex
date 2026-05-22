@@ -77,7 +77,13 @@ class PayoutService(
         val holdDuration = Duration.ofHours(properties.holdHours)
 
         // Find CAPTURED DEPOSIT payments that don't yet have a payout
-        val capturedPayments = paymentRepository.findCapturedDepositsWithoutPayout(now.minus(holdDuration))
+        // B10 — pageable bound. Payout service outage → backlog of CAPTURED
+        // deposits awaiting payout. 500/tick stops one bad tick from being
+        // worse than no tick. Next iteration picks the remainder.
+        val capturedPayments = paymentRepository.findCapturedDepositsWithoutPayout(
+            now.minus(holdDuration),
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
 
         capturedPayments.forEach { payment ->
             val booking = payment.booking

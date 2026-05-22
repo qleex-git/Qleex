@@ -4,6 +4,7 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
@@ -41,6 +42,9 @@ class RebookNotificationHandler(
     private val pushProperties: WebPushProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    // Wave 2b.5 — Telegram leg goes through per-(event, user) dedup so
+    // an outbox retry doesn't re-prompt the client to rebook.
+    private val telegramDedup: TelegramDeliveryDedup,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -55,7 +59,7 @@ class RebookNotificationHandler(
         try {
             val data = objectMapper.readValue(payload, RebookReminderEventData::class.java)
             handleInbox(data, aggregateId)
-            handleTelegram(data)
+            handleTelegram(data, aggregateId)
             handlePush(data, aggregateId)
         } catch (e: Exception) {
             log.error("Failed to handle rebook notification {}: {}", aggregateId, e.message)
@@ -74,11 +78,16 @@ class RebookNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: RebookReminderEventData) {
+    private fun handleTelegram(data: RebookReminderEventData, aggregateId: UUID) {
         val chatId = data.clientChatId ?: return
-        val slotInfo = data.nextSlotAt?.let { contentBuilder.formatSlotDateTime(it, data.masterTimezone) }
-        val text = contentBuilder.buildTelegramText(data.masterDisplayName, data.serviceName, slotInfo)
-        notificationService.sendRebookReminder(chatId, text, data.deepLinkUrl)
+        // Wave 2b.5 — content build is cheap and idempotent; keeping it
+        // inside the closure mirrors the email/push legs which also
+        // short-circuit the content path on dedup-skip.
+        telegramDedup.onceForUser(aggregateId, data.clientId, DomainEventType.REBOOK_REMINDER.name) {
+            val slotInfo = data.nextSlotAt?.let { contentBuilder.formatSlotDateTime(it, data.masterTimezone) }
+            val text = contentBuilder.buildTelegramText(data.masterDisplayName, data.serviceName, slotInfo)
+            notificationService.sendRebookReminder(chatId, text, data.deepLinkUrl)
+        }
     }
 
     private fun handlePush(data: RebookReminderEventData, aggregateId: UUID) {

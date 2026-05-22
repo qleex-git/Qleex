@@ -142,6 +142,10 @@ class PortfolioServiceTest {
             storageService,
             com.qleex.storage.NoopCdnPurgeClient(),
             profileService,
+            // M11 — magic-bytes validator. Stub no-op for the existing
+            // happy-path test fixtures; dedicated validator tests live in
+            // S3ImageMagicBytesValidatorTest.
+            mock<com.qleex.storage.S3ImageMagicBytesValidator>(),
         )
         serviceCrudService = MasterServiceCrudService(
             masterServiceRepository, serviceVariantRepository, masterPortfolioPhotoRepository,

@@ -152,7 +152,7 @@ class PaymentReconciliationServiceTest {
 
     @Test
     fun `reconcileStalePayments returns zeros when no stale payments`() {
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(emptyList())
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(emptyList())
 
         val summary = service.reconcileStalePayments()
 
@@ -164,7 +164,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments marks CAPTURED when provider returns SUCCEEDED`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(details(ProviderPaymentStatus.SUCCEEDED, 20000))
 
         val summary = service.reconcileStalePayments()
@@ -179,7 +179,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments marks CANCELED when provider returns CANCELED`() {
         val payment = makePayment(externalId = "ext-456")
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-456")).thenReturn(details(ProviderPaymentStatus.CANCELED))
         whenever(paymentRepository.save(any())).thenAnswer { it.arguments[0] }
 
@@ -193,7 +193,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments skips when provider still returns PENDING`() {
         val payment = makePayment(externalId = "ext-789")
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-789")).thenReturn(details(ProviderPaymentStatus.PENDING))
 
         val summary = service.reconcileStalePayments()
@@ -208,7 +208,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments skips CAPTURED when amount mismatch`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(details(ProviderPaymentStatus.SUCCEEDED, 15000))
 
         service.reconcileStalePayments()
@@ -221,7 +221,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments skips CAPTURED when currency is not RUB`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, currency = "USD")
         )
@@ -236,7 +236,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments skips CAPTURED when booking_id metadata mismatch`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, bookingIdStr = "00000000-0000-0000-0000-000000000099")
         )
@@ -251,7 +251,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments captures when matching booking_id in metadata`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, bookingIdStr = bookingId.toString())
         )
@@ -269,7 +269,7 @@ class PaymentReconciliationServiceTest {
         val okPayment = makePayment(externalId = "ext-ok", amountKopecks = 20000).also {
             setId(it, UUID.fromString("00000000-0000-0000-0000-000000000062"))
         }
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(failPayment, okPayment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(failPayment, okPayment))
         whenever(providerPort.getPaymentDetails("ext-fail")).thenThrow(RuntimeException("Provider down"))
         whenever(providerPort.getPaymentDetails("ext-ok")).thenReturn(details(ProviderPaymentStatus.SUCCEEDED, 20000))
 
@@ -285,7 +285,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments increments exception counter on failures`() {
         val payment = makePayment(externalId = "ext-fail")
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-fail")).thenThrow(RuntimeException("down"))
 
         service.reconcileStalePayments()
@@ -298,7 +298,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments increments payments pending stale counter`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(details(ProviderPaymentStatus.PENDING))
 
         service.reconcileStalePayments()
@@ -309,7 +309,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments captures even when recipientAccountId differs (no expectedAccountId configured)`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = "any-shop-id")
         )
@@ -322,7 +322,7 @@ class PaymentReconciliationServiceTest {
     @Test
     fun `reconcileStalePayments captures when recipientAccountId is null in response`() {
         val payment = makePayment(externalId = "ext-123", amountKopecks = 20000)
-        whenever(paymentRepository.findPendingOlderThan(any())).thenReturn(listOf(payment))
+        whenever(paymentRepository.findPendingOlderThan(any(), any())).thenReturn(listOf(payment))
         whenever(providerPort.getPaymentDetails("ext-123")).thenReturn(
             details(ProviderPaymentStatus.SUCCEEDED, 20000, recipientAccountId = null)
         )

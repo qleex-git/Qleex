@@ -18,6 +18,22 @@ interface StorageService {
      */
     fun getObjectSize(key: String): Long?
 
+    /**
+     * Returns the object's etag (without surrounding quotes), or null if absent.
+     * Used by [S3ImageMagicBytesValidator] as the cache key — etag changes when
+     * the object is overwritten, so a stale "validated" cache hit can't survive
+     * a malicious re-upload to the same key.
+     */
+    fun getObjectEtag(key: String): String?
+
+    /**
+     * Download bytes [startByte..endByte] inclusive (S3 Range request).
+     * Used by [S3ImageMagicBytesValidator] to read only the first ~12 bytes of an
+     * object for magic-bytes validation, avoiding a full-object download for a
+     * 5 MB image when we only need the signature.
+     */
+    fun downloadObjectRange(key: String, startByte: Long, endByte: Long): ByteArray
+
     // ── Bucket-explicit overloads (W3 audit-fix Sec H1) ────────────────
     // Audit seal должен писать в отдельный private bucket (не media), чтобы forensic anchor
     // не оказался в публичном CDN. Вместо отдельного S3Client для каждого bucket — параметризуем.

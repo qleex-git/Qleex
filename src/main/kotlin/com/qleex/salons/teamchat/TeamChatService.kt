@@ -40,7 +40,11 @@ class TeamChatService(
                     "$clientName, $time"
                 },
                 isQuickAction = msg.isQuickAction,
-                isMine = msg.sender.id == user.id,
+                // V59 — sender is nullable post-erasure. A null sender
+                // means the user was hard-deleted; the message itself is
+                // forensically preserved (senderName + senderRole) but
+                // "isMine" cannot be true for an erased sender.
+                isMine = msg.sender?.id == user.id,
                 createdAt = msg.createdAt,
             )
         }

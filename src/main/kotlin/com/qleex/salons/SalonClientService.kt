@@ -156,7 +156,13 @@ class SalonClientService(
 
         if (salonMasterIds.isEmpty()) return emptyList()
 
-        return bookingRepository.findCompletedByClientAndSalonMasters(clientId, salonMasterIds)
+        // M14 — cap at 500 visits per client across all salon masters.
+        // Same reasoning as ClientNoteService: salon CRM panel shows recent
+        // first; deeper historical analysis goes through CSV export.
+        return bookingRepository.findCompletedByClientAndSalonMasters(
+            clientId, salonMasterIds,
+            org.springframework.data.domain.PageRequest.of(0, 500),
+        )
             .map { b ->
                 ClientVisitDto(
                     bookingId = b.id!!,

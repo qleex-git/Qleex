@@ -3,6 +3,7 @@ package com.qleex.retention
 import com.qleex.bot.NotificationService
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.notifications.enums.NotificationEntityType
 import com.qleex.notifications.enums.NotificationType
 import com.qleex.notifications.preferences.NotificationPreferenceService
@@ -42,6 +43,8 @@ class RebookNotificationHandlerTest {
 
     @Mock lateinit var userRepository: UserRepository
 
+    @Mock lateinit var telegramDedup: TelegramDeliveryDedup
+
     private val objectMapper = ObjectMapper()
     private val contentBuilder = RebookContentBuilder()
     private val meterRegistry = SimpleMeterRegistry()
@@ -71,7 +74,14 @@ class RebookNotificationHandlerTest {
             inboxService, notificationService, contentBuilder, pushContentBuilder,
             pushOrchestrator, deliveryRepository, preferenceService, userRepository,
             objectMapper, pushProperties, meterRegistry, Clock.systemUTC(),
+            telegramDedup,
         )
+        // Wave 2b.5 — pass-through default for the dedup helper; replay
+        // scenarios override per-test.
+        whenever(telegramDedup.onceForUser(any(), any(), any(), any())).thenAnswer { inv ->
+            (inv.arguments[3] as () -> Unit).invoke()
+            true
+        }
     }
 
     private fun payloadJson(): String = objectMapper.writeValueAsString(testData)
@@ -99,6 +109,16 @@ class RebookNotificationHandlerTest {
             argThat { contains("Мастер Анна") && contains("Маникюр") },
             eq("https://qleex.com/masters/anna?rebook=1"),
         )
+    }
+
+    @Test
+    fun `dedup skip short-circuits the Telegram send on outbox replay`() {
+        whenever(telegramDedup.onceForUser(any(), eq(testData.clientId), eq(DomainEventType.REBOOK_REMINDER.name), any()))
+            .thenReturn(false)
+
+        handler.handle(DomainEventType.REBOOK_REMINDER, payloadJson(), testData.reminderId)
+
+        verify(notificationService, never()).sendRebookReminder(any(), any(), any())
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.contact.UserContactResolver
+import com.qleex.notifications.dedup.TelegramDeliveryDedup
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
@@ -44,6 +45,11 @@ class WaitlistNotificationHandler(
     private val pushProperties: WebPushProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    // Wave 2b.5 — Telegram leg now goes through the dedup helper so an
+    // outbox retry doesn't send the user a second WAITLIST_AVAILABLE
+    // message. Per-user keying is correct here: each event has exactly
+    // one recipient (data.clientId).
+    private val telegramDedup: TelegramDeliveryDedup,
     // PR-12 — defaulted-last for test-fixture compatibility (existing tests
     // construct this handler positionally without the email leg deps). When
     // null the email branch silently skips and the existing inbox/Telegram/
@@ -65,7 +71,7 @@ class WaitlistNotificationHandler(
         try {
             val data = objectMapper.readValue(payload, WaitlistNotificationData::class.java)
             handleInbox(data, aggregateId)
-            handleTelegram(data)
+            handleTelegram(data, aggregateId)
             handlePush(data, aggregateId)
             handleEmail(data, aggregateId)
         } catch (e: Exception) {
@@ -84,10 +90,15 @@ class WaitlistNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: WaitlistNotificationData) {
+    private fun handleTelegram(data: WaitlistNotificationData, aggregateId: UUID) {
         val chatId = data.clientChatId ?: return
-        val deepLinkUrl = notificationService.buildWaitlistDeepLink(data)
-        notificationService.sendWaitlistAvailable(chatId, data, deepLinkUrl)
+        // Wave 2b.5 — gate on per-(event, user) Telegram dedup. The deep-link
+        // build is intentionally inside the closure: it's cheap, and skipping
+        // it on the no-op path matches the existing push/email legs' shape.
+        telegramDedup.onceForUser(aggregateId, data.clientId, DomainEventType.WAITLIST_SLOT_AVAILABLE.name) {
+            val deepLinkUrl = notificationService.buildWaitlistDeepLink(data)
+            notificationService.sendWaitlistAvailable(chatId, data, deepLinkUrl)
+        }
     }
 
     private fun handlePush(data: WaitlistNotificationData, aggregateId: UUID) {

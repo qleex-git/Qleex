@@ -87,6 +87,12 @@ class AutoBookingLifecycleSchedulerTest {
 
     @BeforeEach
     fun setUp() {
+        // B5 — use real BookingLifecycleFinalizer wired to the mock repository
+        // so existing bookingRepository.save() verifications continue to work.
+        // @Transactional doesn't activate in unit tests (no Spring context), but
+        // the scheduler's contract is "iterate + invoke finalizer.markX"; that
+        // contract is what we pin here. Integration test pins TX boundary.
+        val finalizer = com.qleex.bot.BookingLifecycleFinalizer(bookingRepository)
         scheduler = AutoBookingLifecycleScheduler(
             bookingRepository,
             outboxService,
@@ -96,6 +102,7 @@ class AutoBookingLifecycleSchedulerTest {
             auditService,
             meterRegistry,
             clock,
+            finalizer,
         )
     }
 

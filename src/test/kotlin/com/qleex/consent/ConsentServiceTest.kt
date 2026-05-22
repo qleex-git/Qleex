@@ -233,14 +233,37 @@ class ConsentServiceTest {
     }
 
     @Test
-    fun `mergeOnLogin failure logs warning and increments counter`() {
+    fun `mergeOnLogin genuine failure (non-race) logs error and increments consent_merge_error counter`() {
+        // B7 / M7 — RuntimeException is NOT a DataIntegrityViolationException,
+        // so it routes to the .error branch (page on-call), not .race
+        // (expected concurrent-login arbitration).
         whenever(consentRepo.findCanonicalByUserId(userId)).thenThrow(RuntimeException("DB error"))
 
         // Should not throw (fire-and-forget)
         service.mergeOnLogin(deviceId, userId)
 
-        val counter = meterRegistry.counter("consent.merge.failure")
-        assertEquals(1.0, counter.count())
+        val errorCounter = meterRegistry.counter("consent.merge.error")
+        val raceCounter = meterRegistry.find("consent.merge.race").counter()
+        assertEquals(1.0, errorCounter.count())
+        // Race counter stays untouched (or absent) — genuine errors must not
+        // be misclassified as benign races. 152-ФЗ requires page-out on DB
+        // outages so consent loss surfaces fast.
+        assertEquals(null, raceCounter)
+    }
+
+    @Test
+    fun `mergeOnLogin DataIntegrityViolation routes to consent_merge_race counter`() {
+        // B7 / M7 — concurrent login flows for the same device hit the unique
+        // constraint; the second one's race-loss should NOT page on-call.
+        whenever(consentRepo.findCanonicalByUserId(userId))
+            .thenThrow(org.springframework.dao.DataIntegrityViolationException("duplicate key"))
+
+        service.mergeOnLogin(deviceId, userId)
+
+        val raceCounter = meterRegistry.counter("consent.merge.race")
+        val errorCounter = meterRegistry.find("consent.merge.error").counter()
+        assertEquals(1.0, raceCounter.count())
+        assertEquals(null, errorCounter)
     }
 
     @Test

@@ -40,9 +40,14 @@ class TeamChatMessage(
     @JoinColumn(name = "thread_id", nullable = false)
     val thread: TeamChatThread,
 
+    // V59 relaxed sender_id to nullable + ON DELETE SET NULL to support
+    // 152-ФЗ erasure without blocking on the chat-history FK. Existing
+    // sends still populate the column at insert time; only post-erasure
+    // reads see null. The denormalized [senderName] + [senderRole] are
+    // the audit trail when sender is null.
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "sender_id", nullable = false)
-    val sender: User,
+    @JoinColumn(name = "sender_id")
+    val sender: User?,
 
     @Column(name = "sender_name", nullable = false)
     val senderName: String,

@@ -92,6 +92,31 @@ class S3StorageServiceImpl(
 
     @CircuitBreaker(name = "s3")
     @Bulkhead(name = "s3")
+    override fun getObjectEtag(key: String): String? = try {
+        // S3 returns the etag wrapped in literal quote characters; strip them
+        // so callers can use the value as a plain cache-key segment.
+        s3Client.headObject(HeadObjectRequest.builder().bucket(properties.bucket).key(key).build())
+            .eTag()?.trim('"')
+    } catch (e: S3Exception) {
+        if (e.statusCode() == 404) null else throw e
+    }
+
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
+    override fun downloadObjectRange(key: String, startByte: Long, endByte: Long): ByteArray {
+        require(startByte >= 0 && endByte >= startByte) {
+            "downloadObjectRange: invalid range [$startByte..$endByte]"
+        }
+        val request = GetObjectRequest.builder()
+            .bucket(properties.bucket)
+            .key(key)
+            .range("bytes=$startByte-$endByte")
+            .build()
+        return s3Client.getObject(request).readAllBytes()
+    }
+
+    @CircuitBreaker(name = "s3")
+    @Bulkhead(name = "s3")
     override fun uploadObjectToBucket(bucket: String, key: String, bytes: ByteArray, contentType: String) {
         require(bucket.isNotBlank()) { "uploadObjectToBucket: bucket must not be blank" }
         // F11: explicit SSE-AES256 directive. The audit seal bucket is a forensic

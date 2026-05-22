@@ -16,7 +16,6 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -31,6 +30,10 @@ class AutoBookingLifecycleScheduler(
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    // B5 — injected finalizer so @Transactional on per-booking mutations
+    // actually activates (self-invocation in the previous in-class methods
+    // bypassed Spring's CGLIB proxy and silently dropped the TX boundary).
+    private val finalizer: BookingLifecycleFinalizer,
 ) {
     private val log = LoggerFactory.getLogger(AutoBookingLifecycleScheduler::class.java)
 
@@ -87,7 +90,7 @@ class AutoBookingLifecycleScheduler(
         log.debug("Auto-marking {} bookings as NO_SHOW", bookings.size)
         bookings.forEach { booking ->
             try {
-                markBookingNoShow(booking, now)
+                finalizer.markBookingNoShow(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to mark booking {} as NO_SHOW: {}", booking.id, e.message)
                 return@forEach
@@ -107,14 +110,6 @@ class AutoBookingLifecycleScheduler(
         }
     }
 
-    @Transactional
-    fun markBookingNoShow(booking: com.qleex.bookings.entity.Booking, now: Instant) {
-        booking.status = BookingStatus.NO_SHOW
-        booking.updatedAt = now
-        booking.noShowAt = now
-        bookingRepository.save(booking)
-    }
-
     fun sendArrivalReminders() {
         val now = Instant.now(clock)
         val cutoff = now.minus(ARRIVAL_REMINDER_DELAY)
@@ -130,18 +125,12 @@ class AutoBookingLifecycleScheduler(
         bookings.forEach { booking ->
             try {
                 notificationService.notifyMasterArrivalReminder(booking.toNotificationData())
-                markArrivalReminderSent(booking, now)
+                finalizer.markArrivalReminderSent(booking, now)
                 meterRegistry.counter("bookings.arrival_reminder_sent").increment()
             } catch (e: Exception) {
                 log.warn("Arrival reminder failed for booking {}: {}", booking.id, e.message)
             }
         }
-    }
-
-    @Transactional
-    fun markArrivalReminderSent(booking: com.qleex.bookings.entity.Booking, now: Instant) {
-        booking.arrivedReminderSentAt = now
-        bookingRepository.save(booking)
     }
 
     fun sendCompleteReminders() {
@@ -157,18 +146,12 @@ class AutoBookingLifecycleScheduler(
         bookings.forEach { booking ->
             try {
                 notificationService.notifyMasterCompleteReminder(booking.toNotificationData())
-                markCompleteReminderSent(booking, now)
+                finalizer.markCompleteReminderSent(booking, now)
                 meterRegistry.counter("bookings.complete_reminder_sent").increment()
             } catch (e: Exception) {
                 log.warn("Complete reminder failed for booking {}: {}", booking.id, e.message)
             }
         }
-    }
-
-    @Transactional
-    fun markCompleteReminderSent(booking: com.qleex.bookings.entity.Booking, now: Instant) {
-        booking.completeReminderSentAt = now
-        bookingRepository.save(booking)
     }
 
     /**
@@ -197,7 +180,7 @@ class AutoBookingLifecycleScheduler(
             }
 
             try {
-                markBookingCompleted(booking, now)
+                finalizer.markBookingCompleted(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to mark booking {} as COMPLETED: {}", booking.id, e.message)
                 return@forEach
@@ -206,15 +189,6 @@ class AutoBookingLifecycleScheduler(
             auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
             meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").increment()
         }
-    }
-
-    @Transactional
-    fun markBookingCompleted(booking: com.qleex.bookings.entity.Booking, now: Instant) {
-        booking.status = BookingStatus.COMPLETED
-        booking.completedAt = now
-        booking.autoCompletedAt = now
-        booking.updatedAt = now
-        bookingRepository.save(booking)
     }
 
     /**
@@ -236,7 +210,7 @@ class AutoBookingLifecycleScheduler(
         log.debug("Transitioning {} CONFIRMED bookings to CLIENT_ARRIVED", bookings.size)
         bookings.forEach { booking ->
             try {
-                transitionToArrived(booking, now)
+                finalizer.transitionToArrived(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to transition booking {} to CLIENT_ARRIVED: {}", booking.id, e.message)
                 return@forEach
@@ -253,10 +227,4 @@ class AutoBookingLifecycleScheduler(
         }
     }
 
-    @Transactional
-    fun transitionToArrived(booking: com.qleex.bookings.entity.Booking, now: Instant) {
-        booking.status = BookingStatus.CLIENT_ARRIVED
-        booking.updatedAt = now
-        bookingRepository.save(booking)
-    }
 }

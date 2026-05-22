@@ -630,7 +630,7 @@ class BookingEmailSmsNotificationHandler(
             is DeliveryResult.Sent -> {
                 delivery.status = DeliveryStatus.SENT
                 delivery.providerMessageId = result.providerMessageId
-                delivery.sentAt = Instant.now()
+                delivery.sentAt = Instant.now(clock)
                 delivery.attempts = 1
             }
             is DeliveryResult.Failed -> {
@@ -639,10 +639,10 @@ class BookingEmailSmsNotificationHandler(
                 delivery.errorMessage = result.message
                 if (result.failureClass == FailureClass.PERMANENT || result.failureClass == FailureClass.INVALID_RECIPIENT) {
                     delivery.status = DeliveryStatus.FAILED
-                    delivery.failedAt = Instant.now()
+                    delivery.failedAt = Instant.now(clock)
                 } else {
                     delivery.status = DeliveryStatus.PENDING
-                    delivery.nextRetryAt = calculateNextRetry(1)
+                    delivery.nextRetryAt = calculateNextRetry(1, clock)
                 }
             }
         }
@@ -753,9 +753,20 @@ class BookingEmailSmsNotificationHandler(
     }
 
     companion object {
-        fun calculateNextRetry(attempts: Int): Instant {
+        /**
+         * B8 / L1 — accept a [Clock] explicitly so callers can fix the wall-clock
+         * in tests. Previously this used `Instant.now()` directly, making retry
+         * backoff non-deterministic in unit tests. Two callers exist:
+         *  - [BookingEmailSmsNotificationHandler] (instance scope, line 645) —
+         *    passes its injected `clock`.
+         *  - [com.qleex.notifications.delivery.NotificationDeliveryRetryProcessor]
+         *    (independent scope) — passes its newly-injected `clock`.
+         *
+         * Exponential backoff: 30s × 2^attempts, capped at 3600s (1h).
+         */
+        fun calculateNextRetry(attempts: Int, clock: Clock): Instant {
             val delaySeconds = minOf(30L * (1L shl attempts), 3600L)
-            return Instant.now().plusSeconds(delaySeconds)
+            return Instant.now(clock).plusSeconds(delaySeconds)
         }
     }
 }

@@ -25,6 +25,14 @@ class OutboxProcessorTest {
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
+    // Wave 2c — these two are now required by OutboxProcessingService. The
+    // outer routing path here doesn't exercise per-handler dedup (this
+    // test exists for the executor/processor glue), so the flag stays
+    // off via the default-false mock and the repo never gets touched.
+    @Mock lateinit var outboxFeatureFlag: OutboxFeatureFlag
+
+    @Mock lateinit var handlerRunRepository: OutboxHandlerRunRepository
+
     private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var processingService: OutboxProcessingService
     private lateinit var outboxProcessor: OutboxProcessor
@@ -42,7 +50,10 @@ class OutboxProcessorTest {
                 DomainEventType.REMINDER_1H,
             )
         )
-        processingService = OutboxProcessingService(outboxRepository, listOf(handler), objectMapper, meterRegistry, java.time.Clock.systemUTC())
+        processingService = OutboxProcessingService(
+            outboxRepository, listOf(handler), objectMapper, meterRegistry,
+            java.time.Clock.systemUTC(), outboxFeatureFlag, handlerRunRepository,
+        )
         outboxProcessor = OutboxProcessor(executor, processingService)
     }
 
@@ -232,6 +243,91 @@ class OutboxProcessorTest {
         verify(handler, never()).handle(any(), any(), any())
         assertNotNull(event.processedAt)
         assertEquals(1.0, meterRegistry.counter("outbox.skipped").count())
+    }
+
+    @Test
+    fun `processEvents emits per-handler observability metrics on success (Wave 2b)`() {
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        // Duration timer tagged success exists, failure timer does not.
+        val successTimer = meterRegistry.find("outbox.handler.duration")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("outcome", "success")
+            .timer()
+        val failureTimer = meterRegistry.find("outbox.handler.duration")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("outcome", "failure")
+            .timer()
+        assertNotNull(successTimer)
+        assertEquals(1L, successTimer?.count() ?: 0L)
+        assertNull(failureTimer)
+    }
+
+    @Test
+    fun `processEvents emits outbox_handler_failure with transient=false on RuntimeException (Wave 2b)`() {
+        // Generic RuntimeException is NOT in the isTransient allowlist (only
+        // TransientDataAccessException / RestClientException / network types).
+        // So alerts can route this to "ship the bug" instead of "retry storm".
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        doThrow(RuntimeException("oops")).whenever(handler).handle(any(), any(), any())
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        val failureCounter = meterRegistry.find("outbox.handler.failure")
+            .tag("event_type", "BOOKING_CREATED")
+            .tag("transient", "false")
+            .tag("exception", "RuntimeException")
+            .counter()
+        assertNotNull(failureCounter)
+        assertEquals(1.0, failureCounter?.count() ?: -1.0)
+        // Outer outbox.failed counter still ticks — semantic preserved.
+        assertEquals(1.0, meterRegistry.counter("outbox.failed").count())
+    }
+
+    @Test
+    fun `processEvents emits outbox_handler_failure with transient=true on RestClientException (Wave 2b)`() {
+        // RestClientException = external HTTP call failed; retry is the
+        // right move. Alerts on transient should be warn (not page).
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(event))
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        doThrow(org.springframework.web.client.RestClientException("502 from telegram"))
+            .whenever(handler).handle(any(), any(), any())
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+
+        processingService.processEvents()
+
+        val transientFailure = meterRegistry.find("outbox.handler.failure")
+            .tag("transient", "true")
+            .counter()
+        assertNotNull(transientFailure)
+        assertEquals(1.0, transientFailure?.count() ?: -1.0)
     }
 
     @Test
