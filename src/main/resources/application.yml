@@ -69,7 +69,16 @@ spring:
   # jakarta.mail just for MIME serialisation, no Spring auto-config involvement.
 
   flyway:
-    enabled: false   # managed by explicit FlywayConfig bean
+    # Auto-managed by Spring Boot. Replaced an old explicit FlywayConfig bean that
+    # duplicated all defaults but lost the auto-wired @DependsOn from JPA's EMF
+    # bean to Flyway's migrate initializer — which raced with Hibernate startup
+    # and deadlocked on CREATE INDEX CONCURRENTLY (virtualxid lock held by
+    # Hibernate's schema-validation tx). 2026-05-22.
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    out-of-order: false
 
 management:
   endpoints:

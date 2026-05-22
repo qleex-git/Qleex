@@ -180,8 +180,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             ELSE NULL END AS "distanceMeters"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
-        -- booking_count is a rolling 30-day window — V35's denorm covers
+        -- booking_count is a rolling 30-day window; V35 denorm covers
         -- avg/count of all reviews but not this. Keep the LATERAL.
+        -- NOTE: avoid apostrophes here. Spring Data 4 ValueExpressionQueryRewriter
+        -- does not skip SQL line comments and counts every quote as a quoted-range
+        -- delimiter, breaking on an odd count.
         LEFT JOIN LATERAL (
             SELECT COUNT(*)::BIGINT AS booking_count
             FROM bookings bk
