@@ -3,10 +3,10 @@ package com.qleex.notifications.delivery
 import com.qleex.notifications.EmailSuppressionService
 import com.qleex.notifications.transport.ConfigurationSet
 import com.qleex.notifications.transport.EmailProvider
+import com.qleex.notifications.transport.EmailSendResult
 import com.qleex.notifications.transport.EmailShadowSendProperties
 import com.qleex.notifications.transport.EmailTemplateKillSwitch
 import com.qleex.notifications.transport.OutgoingEmail
-import com.qleex.notifications.transport.EmailSendResult
 import com.qleex.notifications.transport.SendStatus
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -16,7 +16,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times

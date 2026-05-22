@@ -226,5 +226,4 @@ class AutoBookingLifecycleScheduler(
             meterRegistry.counter("bookings.auto_arrived", "from", "CONFIRMED").increment()
         }
     }
-
 }

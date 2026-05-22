@@ -9,7 +9,6 @@ import org.thymeleaf.spring6.SpringTemplateEngine
 import org.thymeleaf.templatemode.TemplateMode
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver
 import java.util.Locale
-import java.util.UUID
 
 /**
  * PR-17 — pins the CTA-button contract across every template.

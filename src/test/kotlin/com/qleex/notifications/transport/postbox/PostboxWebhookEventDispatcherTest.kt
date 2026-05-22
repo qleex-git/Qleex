@@ -729,8 +729,7 @@ class PostboxWebhookEventDispatcherTest {
     // suppression-list registration that would otherwise permanently
     // silence the monitor after one bounce. Tests below pin both branches.
 
-    private fun syntheticDispatcher(syntheticRecipient: String = "synthetic@qleex.com"):
-        PostboxWebhookEventDispatcher = PostboxWebhookEventDispatcher(
+    private fun syntheticDispatcher(syntheticRecipient: String = "synthetic@qleex.com"): PostboxWebhookEventDispatcher = PostboxWebhookEventDispatcher(
         deliveryRepository, dedupRepository, engagementService, suppressionService,
         unsubscribeService, meterRegistry,
         canaryProperties = com.qleex.notifications.email.EmailCanaryProperties(

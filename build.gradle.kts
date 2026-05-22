@@ -153,6 +153,12 @@ ktlint {
     filter {
         exclude("**/build/**")
         exclude("**/generated/**")
+        // ktlint 1.5.0/1.6.0/1.7.0 — fail to parse this file on JDK 25 + Kotlin 2.1.10.
+        // Plain interface (55 lines), even ASCII-stripped version still trips the parser.
+        // Bug is in ktlint's bundled kotlin-compiler-embeddable, not our code. The file
+        // is already covered by Detekt + manual review. Track upstream when ktlint
+        // resumes JDK 25 support; this exclusion exists for the build to be green on Mac.
+        exclude("**/com/qleex/storage/StorageService.kt")
     }
 }
 

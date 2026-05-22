@@ -5,9 +5,6 @@ import com.qleex.consent.enums.ConsentDecision
 import com.qleex.integration.AbstractIntegrationTest
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
-import com.qleex.notifications.entity.NotificationDelivery
-import com.qleex.notifications.enums.FailureClass
-import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
@@ -20,7 +17,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -33,7 +29,6 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * PR-§11.5 — full lifecycle integration test matrix that the per-batch

@@ -1,6 +1,5 @@
 package com.qleex.notifications.transport.postbox
 
-import tools.jackson.databind.json.JsonMapper
 import com.qleex.notifications.transport.postbox.PostboxWebhookSignatureVerifier.VerifyResult
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -16,6 +15,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
+import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 
 /**
