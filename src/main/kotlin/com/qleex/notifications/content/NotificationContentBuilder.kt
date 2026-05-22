@@ -121,7 +121,11 @@ class NotificationContentBuilder(
                 extras["startsAt"] = "$time · $price"
             }
             DomainEventType.BOOKING_CANCELLED -> {
-                template = "booking-cancelled"
+                // 2026-05-22 split: handler routes cancellation to the OTHER
+                // party (client cancelled → master gets email, master/system
+                // cancelled → client). Master recipients get the dark theme
+                // variant; client recipients keep light theme.
+                template = if (role == RecipientRole.CLIENT) "booking-cancelled" else "booking-cancelled-master"
                 val by = when (data.cancelledBy) {
                     CancelledBy.CLIENT -> "клиентом"
                     CancelledBy.MASTER -> "мастером"
@@ -340,8 +344,14 @@ class NotificationContentBuilder(
             "masterDisplayName" to data.masterDisplayName,
         )
 
+        // 2026-05-22 split: reschedule fires for BOTH recipients (client +
+        // master, per BookingEmailSmsNotificationHandler.handleReschedule).
+        // Master gets the dark-theme variant; client keeps light. The
+        // `isClient` Var still ships in both templates as a forward-compat
+        // hook in case routing logic ever changes.
+        val template = if (role == RecipientRole.CLIENT) "booking-rescheduled" else "booking-rescheduled-master"
         return renderTransactional(
-            template = "booking-rescheduled",
+            template = template,
             locale = locale,
             deliveryId = deliveryId,
             unsubscribeUrl = unsubscribeUrl,

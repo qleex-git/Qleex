@@ -95,19 +95,24 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/master/bookings/preview"
                 base["ctaLabel"] = "Подтвердить"
             }
-            "booking-cancelled" -> {
-                // heading + intro live in i18n. Preview shows "cancelled by master" variant.
-                base["cancelledByClient"] = false
-                base["cancelledByMaster"] = true
+            // 2026-05-22 split: handler routes BOOKING_CANCELLED to the
+            // OTHER party (client cancelled → master, master cancelled →
+            // client). Preview fixture inverts cancelledBy* booleans based
+            // on recipient role so each variant shows the "other party
+            // cancelled" intro that would fire in production.
+            "booking-cancelled", "booking-cancelled-master" -> {
+                val recipientIsMaster = (role == "MASTER")
+                base["cancelledByClient"] = recipientIsMaster
+                base["cancelledByMaster"] = !recipientIsMaster
                 base["cancelledBySystem"] = false
                 base["cancelledByUnknown"] = false
                 base["hasCancelReason"] = true
                 base["cancelReason"] = "Срочные обстоятельства"
                 base["serviceName"] = "Окрашивание волос"
                 base["startsAt"] = fmt(FIXED_INSTANT)
-                base["cancelledByText"] = "Отменено мастером"
+                base["cancelledByText"] = if (recipientIsMaster) "Отменено клиентом" else "Отменено мастером"
                 base["ctaUrl"] = "https://qleex.com/bookings"
-                base["ctaLabel"] = "Найти другое время"
+                base["ctaLabel"] = if (recipientIsMaster) "Открыть расписание" else "Найти другое время"
             }
             "booking-completed" -> {
                 base["heading"] = "Спасибо за визит"
@@ -117,8 +122,10 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/bookings/preview/review"
                 base["ctaLabel"] = "Оставить отзыв"
             }
-            "booking-rescheduled" -> {
-                // heading + intro live in i18n. Preview shows client variant with masterDisplayName arg.
+            // 2026-05-22 split: reschedule fires for BOTH client + master.
+            // Same fixture data; only Layout + intro phrasing differ
+            // (template-side via `isClient` Show/Hide + Layout class).
+            "booking-rescheduled", "booking-rescheduled-master" -> {
                 base["isClient"] = (role != "MASTER")
                 base["masterDisplayName"] = "Анна Тестова"
                 base["serviceName"] = "Депиляция"

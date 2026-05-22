@@ -181,8 +181,10 @@ class EmailTemplateRenderer(
                 "booking-created" to BOOKING,
                 "booking-confirmed" to BOOKING,
                 "booking-cancelled" to BOOKING,
+                "booking-cancelled-master" to BOOKING, // 2026-05-22 master split
                 "booking-completed" to BOOKING,
                 "booking-rescheduled" to BOOKING,
+                "booking-rescheduled-master" to BOOKING, // 2026-05-22 master split
                 "booking-no-show" to BOOKING,
                 "booking-reassigned" to BOOKING,
                 "reminder-24h" to BOOKING,
