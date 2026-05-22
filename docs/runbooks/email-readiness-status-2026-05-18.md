@@ -110,6 +110,8 @@ strict execution order — each step blocks the next.
 | `EMAIL_COMPONENTS_TOKEN` PAT in `qleex-git/qleex-web` secrets | ✓ Set 2026-05-19 | Same PAT. |
 | `mac-dev` merged to `master` (both repos) | ✓ 2026-05-19 | Pure FF, no merge commit. |
 | `next` bumped to ^16.2.6, all transitive CVEs closed in `qleex-web` | ✓ 2026-05-19 | `npm audit` was clean before push; Dependabot rescanned post-merge and auto-closed all 14 alerts. |
+| **v2k visual roll-out — all 34 templates** | ✓ 2026-05-22 | Closed in commits `1703d6f` (Phase 1-3 + primitives) + `652418e` (Phase 4 booking lifecycle) + `7dce92b` (Phase 5 + account-locked) + `16c1ee1` (preview tooling). See [`email-v2k-motif`](../../../../.claude/projects/C--Users-accfo-IdeaProjects-Qleex/memory/email-v2k-motif.md) memory + the 68 RU+EN preview HTMLs in `build/email-previews/`. |
+| **Mac-side DNS (DMARC + MTA-STS + TLS-RPT)** | ✓ 2026-05-22 | Published via Cloudflare API (qleex.com NS = Cloudflare, NOT Yandex). DKIM CNAMEs remain blocked on Postbox identity (Step 2 below). Verify with `bash deploy/scripts/check-email-dns.sh qleex.com`. Note: `publish-dns-cloudflare.sh` re-bumps the MTA-STS policy `id=` on each run due to the embedded `date +%Y%m%d%H%M` — this is timestamp noise (policy body is unchanged), not a real drift; safe to skip unnecessary re-runs. |
 
 ### Step 0 — UNBLOCK GitHub Actions billing (CRITICAL, blocks everything)
 
@@ -190,14 +192,24 @@ defaults).
 
 ### Step 4 — Phase 3 cutover commit (engine flip)
 
-Single one-line commit on master:
+**Pre-commit gate**: Steps 0+1+2+3 must be done. `bash deploy/scripts/check-email-dns.sh qleex.com` AND `bash deploy/scripts/check-email-campaigns-readiness.sh staging` BOTH exit 0. Phase 1.5 84-cell matrix in `email-rx-phase1-gate.md` fully passes.
 
-```yaml
-# src/main/resources/application-prod.yml
-app:
-  email:
-    engine: react_email     # was: mjml (default)
+**Precise diff** (apply to `src/main/resources/application-prod.yml` — under the existing `email:` block, alongside `campaigns:` and `synthetic:`):
+
+```diff
+   email:
++    # ADR 0012 §Phase 3 cutover — flip default engine from mjml (base default) to
++    # react_email. The base `application.yml` ${EMAIL_ENGINE:mjml} fallback stays
++    # in place for non-prod profiles. To roll back fast: change one word here OR
++    # set EMAIL_ENGINE=mjml in Lockbox (config-server reload, no redeploy).
++    engine: react_email
+     campaigns:
+       allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}
 ```
+
+**Staging first** (recommended): add the same line to `application-staging.yml` in a separate commit one week before the prod flip. Watch the `email-migration-soak-status` Grafana panel on staging for divergence from MJML baseline. Promote to prod only if zero unexpected divergences.
+
+**Alternative — env-var route** (no code commit): set `EMAIL_ENGINE=react_email` in Lockbox `qleex-backend-prod` secret. Spring config-server reload picks it up on next pod restart. Use this for tactical / hotfix flips; the YAML commit is the auditable form for the planned cutover.
 
 Push + deploy + watch `email-migration-soak-status` Grafana panel for
 14 days (Step 5 gate).
@@ -223,14 +235,29 @@ bash deploy/scripts/phase4b-engine-flag-retire.sh             # deletes EmailEng
 Multi-line Kotlin edits flagged in the script's operator-checklist
 must be done by hand (script lists them) due to 30-day code-drift risk.
 
-### Step 7 — Close ADR 0012, archive this file
+### Step 7 — Close ADR 0012, archive scaffolding
 
-When all of the above are done:
+When Steps 0-6 are all done (typically Step 4 + 14d soak + Step 5 + 30d soak + Step 6 = T+44d minimum from cutover):
 
-1. Update `docs/adr/0012-react-email-migration.md` → status `Accepted (closed)`.
-2. Delete this file: `git rm docs/runbooks/email-readiness-status-2026-05-18.md`.
-3. Delete the Phase 6.3 readiness checks #11-13 from `check-email-campaigns-readiness.sh`
-   (they were temporary scaffolding tied to the migration).
+1. **ADR status**: update `docs/adr/0012-react-email-migration.md` header
+   from `status: Accepted (active migration)` → `status: Accepted (closed)`.
+   Add a closing note referencing the cutover commit + soak window + retire commits.
+2. **Delete this readiness file**: `git rm docs/runbooks/email-readiness-status-2026-05-18.md`.
+3. **Delete Phase 6.3 scaffolding checks** in `deploy/scripts/check-email-campaigns-readiness.sh`:
+   - Check 11 (ADR 0012 email engine config alignment)
+   - Check 12 (ADR 0012 §Phase 6.3 synthetic-template monitor presence)
+   - Check 13 (Prometheus rule group `email-synthetic-*`)
+4. **Delete `EXPECTED_EMAIL_ENGINE` env-var support** from the readiness script
+   (only useful during migration).
+5. **Delete Phase 6.6 boot-time emitter** if not already done by Step 6:
+   `src/main/kotlin/com/qleex/notifications/content/EmailEngineAuditEmitter.kt`
+   (Phase 4b retire script handles most of this; double-check).
+6. **Update `MEMORY.md`** — remove the ADR 0012 / react-email-migration entries
+   since the migration is closed. Keep [[email-v2k-motif]] (design system stays)
+   and [[email-preview-tooling]] (tools stay useful for future template work).
+7. **Update CLAUDE.md** — remove the "Email templating — shared package (added
+   2026-05-18, ADR 0012 Phase 5)" preamble or update it to reflect post-cutover
+   reality.
 
 ### Rollback escape hatch
 
