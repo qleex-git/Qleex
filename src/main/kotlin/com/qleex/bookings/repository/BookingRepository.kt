@@ -101,20 +101,8 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
-    @Query("""
-        SELECT b FROM Booking b
-        WHERE b.status IN :statuses
-          AND b.reminder1hSentAt IS NULL
-          AND b.startsAt > :windowStart
-          AND b.startsAt <= :windowEnd
-        ORDER BY b.startsAt ASC
-    """)
-    fun findNeedingReminder1h(
-        @Param("windowStart") windowStart: Instant,
-        @Param("windowEnd") windowEnd: Instant,
-        @Param("statuses") statuses: List<BookingStatus>,
-        pageable: org.springframework.data.domain.Pageable,
-    ): List<Booking>
+    // findNeedingReminder1h removed 2026-05-22 — 1h reminder cadence dropped.
+    // See ReminderScheduler + V61__drop_reminder_1h.sql.
 
     // Uses b.cancelledAt (set once at cancellation time, never mutated) instead of b.updatedAt —
     // the latter is bumped by unrelated edits (master notes, reminder timestamps, aftercare flags)

@@ -103,26 +103,10 @@ class ReminderSchedulerTest {
         verify(reminderPublisher, never()).publishReminder24h(any(), any(), any())
     }
 
-    // --- send1hReminders ---
-
-    @Test
-    fun `send1hReminders delegates to publisher per booking`() {
-        val booking = testBooking()
-        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any(), any())).thenReturn(listOf(booking))
-
-        scheduler.send1hReminders()
-
-        verify(reminderPublisher).publishReminder1h(eq(booking), any(), any())
-    }
-
-    @Test
-    fun `send1hReminders does nothing when no bookings`() {
-        whenever(bookingRepository.findNeedingReminder1h(any(), any(), any(), any())).thenReturn(emptyList())
-
-        scheduler.send1hReminders()
-
-        verify(reminderPublisher, never()).publishReminder1h(any(), any(), any())
-    }
+    // --- send1hReminders removed 2026-05-22 — 1h reminder cadence dropped ---
+    // Original tests verified scheduler.send1hReminders() delegated to
+    // reminderPublisher.publishReminder1h. Both the scheduler method and the
+    // publisher method were removed in V61. See drop-reminder-1h-backend.md.
 
     @Test
     fun `send24hReminders processes multiple bookings`() {

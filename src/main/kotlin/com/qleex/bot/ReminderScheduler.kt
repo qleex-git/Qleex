@@ -78,40 +78,12 @@ class ReminderScheduler(
         }
     }
 
-    @Scheduled(fixedDelayString = "\${app.scheduling.reminder-1h-delay:60000}")
-    fun send1hReminders() {
-        executor.execute(
-            JobConfig(
-                name = "reminder-1h",
-                lockLease = Duration.ofMinutes(4),
-                jobCategory = JobCategory.NOTIFICATION,
-                batchSize = 500, // declarative — not enforced by executor
-                failureMode = FailureMode.CONTINUE_PER_ITEM, // declarative — not enforced by executor
-            ),
-        ) {
-            val now = Instant.now(clock)
-            val windowStart = now.plusSeconds(55 * 60L)
-            val windowEnd = now.plusSeconds(65 * 60L)
-
-            val bookings = bookingRepository.findNeedingReminder1h(
-                windowStart, windowEnd, activeStatuses, PageRequest.of(0, REMINDER_QUERY_LIMIT),
-            )
-            if (bookings.isEmpty()) return@execute
-            if (bookings.size >= REMINDER_QUERY_LIMIT) {
-                log.warn("1h reminder query hit LIMIT={} — backlog likely; next tick will pick remainder", REMINDER_QUERY_LIMIT)
-            }
-
-            log.debug("Sending 1h reminders for {} bookings", bookings.size)
-            val enriched = enrichWithCrm(bookings)
-            bookings.forEach { booking ->
-                val data = enriched[booking.id] ?: run {
-                    log.warn("Missing CRM data for booking {}, skipping reminder", booking.id)
-                    return@forEach
-                }
-                reminderPublisher.publishReminder1h(booking, data, now)
-            }
-        }
-    }
+    // The 1h reminder cadence was dropped 2026-05-22 (product decision —
+    // memory note drop-reminder-1h-backend.md). The 24h reminder is the
+    // single touchpoint now. ReminderPublisher.publishReminder1h +
+    // DomainEvent.Reminder1h + DomainEventType.REMINDER_1H +
+    // bookings.reminder_1h_sent_at column have all been retired or
+    // deprecated. See V61__drop_reminder_1h.sql.
 
     private fun enrichWithCrm(bookings: List<Booking>): Map<UUID, BookingNotificationData> {
         // Group by master to batch-load CRM data

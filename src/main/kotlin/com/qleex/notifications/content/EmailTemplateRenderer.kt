@@ -186,7 +186,6 @@ class EmailTemplateRenderer(
                 "booking-no-show" to BOOKING,
                 "booking-reassigned" to BOOKING,
                 "reminder-24h" to BOOKING,
-                "reminder-1h" to BOOKING,
                 "aftercare-instructions" to BOOKING,
                 "abandoned-booking-recovery" to BOOKING,
                 // RECEIPT: 54-ФЗ fiscal documents

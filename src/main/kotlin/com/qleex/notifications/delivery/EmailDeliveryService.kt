@@ -293,7 +293,6 @@ class EmailDeliveryService(
         "BOOKING_COMPLETED", "AUTO_COMPLETED" -> "booking-completed"
         "BOOKING_RESCHEDULED" -> "booking-rescheduled"
         "REMINDER_24H" -> "reminder-24h"
-        "REMINDER_1H" -> "reminder-1h"
         "REVIEW_CREATED" -> "review-created"
         else -> eventType.lowercase().replace('_', '-')
     }

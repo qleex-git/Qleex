@@ -61,6 +61,14 @@ sealed class DomainEvent {
         override val type = DomainEventType.REMINDER_24H
     }
 
+    /**
+     * Deprecated 2026-05-22 — 1h reminder cadence dropped. Kept for outbox
+     * deserialisation of any pre-drop rows still in `outbox_events` (the table
+     * is drained on shutdown but a partial flight at the moment of deploy
+     * could leave rows behind). DO NOT emit new instances of this event.
+     */
+    @Suppress("DEPRECATION")
+    @Deprecated("1h reminder cadence dropped. Kept for outbox replay of pre-drop events only.")
     data class Reminder1h(
         override val aggregateId: UUID,
         val data: BookingNotificationData,

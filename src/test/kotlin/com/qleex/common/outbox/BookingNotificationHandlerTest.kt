@@ -69,10 +69,11 @@ class BookingNotificationHandlerTest {
     }
 
     @Test
-    fun `supportedTypes returns all 18 event types`() {
+    fun `supportedTypes returns all 17 event types`() {
         val types = handler.supportedTypes()
 
-        assertEquals(18, types.size)
+        // 2026-05-22: was 18. Dropped REMINDER_1H (1h reminder cadence retired).
+        assertEquals(17, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -84,7 +85,6 @@ class BookingNotificationHandlerTest {
                 DomainEventType.AUTO_NO_SHOW,
                 DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
-                DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED,
                 DomainEventType.REVIEW_REPLY,
                 DomainEventType.TIP_RECEIVED,
@@ -151,15 +151,8 @@ class BookingNotificationHandlerTest {
         verify(notificationService).notifyReminder(sampleData, 24)
     }
 
-    @Test
-    fun `handle REMINDER_1H notifies through dedup with client marker`() {
-        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(sampleData)
-
-        handler.handle(DomainEventType.REMINDER_1H, "{}", aggregateId)
-
-        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("REMINDER_1H"), any())
-        verify(notificationService).notifyReminder(sampleData, 1)
-    }
+    // REMINDER_1H test removed 2026-05-22 — 1h reminder cadence dropped.
+    // The REMINDER_24H test above covers the surviving reminder.
 
     @Test
     fun `handle BOOKING_COMPLETED routes to client`() {

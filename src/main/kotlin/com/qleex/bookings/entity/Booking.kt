@@ -86,9 +86,6 @@ class Booking(
     @Column(name = "reminder_24h_sent_at")
     var reminder24hSentAt: Instant? = null,
 
-    @Column(name = "reminder_1h_sent_at")
-    var reminder1hSentAt: Instant? = null,
-
     @Column(name = "arrived_reminder_sent_at")
     var arrivedReminderSentAt: Instant? = null,
 

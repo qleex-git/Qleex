@@ -35,10 +35,6 @@ class ReminderPublisher(
         outboxService.publish(DomainEvent.Reminder24h(booking.id!!, data))
     }
 
-    @Transactional
-    fun publishReminder1h(booking: Booking, data: BookingNotificationData, now: Instant) {
-        booking.reminder1hSentAt = now
-        bookingRepository.save(booking)
-        outboxService.publish(DomainEvent.Reminder1h(booking.id!!, data))
-    }
+    // publishReminder1h removed 2026-05-22 along with the 1h cadence drop.
+    // DomainEvent.Reminder1h stays as @Deprecated (audit-chain replay needs it).
 }

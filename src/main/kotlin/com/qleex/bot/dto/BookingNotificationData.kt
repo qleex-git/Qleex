@@ -24,7 +24,7 @@ import java.time.Instant
  *
  * This is the highest-volume deserialization target in the codebase
  * (default payload type for BOOKING_CONFIRMED / CREATED / CANCELLED /
- * COMPLETED / REMINDER_24H / REMINDER_1H / REVIEW_CREATED / etc), so
+ * COMPLETED / REMINDER_24H / REVIEW_CREATED / etc), so
  * the implicit reliance is largest here.
  */
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)

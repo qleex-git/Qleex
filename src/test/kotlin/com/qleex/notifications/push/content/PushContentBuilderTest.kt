@@ -57,7 +57,6 @@ class PushContentBuilderTest {
             DomainEventType.BOOKING_COMPLETED,
             DomainEventType.AUTO_COMPLETED,
             DomainEventType.REMINDER_24H,
-            DomainEventType.REMINDER_1H,
             DomainEventType.REVIEW_CREATED,
         )
 
@@ -105,12 +104,7 @@ class PushContentBuilderTest {
         assertTrue(result.body.contains("мастером"))
     }
 
-    @Test
-    fun `REMINDER_1H has HIGH priority`() {
-        val result = builder.buildBookingPush(
-            DomainEventType.REMINDER_1H, bookingData(), RecipientRole.CLIENT, bookingId,
-        )!!
-
-        assertEquals(com.qleex.notifications.push.payload.PushPriority.HIGH, result.priority)
-    }
+    // REMINDER_1H HIGH-priority test removed 2026-05-22 — 1h cadence dropped.
+    // The surviving REMINDER_24H uses NORMAL priority (see the parametrised
+    // sweep above for coverage that 24h reminders produce a non-null push).
 }

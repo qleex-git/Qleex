@@ -138,15 +138,6 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/bookings/preview"
                 base["ctaLabel"] = "Открыть бронь"
             }
-            "reminder-1h" -> {
-                base["heading"] = "Через час"
-                base["intro"] = "Записан(а) на ближайший час."
-                base["serviceName"] = "Стрижка"
-                base["counterpartyLabel"] = if (role == "MASTER") "Клиент" else "Мастер"
-                base["counterpartyDisplayName"] = if (role == "MASTER") "Иван Тестов" else "Тестовый Мастер"
-                base["ctaUrl"] = "https://qleex.com/bookings/preview"
-                base["ctaLabel"] = "Открыть запись"
-            }
             "review-created" -> {
                 // heading + intro live in i18n. {0}=serviceName.
                 base["serviceName"] = "Маникюр классический"
@@ -457,7 +448,6 @@ object EmailPreviewFixtures {
         "booking-completed",
         "booking-rescheduled",
         "reminder-24h",
-        "reminder-1h",
         "review-created",
         "account-welcome",
         // Compliance batch (2026-05-09):

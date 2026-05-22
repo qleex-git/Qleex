@@ -24,7 +24,6 @@ app:
   scheduling:
     outbox-delay: 9999999999
     reminder-24h-delay: 9999999999
-    reminder-1h-delay: 9999999999
     no-show-delay: 9999999999
     recurring-booking-delay: 9999999999
   telegram:

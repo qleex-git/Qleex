@@ -34,7 +34,6 @@ class NotificationInboxHandler(
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
-        DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
         DomainEventType.REVIEW_REPLY,
         DomainEventType.TICKET_REPLY_ADDED,
@@ -58,7 +57,6 @@ class NotificationInboxHandler(
                 DomainEventType.AUTO_NO_SHOW,
                 DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
-                DomainEventType.REMINDER_1H,
                 DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
 
                 DomainEventType.BOOKING_RESCHEDULED -> handleRescheduleEvent(payload, aggregateId)
@@ -147,7 +145,7 @@ class NotificationInboxHandler(
                     recipientId = data.clientId,
                     type = notifType,
                     title = "Напоминание о записи",
-                    body = "Завтра у ${data.masterDisplayName}",
+                    body = "$timeFormatted — у ${data.masterDisplayName}",
                     entityId = aggregateId,
                     entityType = NotificationEntityType.BOOKING,
                 )
@@ -155,25 +153,6 @@ class NotificationInboxHandler(
                     recipientId = data.masterId,
                     type = notifType,
                     title = "Напоминание о записи",
-                    body = "${data.serviceName} — $timeFormatted",
-                    entityId = aggregateId,
-                    entityType = NotificationEntityType.BOOKING,
-                )
-            }
-
-            DomainEventType.REMINDER_1H -> {
-                inboxService.create(
-                    recipientId = data.clientId,
-                    type = notifType,
-                    title = "Запись через 1 час",
-                    body = "${data.serviceName} у ${data.masterDisplayName}",
-                    entityId = aggregateId,
-                    entityType = NotificationEntityType.BOOKING,
-                )
-                inboxService.create(
-                    recipientId = data.masterId,
-                    type = notifType,
-                    title = "Запись через 1 час",
                     body = "${data.serviceName} — $timeFormatted",
                     entityId = aggregateId,
                     entityType = NotificationEntityType.BOOKING,

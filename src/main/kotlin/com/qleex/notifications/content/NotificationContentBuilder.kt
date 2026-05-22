@@ -165,17 +165,10 @@ class NotificationContentBuilder(
                 extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
                 extras["counterpartyDisplayName"] = if (role == RecipientRole.CLIENT) data.masterDisplayName else ((data.clientName ?: "Клиент"))
             }
-            DomainEventType.REMINDER_1H -> {
-                template = "reminder-1h"
-                heading = "Через час"
-                intro = if (role == RecipientRole.CLIENT)
-                    "Записан(а) на ближайший час."
-                else
-                    "Через час начинается приём."
-                extras["serviceName"] = data.serviceName
-                extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
-                extras["counterpartyDisplayName"] = if (role == RecipientRole.CLIENT) data.masterDisplayName else ((data.clientName ?: "Клиент"))
-            }
+            // REMINDER_1H case removed 2026-05-22 — 1h reminder cadence dropped.
+            // The 24h reminder above is the single touchpoint now. Outbox replays
+            // of pre-drop REMINDER_1H events fall through to `else -> return null`,
+            // emitting no email (the audit_events row stays, just no new delivery).
             DomainEventType.REVIEW_CREATED -> {
                 template = "review-created"
                 // heading + intro live in i18n (reviewCreated.heading / .intro({0}=serviceName)).
@@ -953,11 +946,15 @@ class NotificationContentBuilder(
                 }
                 "Qleex: запись отменена $who. ${data.serviceName}, $time"
             }
-            DomainEventType.REMINDER_1H -> {
+            DomainEventType.REMINDER_24H -> {
+                // 2026-05-22: 1h reminder cadence dropped — 24h SMS now covers the
+                // reminder branch (was previously REMINDER_1H only; the 24h email-only
+                // pre-drop has now grown to include SMS too). `time` carries precise
+                // date+time in dd.MM.yyyy HH:mm format — no relative-time prefix.
                 if (role == RecipientRole.CLIENT)
-                    "Qleex: через 1 час ${data.serviceName} у ${data.masterDisplayName}"
+                    "Qleex: напоминание о записи $time. ${data.serviceName} у ${data.masterDisplayName}"
                 else
-                    "Qleex: через 1 час ${data.serviceName}, $time"
+                    "Qleex: напоминание о записи $time. ${data.serviceName}"
             }
             else -> return null
         }

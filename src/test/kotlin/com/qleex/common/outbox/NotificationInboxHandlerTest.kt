@@ -71,8 +71,9 @@ class NotificationInboxHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 16 types`() {
-        assertEquals(16, handler.supportedTypes().size)
+    fun `supportedTypes returns all 15 types`() {
+        // 2026-05-22: was 16. Dropped REMINDER_1H (1h reminder cadence retired).
+        assertEquals(15, handler.supportedTypes().size)
     }
 
     @Test
@@ -213,29 +214,9 @@ class NotificationInboxHandlerTest {
         )
     }
 
-    @Test
-    fun `REMINDER_1H notifies both client and master`() {
-        whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
-
-        handler.handle(DomainEventType.REMINDER_1H, "{}", aggregateId)
-
-        verify(inboxService).create(
-            recipientId = eq(clientId),
-            type = eq(NotificationType.REMINDER_1H),
-            title = eq("Запись через 1 час"),
-            body = any(),
-            entityId = eq(aggregateId),
-            entityType = eq(NotificationEntityType.BOOKING),
-        )
-        verify(inboxService).create(
-            recipientId = eq(masterId),
-            type = eq(NotificationType.REMINDER_1H),
-            title = eq("Запись через 1 час"),
-            body = any(),
-            entityId = eq(aggregateId),
-            entityType = eq(NotificationEntityType.BOOKING),
-        )
-    }
+    // REMINDER_1H test removed 2026-05-22 along with the 1h cadence drop.
+    // The 24h reminder above carries the equivalent coverage for the
+    // surviving reminder. See drop-reminder-1h-backend.md.
 
     @Test
     fun `REVIEW_CREATED notifies master`() {

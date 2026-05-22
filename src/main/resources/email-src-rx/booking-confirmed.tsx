@@ -1,7 +1,7 @@
 /**
  * BOOKING_CONFIRMED email — v2k motif. Archetype for booking-lifecycle
  * templates (booking-created, booking-cancelled, booking-completed,
- * booking-no-show, booking-reassigned, booking-rescheduled, reminder-1h/24h,
+ * booking-no-show, booking-reassigned, booking-rescheduled, reminder-24h,
  * recurring-series-*). All compose from the same primitives in `_local/`.
  * See `email-v2k-motif.md` in agent memory.
  *

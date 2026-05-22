@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *
  * Production cutover plan (per `~/.claude/plans/wobbly-popping-parasol.md` § Staged rollout):
  *  1. `OTP` only.
- *  2. + `BOOKING_CONFIRMED, BOOKING_CANCELLED, REMINDER_24H, REMINDER_1H` (24-hour windows).
+ *  2. + `BOOKING_CONFIRMED, BOOKING_CANCELLED, REMINDER_24H` (24-hour windows).
  *  3. + remaining transactional categories.
  *  4. Marketing categories — separate config-set + DNS work, future PR.
  *

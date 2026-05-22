@@ -16,6 +16,16 @@ enum class DomainEventType(val aggregateType: String) {
     AUTO_NO_SHOW("BOOKING"),
     AUTO_COMPLETED("BOOKING"),
     REMINDER_24H("BOOKING"),
+
+    /**
+     * Deprecated 2026-05-22. The 1h reminder cadence was dropped (product
+     * decision — memory note drop-reminder-1h-backend.md). NEW outbox entries
+     * are NOT emitted with this type. The enum value is preserved because
+     * historical rows in `audit_events` reference it by name and the V25
+     * hash-chain replay would fail integrity verification on a missing enum
+     * variant. DO NOT delete.
+     */
+    @Deprecated("1h reminder cadence dropped 2026-05-22. Kept for audit-chain replay only.")
     REMINDER_1H("BOOKING"),
 
     // Review

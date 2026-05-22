@@ -84,19 +84,8 @@ class ReminderPublisherTest {
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder24h })
     }
 
-    @Test
-    fun `publishReminder1h sets sentAt, saves and publishes outbox event`() {
-        val booking = testBooking()
-        val now = Instant.parse("2026-03-15T10:00:00Z")
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-
-        publisher().publishReminder1h(booking, notificationData(), now)
-
-        assertNotNull(booking.reminder1hSentAt)
-        assertEquals(now, booking.reminder1hSentAt)
-        verify(bookingRepository).save(booking)
-        verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.Reminder1h })
-    }
+    // publishReminder1h tests removed 2026-05-22 — method dropped along with
+    // the 1h reminder cadence. See drop-reminder-1h-backend.md.
 
     /**
      * Audit-2026-05-09 B3 regression guard: when outbox publish blows up after the
@@ -122,19 +111,7 @@ class ReminderPublisherTest {
         verify(bookingRepository, times(1)).save(booking)
     }
 
-    @Test
-    fun `publishReminder1h with null booking id throws KotlinNullPointerException via !!`() {
-        // Defensive: persisted Booking from findNeedingReminder*h always has an id;
-        // !! is the canonical project idiom for this. If a future refactor stops
-        // requiring persistence here, this test will surface the change.
-        val booking = testBooking().also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000050")) }
-        val now = Instant.parse("2026-03-15T10:00:00Z")
-        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
-        publisher().publishReminder1h(booking, notificationData(), now)
-        // sanity: id propagated into outbox event
-        verify(outboxService).publish(argThat<DomainEvent> {
-            this is DomainEvent.Reminder1h && this.aggregateId == booking.id
-        })
-        verify(bookingRepository, never()).delete(any())
-    }
+    // publishReminder1h null-id sanity test removed 2026-05-22 with the method
+    // itself. The 24h publisher above carries the equivalent coverage for
+    // the surviving cadence.
 }

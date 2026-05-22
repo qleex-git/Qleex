@@ -37,7 +37,6 @@ class BookingNotificationHandler(
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
-        DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
         DomainEventType.REVIEW_REPLY,
         DomainEventType.TIP_RECEIVED,
@@ -134,8 +133,7 @@ class BookingNotificationHandler(
             DomainEventType.BOOKING_CANCELLED ->
                 if (data.cancelledBy == CancelledBy.CLIENT) data.masterId else data.clientId
 
-            DomainEventType.REMINDER_24H,
-            DomainEventType.REMINDER_1H -> data.clientId
+            DomainEventType.REMINDER_24H -> data.clientId
 
             else -> return
         }
@@ -149,7 +147,6 @@ class BookingNotificationHandler(
                 DomainEventType.BOOKING_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
                 DomainEventType.AUTO_COMPLETED -> notificationService.notifyClientBookingCompleted(data)
                 DomainEventType.BOOKING_NO_SHOW -> notificationService.notifyMasterBookingNoShow(data)
-                DomainEventType.REMINDER_1H -> notificationService.notifyReminder(data, 1)
                 DomainEventType.REVIEW_CREATED -> notificationService.notifyMasterNewReview(data)
                 else -> {}
             }

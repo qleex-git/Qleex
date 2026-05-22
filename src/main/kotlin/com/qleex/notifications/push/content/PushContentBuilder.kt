@@ -64,25 +64,17 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
                 PushPriority.NORMAL,
             )
             DomainEventType.REMINDER_24H -> {
+                // 2026-05-22: 1h reminder cadence dropped — 24h push covers the
+                // reminder branch alone. Title carries precise date+time so the user
+                // doesn't need "Завтра" disambiguation.
                 if (role == RecipientRole.CLIENT) Triple(
-                    "Запись завтра",
-                    "${data.serviceName} у ${data.masterDisplayName}, $time",
+                    "Напоминание о записи",
+                    "${data.serviceName} у ${data.masterDisplayName} · $time",
                     PushPriority.NORMAL,
                 ) else Triple(
-                    "Запись завтра",
-                    "${data.serviceName}, $time",
+                    "Напоминание о записи",
+                    "${data.serviceName} · $time",
                     PushPriority.NORMAL,
-                )
-            }
-            DomainEventType.REMINDER_1H -> {
-                if (role == RecipientRole.CLIENT) Triple(
-                    "Через 1 час",
-                    "${data.serviceName} у ${data.masterDisplayName}",
-                    PushPriority.HIGH,
-                ) else Triple(
-                    "Через 1 час",
-                    "${data.serviceName}",
-                    PushPriority.HIGH,
                 )
             }
             else -> return null

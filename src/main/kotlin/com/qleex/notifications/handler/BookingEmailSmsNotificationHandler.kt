@@ -90,7 +90,6 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.AFTERCARE_SENT,
         DomainEventType.REMINDER_24H,
-        DomainEventType.REMINDER_1H,
         DomainEventType.REVIEW_CREATED,
         // PR-14 — recurring series (client-only email leg).
         DomainEventType.RECURRING_SERIES_CREATED,
@@ -745,7 +744,7 @@ class BookingEmailSmsNotificationHandler(
         DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW ->
             listOf(data.clientId to RecipientRole.CLIENT)
         DomainEventType.REVIEW_CREATED -> listOf(data.masterId to RecipientRole.MASTER)
-        DomainEventType.REMINDER_24H, DomainEventType.REMINDER_1H -> listOf(
+        DomainEventType.REMINDER_24H -> listOf(
             data.clientId to RecipientRole.CLIENT,
             data.masterId to RecipientRole.MASTER,
         )
