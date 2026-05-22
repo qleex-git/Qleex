@@ -174,6 +174,12 @@ class EmailTemplateRenderer(
                 "password-changed-admin" to SECURITY,
                 "account-locked-admin" to SECURITY,
                 "new-device-login-admin" to SECURITY,
+                // Phase C+ part 2: email-change family admin variants
+                "email-add-verify-admin" to SECURITY,
+                "email-change-verify-admin" to SECURITY,
+                "email-change-alert-admin" to SECURITY,
+                "email-changed-confirmed-admin" to SECURITY,
+                "email-reverted-admin" to SECURITY,
                 "magic-link-login" to OTP,
                 "email-add-verify" to OTP,
                 "email-change-verify" to OTP,

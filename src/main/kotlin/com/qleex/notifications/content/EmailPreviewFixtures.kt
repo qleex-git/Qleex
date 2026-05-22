@@ -197,23 +197,23 @@ object EmailPreviewFixtures {
                 base["masterDisplayName"] = "Анна Тестова"
                 base["fiscalReceiptUrl"] = "https://ofd.qleex.com/tip/preview"
             }
-            "email-change-verify" -> {
-                // Refactored 2026-05-13 from link-based to OTP-based per
-                // docs/plans/email-system.md §1.2. Now matches LifecycleEmailService.sendEmailChangeOtp.
+            // 2026-05-22 Phase C+ part 2: admin variants share fixture data
+            // with client. Layout + i18n keys differ; payload is identical.
+            "email-change-verify", "email-change-verify-admin" -> {
                 base["heading"] = "Подтвердите смену email"
                 base["intro"] = "Введите этот код в приложении, чтобы завершить смену email на этот адрес."
                 base["code"] = "654321"
                 base["ttlText"] = "Код действует 5 минут."
                 base["didNotRequest"] = "Если вы не запрашивали смену — проигнорируйте это письмо."
             }
-            "email-add-verify" -> {
+            "email-add-verify", "email-add-verify-admin" -> {
                 base["heading"] = "Подтвердите email"
                 base["intro"] = "Введите этот код в приложении, чтобы привязать email к аккаунту Qleex."
                 base["code"] = "123456"
                 base["ttlText"] = "Код действует 5 минут."
                 base["didNotRequest"] = "Если вы не запрашивали привязку — проигнорируйте это письмо."
             }
-            "email-change-alert" -> {
+            "email-change-alert", "email-change-alert-admin" -> {
                 base["heading"] = "Изменён email на аккаунте"
                 base["intro"] = "Кто-то изменил email на вашем аккаунте Qleex. Если это были вы — ничего делать не нужно."
                 base["maskedNewEmail"] = "n***@example.com"
@@ -222,14 +222,14 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Отменить смену"
                 base["revertHelp"] = "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
             }
-            "email-changed-confirmed" -> {
+            "email-changed-confirmed", "email-changed-confirmed-admin" -> {
                 base["heading"] = "Email на аккаунте обновлён"
                 base["intro"] = "Готово — все следующие письма Qleex будут приходить на новый адрес. Если меняли email не вы, сразу напишите в поддержку."
                 base["oldEmail"] = "old@example.com"
                 base["newEmail"] = "new@example.com"
                 base["changedAt"] = fmt(FIXED_INSTANT)
             }
-            "email-reverted" -> {
+            "email-reverted", "email-reverted-admin" -> {
                 base["heading"] = "Смена email отменена"
                 base["intro"] = "Email на вашем аккаунте Qleex остался прежним — письма продолжат приходить на этот адрес. Если не вы отменяли смену, свяжитесь с поддержкой."
                 base["restoredEmail"] = "old@example.com"
@@ -438,6 +438,9 @@ object EmailPreviewFixtures {
         "otp-login", "otp-login-admin", "otp-login-support", "account-deletion-confirmed",
         "email-add-verify", "email-change-verify",
         "email-changed-confirmed", "email-reverted",
+        // Phase C+ part 2 admin variants (also no-CTA except change-alert)
+        "email-add-verify-admin", "email-change-verify-admin",
+        "email-changed-confirmed-admin", "email-reverted-admin",
         // PR-§11.5 — campaign body has its CTA (if any) inside the
         // operator-authored bodyHtml as an inline <a href>; there is no
         // dedicated mj-button slot to validate.
@@ -470,11 +473,16 @@ object EmailPreviewFixtures {
         "refund-receipt",
         "tip-receipt",
         "email-change-verify",
+        "email-change-verify-admin", // Phase C+ part 2
         // Email management batch (2026-05-13, PR-3 of email-system plan):
         "email-add-verify",
+        "email-add-verify-admin", // Phase C+ part 2
         "email-change-alert",
+        "email-change-alert-admin", // Phase C+ part 2
         "email-changed-confirmed",
+        "email-changed-confirmed-admin", // Phase C+ part 2
         "email-reverted",
+        "email-reverted-admin", // Phase C+ part 2
         "magic-link-login",
         "password-changed",
         "password-changed-admin",

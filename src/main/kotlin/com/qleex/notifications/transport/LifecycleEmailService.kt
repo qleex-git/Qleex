@@ -330,10 +330,10 @@ class LifecycleEmailService(
     // ── Email management flow (PR-3 of email-system plan) ─────────────────────
 
     /** OTP code email for first-time email attach. Direct-send (latency-critical). */
-    fun sendEmailAddVerify(to: String, locale: Locale, code: String): DeliveryResult {
+    fun sendEmailAddVerify(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "email-add-verify",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-add-verify-admin" else "email-add-verify",
             to = to,
             locale = locale,
             eventType = "EMAIL_ADD_VERIFY",
@@ -350,10 +350,10 @@ class LifecycleEmailService(
     }
 
     /** OTP code email for changing the verified email to a new address. */
-    fun sendEmailChangeOtp(to: String, locale: Locale, code: String): DeliveryResult {
+    fun sendEmailChangeOtp(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "email-change-verify",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-change-verify-admin" else "email-change-verify",
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_VERIFY",
@@ -380,10 +380,11 @@ class LifecycleEmailService(
         maskedNewEmail: String,
         revertUrl: String,
         revertExpiresAt: Instant,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "email-change-alert",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-change-alert-admin" else "email-change-alert",
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_ALERT",
@@ -408,10 +409,11 @@ class LifecycleEmailService(
         oldEmail: String,
         newEmail: String,
         changedAt: Instant,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "email-changed-confirmed",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-changed-confirmed-admin" else "email-changed-confirmed",
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGED_CONFIRMED",
@@ -430,10 +432,11 @@ class LifecycleEmailService(
         locale: Locale,
         restoredEmail: String,
         revertedAt: Instant,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "email-reverted",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-reverted-admin" else "email-reverted",
             to = to,
             locale = locale,
             eventType = "EMAIL_REVERTED",
