@@ -156,7 +156,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/master/reviews/preview"
                 base["ctaLabel"] = "Посмотреть отзыв"
             }
-            "account-welcome" -> {
+            "account-welcome", "account-welcome-admin" -> {
                 base["heading"] = "Рады видеть вас в Qleex!"
                 base["intro"] = "Теперь все проверенные мастера индустрии красоты в одном месте. Найдите подходящего, посмотрите портфолио и забронируйте в один клик. Если что-то непонятно — мы всегда рядом. Удачи!"
                 base["userDisplayName"] = "Иван"
@@ -268,7 +268,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Сбросить пароль"
             }
-            "data-export-ready" -> {
+            "data-export-ready", "data-export-ready-admin" -> {
                 base["heading"] = "Ваш архив готов"
                 base["intro"] = "Мы собрали экспорт ваших персональных данных — он готов к загрузке. Архив будет доступен до указанной даты ниже. Если возникнут вопросы — мы рядом."
                 base["downloadUrl"] = "https://qleex.com/legal/data-export/preview"
@@ -276,12 +276,51 @@ object EmailPreviewFixtures {
                 base["fileSize"] = "12,4 МБ"
                 base["ctaLabel"] = "Скачать архив"
             }
-            "account-deletion-confirmed" -> {
+            "account-deletion-confirmed", "account-deletion-confirmed-admin" -> {
                 base["heading"] = "Аккаунт удалён"
                 base["intro"] = "Ваш аккаунт Qleex полностью удалён, персональные данные очищены."
                 base["requestedAt"] = fmt(FIXED_INSTANT.minusSeconds(30 * 86_400))
                 base["deletedAt"] = fmt(FIXED_INSTANT)
                 base["recoveryWindowText"] = "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
+            }
+            // 2026-05-22 Phase C+ part 3: admin-unique workflow emails
+            "audit-export-ready-admin" -> {
+                base["dateRange"] = "01.05.2026 — 22.05.2026"
+                base["rowCount"] = "14 832"
+                base["fileSize"] = "8,3 МБ"
+                base["expiresAt"] = fmt(FIXED_INSTANT.plusSeconds(7 * 86_400))
+                base["downloadUrl"] = "https://admin.qleex.com/audit/exports/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Download audit" else "Скачать аудит"
+            }
+            "salon-export-ready-admin" -> {
+                base["salonCount"] = "127"
+                base["fileSize"] = "1,4 МБ"
+                base["expiresAt"] = fmt(FIXED_INSTANT.plusSeconds(7 * 86_400))
+                base["downloadUrl"] = "https://admin.qleex.com/salons/exports/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Download CSV" else "Скачать CSV"
+            }
+            "moderation-queue-pending-admin" -> {
+                base["portfolioCount"] = "23"
+                base["reviewCount"] = "8"
+                base["masterCount"] = "2"
+                base["ctaUrl"] = "https://admin.qleex.com/moderation"
+                base["ctaLabel"] = if (locale.language == "en") "Open queue" else "Открыть очередь"
+            }
+            "security-incident-admin" -> {
+                base["incidentType"] = if (locale.language == "en")
+                    "Audit chain integrity degraded"
+                else "Целостность audit chain ослаблена"
+                base["severity"] = if (locale.language == "en") "HIGH" else "ВЫСОКАЯ"
+                base["detectedAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://admin.qleex.com/security/incidents/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Review incident" else "Посмотреть инцидент"
+            }
+            "admin-role-granted-admin" -> {
+                base["grantedRole"] = if (locale.language == "en") "ADMIN" else "ADMIN"
+                base["grantedBy"] = "Олег Тестов (super-admin)"
+                base["grantedAt"] = fmt(FIXED_INSTANT)
+                base["ctaUrl"] = "https://admin.qleex.com"
+                base["ctaLabel"] = if (locale.language == "en") "Open admin panel" else "Открыть админ-панель"
             }
             "aftercare-instructions" -> {
                 base["heading"] = "Спасибо за визит — несколько советов по уходу"
@@ -435,7 +474,8 @@ object EmailPreviewFixtures {
      */
     fun primaryCtaVar(template: String): String? = when (template) {
         // Pure code/status emails — no CTA button.
-        "otp-login", "otp-login-admin", "otp-login-support", "account-deletion-confirmed",
+        "otp-login", "otp-login-admin", "otp-login-support",
+        "account-deletion-confirmed", "account-deletion-confirmed-admin",
         "email-add-verify", "email-change-verify",
         "email-changed-confirmed", "email-reverted",
         // Phase C+ part 2 admin variants (also no-CTA except change-alert)
@@ -449,7 +489,7 @@ object EmailPreviewFixtures {
         // Fiscal-receipt button is the primary CTA on the receipt family.
         "payment-receipt", "refund-receipt", "tip-receipt" -> "fiscalReceiptUrl"
         // Async export ready → download URL.
-        "data-export-ready" -> "downloadUrl"
+        "data-export-ready", "data-export-ready-admin" -> "downloadUrl"
         // Magic-link login → loginUrl.
         "magic-link-login" -> "loginUrl"
         // Default for the booking / lifecycle / retention family.
@@ -468,6 +508,7 @@ object EmailPreviewFixtures {
         "reminder-24h",
         "review-created",
         "account-welcome",
+        "account-welcome-admin",
         // Compliance batch (2026-05-09):
         "payment-receipt",
         "refund-receipt",
@@ -489,7 +530,15 @@ object EmailPreviewFixtures {
         "new-device-login",
         "new-device-login-admin",
         "data-export-ready",
+        "data-export-ready-admin",
         "account-deletion-confirmed",
+        "account-deletion-confirmed-admin",
+        // 2026-05-22 Phase C+ part 3: admin-unique workflow emails
+        "audit-export-ready-admin",
+        "salon-export-ready-admin",
+        "moderation-queue-pending-admin",
+        "security-incident-admin",
+        "admin-role-granted-admin",
         "aftercare-instructions",
         "booking-no-show",
         // Orphan-event templates wired in PR-12 of email-system plan §3:

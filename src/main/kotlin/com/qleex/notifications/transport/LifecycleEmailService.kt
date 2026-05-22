@@ -178,10 +178,11 @@ class LifecycleEmailService(
         locale: Locale,
         userDisplayName: String,
         catalogUrl: String,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "account-welcome",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-welcome-admin" else "account-welcome",
             to = to,
             locale = locale,
             eventType = "ACCOUNT_WELCOME",
@@ -199,10 +200,11 @@ class LifecycleEmailService(
         locale: Locale,
         requestedAt: Instant,
         deletedAt: Instant,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "account-deletion-confirmed",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-deletion-confirmed-admin" else "account-deletion-confirmed",
             to = to,
             locale = locale,
             eventType = "ACCOUNT_DELETED",
@@ -224,10 +226,11 @@ class LifecycleEmailService(
         downloadUrl: String,
         expiresAt: Instant,
         fileSize: String,
+        audience: com.qleex.auth.StaffAudience? = null,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = "data-export-ready",
+            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "data-export-ready-admin" else "data-export-ready",
             to = to,
             locale = locale,
             eventType = "DATA_EXPORT_READY",
@@ -546,5 +549,136 @@ class LifecycleEmailService(
         val dt = LocalDateTime.ofInstant(instant, zone)
         val pattern = if (locale.language == "en") "yyyy-MM-dd HH:mm 'MSK'" else "dd.MM.yyyy HH:mm 'МСК'"
         return dt.format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
+
+    // ─── Admin-unique workflow emails (Phase C+ part 3, 2026-05-22) ─────
+    // Templates + transport wired. CALLER integration follows per workflow:
+    //   sendAuditExportReady        → AdminController.exportAudit (async)
+    //   sendSalonExportReady        → AdminSalonExportController (async)
+    //   sendModerationQueuePending  → new scheduled digest job
+    //   sendSecurityIncident        → EmailSuppressionGrowthGauge alarm /
+    //                                 audit-chain integrity break / etc.
+    //   sendAdminRoleGranted        → AdminUserCommandService role grant
+
+    fun sendAuditExportReady(
+        to: String,
+        locale: Locale,
+        dateRange: String,
+        rowCount: Long,
+        fileSize: String,
+        downloadUrl: String,
+        expiresAt: Instant,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "audit-export-ready-admin",
+            to = to,
+            locale = locale,
+            eventType = "AUDIT_EXPORT_READY_ADMIN",
+            extras = mapOf(
+                "dateRange" to dateRange,
+                "rowCount" to rowCount.toString(),
+                "fileSize" to fileSize,
+                "downloadUrl" to downloadUrl,
+                "expiresAt" to formatDateTime(expiresAt, locale),
+                "ctaLabel" to (if (isRu) "Скачать аудит" else "Download audit"),
+            ),
+        )
+    }
+
+    fun sendSalonExportReady(
+        to: String,
+        locale: Locale,
+        salonCount: Long,
+        fileSize: String,
+        downloadUrl: String,
+        expiresAt: Instant,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "salon-export-ready-admin",
+            to = to,
+            locale = locale,
+            eventType = "SALON_EXPORT_READY_ADMIN",
+            extras = mapOf(
+                "salonCount" to salonCount.toString(),
+                "fileSize" to fileSize,
+                "downloadUrl" to downloadUrl,
+                "expiresAt" to formatDateTime(expiresAt, locale),
+                "ctaLabel" to (if (isRu) "Скачать CSV" else "Download CSV"),
+            ),
+        )
+    }
+
+    fun sendModerationQueuePending(
+        to: String,
+        locale: Locale,
+        portfolioCount: Long,
+        reviewCount: Long,
+        masterCount: Long,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "moderation-queue-pending-admin",
+            to = to,
+            locale = locale,
+            eventType = "MODERATION_QUEUE_PENDING_ADMIN",
+            extras = mapOf(
+                "portfolioCount" to portfolioCount.toString(),
+                "reviewCount" to reviewCount.toString(),
+                "masterCount" to masterCount.toString(),
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть очередь" else "Open queue"),
+            ),
+        )
+    }
+
+    fun sendSecurityIncident(
+        to: String,
+        locale: Locale,
+        incidentType: String,
+        severity: String,
+        detectedAt: Instant,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "security-incident-admin",
+            to = to,
+            locale = locale,
+            eventType = "SECURITY_INCIDENT_ADMIN",
+            extras = mapOf(
+                "incidentType" to incidentType,
+                "severity" to severity,
+                "detectedAt" to formatDateTime(detectedAt, locale),
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Посмотреть инцидент" else "Review incident"),
+            ),
+        )
+    }
+
+    fun sendAdminRoleGranted(
+        to: String,
+        locale: Locale,
+        grantedRole: String,
+        grantedBy: String,
+        grantedAt: Instant,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "admin-role-granted-admin",
+            to = to,
+            locale = locale,
+            eventType = "ADMIN_ROLE_GRANTED_ADMIN",
+            extras = mapOf(
+                "grantedRole" to grantedRole,
+                "grantedBy" to grantedBy,
+                "grantedAt" to formatDateTime(grantedAt, locale),
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть админ-панель" else "Open admin panel"),
+            ),
+        )
     }
 }

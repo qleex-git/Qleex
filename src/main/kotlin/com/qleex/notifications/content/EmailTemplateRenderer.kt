@@ -188,8 +188,17 @@ class EmailTemplateRenderer(
                 "email-reverted" to EMAIL_MANAGEMENT,
                 // LIFECYCLE: account-level state
                 "account-welcome" to LIFECYCLE,
+                "account-welcome-admin" to LIFECYCLE,
                 "account-deletion-confirmed" to LIFECYCLE,
+                "account-deletion-confirmed-admin" to LIFECYCLE,
                 "data-export-ready" to LIFECYCLE,
+                "data-export-ready-admin" to LIFECYCLE,
+                // 2026-05-22 Phase C+ part 3: admin-unique workflow emails
+                "audit-export-ready-admin" to LIFECYCLE,
+                "salon-export-ready-admin" to LIFECYCLE,
+                "moderation-queue-pending-admin" to LIFECYCLE,
+                "security-incident-admin" to SECURITY,
+                "admin-role-granted-admin" to SECURITY,
                 // BOOKING: anything tied to a specific booking
                 "booking-created" to BOOKING,
                 "booking-confirmed" to BOOKING,
