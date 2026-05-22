@@ -61,12 +61,12 @@ export default function BookingCreated(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <Var k="heading" />
+        <I18n k="bookingCreated.heading" />
       </HeroHeading>
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Var k="intro" />
+          <I18n k="bookingCreated.intro" />
         </Text>
       </Section>
 

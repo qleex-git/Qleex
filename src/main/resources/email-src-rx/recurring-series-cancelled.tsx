@@ -55,12 +55,12 @@ export default function RecurringSeriesCancelled(): ReactNode {
       </SmallCapsLabel>
 
       <HeroHeading>
-        <Var k="heading" />
+        <I18n k="recurringSeriesCancelled.heading" />
       </HeroHeading>
 
       <Section style={subheadSectionStyle} className="qleex-card">
         <Text style={subheadTextStyle} className="qleex-text-secondary">
-          <Var k="intro" />
+          <I18n k="recurringSeriesCancelled.intro" />
         </Text>
       </Section>
 

@@ -253,11 +253,11 @@ class LifecycleEmailService(
             locale = locale,
             eventType = "DATA_EXPORT_READY",
             extras = mapOf(
-                "heading" to (if (isRu) "Архив готов к скачиванию" else "Your data archive is ready"),
+                "heading" to (if (isRu) "Ваш архив готов" else "Your archive is ready"),
                 "intro" to (if (isRu)
-                    "Ваш экспорт персональных данных собран и готов к загрузке."
+                    "Мы собрали экспорт ваших персональных данных — он готов к загрузке. Архив будет доступен до указанной даты ниже. Если возникнут вопросы — мы рядом."
                 else
-                    "Your personal-data export has been compiled and is ready for download."),
+                    "We've compiled your personal-data export and it's ready for download. The archive is available until the date below. If you have any questions — we're here to help."),
                 "downloadUrl" to downloadUrl,
                 "expiresAt" to formatDateTime(expiresAt, locale),
                 "fileSize" to fileSize,
@@ -463,9 +463,9 @@ class LifecycleEmailService(
             extras = mapOf(
                 "heading" to (if (isRu) "Email на аккаунте обновлён" else "Account email updated"),
                 "intro" to (if (isRu)
-                    "Все следующие письма Qleex будут приходить на новый адрес."
+                    "Готово — все следующие письма Qleex будут приходить на новый адрес. Если меняли email не вы, сразу напишите в поддержку."
                 else
-                    "All future Qleex emails will be sent to the new address."),
+                    "All set — all future Qleex emails will be sent to the new address. If you didn't make this change, contact support right away."),
                 "oldEmail" to oldEmail,
                 "newEmail" to newEmail,
                 "changedAt" to formatDateTime(changedAt, locale),
@@ -489,9 +489,9 @@ class LifecycleEmailService(
             extras = mapOf(
                 "heading" to (if (isRu) "Смена email отменена" else "Email change reverted"),
                 "intro" to (if (isRu)
-                    "Email на вашем аккаунте Qleex остался прежним. Письма продолжат приходить на этот адрес."
+                    "Email на вашем аккаунте Qleex остался прежним — письма продолжат приходить на этот адрес. Если не вы отменяли смену, свяжитесь с поддержкой."
                 else
-                    "The email on your Qleex account remains unchanged. Emails will continue to arrive at this address."),
+                    "The email on your Qleex account remains unchanged — emails will continue to arrive at this address. If you didn't request the revert, please contact support."),
                 "restoredEmail" to restoredEmail,
                 "revertedAt" to formatDateTime(revertedAt, locale),
             ),

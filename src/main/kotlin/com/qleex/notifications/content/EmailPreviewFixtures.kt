@@ -221,14 +221,14 @@ object EmailPreviewFixtures {
             }
             "email-changed-confirmed" -> {
                 base["heading"] = "Email на аккаунте обновлён"
-                base["intro"] = "Все следующие письма Qleex будут приходить на новый адрес."
+                base["intro"] = "Готово — все следующие письма Qleex будут приходить на новый адрес. Если меняли email не вы, сразу напишите в поддержку."
                 base["oldEmail"] = "old@example.com"
                 base["newEmail"] = "new@example.com"
                 base["changedAt"] = fmt(FIXED_INSTANT)
             }
             "email-reverted" -> {
                 base["heading"] = "Смена email отменена"
-                base["intro"] = "Email на вашем аккаунте Qleex остался прежним. Письма продолжат приходить на этот адрес."
+                base["intro"] = "Email на вашем аккаунте Qleex остался прежним — письма продолжат приходить на этот адрес. Если не вы отменяли смену, свяжитесь с поддержкой."
                 base["restoredEmail"] = "old@example.com"
                 base["revertedAt"] = fmt(FIXED_INSTANT)
             }
@@ -265,8 +265,8 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Сбросить пароль"
             }
             "data-export-ready" -> {
-                base["heading"] = "Архив готов к скачиванию"
-                base["intro"] = "Ваш экспорт персональных данных собран и готов к загрузке."
+                base["heading"] = "Ваш архив готов"
+                base["intro"] = "Мы собрали экспорт ваших персональных данных — он готов к загрузке. Архив будет доступен до указанной даты ниже. Если возникнут вопросы — мы рядом."
                 base["downloadUrl"] = "https://qleex.com/legal/data-export/preview"
                 base["expiresAt"] = fmt(FIXED_INSTANT.plusSeconds(7 * 86_400))
                 base["fileSize"] = "12,4 МБ"
