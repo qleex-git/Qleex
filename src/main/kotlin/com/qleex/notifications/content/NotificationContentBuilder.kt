@@ -724,7 +724,7 @@ class NotificationContentBuilder(
             heading = "",
             intro = "",
             cta = DeepLinkBuilder.EmailCta(
-                label = if (isEn) "Finish booking" else "Завершить запись",
+                label = if (isEn) "Finish booking" else "Завершить бронь",
                 url = ctaUrl,
             ),
             extras = extras,

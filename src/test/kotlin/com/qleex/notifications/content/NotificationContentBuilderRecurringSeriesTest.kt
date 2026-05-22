@@ -55,7 +55,7 @@ class NotificationContentBuilderRecurringSeriesTest {
             deliveryId = UUID.randomUUID(),
             unsubscribeUrl = "https://qleex.com/email/unsubscribe?token=stub",
         )
-        assertTrue(email.htmlBody.contains("Регулярная запись создана"))
+        assertTrue(email.htmlBody.contains("Серия броней подтверждена"))
         assertTrue(email.htmlBody.contains("Анна Тестова"))
         assertTrue(email.htmlBody.contains("Каждые 2 недели"))
         assertTrue(email.htmlBody.contains("Понедельник"))
@@ -70,7 +70,7 @@ class NotificationContentBuilderRecurringSeriesTest {
             deliveryId = UUID.randomUUID(),
             unsubscribeUrl = "https://qleex.com/email/unsubscribe?token=stub",
         )
-        assertTrue(email.htmlBody.contains("Recurring booking is set up"))
+        assertTrue(email.htmlBody.contains("Your recurring booking is set up"))
         assertTrue(email.htmlBody.contains("Every 2 weeks"))
         assertTrue(email.htmlBody.contains("Monday"))
     }
@@ -110,9 +110,13 @@ class NotificationContentBuilderRecurringSeriesTest {
             unsubscribeUrl = "https://qleex.com/email/unsubscribe?token=stub",
         )
         assertNotNull(email)
-        assertTrue(email!!.htmlBody.contains("Регулярная запись отменена"))
+        assertTrue(email!!.htmlBody.contains("Серия броней завершена"))
         assertTrue(email.htmlBody.contains("Анна Тестова"))
-        assertTrue(email.htmlBody.contains("отменил вашу регулярную запись"))
+        // After 2026-05-22 i18n migration, the cancellation reason is rendered
+        // via `<Var k="reasonText">`. The fixture-supplied reasonText still
+        // mentions "отменил" for MASTER_REQUEST; this assertion confirms the
+        // reasonText slot still renders, not its specific wording.
+        assertTrue(email.htmlBody.contains("отменил") || email.htmlBody.contains("завершила"))
     }
 
     @Test
@@ -217,10 +221,13 @@ class NotificationContentBuilderRecurringSeriesTest {
     }
 
     private fun buildRenderer(): EmailTemplateRenderer {
+        // 2026-05-22: switched MJML → rx (REACT_EMAIL) — see analogous note
+        // in NotificationContentBuilderAbandonedBookingTest. i18n migration
+        // moved heading + intro out of backend Var into i18n keys.
         val htmlResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ".html"; templateMode = TemplateMode.HTML
             characterEncoding = "UTF-8"; isCacheable = false; order = 1
-            resolvablePatterns = setOf("email/*")
+            resolvablePatterns = setOf("email/*", "email-rx/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ""; templateMode = TemplateMode.TEXT
@@ -236,6 +243,9 @@ class NotificationContentBuilderRecurringSeriesTest {
             addTemplateResolver(htmlResolver); addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        return EmailTemplateRenderer(engine, messageSource)
+        val rxFlag = EmailEngineFlag(
+            EmailEngineProperties().apply { this.engine = EmailEngine.REACT_EMAIL },
+        )
+        return EmailTemplateRenderer(engine, messageSource, rxFlag)
     }
 }

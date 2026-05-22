@@ -145,13 +145,14 @@ class LifecycleEmailServiceTest {
         assertEquals("new-device-login", inputs.secondValue.template)
         val newDeviceModel = inputs.firstValue.model
         val unfamiliarModel = inputs.secondValue.model
+        // 2026-05-22: post-i18n migration, heading + intro are no longer set
+        // as Var on the model — the rx template resolves them from i18n keys
+        // (newDeviceLogin.heading.newDevice vs .unfamiliarLocation) via the
+        // `isUnfamiliarLocation` boolean flag. Assert the discriminator flag
+        // differs between the two variants instead.
         assertNotEquals(
-            newDeviceModel["heading"], unfamiliarModel["heading"],
-            "NEW_DEVICE and UNFAMILIAR_LOCATION must produce different headings",
-        )
-        assertNotEquals(
-            newDeviceModel["intro"], unfamiliarModel["intro"],
-            "NEW_DEVICE and UNFAMILIAR_LOCATION must produce different intros",
+            newDeviceModel["isUnfamiliarLocation"], unfamiliarModel["isUnfamiliarLocation"],
+            "NEW_DEVICE and UNFAMILIAR_LOCATION must produce different isUnfamiliarLocation flag",
         )
         // PR-37 review LOW-1: UNFAMILIAR also uses a softer CTA label.
         assertNotEquals(
@@ -176,7 +177,10 @@ class LifecycleEmailServiceTest {
         val input = argumentCaptor<EmailTemplateRenderer.RenderInput>()
         verify(renderer).render(input.capture())
         assertEquals("new-device-login", input.firstValue.template)
-        assertEquals("Sign-in from a new device", input.firstValue.model["heading"])
+        // 2026-05-22: heading moved to i18n (newDeviceLogin.heading.newDevice).
+        // The default (no `reason` arg) must produce isUnfamiliarLocation=false
+        // so the rx template renders the NEW_DEVICE heading branch.
+        assertEquals(false, input.firstValue.model["isUnfamiliarLocation"])
     }
 
     @Test

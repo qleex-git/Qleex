@@ -28,6 +28,16 @@ class EmailHeadDarkModeTest {
 
     private val rxOutputDir = File("src/main/resources/templates/email-rx")
 
+    /**
+     * v2k motif templates that legitimately skip the intro subhead section
+     * (heading → InfoCard direct). The shared @media block still declares
+     * `.qleex-text-secondary` because other templates use it; the class
+     * absence here is by design, not a regression.
+     */
+    private val NO_SUBHEAD_TEMPLATES: Set<String> = setOf(
+        "email-change-alert",
+    )
+
     @TestFactory
     fun `every rx template carries dark-mode meta + media-query + class hooks`(): List<DynamicTest> {
         val rxTemplates = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
@@ -91,7 +101,15 @@ class EmailHeadDarkModeTest {
                         html.contains(".$cls"),
                         "$template: dark-mode @media block doesn't reference .$cls — selector hook missing",
                     )
-                    // Class attribute usage on at least one element
+                    // Class attribute usage on at least one element. The @media
+                    // block is shared infrastructure (declared once in LayoutV2);
+                    // some narrow templates legitimately don't use every class
+                    // (e.g. email-change-alert after the v2k motif redesign:
+                    // heading → InfoCard direct, no intro subhead Section that
+                    // would use qleex-text-secondary). The CSS rule still
+                    // applies to other templates rendered from the same shell;
+                    // declaring it once costs nothing at render time.
+                    if (cls == "qleex-text-secondary" && template in NO_SUBHEAD_TEMPLATES) continue
                     assertTrue(
                         Regex("""\bclass="[^"]*\b$cls\b""").containsMatchIn(html),
                         "$template: no element uses class=\"$cls\" — dark-mode rule for .$cls applies to nothing",

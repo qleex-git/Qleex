@@ -59,7 +59,7 @@ class NotificationContentBuilderBookingReassignedTest {
             ctaUrl = "https://qleex.com/bookings?open=preview",
         )
         assertNotNull(email)
-        assertTrue(email!!.htmlBody.contains("Запись переназначена"))
+        assertTrue(email!!.htmlBody.contains("У вашей брони новый мастер"))
         assertTrue(email.htmlBody.contains("Beauty Studio"))
         assertTrue(email.htmlBody.contains("Окрашивание волос"))
         // Moscow +3 → 14:00 local on 30.05.2026
@@ -77,9 +77,9 @@ class NotificationContentBuilderBookingReassignedTest {
             ctaUrl = "https://qleex.com/x",
         )
         assertNotNull(email)
-        assertTrue(email!!.htmlBody.contains("Booking reassigned"))
-        assertTrue(email.htmlBody.contains("swapped your stylist"))
-        assertTrue(email.htmlBody.contains("View booking"))
+        assertTrue(email!!.htmlBody.contains("Your booking has a new master"))
+        assertTrue(email.htmlBody.contains("swapped the master on your booking"))
+        assertTrue(email.htmlBody.contains("Open booking"))
         assertTrue(email.htmlBody.contains("Марина Тестова → Ольга Тестова"))
     }
 
@@ -223,10 +223,13 @@ class NotificationContentBuilderBookingReassignedTest {
     }
 
     private fun buildRenderer(): EmailTemplateRenderer {
+        // 2026-05-22: switched MJML → rx (REACT_EMAIL) — see analogous note
+        // in NotificationContentBuilderAbandonedBookingTest. i18n migration
+        // moved heading + intro out of backend Var into i18n keys.
         val htmlResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ".html"; templateMode = TemplateMode.HTML
             characterEncoding = "UTF-8"; isCacheable = false; order = 1
-            resolvablePatterns = setOf("email/*")
+            resolvablePatterns = setOf("email/*", "email-rx/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ""; templateMode = TemplateMode.TEXT
@@ -242,6 +245,9 @@ class NotificationContentBuilderBookingReassignedTest {
             addTemplateResolver(htmlResolver); addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        return EmailTemplateRenderer(engine, messageSource)
+        val rxFlag = EmailEngineFlag(
+            EmailEngineProperties().apply { this.engine = EmailEngine.REACT_EMAIL },
+        )
+        return EmailTemplateRenderer(engine, messageSource, rxFlag)
     }
 }

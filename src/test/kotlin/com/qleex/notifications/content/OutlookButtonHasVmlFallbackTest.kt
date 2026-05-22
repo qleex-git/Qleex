@@ -102,18 +102,20 @@ class OutlookButtonHasVmlFallbackTest {
                         "Apple Mail, iOS Mail) won't render the button.",
                 )
 
-                // 6. The Thymeleaf href post-process must have rewritten BOTH the
+                // 6. The Thymeleaf href substitution must reach BOTH the
                 //    <v:roundrect href="..."> AND the <a href="...">. The build
-                //    fails if any THYMELEAF: placeholder survives, but we
-                //    double-check here that the rewrite landed on both element
-                //    types.
+                //    fails if any THYMELEAF: placeholder survives. We accept
+                //    either form: `th:href="${...}"` attribute (legacy pattern)
+                //    OR `href="[[${...}]]"` inline-expression (v2k motif default —
+                //    `ButtonV2` emits the inline form because react-email can't
+                //    emit colon-prefixed attribute names like `th:href`).
                 assertTrue(
-                    Regex("""<v:roundrect[^>]*\bth:href=""").containsMatchIn(html),
-                    "$template: <v:roundrect> missing th:href — Outlook button won't link.",
+                    Regex("""<v:roundrect[^>]*\b(?:th:href=|href="\[\[)""").containsMatchIn(html),
+                    "$template: <v:roundrect> missing href substitution — Outlook button won't link.",
                 )
                 assertTrue(
-                    Regex("""<a[^>]*\bth:href=""").containsMatchIn(html),
-                    "$template: <a> missing th:href — modern-client button won't link.",
+                    Regex("""<a[^>]*\b(?:th:href=|href="\[\[)""").containsMatchIn(html),
+                    "$template: <a> missing href substitution — modern-client button won't link.",
                 )
             }
         }
