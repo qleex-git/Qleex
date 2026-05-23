@@ -62,38 +62,28 @@ interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPending
     ): Int
 
     /**
-     * Cleanup scheduler bulk-delete: expired-and-unconsumed across all
-     * identifiers. Audit row written by caller with count + byProvider
-     * breakdown.
+     * Cleanup scheduler bulk-delete with provider + createdAt RETURNING so
+     * the caller can build accurate `byProvider` audit metadata WITHOUT a
+     * separate aggregate SELECT that races with concurrent `/complete`
+     * traffic (which would consume some rows between SELECT and DELETE,
+     * inflating the audit's byProvider counts vs the actual deleted count).
+     *
+     * Uses `nativeQuery=true` because JPQL DELETE does not support RETURNING.
      */
     @Modifying
     @Query(
-        "DELETE FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL AND t.expiresAt < :now"
+        value = "DELETE FROM registration_pending_tokens " +
+            "WHERE consumed_at IS NULL AND expires_at < :now " +
+            "RETURNING provider, created_at",
+        nativeQuery = true,
     )
-    fun deleteAllExpired(@Param("now") now: Instant): Int
+    fun deleteExpiredReturning(@Param("now") now: Instant): List<Array<Any>>
 
-    /**
-     * Audit-row metadata enrichment for cleanup: byProvider breakdown +
-     * oldest-age hours. Cheap aggregate; only called when bulk delete returns
-     * non-zero count.
-     */
-    @Query(
-        "SELECT t.provider AS provider, COUNT(t.id) AS count, MIN(t.createdAt) AS oldest " +
-            "FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL AND t.expiresAt < :now " +
-            "GROUP BY t.provider"
-    )
-    fun aggregateExpired(@Param("now") now: Instant): List<ExpiredAggregateRow>
+    /** Plain count of unconsumed-and-still-active rows — backs the
+     * `RegistrationPendingTokenMetrics` gauge. Filtered to non-expired so
+     * the alert `RegistrationPendingRunaway` doesn't false-positive on
+     * scheduler delays accumulating expired rows. */
+    @Query("SELECT COUNT(t) FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL AND t.expiresAt >= :now")
+    fun countLiveActive(@Param("now") now: Instant): Long
 
-    interface ExpiredAggregateRow {
-        fun getProvider(): AuthProvider
-        fun getCount(): Long
-        fun getOldest(): Instant
-    }
-
-    /**
-     * Total unconsumed-and-still-live row count — published as a Micrometer
-     * gauge for the `RegistrationPendingRunaway` Prometheus alert.
-     */
-    @Query("SELECT COUNT(t) FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL")
-    fun countLiveUnconsumed(): Long
 }

@@ -46,6 +46,14 @@ dependencies {
 
     // Database
     runtimeOnly("org.postgresql:postgresql")
+    // Spring Boot 4 split Flyway autoconfig out of `spring-boot-autoconfigure`
+    // into its own starter. Without `spring-boot-starter-flyway`,
+    // FlywayAutoConfiguration is NOT on the classpath and Flyway runs ZERO
+    // migrations on bootRun (silent no-op). See
+    // https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide
+    // The `flyway-core` + `flyway-database-postgresql` below are the engine;
+    // the starter wires the autoconfig.
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
 

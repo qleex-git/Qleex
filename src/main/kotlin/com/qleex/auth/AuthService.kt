@@ -420,18 +420,30 @@ class AuthService(
      * Common tail for Existing / NewCreated outcomes: status check, audit,
      * refresh-token persistence, new-device notification, response build.
      * Extracted so the two branches above don't duplicate the 20-line block.
+     *
+     * `emitOtpVerifiedAudit`: emit the `OTP_VERIFIED` audit row. True for the
+     * OTP verify paths (phone/email/telegram-init/google/apple). False when
+     * called from `completePendingRegistration` — at /complete time the OTP
+     * was already audited at verify time (the audit row was emitted with
+     * `outcome=REGISTRATION_PENDING`), and the completion writes its own
+     * `REGISTRATION_PENDING_COMPLETED` row with the correct provider.
+     * Emitting a second OTP_VERIFIED here with `type: EMAIL` hardcoded would
+     * mis-attribute the provider for phone/telegram/oauth completions.
      */
     private fun issueTokensForUser(
         user: User,
         deviceId: String?,
-        otpType: OtpType,
+        otpType: OtpType?,
         provider: AuthProvider,
         isNewUser: Boolean,
+        emitOtpVerifiedAudit: Boolean = true,
     ): AuthVerifyResponseDto {
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         meterRegistry.counter("auth.logins", "provider", provider.name).increment()
-        auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name)))
+        if (emitOtpVerifiedAudit && otpType != null) {
+            auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name)))
+        }
 
         val rawRefreshToken = generateRawToken()
         saveRefreshToken(user, rawRefreshToken, deviceId)
@@ -753,6 +765,7 @@ class AuthService(
         dto: RegistrationCompleteDto,
         ip: String?,
         ua: String?,
+        request: jakarta.servlet.http.HttpServletRequest? = null,
     ): AuthVerifyResponseDto {
         val pendingService = registrationPendingTokenService
             ?: throw BusinessRuleException(
@@ -774,11 +787,12 @@ class AuthService(
             ageDeclared = dto.registrationData.ageDeclared ?: false,
             birthDate = dto.registrationData.birthDate,
             gender = dto.registrationData.gender,
-            // request null is acceptable — recordAcceptanceForDocs gracefully
-            // handles it; IP/UA for the marketing-consent path are passed
-            // separately below and that's the only place they're needed for
-            // this endpoint.
-            request = null,
+            // Pass the real request so `legalDocumentService.recordAcceptanceForDocs`
+            // writes IP + UA into `user_legal_acceptances` — the evidentiary
+            // record for 152-ФЗ ст.9 affirmative consent (Guardrail 2 audit
+            // trail). Null-fallback supported in tests that don't have a real
+            // servlet context.
+            request = request,
         )
         val (user, _) = findOrCreateUserWithLegalGate(
             validated.provider, validated.providerUserId, validated.accountContext, legalCtx,
@@ -816,8 +830,16 @@ class AuthService(
         ).increment()
 
         // (5) Issue real tokens. notifyNewDeviceLogin fires inside.
+        //     `emitOtpVerifiedAudit = false` — OTP_VERIFIED was already
+        //     emitted at verify time (with outcome=REGISTRATION_PENDING).
+        //     A second emission here with hardcoded otpType would
+        //     mis-attribute provider for phone/telegram/oauth completions.
         return issueTokensForUser(
-            user, dto.deviceId, otpType = OtpType.EMAIL, provider = validated.provider, isNewUser = true,
+            user, dto.deviceId,
+            otpType = null,
+            provider = validated.provider,
+            isNewUser = true,
+            emitOtpVerifiedAudit = false,
         )
     }
 

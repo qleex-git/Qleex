@@ -82,18 +82,37 @@ class RegistrationPendingTokenCleanupService(
     fun purgeExpired(): CleanupResult {
         val now = java.time.Instant.now(clock)
 
-        // Aggregate first (read-only — cheap on partial index) so the audit
-        // row has byProvider breakdown without a second scan.
-        val aggregates = repository.aggregateExpired(now)
-        if (aggregates.isEmpty()) {
+        // DELETE ... RETURNING in one statement so the byProvider counts +
+        // oldest-age in the audit row exactly match the rows actually deleted.
+        // Eliminates the TOCTOU window between a pre-aggregate SELECT and the
+        // DELETE that previously over-counted rows consumed by concurrent
+        // /complete traffic between the two queries.
+        val deletedRows = repository.deleteExpiredReturning(now)
+        if (deletedRows.isEmpty()) {
             return CleanupResult(deleted = 0, byProvider = emptyMap(), oldestAgeHours = 0)
         }
 
-        val deleted = repository.deleteAllExpired(now)
-        val byProvider = aggregates.associate { it.getProvider().name to it.getCount() }
-        val oldestAgeHours = aggregates
-            .map { ChronoUnit.HOURS.between(it.getOldest(), now) }
-            .max()
+        val byProvider: Map<String, Long> = deletedRows
+            .groupingBy { (it[0] as String) }       // provider column from RETURNING
+            .eachCount()
+            .mapValues { it.value.toLong() }
+
+        val oldestAgeHours: Long = deletedRows
+            .mapNotNull { row ->
+                // created_at is timestamptz — JDBC returns java.sql.Timestamp or
+                // java.time.OffsetDateTime depending on driver; coerce safely.
+                when (val v = row[1]) {
+                    is java.sql.Timestamp -> v.toInstant()
+                    is java.time.OffsetDateTime -> v.toInstant()
+                    is java.time.Instant -> v
+                    else -> null
+                }
+            }
+            .minOrNull()
+            ?.let { ChronoUnit.HOURS.between(it, now) }
+            ?: 0
+
+        val deleted = deletedRows.size
 
         auditService.log(
             action = AuditActions.REGISTRATION_PENDING_EXPIRED,

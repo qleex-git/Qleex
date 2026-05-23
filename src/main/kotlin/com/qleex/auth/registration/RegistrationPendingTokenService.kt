@@ -189,28 +189,33 @@ class RegistrationPendingTokenService(
     }
 
     /**
-     * Masking for audit metadata. Format pinned by `MaskIdentifierFormatPinTest`
-     * because the V25 audit-chain trigger hashes `metadata::text` and a format
-     * change would silently break chain integrity for replay.
+     * Masking for audit metadata. **Identical** to
+     * `AuthService.maskIdentifier(...)` — same format because both write into
+     * `audit_events.metadata` which feeds the V25 hash chain. Two different
+     * formats for the same identifier across audit-row producers would not
+     * break the chain (each row hashes its own metadata in isolation), but
+     * any operator joining `OTP_REQUESTED` / `OTP_VERIFIED` (written by
+     * AuthService) with `REGISTRATION_PENDING_ISSUED` / `_COMPLETED` (written
+     * here) by masked identifier could not correlate. Keep the formats in
+     * lockstep.
      *
-     * Phone format: keeps country prefix + 3 last digits → `+7***-***-12-34`.
-     * Email format: first char + `***@domain`.
+     * Phone format: country code only → `+7***`.
+     * Email format: first 2 of local + `***@` + first 2 of domain + `***`
+     * (or `***` if domain ≤ 4 chars).
+     *
+     * Pin tests: `MaskIdentifierImmutabilityTest` (AuthService) +
+     * `RegistrationPendingTokenServiceTest.maskIdentifier *` (here).
+     * If the format ever needs to change, BOTH tests and BOTH implementations
+     * must move together. Better yet: extract to a single utility — deferred.
      */
-    internal fun maskIdentifier(identifier: String): String {
-        return if (identifier.contains('@')) {
-            val (local, domain) = identifier.split('@', limit = 2)
-            val head = local.firstOrNull()?.toString() ?: ""
-            "$head***@$domain"
-        } else if (identifier.startsWith('+') && identifier.length >= 7) {
-            // E.164 — show country + 2-3 last digits.
-            val tail = identifier.takeLast(4)
-            "+${identifier.drop(1).take(1)}***$tail"
-        } else {
-            // Fallback: show first + last char only.
-            val head = identifier.firstOrNull()?.toString() ?: ""
-            val tail = identifier.lastOrNull()?.toString() ?: ""
-            "$head***$tail"
+    internal fun maskIdentifier(id: String): String = when {
+        id.startsWith("+") -> id.take(2) + "***" // e.g. "+79991234567" → "+7***"
+        id.contains("@") -> {
+            val domain = id.substringAfter("@")
+            val maskedDomain = if (domain.length > 4) domain.take(2) + "***" else "***"
+            id.take(2) + "***@" + maskedDomain
         }
+        else -> "***"
     }
 
     data class ValidatedPending(

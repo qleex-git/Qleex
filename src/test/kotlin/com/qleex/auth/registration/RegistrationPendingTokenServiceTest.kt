@@ -206,23 +206,31 @@ class RegistrationPendingTokenServiceTest {
     // ── maskIdentifier() — format pinned for V25 audit chain integrity ────
 
     @Test
-    fun `maskIdentifier email format pinned`() {
-        // V25 hash chain hashes metadata::text. Changing this format silently
-        // invalidates historical chain verification. Locks the exact output.
-        assertEquals("u***@example.com", service.maskIdentifier("user@example.com"))
-        assertEquals("a***@b.com", service.maskIdentifier("anything@b.com"))
+    fun `maskIdentifier email format pinned (matches AuthService format)`() {
+        // V25 hash chain hashes metadata::text. Format MUST match
+        // `AuthService.maskIdentifier()` so an operator can correlate
+        // OTP_REQUESTED rows (written by AuthService) with
+        // REGISTRATION_PENDING_ISSUED rows (written here) by masked identifier.
+        // If this test changes, MaskIdentifierImmutabilityTest must move with it.
+        assertEquals("us***@ex***", service.maskIdentifier("user@example.com"))
+        assertEquals("an***@b.***", service.maskIdentifier("anything@b.com"))  // b.com length 5 > 4 → 2-char prefix mask
+        // Short-domain edge case: id.take(2) = "a@", domain length 3 ≤ 4 → "***".
+        // Format follows AuthService verbatim: "a@" + "***@" + "***" = "a@***@***".
+        // Unusual-looking but documented as the AuthService output for this input.
+        assertEquals("a@***@***", service.maskIdentifier("a@b.c"))
     }
 
     @Test
-    fun `maskIdentifier phone E_164 format pinned`() {
-        assertEquals("+7***4567", service.maskIdentifier("+79991234567"))
-        assertEquals("+1***0001", service.maskIdentifier("+12025550001"))
+    fun `maskIdentifier phone E_164 format pinned (matches AuthService format)`() {
+        assertEquals("+7***", service.maskIdentifier("+79991234567"))
+        assertEquals("+1***", service.maskIdentifier("+12025550001"))
     }
 
     @Test
-    fun `maskIdentifier fallback format pinned for non-phone non-email`() {
-        assertEquals("a***b", service.maskIdentifier("ab"))
-        assertEquals("t***5", service.maskIdentifier("tg_user_12345"))
+    fun `maskIdentifier fallback format for non-phone non-email`() {
+        // Matches AuthService.maskIdentifier else-branch.
+        assertEquals("***", service.maskIdentifier("tg_user_12345"))
+        assertEquals("***", service.maskIdentifier(""))
     }
 
     // ── helpers ───────────────────────────────────────────────────────────

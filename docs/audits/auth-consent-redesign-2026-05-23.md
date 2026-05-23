@@ -239,3 +239,64 @@ CTO:   ____________________  Date: __________
 ```
 
 Once signed, this document moves to `docs/audits/auth-consent-redesign-2026-05-23-SIGNED.md` and implementation begins.
+
+---
+
+## 8. Post-implementation audit (2026-05-23 evening)
+
+Conducted local smoke test (`docker-compose up -d` + `bootRun`) + parallel code-reviewer + security-reviewer agents. **Two critical pre-existing infrastructure bugs surfaced**, in addition to my-PR findings.
+
+### 8.1 Critical infra bug #1 — Spring Boot 4 silent Flyway disablement (pre-existing, not from this PR)
+
+`build.gradle.kts` had `org.flywaydb:flyway-core` + `flyway-database-postgresql` (engine) but **NOT** `org.springframework.boot:spring-boot-starter-flyway` (autoconfig). Spring Boot 4 modularised autoconfig out of the `spring-boot-autoconfigure` jar — without the starter, `FlywayAutoConfiguration` is not on the classpath and **zero migrations have run on `bootRun` since commit `ae72770` (2026-05-22)**.
+
+Symptom: `flyway_schema_history` stuck at V56 despite V57.01..V57.09, V58, V59, V60, V61, V62 existing in `src/main/resources/db/migration/`. Boot succeeds silently with no Flyway log lines.
+
+**Fix in this commit set**: added `implementation("org.springframework.boot:spring-boot-starter-flyway")` to `build.gradle.kts`.
+
+References:
+- [Spring Boot 4.0 Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)
+- [Modularizing Spring Boot](https://spring.io/blog/2025/10/28/modularizing-spring-boot/)
+- [Maven Central — spring-boot-starter-flyway 4.0.0](https://mvnrepository.com/artifact/org.springframework.boot/spring-boot-starter-flyway/4.0.0)
+
+### 8.2 Critical infra bug #2 — Hibernate-vs-Flyway race on `CREATE INDEX CONCURRENTLY` (still unresolved)
+
+After fixing 8.1, Flyway runs but V57.02 (`CREATE INDEX CONCURRENTLY idx_notif_delivery_failed_at_scrub`) hangs indefinitely. Postgres reveals two PIDs:
+- `idle in transaction` since Flyway start: Hibernate's schema-validation tx holding a virtualxid lock
+- `active` running the CONCURRENTLY index creation, blocked on the virtualxid
+
+This is **the exact race condition commit `ae72770` was trying to fix**. The fix at the time was "remove FlywayConfig.kt + trust Spring Boot auto-Flyway to wire `@DependsOn(flyway)` on the EntityManagerFactory". With Spring Boot 4's modular autoconfig + the starter dep I added, the `@DependsOn` chain may not be wired by `spring-boot-starter-flyway` the same way Spring Boot 3 wired it.
+
+**Not fixed in this commit set** — needs a follow-up PR to investigate either:
+1. Restore the explicit `FlywayConfig.kt` bean with explicit `@DependsOn` on the EMF (the original 2026-05-22-pre-`ae72770` approach), OR
+2. Set `spring.jpa.defer-datasource-initialization=true` + verify Hibernate waits, OR
+3. Lock Flyway to a single connection via `spring.flyway.driver-class-name` explicit + isolate from the Hibernate pool.
+
+**Operational workaround until fixed**: `docker exec qleex-postgres psql -U qleex -d qleex -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state IN ('idle in transaction', 'active') AND datname='qleex' AND pid <> pg_backend_pid();"` then restart `bootRun`. The terminated Hibernate tx releases the virtualxid; CONCURRENTLY completes; Hibernate restarts and works fine.
+
+This blocks all local dev across the team — file as a separate critical infra task.
+
+### 8.3 Code review fixes applied (my-PR findings)
+
+Two parallel review agents (code-reviewer + security-reviewer) ran against `9ba3fe8 + 44eb3c6`. Fixes applied in follow-up commit:
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| C1 | Critical | Divergent `maskIdentifier` formats in AuthService vs RegistrationPendingTokenService (both write to V25 chain) | Aligned my service's mask to match AuthService.kt:882 verbatim; updated 3 pin-tests |
+| C2 | Critical | `LegalRegistrationContext(request=null)` in `completePendingRegistration` silently drops IP+UA from the `user_legal_acceptances` row (152-ФЗ ст.9 evidentiary weakness) | Added `request: HttpServletRequest?` param threaded from `AuthController` |
+| H2 | High | `issueTokensForUser` called with hardcoded `OtpType.EMAIL` from `/complete` — mis-attributes provider in OTP_VERIFIED audit row for phone/telegram/oauth completions | Made `otpType` nullable + added `emitOtpVerifiedAudit: Boolean = true` flag; `/complete` passes `null, emit=false` since `REGISTRATION_PENDING_COMPLETED` already captures the correct provider |
+| H4 | High | TOCTOU in cleanup scheduler — `aggregateExpired` then `deleteAllExpired` over-counts byProvider when concurrent `/complete` consumes rows between SELECT + DELETE | Switched to `DELETE ... RETURNING provider, created_at` (native query) so byProvider exactly matches deleted rows. Removed the racy `aggregateExpired` query |
+| M1 | Medium | `RegistrationPendingToken.createdAt` had `Instant.now()` default — bypasses injected Clock | Removed default; service now passes clock-derived `now` |
+| M2 | Medium | `countLiveUnconsumed()` counted ALL unconsumed including expired-but-not-purged → alert false-positives on scheduler delay | Renamed to `countLiveActive(now)` with `AND expiresAt >= :now` filter; gauge now reflects truly-live rows |
+
+Deferred to follow-up PRs (low-priority or test-only):
+- H1 (no Turnstile on `/complete`) — security-reviewer disagreed (token entropy IS the protection); accept the catch-all 20/min rate-limit for now
+- H3 (legal-gate-rejection counter) — add when we have telemetry for it
+- M3 (6 integration tests + chain + attack + backwards-compat) — defer to next sprint
+- M4 (explicit `app.auth.split-consent.enabled: false` in `application.yml`) — flag is documentation-discoverable via `AuthSplitConsentProperties.kt`
+- M5 (new-device-login email firing for first signup) — needs PR-10 listener review separately
+- L1 (split scheduler+service into separate files) — cosmetic
+- L2 (audit row for legal-gate-rejection at `/complete`) — together with H3
+- L3 (Sentry scrubber denylist for `pendingToken` body) — frontend-side, separate PR
+- L4 (misleading `@JsonTypeInfo` reference in KDoc) — fix on next touch
+

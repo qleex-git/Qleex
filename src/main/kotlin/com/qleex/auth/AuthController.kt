@@ -172,7 +172,11 @@ class AuthController(
     ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         val ip = clientIpResolver.resolve(request)
         val ua = request.getHeader("User-Agent")
-        val response = authService.completePendingRegistration(dto, ip, ua)
+        // Pass `request` through so `LegalRegistrationContext` carries it into
+        // `LegalDocumentService.recordAcceptanceForDocs` — needed to populate
+        // IP + UA on the `user_legal_acceptances` audit row (152-ФЗ ст.9
+        // evidentiary record).
+        val response = authService.completePendingRegistration(dto, ip, ua, request)
         return ResponseEntity.ok(ApiResponse.success(response))
     }
 

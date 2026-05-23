@@ -54,8 +54,12 @@ class RegistrationPendingToken(
     @Column(name = "consumed_at")
     var consumedAt: Instant? = null,
 
+    // No default — `RegistrationPendingTokenService.issue` passes a clock-
+    // derived `now` so test-clocks (Clock.fixed) determine the timestamp.
+    // Auto-defaulting to `Instant.now()` (wall clock) would cause tests
+    // asserting on `createdAt` or relative ages to flake.
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant,
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
