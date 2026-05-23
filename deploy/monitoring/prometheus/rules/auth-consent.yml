@@ -1,0 +1,125 @@
+# Two-stage registration (split-consent flow) — alerts.
+#
+# Severity policy mirrors the rest of the auth domain:
+#   - critical → page on-call (Alertmanager email + Telegram-critical)
+#   - warning  → Slack #ops-watch + 4h email digest
+#   - info     → Grafana annotation only
+#
+# Threshold rationale: see docs/runbooks/auth-consent-split.md
+# (operator playbook for each alert).
+#
+# Metrics published by:
+#   - RegistrationPendingTokenService (counters: issued / invalid)
+#   - RegistrationPendingTokenCleanupScheduler (counter: expired{scope=scheduler})
+#   - RegistrationPendingTokenMetrics (gauge: registration_pending_tokens_live)
+#   - AuthService.completePendingRegistration (counter: completed)
+#
+# Prometheus metric names follow Micrometer conventions: dots → underscores,
+# tags become labels, `_total` suffix on counters.
+
+groups:
+  - name: auth-consent-critical
+    interval: 30s
+    rules:
+      - alert: RegistrationPendingRunaway
+        # Live unconsumed pending-token row count > 100k indicates either
+        # (a) abandonment spike at the consent screen, or (b) attack
+        # (token-generation flood — Turnstile + per-IP rate-limit should
+        # bound this, an alert here means defences are bypassed).
+        #
+        # The cleanup scheduler hard-deletes expired rows hourly, so a
+        # steady-state >100k would only accumulate if (i) abandonment is
+        # huge or (ii) scheduler stuck. RegistrationPendingCleanupStuck
+        # below catches the scheduler case independently.
+        expr: |
+          registration_pending_tokens_live > 100000
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Live pending-registration row count exceeds 100k.
+          description: |
+            registration_pending_tokens has > 100k unconsumed rows for 5m.
+            Check (1) cleanup scheduler liveness (RegistrationPendingCleanupStuck),
+            (2) consent step abandonment rate, (3) Turnstile + per-IP rate-limit
+            bypass attempts. Runbook: docs/runbooks/auth-consent-split.md
+            §"Runaway pending-rows — manual purge".
+
+  - name: auth-consent-warning
+    interval: 60s
+    rules:
+      - alert: RegistrationPendingCleanupStuck
+        # The hourly cleanup scheduler emits a counter increment every run
+        # regardless of how many rows it deleted (liveness signal). If the
+        # rate is zero for 2h+, scheduler is stuck — leader-election lost,
+        # lock-leasing failure, VM out-of-memory, etc.
+        expr: |
+          rate(auth_registration_pending_expired_total{scope="scheduler"}[2h]) == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Pending-token cleanup scheduler has not run in >2h.
+          description: |
+            auth.registration.pending.expired{scope=scheduler} rate has been
+            zero for 30m+. Lazy purge in issue() is the defence-in-depth
+            backstop, but a fully-stuck scheduler will cause table bloat.
+            Investigate via /actuator/schedulers and pod logs.
+            Runbook: docs/runbooks/auth-consent-split.md §"Cleanup-scheduler health".
+
+      - alert: RegistrationPendingInvalidSpike
+        # `invalid` counter increments on (a) unknown token, (b) replay
+        # (already consumed), (c) expired, (d) race-loss. A sustained
+        # spike — especially `reason=unknown` or `reason=replay` —
+        # signals brute-force token guessing or stolen-token replay.
+        # 1 RPS sustained = clearly anomalous (legitimate traffic
+        # should be ≤ rare-edge cases per provider).
+        expr: |
+          sum(rate(auth_registration_pending_invalid_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained REGISTRATION_PENDING_INVALID rate >1 RPS.
+          description: |
+            Token-validation rejections at /auth/registration/complete are
+            elevated. Drill into the `reason` label (unknown / replay /
+            expired / race_lost) to classify. Consider tightening per-IP
+            rate-limit on /complete if `unknown` dominates.
+
+      - alert: RegistrationCompletionDropoff
+        # Healthy ratio: completed / issued should be > 0.7 (allowing for
+        # legitimate ~30% abandonment as users get distracted). Lower
+        # indicates UX regression OR backend errors at /complete (which
+        # would also surface in RegistrationPendingInvalidSpike).
+        #
+        # Guarded against low-volume noise: only fires when issued count
+        # itself is > 50/5m so a quiet hour doesn't false-positive.
+        expr: |
+          (
+            sum(rate(auth_registration_pending_issued_total[5m])) > 50 / 300
+          ) and (
+            sum(rate(auth_registration_pending_completed_total[5m]))
+            /
+            sum(rate(auth_registration_pending_issued_total[5m]))
+            < 0.7
+          )
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Registration completion ratio below 70% over 30m.
+          description: |
+            Pending tokens are being issued at healthy volume but ≥30% are
+            not reaching /complete within their 10-min TTL. Either UX
+            regression on the consent screen or backend errors silently
+            blocking completion. Cross-reference with
+            RegistrationPendingInvalidSpike to classify.
+            Runbook: docs/runbooks/auth-consent-split.md §"Funnel".
+
+# Note: FE-side `auth.consent.step.{shown,abandoned}` events are emitted
+# via the frontend analytics pipeline (track()) and are NOT yet wired into
+# Prometheus. The ConsentAbandonmentHigh alert from an earlier draft is
+# deferred to whenever the analytics→Prometheus bridge ships. The backend
+# `RegistrationCompletionDropoff` alert above is the server-side proxy
+# (issued → completed ratio) and covers the same risk surface.

@@ -89,4 +89,11 @@ interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPending
         fun getCount(): Long
         fun getOldest(): Instant
     }
+
+    /**
+     * Total unconsumed-and-still-live row count — published as a Micrometer
+     * gauge for the `RegistrationPendingRunaway` Prometheus alert.
+     */
+    @Query("SELECT COUNT(t) FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL")
+    fun countLiveUnconsumed(): Long
 }
