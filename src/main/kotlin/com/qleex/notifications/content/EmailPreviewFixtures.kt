@@ -199,21 +199,21 @@ object EmailPreviewFixtures {
             }
             // 2026-05-22 Phase C+ part 2: admin variants share fixture data
             // with client. Layout + i18n keys differ; payload is identical.
-            "email-change-verify", "email-change-verify-admin" -> {
+            "email-change-verify", "email-change-verify-admin", "email-change-verify-support" -> {
                 base["heading"] = "Подтвердите смену email"
                 base["intro"] = "Введите этот код в приложении, чтобы завершить смену email на этот адрес."
                 base["code"] = "654321"
                 base["ttlText"] = "Код действует 5 минут."
                 base["didNotRequest"] = "Если вы не запрашивали смену — проигнорируйте это письмо."
             }
-            "email-add-verify", "email-add-verify-admin" -> {
+            "email-add-verify", "email-add-verify-admin", "email-add-verify-support" -> {
                 base["heading"] = "Подтвердите email"
                 base["intro"] = "Введите этот код в приложении, чтобы привязать email к аккаунту Qleex."
                 base["code"] = "123456"
                 base["ttlText"] = "Код действует 5 минут."
                 base["didNotRequest"] = "Если вы не запрашивали привязку — проигнорируйте это письмо."
             }
-            "email-change-alert", "email-change-alert-admin" -> {
+            "email-change-alert", "email-change-alert-admin", "email-change-alert-support" -> {
                 base["heading"] = "Изменён email на аккаунте"
                 base["intro"] = "Кто-то изменил email на вашем аккаунте Qleex. Если это были вы — ничего делать не нужно."
                 base["maskedNewEmail"] = "n***@example.com"
@@ -222,14 +222,14 @@ object EmailPreviewFixtures {
                 base["ctaLabel"] = "Отменить смену"
                 base["revertHelp"] = "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
             }
-            "email-changed-confirmed", "email-changed-confirmed-admin" -> {
+            "email-changed-confirmed", "email-changed-confirmed-admin", "email-changed-confirmed-support" -> {
                 base["heading"] = "Email на аккаунте обновлён"
                 base["intro"] = "Готово — все следующие письма Qleex будут приходить на новый адрес. Если меняли email не вы, сразу напишите в поддержку."
                 base["oldEmail"] = "old@example.com"
                 base["newEmail"] = "new@example.com"
                 base["changedAt"] = fmt(FIXED_INSTANT)
             }
-            "email-reverted", "email-reverted-admin" -> {
+            "email-reverted", "email-reverted-admin", "email-reverted-support" -> {
                 base["heading"] = "Смена email отменена"
                 base["intro"] = "Email на вашем аккаунте Qleex остался прежним — письма продолжат приходить на этот адрес. Если не вы отменяли смену, свяжитесь с поддержкой."
                 base["restoredEmail"] = "old@example.com"
@@ -243,9 +243,9 @@ object EmailPreviewFixtures {
                 base["requesterContext"] = "Запрошено с устройства Safari · Москва"
                 base["ctaLabel"] = "Войти"
             }
-            // 2026-05-22 Phase C+: admin variants share fixture data with
-            // client. Layout + i18n keys differ; payload is identical.
-            "password-changed", "password-changed-admin" -> {
+            // 2026-05-22 Phase C+: admin/support variants share fixture data
+            // with client. Layout + i18n keys differ; payload is identical.
+            "password-changed", "password-changed-admin", "password-changed-support" -> {
                 base["heading"] = "Пароль изменён"
                 base["intro"] = "Если это были вы — ничего делать не нужно."
                 base["changedAt"] = fmt(FIXED_INSTANT)
@@ -253,7 +253,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
-            "new-device-login", "new-device-login-admin" -> {
+            "new-device-login", "new-device-login-admin", "new-device-login-support" -> {
                 base["isUnfamiliarLocation"] = false
                 base["deviceLabel"] = "iPhone · Safari"
                 base["locationLabel"] = "Москва, Россия"
@@ -261,7 +261,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
-            "account-locked", "account-locked-admin" -> {
+            "account-locked", "account-locked-admin", "account-locked-support" -> {
                 base["heading"] = "Аккаунт временно заблокирован"
                 base["intro"] = "Из-за нескольких неудачных попыток входа аккаунт временно заблокирован для защиты."
                 base["lockedUntil"] = fmt(FIXED_INSTANT.plusSeconds(15 * 60))
@@ -282,6 +282,48 @@ object EmailPreviewFixtures {
                 base["requestedAt"] = fmt(FIXED_INSTANT.minusSeconds(30 * 86_400))
                 base["deletedAt"] = fmt(FIXED_INSTANT)
                 base["recoveryWindowText"] = "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
+            }
+            // Phase D: 5 unique support templates
+            "ticket-assigned-support" -> {
+                base["ticketId"] = "TKT-2456"
+                base["ticketSubject"] = "Платёж не списался, но статус — оплачено"
+                base["ticketCategory"] = if (locale.language == "en") "Payment issue" else "Платёж"
+                base["ticketSeverity"] = if (locale.language == "en") "HIGH" else "Высокая"
+                base["assignedBy"] = "Олег Тестов (L2 lead)"
+                base["ctaUrl"] = "https://support.qleex.com/tickets/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open ticket" else "Открыть тикет"
+            }
+            "ticket-new-urgent-support" -> {
+                base["ticketId"] = "TKT-2457"
+                base["ticketSubject"] = "Жалоба на безопасность в салоне"
+                base["ticketCategory"] = if (locale.language == "en") "Safety" else "Безопасность"
+                base["ticketSeverity"] = if (locale.language == "en") "HIGH" else "Высокая"
+                base["customerName"] = "Анна Тестова"
+                base["ctaUrl"] = "https://support.qleex.com/tickets/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open urgent ticket" else "Открыть срочный тикет"
+            }
+            "ticket-customer-replied-support" -> {
+                base["ticketId"] = "TKT-2456"
+                base["ticketSubject"] = "Платёж не списался, но статус — оплачено"
+                base["customerName"] = "Анна Тестова"
+                base["ctaUrl"] = "https://support.qleex.com/tickets/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Read reply" else "Открыть ответ"
+            }
+            "refund-failed-support" -> {
+                base["paymentId"] = "PAY-789012"
+                base["customerName"] = "Иван Тестов"
+                base["amount"] = "4 500 ₽"
+                base["providerError"] = "T-Bank: insufficient_funds (provider charge-back limit reached)"
+                base["ctaUrl"] = "https://admin.qleex.com/payments/preview"
+                base["ctaLabel"] = if (locale.language == "en") "Open payment" else "Открыть платёж"
+            }
+            "ticket-queue-digest-support" -> {
+                base["openCount"] = "47"
+                base["urgentCount"] = "3"
+                base["slaRiskCount"] = "5"
+                base["unassignedCount"] = "12"
+                base["ctaUrl"] = "https://support.qleex.com/tickets"
+                base["ctaLabel"] = if (locale.language == "en") "Open queue" else "Открыть очередь"
             }
             // Phase C+ part 4: caller-integration sweep templates
             "campaign-review-approved-admin" -> {
@@ -513,6 +555,9 @@ object EmailPreviewFixtures {
     fun primaryCtaVar(template: String): String? = when (template) {
         // Pure code/status emails — no CTA button.
         "otp-login", "otp-login-admin", "otp-login-support",
+        "email-add-verify-support", "email-change-verify-support",
+        "email-changed-confirmed-support", "email-reverted-support",
+        "account-locked-support",
         "account-deletion-confirmed", "account-deletion-confirmed-admin",
         "email-add-verify", "email-change-verify",
         "email-changed-confirmed", "email-reverted",
@@ -583,6 +628,20 @@ object EmailPreviewFixtures {
         "payout-settings-verified-master",
         "payout-settings-rejected-master",
         "payout-batch-complete-admin",
+        // Phase D: support parity — 8 lifecycle clones + 5 unique
+        "password-changed-support",
+        "account-locked-support",
+        "new-device-login-support",
+        "email-add-verify-support",
+        "email-change-verify-support",
+        "email-change-alert-support",
+        "email-changed-confirmed-support",
+        "email-reverted-support",
+        "ticket-assigned-support",
+        "ticket-new-urgent-support",
+        "ticket-customer-replied-support",
+        "refund-failed-support",
+        "ticket-queue-digest-support",
         "aftercare-instructions",
         "booking-no-show",
         // Orphan-event templates wired in PR-12 of email-system plan §3:

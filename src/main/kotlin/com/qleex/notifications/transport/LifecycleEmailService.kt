@@ -71,7 +71,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "password-changed-admin" else "password-changed",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "password-changed-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "password-changed-support"; else -> "password-changed" },
             to = to,
             locale = locale,
             eventType = "PASSWORD_CHANGED",
@@ -105,7 +105,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-locked-admin" else "account-locked",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "account-locked-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "account-locked-support"; else -> "account-locked" },
             to = to,
             locale = locale,
             eventType = "ACCOUNT_LOCKED",
@@ -157,7 +157,7 @@ class LifecycleEmailService(
                 if (isRu) "Проверить безопасность" else "Review security"
         }
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "new-device-login-admin" else "new-device-login",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "new-device-login-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "new-device-login-support"; else -> "new-device-login" },
             to = to,
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",
@@ -336,7 +336,7 @@ class LifecycleEmailService(
     fun sendEmailAddVerify(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-add-verify-admin" else "email-add-verify",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-add-verify-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-add-verify-support"; else -> "email-add-verify" },
             to = to,
             locale = locale,
             eventType = "EMAIL_ADD_VERIFY",
@@ -356,7 +356,7 @@ class LifecycleEmailService(
     fun sendEmailChangeOtp(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-change-verify-admin" else "email-change-verify",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-change-verify-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-change-verify-support"; else -> "email-change-verify" },
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_VERIFY",
@@ -387,7 +387,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-change-alert-admin" else "email-change-alert",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-change-alert-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-change-alert-support"; else -> "email-change-alert" },
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_ALERT",
@@ -416,7 +416,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-changed-confirmed-admin" else "email-changed-confirmed",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-changed-confirmed-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-changed-confirmed-support"; else -> "email-changed-confirmed" },
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGED_CONFIRMED",
@@ -439,7 +439,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "email-reverted-admin" else "email-reverted",
+            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-reverted-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-reverted-support"; else -> "email-reverted" },
             to = to,
             locale = locale,
             eventType = "EMAIL_REVERTED",
@@ -805,6 +805,140 @@ class LifecycleEmailService(
                 "totalAmount" to totalAmountFormatted,
                 "ctaUrl" to ctaUrl,
                 "ctaLabel" to (if (isRu) "Открыть цикл" else "Open batch"),
+            ),
+        )
+    }
+
+    // ─── Phase D: unique support workflow emails ────────────────────────
+
+    fun sendTicketAssigned(
+        to: String,
+        locale: Locale,
+        ticketId: String,
+        ticketSubject: String,
+        ticketCategory: String,
+        ticketSeverity: String,
+        assignedBy: String,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "ticket-assigned-support",
+            to = to,
+            locale = locale,
+            eventType = "TICKET_ASSIGNED_SUPPORT",
+            extras = mapOf(
+                "ticketId" to ticketId,
+                "ticketSubject" to ticketSubject,
+                "ticketCategory" to ticketCategory,
+                "ticketSeverity" to ticketSeverity,
+                "assignedBy" to assignedBy,
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть тикет" else "Open ticket"),
+            ),
+        )
+    }
+
+    fun sendTicketNewUrgent(
+        to: String,
+        locale: Locale,
+        ticketId: String,
+        ticketSubject: String,
+        ticketCategory: String,
+        ticketSeverity: String,
+        customerName: String,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "ticket-new-urgent-support",
+            to = to,
+            locale = locale,
+            eventType = "TICKET_NEW_URGENT_SUPPORT",
+            extras = mapOf(
+                "ticketId" to ticketId,
+                "ticketSubject" to ticketSubject,
+                "ticketCategory" to ticketCategory,
+                "ticketSeverity" to ticketSeverity,
+                "customerName" to customerName,
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть срочный тикет" else "Open urgent ticket"),
+            ),
+        )
+    }
+
+    fun sendTicketCustomerReplied(
+        to: String,
+        locale: Locale,
+        ticketId: String,
+        ticketSubject: String,
+        customerName: String,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "ticket-customer-replied-support",
+            to = to,
+            locale = locale,
+            eventType = "TICKET_CUSTOMER_REPLIED_SUPPORT",
+            extras = mapOf(
+                "ticketId" to ticketId,
+                "ticketSubject" to ticketSubject,
+                "customerName" to customerName,
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть ответ" else "Read reply"),
+            ),
+        )
+    }
+
+    fun sendRefundFailed(
+        to: String,
+        locale: Locale,
+        paymentId: String,
+        customerName: String,
+        amount: String,
+        providerError: String,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "refund-failed-support",
+            to = to,
+            locale = locale,
+            eventType = "REFUND_FAILED_SUPPORT",
+            extras = mapOf(
+                "paymentId" to paymentId,
+                "customerName" to customerName,
+                "amount" to amount,
+                "providerError" to providerError,
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть платёж" else "Open payment"),
+            ),
+        )
+    }
+
+    fun sendTicketQueueDigest(
+        to: String,
+        locale: Locale,
+        openCount: Long,
+        urgentCount: Long,
+        slaRiskCount: Long,
+        unassignedCount: Long,
+        ctaUrl: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = "ticket-queue-digest-support",
+            to = to,
+            locale = locale,
+            eventType = "TICKET_QUEUE_DIGEST_SUPPORT",
+            extras = mapOf(
+                "openCount" to openCount.toString(),
+                "urgentCount" to urgentCount.toString(),
+                "slaRiskCount" to slaRiskCount.toString(),
+                "unassignedCount" to unassignedCount.toString(),
+                "ctaUrl" to ctaUrl,
+                "ctaLabel" to (if (isRu) "Открыть очередь" else "Open queue"),
             ),
         )
     }

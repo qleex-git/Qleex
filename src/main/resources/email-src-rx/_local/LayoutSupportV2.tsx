@@ -1,22 +1,29 @@
 /**
- * LayoutSupportV2 — email shell for support OTP sign-in (support.qleex.com).
+ * LayoutSupportV2 — email shell for SUPPORT recipients (support.qleex.com).
  *
- * Mirrors `~/Documents/projects/qleex-web/src/features/auth/SupportAuthPage.tsx`
- * verified 2026-05-22 against rendered DOM at support.localhost:3000/auth:
- *   - Page bg: `bg-surface-base` (#FAFAF8 warm white — distinct from admin
- *     cool gray and client lavender)
- *   - Gold radial accent: `radial-gradient(ellipse 80% 60% at 50% 0%,
- *     rgba(var(--raw-gold-rgb),0.06) 0%, transparent 70%)` — soft gold wash
- *     at top of page, the defining support motif (warmth, helpfulness)
- *   - Wordmark: "Qleex Support" 24px semibold + "Панель поддержки" subtitle
- *     (auth page uses HeadphonesIcon — dropped in email since SVG icons
- *     render unreliably across mail clients)
- *   - Card: white with `rounded-2xl` and `border-border-rest`
- *   - Button: `bg-primary` (violet) — same as client + master
+ * BAKED 2026-05-22 from Style 4 (Bold modern / premium violet card)
+ * after design review.
  *
- * Email port: keep warm white bg (#FAFAF8) + 4px gold-only gradient bar
- * at top (replacing the violet→gold bar from LayoutV2) to anchor the
- * gold-accent identity. Outlook MSO sees solid gold #D4AF37 fallback.
+ * Light theme:
+ *   - Body bg: #F4F4F7 (cool light gray — neutral, no warm or violet wash)
+ *   - 4px violet→gold gradient bar TOP of card (premium accent)
+ *   - Card bg: #FAF7FF (very light violet tint — distinct from white)
+ *   - Card border: 1.5px solid #7C3AED (brand violet)
+ *   - Card shadow: 0 12px 50px rgba(124,58,237,0.20) (violet glow)
+ *   - Card radius: 28px (more rounded — premium feel)
+ *   - Wordmark: "Qleex" + white pill "Support" with violet text + violet outline
+ *
+ * Dark theme (NEW 2026-05-22 — neutral dark, NOT violet — per user feedback):
+ *   - Body bg: #0F1014 (cool neutral dark — distinct from admin black + master slate)
+ *   - Card bg: #16171C (one step lighter than body — readable layered surface)
+ *   - Card border: stays #7C3AED (violet brand accent pops on neutral dark)
+ *   - Card shadow: violet glow scales up for dramatic contrast
+ *   - Pill stays white-with-violet — same in both modes (high contrast either way)
+ *   - All gold/cream accents stripped to neutral grays
+ *
+ * Scoped overrides via `.qleex-support` parent class on Body — beats
+ * inline styles via specificity-boosted !important. Same pattern as
+ * LayoutAdminV2's `.qleex-admin` overrides.
  */
 import type { ReactNode } from 'react';
 import { Body, Container, Head, Preview, Section } from '@react-email/components';
@@ -30,20 +37,16 @@ interface LayoutSupportV2Props {
   children: ReactNode;
 }
 
-const SUPPORT_BG = '#FAFAF8'; // warm white — matches SupportAuthPage `bg-surface-base`
+const SUPPORT_BG = '#F4F4F7'; // cool light gray (Style 4 light)
+const SUPPORT_CARD_BG = '#FAF7FF'; // very light violet tint
+const SUPPORT_CARD_BORDER = '#7C3AED'; // brand violet 1.5px outline
+const SUPPORT_CARD_SHADOW = '0 12px 50px rgba(124,58,237,0.20)';
 
 const bodyStyle = {
   margin: 0,
   padding: 0,
   fontFamily: fonts.body,
   backgroundColor: SUPPORT_BG,
-  // Gold radial wash at top — RGBA→pre-composed solid for Outlook safety.
-  // The auth page uses `rgba(var(--raw-gold-rgb), 0.06)` over warm white.
-  // Most email clients ignore radial-gradient anyway, but modern ones
-  // (Apple Mail, Gmail web) honor it — solid fallback stays warm white.
-  backgroundImage:
-    'radial-gradient(ellipse 80% 60% at 50% 0%, rgba(212,175,55,0.10) 0%, transparent 70%)',
-  backgroundRepeat: 'no-repeat' as const,
 } as const;
 
 const outerPaddingTable = {
@@ -51,33 +54,41 @@ const outerPaddingTable = {
   padding: `${spacingV2.bodyOuterPadding} 0`,
 } as const;
 
-const containerStyle = {
+const wrapperDivStyle = {
   maxWidth: spacingV2.emailWidth,
   margin: '0 auto',
-  backgroundColor: colorsV2.surfaceCard,
-  boxShadow: '0 12px 40px rgba(212, 175, 55, 0.08), 0 2px 8px rgba(26, 22, 37, 0.04)',
-  borderRadius: '20px',
-  border: `1px solid ${colorsV2.hairlineFaint}`,
+  backgroundColor: SUPPORT_CARD_BG,
+  boxShadow: SUPPORT_CARD_SHADOW,
+  borderRadius: '28px', // Style 4: more rounded for premium feel
+  border: `1.5px solid ${SUPPORT_CARD_BORDER}`,
   overflow: 'hidden' as const,
 } as const;
 
+const containerStyle = {
+  maxWidth: spacingV2.emailWidth,
+  margin: '0 auto',
+  backgroundColor: SUPPORT_CARD_BG,
+} as const;
+
 const wordmarkSectionStyle = {
-  backgroundColor: colorsV2.surfaceCard,
+  backgroundColor: SUPPORT_CARD_BG,
   padding: `48px ${spacingV2.cardPadding} 24px ${spacingV2.cardPadding}`,
   textAlign: 'center' as const,
 } as const;
 
-// 4px gold-only gradient bar (warmer than LayoutV2's violet→gold) —
-// reinforces the support gold-accent identity at the card top.
-const goldBarSectionStyle = { padding: 0, margin: 0 } as const;
-const goldBarTdStyle = {
+// 4px violet→gold gradient bar at TOP of card (Style 4 motif).
+const accentBarSectionStyle = { padding: 0, margin: 0 } as const;
+const accentBarTdStyle = {
   height: '4px',
-  backgroundColor: colorsV2.gradientEnd, // #D4AF37 Outlook solid fallback
-  backgroundImage: `linear-gradient(90deg, #B8960C 0%, ${colorsV2.gradientEnd} 50%, #F0D78C 100%)`,
+  backgroundColor: colorsV2.gradientStart, // #7C3AED solid fallback for Outlook
+  backgroundImage: `linear-gradient(90deg, ${colorsV2.gradientStart} 0%, ${colorsV2.gradientEnd} 100%)`,
   lineHeight: '0',
   fontSize: '0',
 } as const;
 
+// Scoped support overrides — applied via `.qleex-support` parent class.
+// Light-mode inline styles in primitives stay valid; dark-mode @media flips
+// to neutral darks (no violet bg, no gold accents) per user feedback.
 const supportStyleBlock = `
   .qleex-text-mso { mso-line-height-rule: exactly; }
   .qleex-tnum {
@@ -86,18 +97,47 @@ const supportStyleBlock = `
     -webkit-font-feature-settings: "tnum";
     font-feature-settings: "tnum";
   }
+
+  /* Light-mode: support uses violet-tinted card #FAF7FF instead of pure
+     white — push the support .qleex-card override. */
+  .qleex-support .qleex-card,
+  .qleex-support .qleex-card td { background-color: ${SUPPORT_CARD_BG} !important; }
+
+  /* Dark mode for support — neutral cool dark, NOT violet. The violet
+     border + violet glow shadow give the brand accent without tinting
+     the bg itself. Distinct from admin (pure black) + master (slate-
+     violet) — support feels "calm neutral with violet edge". */
   @media (prefers-color-scheme: dark) {
-    .qleex-tile-digit { color: ${colorsV2.violetCodeDark} !important; }
-    .qleex-warn-box, .qleex-warn-box td { background-color: ${colorsV2.warnBgDark} !important; }
-    .qleex-warn-text { color: ${colorsV2.warnTitleDark} !important; }
-    .qleex-warn-body { color: ${colorsV2.warnBodyDark} !important; }
-    .qleex-gold-cap { color: ${colorsV2.goldCapDark} !important; }
-    td.qleex-frame-gold,
-    .qleex-card td.qleex-frame-gold { background-color: ${colorsV2.gradientEnd} !important; }
-    td.qleex-tile,
-    .qleex-card td.qleex-tile { background-color: ${colorsV2.violetTileDark} !important; }
-    .qleex-text-bright { color: #FAFAF8 !important; }
-    .qleex-action-link { color: ${colorsV2.actionLinkDark} !important; }
+    .qleex-support .qleex-bg { background-color: #0F1014 !important; }
+    .qleex-support .qleex-card,
+    .qleex-support .qleex-card td { background-color: #16171C !important; }
+    .qleex-support .qleex-text { color: #FAFAF8 !important; }
+    .qleex-support .qleex-text-secondary { color: #B8B9C4 !important; }
+    .qleex-support .qleex-text-bright { color: #FAFAF8 !important; }
+    .qleex-support .qleex-mute { color: #8B8C99 !important; }
+    .qleex-support .qleex-footer-bg,
+    .qleex-support .qleex-footer-bg td { background-color: #0A0B0E !important; }
+    .qleex-support .qleex-divider { border-color: #25262C !important; }
+    /* Gold-cap small-caps → neutral mute (no gold in dark either) */
+    .qleex-support .qleex-gold-cap { color: #8B8C99 !important; }
+    /* OTP frame: white on neutral dark — clean utility look */
+    .qleex-support td.qleex-frame-gold,
+    .qleex-support .qleex-card td.qleex-frame-gold { background-color: #FAFAF8 !important; }
+    .qleex-support td.qleex-tile,
+    .qleex-support .qleex-card td.qleex-tile { background-color: #20212A !important; }
+    .qleex-support .qleex-tile-digit { color: #FAFAF8 !important; }
+    /* Action links → light violet (brand accent visible in dark) */
+    .qleex-support .qleex-action-link { color: #C4B5FD !important; }
+    /* Warn-box (anti-phishing): neutral darker tile, no gold cream */
+    .qleex-support .qleex-warn-box,
+    .qleex-support .qleex-warn-box td { background-color: #20212A !important; border-color: #25262C !important; }
+    .qleex-support .qleex-warn-text { color: #FAFAF8 !important; }
+    .qleex-support .qleex-warn-body { color: #B8B9C4 !important; }
+    /* 2026-05-22 user feedback: "Qleex" wordmark + "Панель поддержки"
+       subtitle were invisible (dark text on dark card). Add class hooks
+       to flip them in dark mode. */
+    .qleex-support .qleex-support-wordmark { color: #FAFAF8 !important; }
+    .qleex-support .qleex-support-subtitle { color: #B8B9C4 !important; }
   }
 `;
 
@@ -109,27 +149,30 @@ export function LayoutSupportV2({ lang = 'ru', children }: LayoutSupportV2Props)
         <style dangerouslySetInnerHTML={{ __html: supportStyleBlock }} />
       </Head>
       <Preview>{'[[${previewText}]]'}</Preview>
-      <Body style={bodyStyle} className="qleex-bg">
+      <Body style={bodyStyle} className="qleex-support qleex-bg">
         <table role="presentation" cellPadding={0} cellSpacing={0} border={0} style={outerPaddingTable}>
           <tbody>
             <tr>
               <td align="center">
-                <Container style={containerStyle}>
-                  <Section style={wordmarkSectionStyle} className="qleex-card">
-                    <WordmarkSupport />
-                  </Section>
-                  {/* 4px gold-only gradient bar */}
-                  <Section style={goldBarSectionStyle}>
-                    <table role="presentation" width="100%" cellPadding={0} cellSpacing={0} border={0}>
-                      <tbody>
-                        <tr>
-                          <td height={4} style={goldBarTdStyle}>&nbsp;</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </Section>
-                  {children}
-                </Container>
+                {/* Outer div for reliable rounded corners + overflow clip. */}
+                <div style={wrapperDivStyle}>
+                  <Container style={containerStyle}>
+                    {/* 4px violet→gold gradient bar TOP of card (Style 4) */}
+                    <Section style={accentBarSectionStyle}>
+                      <table role="presentation" width="100%" cellPadding={0} cellSpacing={0} border={0}>
+                        <tbody>
+                          <tr>
+                            <td height={4} style={accentBarTdStyle}>&nbsp;</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </Section>
+                    <Section style={wordmarkSectionStyle} className="qleex-card">
+                      <WordmarkSupport />
+                    </Section>
+                    {children}
+                  </Container>
+                </div>
               </td>
             </tr>
           </tbody>

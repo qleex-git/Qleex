@@ -162,18 +162,23 @@ export function WordmarkSupport(): ReactNode {
     margin: '10px 0 0 0',
     textAlign: 'center' as const,
   };
+  // 2026-05-22 v3: mirrors SupportAuthPage.tsx exactly —
+  //   font-mono text-[11px] font-semibold tracking-[0.12em]
+  //   bg-primary text-white rounded-md px-2.5 py-0.5
+  // Mono is the third distinct font in the staff trio
+  // (Master=Inter, Admin=Lora, Support=Mono).
   const pillStyle = {
     display: 'inline-block' as const,
     backgroundColor: colorsV2.gradientStart, // #7C3AED brand violet
     color: '#FFFFFF',
-    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif",
+    fontFamily: "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
     fontSize: '11px',
-    fontWeight: 700,
+    fontWeight: 600,
     textTransform: 'uppercase' as const,
-    letterSpacing: '0.05em',
-    padding: '2px 8px',
+    letterSpacing: '0.12em',
+    padding: '2px 10px',
     borderRadius: '6px',
-    lineHeight: '14px',
+    lineHeight: '16px',
   };
   const supportSubtitleStyle = {
     ...subtitleStyle,
@@ -181,13 +186,17 @@ export function WordmarkSupport(): ReactNode {
     color: '#6E6188',
     margin: '12px 0 0 0',
   };
+  // Class hooks so the `.qleex-support` dark-mode @media block in
+  // LayoutSupportV2 can flip the wordmark + subtitle to light colors on
+  // the neutral dark card. Without these the inline dark text disappears
+  // on dark bg (user feedback 2026-05-22).
   return (
     <>
-      <div style={wordmarkStyle}>Qleex</div>
+      <div className="qleex-support-wordmark" style={wordmarkStyle}>Qleex</div>
       <div style={pillContainerStyle}>
         <span style={pillStyle}>Support</span>
       </div>
-      <div style={supportSubtitleStyle}>{'[[#{support.layout.subtitle}]]'}</div>
+      <div className="qleex-support-subtitle" style={supportSubtitleStyle}>{'[[#{support.layout.subtitle}]]'}</div>
     </>
   );
 }
