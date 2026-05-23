@@ -38,7 +38,7 @@ class GoogleOAuthService(
         dto: OAuthLoginDto,
         context: AccountContext = AccountContext.CLIENT,
         legalContext: com.qleex.legal.LegalRegistrationContext? = null,
-    ): TokenResponseDto {
+    ): com.qleex.auth.dto.AuthVerifyResponseDto {
         if (!oAuthProperties.google.enabled) {
             auditService.log(action = "OAUTH_PROVIDER_DISABLED", entityType = "AUTH", metadata = """{"provider":"google"}""")
             throw OAuthProviderDisabledException("google")
@@ -47,12 +47,34 @@ class GoogleOAuthService(
         val claims = verifyIdToken(dto.idToken)
         val sub = claims.subject ?: throw BadCredentialsException("Authentication failed")
 
-        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+        return when (val outcome = authService.findOrCreateUserOrPending(
             AuthProvider.GOOGLE, sub, context, legalContext,
-        )
-        if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
-        auditService.log(action = "OAUTH_LOGIN", actorId = user.id, entityType = "AUTH", metadata = """{"provider":"google"}""")
-        return authService.generateTokens(user, dto.deviceId, isNewUser)
+        )) {
+            is com.qleex.auth.registration.RegistrationOutcome.Existing -> {
+                if (outcome.user.status in AuthService.BLOCKED_STATUSES) {
+                    throw BadCredentialsException("Authentication failed")
+                }
+                auditService.log(action = "OAUTH_LOGIN", actorId = outcome.user.id, entityType = "AUTH", metadata = """{"provider":"google"}""")
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = false)
+                com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_HOME)
+            }
+            is com.qleex.auth.registration.RegistrationOutcome.NewCreated -> {
+                if (outcome.user.status in AuthService.BLOCKED_STATUSES) {
+                    throw BadCredentialsException("Authentication failed")
+                }
+                auditService.log(action = "OAUTH_LOGIN", actorId = outcome.user.id, entityType = "AUTH", metadata = """{"provider":"google"}""")
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = true)
+                com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_NAME)
+            }
+            is com.qleex.auth.registration.RegistrationOutcome.NewPending -> {
+                auditService.log(
+                    action = "OAUTH_LOGIN_PENDING_REGISTRATION",
+                    entityType = "AUTH",
+                    metadata = """{"provider":"google"}""",
+                )
+                com.qleex.auth.dto.AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
+            }
+        }
     }
 
     private fun verifyIdToken(idToken: String): JWTClaimsSet {

@@ -20,8 +20,11 @@ import org.mockito.kotlin.whenever
 class AdminSalonExportControllerTest {
 
     @Mock lateinit var salonService: SalonService
+    @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+    @Mock lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
 
-    private fun subject() = AdminSalonExportController(salonService)
+    private fun subject() = AdminSalonExportController(salonService, userAuthIdentityRepository, lifecycleEmailService)
+    private val actor = testUser(role = Role.ADMIN)
 
     private fun makeSalon(
         name: String = "Rose",
@@ -58,7 +61,7 @@ class AdminSalonExportControllerTest {
     fun `header row + BOM + utf-8 content type`() {
         whenever(salonService.listActiveSalonEntities()).thenReturn(listOf(makeSalon()))
 
-        val res = subject().exportCsv()
+        val res = subject().exportCsv(actor)
 
         val body = String(res.body!!, Charsets.UTF_8)
         assertTrue(body.startsWith("\uFEFF"), "expect UTF-8 BOM so Excel picks up Cyrillic")
@@ -78,7 +81,7 @@ class AdminSalonExportControllerTest {
         )
         whenever(salonService.listActiveSalonEntities()).thenReturn(listOf(salon))
 
-        val csv = String(subject().exportCsv().body!!, Charsets.UTF_8)
+        val csv = String(subject().exportCsv(actor).body!!, Charsets.UTF_8)
         val dataLine = csv.removePrefix("\uFEFF").split("\n")[1]
 
         // Comma-containing field must be wrapped in quotes.
@@ -94,7 +97,7 @@ class AdminSalonExportControllerTest {
         // only active salons, the CSV faithfully lists them.
         whenever(salonService.listActiveSalonEntities()).thenReturn(listOf(makeSalon(name = "Active")))
 
-        val csv = String(subject().exportCsv().body!!, Charsets.UTF_8)
+        val csv = String(subject().exportCsv(actor).body!!, Charsets.UTF_8)
 
         assertTrue(csv.contains("Active"))
         assertFalse(csv.contains("Finalized"))
@@ -110,7 +113,7 @@ class AdminSalonExportControllerTest {
             ),
         )
 
-        val csv = String(subject().exportCsv().body!!, Charsets.UTF_8)
+        val csv = String(subject().exportCsv(actor).body!!, Charsets.UTF_8)
         val lines = csv.removePrefix("\uFEFF").split("\n")
         // Skip header (index 0).
         assertTrue(lines[1].startsWith("A-msk"))
@@ -122,7 +125,7 @@ class AdminSalonExportControllerTest {
     fun `filename contains today's date`() {
         whenever(salonService.listActiveSalonEntities()).thenReturn(emptyList())
 
-        val disp = subject().exportCsv().headers.getFirst("Content-Disposition")
+        val disp = subject().exportCsv(actor).headers.getFirst("Content-Disposition")
         assertTrue(disp!!.contains(".csv"))
         assertTrue(disp.contains("qleex-salons-"))
     }

@@ -1,7 +1,8 @@
 package com.qleex.auth
 
+import com.qleex.auth.dto.AuthVerifyResponseDto
 import com.qleex.auth.dto.TelegramAuthDto
-import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.auth.registration.RegistrationOutcome
 import com.qleex.bot.TelegramBotProperties
 import com.qleex.users.enums.AuthProvider
 import io.micrometer.core.instrument.MeterRegistry
@@ -35,7 +36,7 @@ class TelegramAuthService(
     fun authenticate(
         dto: TelegramAuthDto,
         legalContext: com.qleex.legal.LegalRegistrationContext? = null,
-    ): TokenResponseDto {
+    ): AuthVerifyResponseDto {
         // 1. Feature flag
         if (!miniAppProps.enabled) {
             throw BadCredentialsException("Mini App auth is disabled")
@@ -89,13 +90,30 @@ class TelegramAuthService(
         log.debug("Telegram Mini App auth: resolved context={}", resolvedContext)
 
         val telegramUserId = extractTelegramUserId(params)
-        val (user, isNewUser) = authService.findOrCreateUserWithLegalGate(
+        return when (val outcome = authService.findOrCreateUserOrPending(
             AuthProvider.TELEGRAM, telegramUserId, resolvedContext, legalContext,
-        )
-        if (user.status in AuthService.BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
-
-        meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
-        return authService.generateTokens(user, dto.deviceId, isNewUser)
+        )) {
+            is RegistrationOutcome.Existing -> {
+                if (outcome.user.status in AuthService.BLOCKED_STATUSES) {
+                    throw BadCredentialsException("Authentication failed")
+                }
+                meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = false)
+                AuthVerifyResponseDto.authenticated(tokens, AuthVerifyResponseDto.NEXT_HOME)
+            }
+            is RegistrationOutcome.NewCreated -> {
+                if (outcome.user.status in AuthService.BLOCKED_STATUSES) {
+                    throw BadCredentialsException("Authentication failed")
+                }
+                meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = true)
+                AuthVerifyResponseDto.authenticated(tokens, AuthVerifyResponseDto.NEXT_NAME)
+            }
+            is RegistrationOutcome.NewPending -> {
+                meterRegistry.counter("tma.auth", "result", "pending", "context", contextPrefix).increment()
+                AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
+            }
+        }
     }
 
     // initData with duplicate keys (e.g. `auth_date=1&auth_date=99999999`) was previously

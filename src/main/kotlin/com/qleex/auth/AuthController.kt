@@ -82,7 +82,7 @@ class AuthController(
         @Valid @RequestBody dto: PhoneOtpVerifyDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         if (!phoneAuthFlag.isEnabled) {
             recordPhoneAuthDisabledHit("verify", request)
             phoneAuthFlag.require()
@@ -145,10 +145,35 @@ class AuthController(
         @Valid @RequestBody dto: EmailOtpVerifyDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         val context = resolveContext(contextHeader, request)
         val tokens = authService.verifyEmailOtp(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    /**
+     * Stage 2 of the two-stage registration flow — completes a pending
+     * registration issued by a prior `/auth/{provider}/verify` call.
+     *
+     * Body carries the legal-acceptance bundle (TERMS / PRIVACY / PD_CONSENT
+     * / AGE_DECLARATION) collected on the consent screen plus an optional
+     * marketing opt-in. All of it lands in one database transaction with
+     * user creation — no drift between auth state and consent state.
+     *
+     * Gated implicitly by `app.auth.split-consent.enabled` — when the flag is
+     * off, no pending tokens ever get issued (verify methods throw on missing
+     * legalContext per the legacy path), so this endpoint receives no
+     * traffic.
+     */
+    @PostMapping("/registration/complete")
+    fun completeRegistration(
+        @Valid @RequestBody dto: com.qleex.auth.dto.RegistrationCompleteDto,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
+        val ip = clientIpResolver.resolve(request)
+        val ua = request.getHeader("User-Agent")
+        val response = authService.completePendingRegistration(dto, ip, ua)
+        return ResponseEntity.ok(ApiResponse.success(response))
     }
 
     @PostMapping("/telegram")
@@ -156,7 +181,7 @@ class AuthController(
         @Valid @RequestBody dto: TelegramAuthDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         if (!contextHeader.isNullOrBlank()) {
             log.debug("X-Registration-Context={} ignored for Mini App auth — context determined by signature", contextHeader)
         }
@@ -180,7 +205,7 @@ class AuthController(
     fun telegramLoginVerify(
         @Valid @RequestBody dto: TelegramLoginVerifyDto,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         val service = telegramLoginService
             ?: throw NotFoundException("Вход через Telegram недоступен")
         // CLIENT-only in A0: verify reads context from session in A1
@@ -193,7 +218,7 @@ class AuthController(
         @Valid @RequestBody dto: OAuthLoginDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         val context = resolveContext(contextHeader, request)
         val tokens = googleOAuthService.authenticate(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
@@ -204,7 +229,7 @@ class AuthController(
         @Valid @RequestBody dto: OAuthLoginDto,
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
         val context = resolveContext(contextHeader, request)
         val tokens = appleOAuthService.authenticate(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))

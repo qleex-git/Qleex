@@ -52,4 +52,8 @@ enum class ErrorCode {
     EMAIL_CAMPAIGN_INVALID_SCHEDULE_TIME, // scheduledAt in the past (PR-§11.5 B3)
     EMAIL_CAMPAIGN_NOT_APPROVED, // /schedule on a campaign with approved_by_user_id IS NULL (V56 two-operator rule)
     EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN, // /approve where approver == createdByUserId (V56 two-operator rule)
+
+    // Two-stage registration (split-consent flow, app.auth.split-consent.enabled).
+    REGISTRATION_PENDING_INVALID,  // /complete: token unknown or already consumed
+    REGISTRATION_PENDING_EXPIRED,  // /complete: token past expires_at
 }

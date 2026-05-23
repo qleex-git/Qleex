@@ -73,6 +73,10 @@ class PayoutServiceTest {
             auditService = auditService,
             properties = properties,
             meterRegistry = meterRegistry,
+            masterRepository = org.mockito.kotlin.mock(),
+            userRepository = org.mockito.kotlin.mock(),
+            identityRepository = org.mockito.kotlin.mock(),
+            lifecycleEmailService = org.mockito.kotlin.mock(),
             clock = clock,
         )
     }

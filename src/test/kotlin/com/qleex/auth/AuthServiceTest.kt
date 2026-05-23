@@ -226,7 +226,7 @@ class AuthServiceTest {
 
         assertEquals("access-token", result.accessToken)
         assertNotNull(result.refreshToken)
-        assertFalse(result.isNewUser)
+        assertEquals(false, result.isNewUser)
         assertEquals(1.0, meterRegistry.counter("auth.logins", "provider", "PHONE").count())
     }
 
@@ -252,7 +252,7 @@ class AuthServiceTest {
         val result = authService.verifyPhoneOtp(dto, AccountContext.CLIENT, regCtx)
 
         assertEquals("access-token", result.accessToken)
-        assertTrue(result.isNewUser)
+        assertEquals(true, result.isNewUser)
         verify(userRepository, atLeastOnce()).save(any<User>())
     }
 
@@ -308,7 +308,7 @@ class AuthServiceTest {
         val result = authService.verifyEmailOtp(dto)
 
         assertEquals("access-token", result.accessToken)
-        assertFalse(result.isNewUser)
+        assertEquals(false, result.isNewUser)
         assertEquals(1.0, meterRegistry.counter("auth.logins", "provider", "EMAIL").count())
     }
 
@@ -534,7 +534,7 @@ class AuthServiceTest {
         val result = authService.verifyPhoneOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
 
         assertEquals("access-token", result.accessToken)
-        assertTrue(result.isNewUser)
+        assertEquals(true, result.isNewUser)
     }
 
     @Test
@@ -554,7 +554,7 @@ class AuthServiceTest {
         val result = authService.verifyEmailOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
 
         assertEquals("access-token", result.accessToken)
-        assertTrue(result.isNewUser)
+        assertEquals(true, result.isNewUser)
     }
 
     @Test

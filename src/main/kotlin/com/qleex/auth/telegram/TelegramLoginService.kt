@@ -90,11 +90,31 @@ class TelegramLoginService(
         telegramLoginSessionRepository.save(session)
     }
 
+    /**
+     * Telegram deep-link verify.
+     *
+     * **Carve-out from the split-consent flow**: deeplink carries session
+     * state (`telegram_login_sessions.status` + chat-ID linkage). The
+     * pending-token mechanism (AuthService.findOrCreateUserOrPending +
+     * /registration/complete) does NOT yet coordinate with this session
+     * state machine — wiring it would require either a JSONB
+     * `provider_metadata` column on `registration_pending_tokens` carrying
+     * sessionToken + chatId, or a side-table that the completion endpoint
+     * looks up after user creation. Both are non-trivial.
+     *
+     * Until PR-1b adds that coordination, deeplink verify continues to use
+     * the legacy strict path (`findOrCreateUserWithLegalGate` throws if
+     * `legalContext` is null). The frontend will keep bundling
+     * `registrationData` for the deeplink flow specifically.
+     *
+     * The other 5 verify entry points (phone-OTP, email-OTP, telegram-init,
+     * google-OAuth, apple-OAuth) DO support the pending flow.
+     */
     @Transactional
     fun verify(
         dto: TelegramLoginVerifyDto,
         legalContext: com.qleex.legal.LegalRegistrationContext? = null,
-    ): TokenResponseDto {
+    ): com.qleex.auth.dto.AuthVerifyResponseDto {
         val session = telegramLoginSessionRepository.findBySessionToken(dto.sessionToken)
             ?: throw BadCredentialsException("Authentication failed")
 
@@ -141,7 +161,13 @@ class TelegramLoginService(
         telegramLoginSessionRepository.save(session)
         auditService.log(action = "TELEGRAM_LOGIN_VERIFIED", actorId = user.id, entityType = "AUTH")
 
-        return authService.generateTokens(user, dto.deviceId, isNewUser)
+        val tokens = authService.generateTokens(user, dto.deviceId, isNewUser)
+        val next = if (isNewUser) {
+            com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_NAME
+        } else {
+            com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_HOME
+        }
+        return com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, next)
     }
 
     private fun botClientFor(ctx: BotContext): TelegramBotClient = when (ctx) {

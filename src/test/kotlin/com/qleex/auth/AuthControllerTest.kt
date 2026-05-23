@@ -142,7 +142,8 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
-        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -209,7 +210,8 @@ class AuthControllerTest {
     @Test
     fun `POST email verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
-        whenever(authService.verifyEmailOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyEmailOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "name"))
 
         val dto = EmailOtpVerifyDto(email = "user@example.com", code = "123456")
         mockMvc.perform(
@@ -251,7 +253,8 @@ class AuthControllerTest {
     @Test
     fun `POST telegram auth returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh")
-        whenever(telegramAuthService.authenticate(any(), anyOrNull())).thenReturn(tokens)
+        whenever(telegramAuthService.authenticate(any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = TelegramAuthDto(initData = "user=test&hash=abc")
         mockMvc.perform(
@@ -302,7 +305,8 @@ class AuthControllerTest {
     @Test
     fun `POST telegram verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "tg-access", refreshToken = "tg-refresh", isNewUser = true)
-        whenever(telegramLoginService.verify(any(), anyOrNull())).thenReturn(tokens)
+        whenever(telegramLoginService.verify(any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "name"))
 
         val dto = TelegramLoginVerifyDto(sessionToken = "abc123", code = "123456")
         mockMvc.perform(
@@ -401,7 +405,8 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify with X-Registration-Context MASTER is ignored but Host master resolves MASTER`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = true)
-        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         // Both header and Host are master — header is ignored, Host drives the result
@@ -421,7 +426,8 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify without header defaults to CLIENT`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -437,7 +443,8 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify with invalid context header is ignored and defaults to CLIENT`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(
@@ -455,7 +462,8 @@ class AuthControllerTest {
     @Test
     fun `POST phone verify with Host master qleex com defaults to MASTER`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh")
-        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))
+            .thenReturn(com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, "home"))
 
         val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456")
         mockMvc.perform(

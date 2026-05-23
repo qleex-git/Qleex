@@ -1,12 +1,19 @@
 package com.qleex.auth
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.dto.AuthVerifyResponseDto
 import com.qleex.auth.dto.EmailOtpVerifyDto
 import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.dto.RegistrationCompleteDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.registration.AuditActions
+import com.qleex.auth.registration.RegistrationOutcome
+import com.qleex.auth.registration.RegistrationPendingTokenService
+import com.qleex.consent.dto.UpdateConsentDto
+import com.qleex.consent.enums.ConsentDecision
 import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.EmailNormalizer
@@ -82,6 +89,12 @@ class AuthService(
     // are easier to mock + swap than a hidden context lookup.
     private val applicationEventPublisher: ApplicationEventPublisher? = null,
     private val clientIpResolver: ClientIpResolver? = null,
+    // Two-stage registration deps — defaulted so existing positional test
+    // fixtures continue to compile without modification. Production wiring
+    // is via Spring DI; tests that exercise the new flow construct AuthService
+    // with explicit values for both.
+    private val registrationPendingTokenService: RegistrationPendingTokenService? = null,
+    private val authSplitConsentProperties: AuthSplitConsentProperties = AuthSplitConsentProperties(),
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -116,7 +129,7 @@ class AuthService(
         dto: PhoneOtpVerifyDto,
         context: AccountContext = AccountContext.CLIENT,
         legalContext: LegalRegistrationContext? = null,
-    ): TokenResponseDto = verifyOtpAndIssueTokens(
+    ): AuthVerifyResponseDto = verifyOtpAndIssueTokens(
         PhoneNormalizer.normalize(dto.phone), dto.code, dto.deviceId,
         OtpType.PHONE, AuthProvider.PHONE, context, legalContext,
     )
@@ -146,7 +159,7 @@ class AuthService(
         dto: EmailOtpVerifyDto,
         context: AccountContext = AccountContext.CLIENT,
         legalContext: LegalRegistrationContext? = null,
-    ): TokenResponseDto = verifyOtpAndIssueTokens(
+    ): AuthVerifyResponseDto = verifyOtpAndIssueTokens(
         EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId,
         OtpType.EMAIL, AuthProvider.EMAIL, context, legalContext,
     )
@@ -369,14 +382,52 @@ class AuthService(
         provider: AuthProvider,
         context: AccountContext,
         legalContext: LegalRegistrationContext? = null,
-    ): TokenResponseDto {
+    ): AuthVerifyResponseDto {
         if (!otpCodeService.verify(identifier, otpType, code)) {
             auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("type" to otpType.name, "identifier" to maskIdentifier(identifier))))
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        val (user, isNewUser) = findOrCreateUserWithLegalGate(provider, identifier, context, legalContext)
+        // Branch on RegistrationOutcome — sealed exhaustive. Pending path only
+        // fires when `app.auth.split-consent.enabled=true` AND legalContext is
+        // null; legacy path (regData bundled) always returns Existing or
+        // NewCreated regardless of flag value.
+        return when (val outcome = findOrCreateUserOrPending(provider, identifier, context, legalContext)) {
+            is RegistrationOutcome.Existing -> issueTokensForUser(
+                outcome.user, deviceId, otpType, provider, isNewUser = false,
+            )
+            is RegistrationOutcome.NewCreated -> issueTokensForUser(
+                outcome.user, deviceId, otpType, provider, isNewUser = true,
+            )
+            is RegistrationOutcome.NewPending -> {
+                // No user created yet — OTP_VERIFIED audit row still fires (the
+                // OTP itself was legitimately consumed) but we tag it with the
+                // pending-handoff so audit-chain readers can correlate.
+                auditService.log(
+                    action = "OTP_VERIFIED",
+                    entityType = "AUTH",
+                    metadata = objectMapper.writeValueAsString(
+                        mapOf("type" to otpType.name, "outcome" to "REGISTRATION_PENDING"),
+                    ),
+                )
+                AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
+            }
+        }
+    }
+
+    /**
+     * Common tail for Existing / NewCreated outcomes: status check, audit,
+     * refresh-token persistence, new-device notification, response build.
+     * Extracted so the two branches above don't duplicate the 20-line block.
+     */
+    private fun issueTokensForUser(
+        user: User,
+        deviceId: String?,
+        otpType: OtpType,
+        provider: AuthProvider,
+        isNewUser: Boolean,
+    ): AuthVerifyResponseDto {
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         meterRegistry.counter("auth.logins", "provider", provider.name).increment()
         auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
@@ -393,11 +444,15 @@ class AuthService(
         // verified email; here we just hand it the context.
         notifyNewDeviceLoginIfApplicable(user, deviceId)
 
-        return TokenResponseDto(
+        val tokens = TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )
+        // Server-driven next-step hint: new users → name step (collect display
+        // name + demographics); existing users → home.
+        val next = if (isNewUser) AuthVerifyResponseDto.NEXT_NAME else AuthVerifyResponseDto.NEXT_HOME
+        return AuthVerifyResponseDto.authenticated(tokens, next)
     }
 
     /**
@@ -629,6 +684,141 @@ class AuthService(
         }
 
         return Pair(user, true)
+    }
+
+    /**
+     * Non-throwing variant of [findOrCreateUserWithLegalGate]. Returns a
+     * [RegistrationOutcome] sealed value:
+     *
+     *  - **Existing**: identity row found, no creation needed.
+     *  - **NewCreated**: identity row absent AND [legalContext] present → user
+     *    created via the legacy strict path (legal docs validated, V25 chain
+     *    row written, welcome-email sent for EMAIL+CLIENT).
+     *  - **NewPending**: identity row absent AND [legalContext] null AND
+     *    `app.auth.split-consent.enabled=true` → opaque pending-token issued
+     *    via [RegistrationPendingTokenService.issue]. The caller (verify
+     *    method) returns this raw token to the client; client POSTs back to
+     *    `/auth/registration/complete` with the full legal-acceptance bundle.
+     *
+     * When the split-consent flag is **false** and legalContext is null, this
+     * delegates to [findOrCreateUserWithLegalGate], which throws — preserving
+     * the legacy behaviour for clients that haven't migrated to the new flow.
+     *
+     * All paths execute in the caller's transaction (REQUIRED) so OTP consume
+     * + audit row + outcome computation are atomic — no audit-chain hole if
+     * any step fails.
+     */
+    @Transactional
+    fun findOrCreateUserOrPending(
+        provider: AuthProvider,
+        providerUserId: String,
+        context: AccountContext = AccountContext.CLIENT,
+        legalContext: LegalRegistrationContext?,
+    ): RegistrationOutcome {
+        // Use the accountContext-aware lookup (matches what
+        // findOrCreateUserWithLegalGate uses internally) so we don't false-
+        // positive an existing identity from a different context.
+        val existingIdentity = userAuthIdentityRepository
+            .findByProviderAndProviderUserIdAndAccountContext(provider, providerUserId, context)
+        if (existingIdentity != null) {
+            return RegistrationOutcome.Existing(existingIdentity.user)
+        }
+
+        return if (authSplitConsentProperties.enabled && legalContext == null && registrationPendingTokenService != null) {
+            // Two-stage path — issue pending token; user not created yet.
+            registrationPendingTokenService.issue(provider, providerUserId, context)
+        } else {
+            // Legacy strict path — either legalContext present (user gets created)
+            // OR legalContext null with flag off (findOrCreateUserWithLegalGate
+            // throws BusinessRuleException). The throw is the legacy guard; if a
+            // test mock bypasses the throw, treat the returned user as NewCreated.
+            val (user, _) = findOrCreateUserWithLegalGate(provider, providerUserId, context, legalContext)
+            RegistrationOutcome.NewCreated(user)
+        }
+    }
+
+    /**
+     * Stage 2 of the two-stage registration flow — consumes a pending token
+     * issued by a prior verify call and creates the user via the legacy strict
+     * path (legal docs validated, V25 chain row, welcome-email).
+     *
+     * Marketing consent is captured **in the same transaction** as user
+     * creation (plan AD-8): no fire-and-forget POST, no drift between auth
+     * state and consent state.
+     *
+     * Endpoint: `POST /api/v1/auth/registration/complete` (see [AuthController]).
+     */
+    @Transactional
+    fun completePendingRegistration(
+        dto: RegistrationCompleteDto,
+        ip: String?,
+        ua: String?,
+    ): AuthVerifyResponseDto {
+        val pendingService = registrationPendingTokenService
+            ?: throw BusinessRuleException(
+                "Two-stage registration is not configured on this instance.",
+                ErrorCode.REGISTRATION_PENDING_INVALID,
+            )
+
+        val startedAt = Instant.now(clock)
+
+        // (1) Consume — single-use; throws REGISTRATION_PENDING_INVALID / EXPIRED.
+        val validated = pendingService.consume(dto.pendingToken)
+
+        // (2) Build LegalRegistrationContext from the request body and run the
+        //     legacy strict path. This throws (BusinessRuleException) if the
+        //     acceptances are incomplete — that's the desired affirmative-act
+        //     enforcement for ст.9 of 152-ФЗ.
+        val legalCtx = LegalRegistrationContext(
+            acceptedDocumentIds = dto.registrationData.acceptances.orEmpty(),
+            ageDeclared = dto.registrationData.ageDeclared ?: false,
+            birthDate = dto.registrationData.birthDate,
+            gender = dto.registrationData.gender,
+            // request null is acceptable — recordAcceptanceForDocs gracefully
+            // handles it; IP/UA for the marketing-consent path are passed
+            // separately below and that's the only place they're needed for
+            // this endpoint.
+            request = null,
+        )
+        val (user, _) = findOrCreateUserWithLegalGate(
+            validated.provider, validated.providerUserId, validated.accountContext, legalCtx,
+        )
+
+        // (3) Marketing consent — same transaction. Default-no per 38-ФЗ.
+        if (dto.marketingOptIn) {
+            val deviceKey = dto.deviceId ?: "user:${user.id}"   // per-user sentinel when no device available
+            consentService.updatePreferences(
+                deviceId = deviceKey,
+                userId = user.id,
+                dto = UpdateConsentDto(marketing = ConsentDecision.GRANTED),
+                ip = ip,
+                ua = ua,
+            )
+        }
+
+        // (4) Audit + metric.
+        val durationMs = Instant.now(clock).toEpochMilli() - startedAt.toEpochMilli()
+        auditService.log(
+            action = AuditActions.REGISTRATION_PENDING_COMPLETED,
+            actorId = user.id,
+            entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(
+                mapOf(
+                    "provider" to validated.provider.name,
+                    "isNewUser" to true,
+                    "durationMs" to durationMs,
+                    "marketingOptIn" to dto.marketingOptIn,
+                ),
+            ),
+        )
+        meterRegistry.counter(
+            "auth.registration.pending.completed", "provider", validated.provider.name,
+        ).increment()
+
+        // (5) Issue real tokens. notifyNewDeviceLogin fires inside.
+        return issueTokensForUser(
+            user, dto.deviceId, otpType = OtpType.EMAIL, provider = validated.provider, isNewUser = true,
+        )
     }
 
     /**

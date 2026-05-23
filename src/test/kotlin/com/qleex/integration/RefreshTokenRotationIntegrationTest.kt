@@ -34,7 +34,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
-        val oldRefreshToken = initialResponse.refreshToken
+        val oldRefreshToken = initialResponse.refreshToken!!
 
         // Rotate refresh token
         val rotatedResponse = authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
@@ -47,7 +47,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         assertEquals(1, allTokens.size)
 
         // The new refresh token works for another rotation
-        val secondRotation = authService.refresh(RefreshRequestDto(refreshToken = rotatedResponse.refreshToken))
+        val secondRotation = authService.refresh(RefreshRequestDto(refreshToken = rotatedResponse.refreshToken!!))
         assertNotNull(secondRotation.accessToken)
         assertNotNull(secondRotation.refreshToken)
     }
@@ -59,7 +59,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
-        val oldRefreshToken = initialResponse.refreshToken
+        val oldRefreshToken = initialResponse.refreshToken!!
 
         // Rotate — old token is now invalid
         authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
@@ -76,7 +76,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code))
 
-        val oldRefreshToken = initialResponse.refreshToken
+        val oldRefreshToken = initialResponse.refreshToken!!
 
         // Rotate — old token is now marked as used in Redis
         val rotatedResponse = authService.refresh(RefreshRequestDto(refreshToken = oldRefreshToken))
@@ -108,7 +108,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         // Try refreshing with different deviceId
         assertThrows<BadCredentialsException> {
             authService.refresh(RefreshRequestDto(
-                refreshToken = initialResponse.refreshToken,
+                refreshToken = initialResponse.refreshToken!!,
                 deviceId = "device-B",
             ))
         }
@@ -126,7 +126,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         )
 
         val result = authService.refresh(RefreshRequestDto(
-            refreshToken = initialResponse.refreshToken,
+            refreshToken = initialResponse.refreshToken!!,
             deviceId = "device-X",
         ))
 
@@ -143,7 +143,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val code1 = otpCodeService.generate(phone, OtpType.PHONE).code
         val firstResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code1))
 
-        assertTrue(firstResponse.isNewUser)
+        assertEquals(true, firstResponse.isNewUser)
         assertNotNull(firstResponse.accessToken)
         assertNotNull(firstResponse.refreshToken)
 
@@ -151,7 +151,7 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
         val code2 = otpCodeService.generate(phone, OtpType.PHONE).code
         val secondResponse = authService.verifyPhoneOtp(PhoneOtpVerifyDto(phone = phone, code = code2))
 
-        assertFalse(secondResponse.isNewUser)
+        assertEquals(false, secondResponse.isNewUser)
         assertNotNull(secondResponse.accessToken)
         assertNotNull(secondResponse.refreshToken)
     }

@@ -39,9 +39,11 @@ class EmailCampaignServiceTest {
     private val campaignsProperties = EmailCampaignsProperties()
     private val entityManager: jakarta.persistence.EntityManager = mock()
 
+    private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService = mock()
+
     private val service = EmailCampaignService(
         campaignRepository, sanitizer, auditService, objectMapper, clock,
-        audienceQueryService, campaignsProperties, entityManager,
+        audienceQueryService, campaignsProperties, lifecycleEmailService, entityManager,
     )
 
     private val admin = testUser(id = UUID.fromString("11111111-1111-1111-1111-111111111111"), role = Role.ADMIN)
