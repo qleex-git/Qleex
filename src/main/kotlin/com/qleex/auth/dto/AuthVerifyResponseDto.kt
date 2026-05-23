@@ -8,7 +8,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
  * telegram-init, telegram-deeplink, google-OAuth, apple-OAuth) AND
  * `/auth/registration/complete`.
  *
- * Two shapes on the wire (distinguished by `result`):
+ * Two shapes on the wire (distinguished by the `result` field):
  *
  * **`result == "authenticated"`** (existing user OR new-user-with-bundled-regData):
  * ```json
@@ -25,15 +25,21 @@ import com.fasterxml.jackson.annotation.JsonProperty
  * ```
  *
  * Design rationale (plan AD-1, AD-2):
- *  - **Discriminated** (not empty-string-sentinel) because legacy clients that
- *    read `accessToken` directly to gate auth would treat an empty string as
- *    "logged in" and poison their interceptor/cache.
+ *  - **Discriminated by a `result` string field** (not by a `@JsonTypeInfo`
+ *    polymorphic sealed hierarchy) — a flat data class with nullable branch-
+ *    specific fields is sufficient and avoids the Jackson polymorphic-binding
+ *    machinery that complicates client codegen. Clients inspect `result`
+ *    manually and read either `accessToken` or `pendingRegistration`.
+ *  - **Not an empty-string sentinel** for `accessToken`/`refreshToken`:
+ *    legacy clients that gate auth on truthy `accessToken` would treat `""`
+ *    as logged-in and poison their interceptor/cache. With `@JsonInclude(NON_NULL)`
+ *    the unused branch's fields are simply absent from the wire — clean
+ *    discriminated union.
  *  - **Server-driven `next`** hint (`"consent" | "name" | "home"`) — clients
  *    don't derive next-step state from "is pendingRegistration set"; the
  *    server tells them. Stripe-style.
  *  - **`@JsonInclude(NON_NULL)`** keeps the unused branch's fields absent from
- *    the wire (not null) — minimal surface for strict codegen on future
- *    mobile clients.
+ *    the wire — minimal surface for strict codegen on future mobile clients.
  *
  * Backwards compatibility: the [Companion.authenticated] form populates
  * `accessToken`/`refreshToken` at the top level, so a legacy frontend reading

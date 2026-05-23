@@ -102,6 +102,10 @@ class RateLimitFilter(
         private val SECURITY_CRITICAL_CATEGORIES =
             setOf(
                 "otp", "verify", "staff_login", "card_bind", "webhook", "email_mgmt_request",
+                // /auth/registration/complete consumes a pending token and
+                // creates a real account. Fail-CLOSED on Redis outage so a
+                // Redis blip cannot uncap account-creation rate.
+                "registration_complete",
                 // PR-§11.5 — /admin/email-campaigns/{id}/schedule. Each call
                 // runs a SERIALIZABLE TX with a bulk INSERT of up to 10k
                 // email_campaign_sends rows. A Redis blip uncapping the
@@ -153,6 +157,14 @@ class RateLimitFilter(
         // Fail-CLOSED on Redis down via SECURITY_CRITICAL_CATEGORIES membership.
         path == "/api/v1/app/me/email/change-confirm" -> "verify"
         path.contains("/verify") -> "verify"
+        // Two-stage registration completion. The 32-byte opaque token is the
+        // primary protection (brute-force is computationally infeasible in
+        // the 10-min TTL window), but defense-in-depth: a single IP should not
+        // fire >10/min of /complete calls. Each legitimate completion is one
+        // POST per user signup. Mapped to a dedicated category (not "verify")
+        // so the SECURITY_CRITICAL_CATEGORIES membership applies fail-closed
+        // behaviour on Redis outages.
+        path == "/api/v1/auth/registration/complete" -> "registration_complete"
         path.startsWith("/api/v1/auth/") -> "auth"
         path.startsWith("/api/v1/webhooks/") -> "webhook"
         path.startsWith("/api/v1/app/cards/bind") -> "card_bind"
@@ -235,6 +247,10 @@ class RateLimitFilter(
         "otp" -> CategoryLimit(5, Duration.ofMinutes(1))
         "staff_login" -> CategoryLimit(5, Duration.ofMinutes(15))
         "verify" -> CategoryLimit(10, Duration.ofMinutes(1))
+        // Two-stage registration completion. A real user POSTs /complete exactly
+        // once per signup. 10/min/IP is generous — defense-in-depth on top of
+        // the 32-byte opaque token (which is the actual protection).
+        "registration_complete" -> CategoryLimit(10, Duration.ofMinutes(1))
         "auth" -> CategoryLimit(20, Duration.ofMinutes(1))
         "webhook" -> CategoryLimit(300, Duration.ofMinutes(1))
         "card_bind" -> CategoryLimit(5, Duration.ofHours(1))

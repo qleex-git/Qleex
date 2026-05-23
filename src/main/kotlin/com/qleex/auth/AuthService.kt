@@ -794,9 +794,33 @@ class AuthService(
             // servlet context.
             request = request,
         )
-        val (user, _) = findOrCreateUserWithLegalGate(
-            validated.provider, validated.providerUserId, validated.accountContext, legalCtx,
-        )
+        val (user, _) = try {
+            findOrCreateUserWithLegalGate(
+                validated.provider, validated.providerUserId, validated.accountContext, legalCtx,
+            )
+        } catch (ex: BusinessRuleException) {
+            // Legal-gate rejection at /complete — likely incomplete legal-acceptance
+            // bundle. Bump a counter so ops can alert on >5/min rate (humans don't
+            // legitimately retry /complete with different bundles; a spike signals
+            // either UX regression upstream or token-validation-bypass probing).
+            // Counter (Micrometer) is non-transactional so it survives the outer
+            // @Transactional rollback. Warn-log carries the masked identifier for
+            // forensic correlation without persisting a chained audit row (that
+            // would also roll back). The pending token is preserved as "consumed"
+            // because consume() ran in the same tx — that rollback restores it,
+            // so the user can retry /complete with a corrected bundle within the
+            // remaining TTL.
+            meterRegistry.counter(
+                "auth.registration.complete.legal_gate_rejected",
+                "provider", validated.provider.name,
+                "code", ex.errorCode?.name ?: "BUSINESS_RULE",
+            ).increment()
+            log.warn(
+                "completePendingRegistration: legal-gate rejected provider={} maskedId={} code={}: {}",
+                validated.provider, maskIdentifier(validated.providerUserId), ex.errorCode, ex.message,
+            )
+            throw ex
+        }
 
         // (3) Marketing consent — same transaction. Default-no per 38-ФЗ.
         if (dto.marketingOptIn) {

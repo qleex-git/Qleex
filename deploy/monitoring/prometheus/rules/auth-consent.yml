@@ -87,6 +87,32 @@ groups:
             expired / race_lost) to classify. Consider tightening per-IP
             rate-limit on /complete if `unknown` dominates.
 
+      - alert: RegistrationCompletionLegalGateRejectSpike
+        # Sustained >5/min legal-gate rejections at /complete time. Humans
+        # don't legitimately retry /complete with different legal bundles —
+        # they either tick all 4 mandatory boxes once or abandon. A spike
+        # signals either (a) UX regression silently dropping checkbox state,
+        # (b) frontend bug sending malformed acceptances list, or (c) adversary
+        # probing token-validation-bypass paths with bad payloads.
+        # Counter bumped in AuthService.completePendingRegistration catch.
+        expr: |
+          sum(rate(auth_registration_complete_legal_gate_rejected_total[5m])) > (5 / 300)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Legal-gate rejection rate at /complete >5/min for 10m.
+          description: |
+            auth.registration.complete.legal_gate_rejected rate is elevated.
+            Pending tokens are valid (consume succeeded) but the legal-acceptance
+            bundle is being rejected by the gate. Investigate:
+            (1) frontend consent step — check that all 4 mandatory checkboxes
+                propagate into the submit payload;
+            (2) /complete payload validation — bad client sending malformed
+                acceptances list;
+            (3) potential adversarial probing of legal-gate boundary.
+            Drill into the `provider` and `code` labels to classify.
+
       - alert: RegistrationCompletionDropoff
         # Healthy ratio: completed / issued should be > 0.7 (allowing for
         # legitimate ~30% abandonment as users get distracted). Lower

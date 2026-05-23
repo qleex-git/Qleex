@@ -52,6 +52,10 @@ spring:
       ddl-auto: none
     open-in-view: false
     show-sql: false
+    # `bootstrap-mode: deferred` was tried but doesn't actually delay
+    # Hibernate's schema-probe transaction. The fix is now in
+    # `JpaFlywayOrderingConfig` — a BeanFactoryPostProcessor that adds
+    # explicit @DependsOn("flyway") on the EntityManagerFactory bean.
     properties:
       hibernate:
         # JDBC batch_size + order_inserts: пакетные вставки (BookingServiceItems,
@@ -370,6 +374,20 @@ app:
     # Enable procedure: docs/runbooks/phone-auth-toggle.md.
     phone:
       enabled: ${PHONE_AUTH_ENABLED:false}
+    # Two-stage registration flow (verify-OTP → consent → account). When false,
+    # verify endpoints throw on missing legal acceptance (legacy behaviour).
+    # When true, they issue a pending-registration token instead and the
+    # frontend's AuthConsentStep collects consent post-OTP. Frontend mirror:
+    # NEXT_PUBLIC_SPLIT_CONSENT_ENABLED. Rollout: docs/runbooks/auth-consent-split.md.
+    split-consent:
+      enabled: ${APP_AUTH_SPLIT_CONSENT_ENABLED:false}
+    registration-pending:
+      # TTL of opaque pending-registration tokens issued at OTP-verify (when
+      # split-consent is on). Client has this many seconds to POST the legal
+      # bundle to /auth/registration/complete before the token expires and the
+      # cleanup scheduler hard-deletes it. Keep ≤ 15 min — longer windows
+      # accumulate stale rows + give attackers more time on a stolen token.
+      ttl-seconds: ${APP_AUTH_REGISTRATION_PENDING_TTL:600}
     otp:
       code-length: 6
       ttl-seconds: 300
