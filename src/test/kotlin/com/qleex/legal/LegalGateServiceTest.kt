@@ -18,9 +18,15 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Sprint 1C — Guardrail 1 (no user creates without acceptance) negative-path
- * matrix. Asserts every defect path throws BusinessRuleException with a
- * meaningful message, and the happy path returns the resolved doc list.
+ * Sprint 1C — Guardrail 1 (no user creates without acceptance), iteration 2
+ * (2026-05-24 slim consent UX). Asserts every defect path throws
+ * BusinessRuleException with a meaningful message, and the happy path returns
+ * the resolved doc list.
+ *
+ * Iteration 2 redefines mandatory: only PD_CONSENT click-wrap + birthDate ≥ 18
+ * required at the gate. TERMS+PRIVACY are recorded server-side as browse-wrap
+ * in AuthService.completePendingRegistration AFTER the gate succeeds, so they
+ * never appear in this test's payloads.
  */
 @ExtendWith(MockitoExtension::class)
 class LegalGateServiceTest {
@@ -29,15 +35,8 @@ class LegalGateServiceTest {
 
     private lateinit var gate: LegalGateService
 
-    private val termsId = UUID.randomUUID()
-    private val privacyId = UUID.randomUUID()
     private val pdId = UUID.randomUUID()
-    private val ageId = UUID.randomUUID()
-
-    private val termsDoc = doc(termsId, LegalDocumentType.TERMS)
-    private val privacyDoc = doc(privacyId, LegalDocumentType.PRIVACY)
     private val pdDoc = doc(pdId, LegalDocumentType.PD_CONSENT)
-    private val ageDoc = doc(ageId, LegalDocumentType.AGE_DECLARATION)
 
     @BeforeEach
     fun setup() {
@@ -54,38 +53,39 @@ class LegalGateServiceTest {
         id = id,
     )
 
-    private fun stubAllCurrent() {
-        whenever(documentRepository.findCurrent(LegalDocumentType.TERMS, "ru")).thenReturn(termsDoc)
-        whenever(documentRepository.findCurrent(LegalDocumentType.PRIVACY, "ru")).thenReturn(privacyDoc)
-        whenever(documentRepository.findCurrent(LegalDocumentType.PD_CONSENT, "ru")).thenReturn(pdDoc)
-        whenever(documentRepository.findCurrent(LegalDocumentType.AGE_DECLARATION, "ru")).thenReturn(ageDoc)
+    private fun adult(): LocalDate = LocalDate.now().minusYears(25)
+
+    private fun stubCurrentPd(d: LegalDocument = pdDoc) {
+        whenever(documentRepository.findCurrent(LegalDocumentType.PD_CONSENT, "ru")).thenReturn(d)
     }
 
     @Test
-    fun `happy path — all 4 mandatory IDs accepted`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc, ageDoc))
-        stubAllCurrent()
+    fun `happy path — only PD_CONSENT accepted + adult birthDate`() {
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(pdDoc))
+        stubCurrentPd()
 
         val result = gate.assertAcceptanceComplete(
-            acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+            acceptedDocumentIds = listOf(pdId),
             ageDeclared = true,
-            birthDate = null,
+            birthDate = adult(),
         )
 
-        assertEquals(4, result.size)
+        assertEquals(1, result.size)
+        assertEquals(LegalDocumentType.PD_CONSENT, result[0].type)
     }
 
     @Test
-    fun `rejects when ageDeclared is false`() {
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
-                ageDeclared = false,
-                birthDate = null,
-            )
-        }
-        assertEquals(true, ex.message?.contains("18"))
+    fun `ageDeclared parameter is vestigial — false is accepted (server derives from DOB)`() {
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(pdDoc))
+        stubCurrentPd()
+
+        val result = gate.assertAcceptanceComplete(
+            acceptedDocumentIds = listOf(pdId),
+            ageDeclared = false, // ignored
+            birthDate = adult(),
+        )
+
+        assertEquals(1, result.size)
     }
 
     @Test
@@ -93,7 +93,7 @@ class LegalGateServiceTest {
         val tenYearsAgo = LocalDate.now().minusYears(10)
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(pdId),
                 ageDeclared = true,
                 birthDate = tenYearsAgo,
             )
@@ -106,7 +106,7 @@ class LegalGateServiceTest {
         val tomorrow = LocalDate.now().plusDays(1)
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(pdId),
                 ageDeclared = true,
                 birthDate = tomorrow,
             )
@@ -115,18 +115,15 @@ class LegalGateServiceTest {
     }
 
     @Test
-    fun `accepts when birthDate is null and ageDeclared is true`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc, ageDoc))
-        stubAllCurrent()
-
-        val result = gate.assertAcceptanceComplete(
-            acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
-            ageDeclared = true,
-            birthDate = null,
-        )
-
-        assertEquals(4, result.size)
+    fun `rejects when birthDate is null — now mandatory`() {
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            gate.assertAcceptanceComplete(
+                acceptedDocumentIds = listOf(pdId),
+                ageDeclared = true,
+                birthDate = null,
+            )
+        }
+        assertEquals(true, ex.message?.contains("дату рождения"))
     }
 
     @Test
@@ -135,124 +132,72 @@ class LegalGateServiceTest {
             gate.assertAcceptanceComplete(
                 acceptedDocumentIds = emptyList(),
                 ageDeclared = true,
-                birthDate = null,
+                birthDate = adult(),
             )
         }
         val msg = ex.message ?: ""
-        assertEquals(true, msg.contains("обязательн") || msg.contains("персональн"))
+        assertEquals(true, msg.contains("персональн"))
     }
 
     @Test
     fun `rejects when an accepted document ID does not resolve`() {
         val unknownId = UUID.randomUUID()
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc))
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(emptyList())
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, unknownId),
+                acceptedDocumentIds = listOf(unknownId),
                 ageDeclared = true,
-                birthDate = null,
+                birthDate = adult(),
             )
         }
         assertEquals(true, ex.message?.contains("не найдены"))
     }
 
     @Test
-    fun `rejects when TERMS missing from accepted set`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(privacyDoc, pdDoc, ageDoc))
-        stubAllCurrent()
+    fun `rejects when PD_CONSENT missing from payload`() {
+        // Payload contains an unrelated doc (mock as TERMS row resolved by repo).
+        val termsId = UUID.randomUUID()
+        val termsDoc = doc(termsId, LegalDocumentType.TERMS)
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(termsDoc))
+        stubCurrentPd()
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(termsId),
                 ageDeclared = true,
-                birthDate = null,
-            )
-        }
-        assertEquals(true, ex.message?.contains("TERMS"))
-    }
-
-    @Test
-    fun `rejects when PRIVACY missing`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, pdDoc, ageDoc))
-        stubAllCurrent()
-
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, pdId, ageId),
-                ageDeclared = true,
-                birthDate = null,
-            )
-        }
-        assertEquals(true, ex.message?.contains("PRIVACY"))
-    }
-
-    @Test
-    fun `rejects when PD_CONSENT missing`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, ageDoc))
-        stubAllCurrent()
-
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, ageId),
-                ageDeclared = true,
-                birthDate = null,
+                birthDate = adult(),
             )
         }
         assertEquals(true, ex.message?.contains("PD_CONSENT"))
     }
 
     @Test
-    fun `rejects when AGE_DECLARATION missing`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc))
-        stubAllCurrent()
-
-        val ex = assertThrows(BusinessRuleException::class.java) {
-            gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId),
-                ageDeclared = true,
-                birthDate = null,
-            )
-        }
-        assertEquals(true, ex.message?.contains("AGE_DECLARATION"))
-    }
-
-    @Test
     fun `rejects when an accepted version is below current`() {
-        val termsV2 = doc(termsId, LegalDocumentType.TERMS, version = 2)
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc, ageDoc))
-        whenever(documentRepository.findCurrent(LegalDocumentType.TERMS, "ru")).thenReturn(termsV2)
-        whenever(documentRepository.findCurrent(LegalDocumentType.PRIVACY, "ru")).thenReturn(privacyDoc)
-        whenever(documentRepository.findCurrent(LegalDocumentType.PD_CONSENT, "ru")).thenReturn(pdDoc)
-        whenever(documentRepository.findCurrent(LegalDocumentType.AGE_DECLARATION, "ru")).thenReturn(ageDoc)
+        val pdV2 = doc(pdId, LegalDocumentType.PD_CONSENT, version = 2)
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(pdDoc))
+        stubCurrentPd(pdV2)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(pdId),
                 ageDeclared = true,
-                birthDate = null,
+                birthDate = adult(),
             )
         }
         assertEquals(true, ex.message?.contains("устаревший"))
     }
 
     @Test
-    fun `rejects when no current document is published for a mandatory type`() {
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc, ageDoc))
-        whenever(documentRepository.findCurrent(LegalDocumentType.TERMS, "ru")).thenReturn(null)
+    fun `rejects when no current document is published for PD_CONSENT`() {
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(pdDoc))
+        whenever(documentRepository.findCurrent(LegalDocumentType.PD_CONSENT, "ru")).thenReturn(null)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(pdId),
                 ageDeclared = true,
-                birthDate = null,
+                birthDate = adult(),
             )
         }
         assertEquals(true, ex.message?.contains("не опубликован"))
@@ -260,19 +205,17 @@ class LegalGateServiceTest {
 
     @Test
     fun `accepts when birthDate is exactly 18 years ago`() {
-        val today = LocalDate.now()
-        val exactly18 = today.minusYears(18)
-        whenever(documentRepository.findAllById(any<Iterable<UUID>>()))
-            .thenReturn(listOf(termsDoc, privacyDoc, pdDoc, ageDoc))
-        stubAllCurrent()
+        val exactly18 = LocalDate.now().minusYears(18)
+        whenever(documentRepository.findAllById(any<Iterable<UUID>>())).thenReturn(listOf(pdDoc))
+        stubCurrentPd()
 
         val result = gate.assertAcceptanceComplete(
-            acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+            acceptedDocumentIds = listOf(pdId),
             ageDeclared = true,
             birthDate = exactly18,
         )
 
-        assertEquals(4, result.size)
+        assertEquals(1, result.size)
     }
 
     @Test
@@ -280,7 +223,7 @@ class LegalGateServiceTest {
         val almost18 = LocalDate.now().minusYears(18).plusDays(1)
         val ex = assertThrows(BusinessRuleException::class.java) {
             gate.assertAcceptanceComplete(
-                acceptedDocumentIds = listOf(termsId, privacyId, pdId, ageId),
+                acceptedDocumentIds = listOf(pdId),
                 ageDeclared = true,
                 birthDate = almost18,
             )

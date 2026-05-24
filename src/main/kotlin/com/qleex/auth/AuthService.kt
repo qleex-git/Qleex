@@ -30,6 +30,9 @@ import com.qleex.consent.ConsentService
 import com.qleex.legal.LegalDocumentService
 import com.qleex.legal.LegalGateService
 import com.qleex.legal.LegalRegistrationContext
+import com.qleex.legal.enums.AcceptanceMode
+import com.qleex.legal.enums.LegalDocumentType
+import com.qleex.legal.repository.LegalDocumentRepository
 import com.qleex.notifications.email.NewDeviceLoginEvent
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.notifications.transport.OtpEmailService
@@ -82,6 +85,7 @@ class AuthService(
     private val clock: Clock,
     private val legalGateService: LegalGateService,
     private val legalDocumentService: LegalDocumentService,
+    private val legalDocumentRepository: LegalDocumentRepository,
     @Value("\${app.jwt.refresh-token-expiration}") private val refreshTokenExpiration: Long,
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
@@ -703,13 +707,41 @@ class AuthService(
         user.ageDeclaredAt = Instant.now(clock)
         userRepository.save(user)
 
-        // Atomic acceptance record + per-document audit event. Pass the gate's
-        // pre-resolved doc list so this stays in lockstep with what the gate
-        // validated.
+        // Browse-wrap injection (2026-05-24 slim consent UX, iteration 2).
+        //
+        // The user clicked one mandatory checkbox (PD_CONSENT). The
+        // visible footer disclosure on the consent screen («Создавая
+        // аккаунт, вы подтверждаете, что ознакомлены с Условиями
+        // использования и Политикой конфиденциальности») is the acceptance
+        // act for TERMS (ГК ст.438 ч.3 conclusive action) + PRIVACY (152-ФЗ
+        // ст.18.1 publication acknowledgement).
+        //
+        // We append current TERMS+PRIVACY documents server-side so the
+        // audit trail records BOTH the click-wrap PD_CONSENT row AND the
+        // browse-wrap T&C+Privacy rows — full forensic completeness with
+        // distinct `acceptance_mode` per row (V65 field). Without this,
+        // a future audit query for "what did this user accept?" would
+        // miss T&C/Privacy entirely.
+        val browseWrapDocs = LegalDocumentType.BROWSE_WRAP_AT_SIGNUP.mapNotNull { type ->
+            // Skip if the type happens to also be in the click-wrap payload —
+            // double-recording the same document would violate the one-act-
+            // one-row invariant.
+            if (resolvedDocs.any { it.type == type }) null
+            else legalDocumentRepository.findCurrent(type, ctx.locale)
+        }
+        val allDocsToRecord = resolvedDocs + browseWrapDocs
+        val modesByDocId = browseWrapDocs
+            .mapNotNull { doc -> doc.id?.let { it to AcceptanceMode.BROWSE } }
+            .toMap()
+
+        // Atomic acceptance record + per-document audit event. Pass the
+        // combined list so click-wrap (PD_CONSENT) and browse-wrap
+        // (TERMS, PRIVACY) rows persist in the same transaction.
         legalDocumentService.recordAcceptanceForDocs(
             userId = user.id!!,
-            docs = resolvedDocs,
+            docs = allDocsToRecord,
             request = ctx.request,
+            modesByDocId = modesByDocId,
         )
 
         // Welcome email — only when this signup gave us an email address. Phone-OTP signups
@@ -823,13 +855,18 @@ class AuthService(
         // (1) Consume — single-use; throws REGISTRATION_PENDING_INVALID / EXPIRED.
         val validated = pendingService.consume(dto.pendingToken)
 
-        // (1.5) Server-authoritative age cross-check (2026-05-24 audit closure).
-        //       Client may lie: ageDeclared=true + birthDate=2010-xx-xx. Refuse with
-        //       AGE_DECLARATION_MISMATCH audit + counter + BadCredentials-style 400.
-        //       We compute against `clock` (server time), NEVER trusting client clock.
+        // (1.5) Server-authoritative age check (2026-05-24, second-iteration
+        //       slim consent UX). Mandatory DOB field on /complete — UX always
+        //       collects it. Fail-closed both on missing AND under-18. Computed
+        //       against `clock` (server time), NEVER trusting the client clock.
+        //
+        //       The 124-ФЗ / СанПиН basis means an under-18 user must not even
+        //       reach the gate; we throw EARLY here with a dedicated audit
+        //       counter so an alert can fire on attempted under-18 registration
+        //       (potential fraud / mass-script attempts) without confusion with
+        //       generic legal-gate rejections later.
         val dobOnPayload = dto.registrationData.birthDate
-        val ageDeclaredOnPayload = dto.registrationData.ageDeclared ?: false
-        if (ageDeclaredOnPayload && dobOnPayload != null) {
+        if (dobOnPayload != null) {
             val today = java.time.LocalDate.now(clock)
             val ageYears = java.time.Period.between(dobOnPayload, today).years
             if (ageYears < 18) {
@@ -845,7 +882,6 @@ class AuthService(
                             "provider" to validated.provider.name,
                             "identifier" to maskIdentifier(validated.providerUserId),
                             "computedAgeYears" to ageYears,
-                            "declaredAdult" to true,
                         ),
                     ),
                 )

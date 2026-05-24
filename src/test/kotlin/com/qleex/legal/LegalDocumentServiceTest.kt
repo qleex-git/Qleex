@@ -241,17 +241,6 @@ class LegalDocumentServiceTest {
                 contentUrl = "/legal/pd-consent",
                 id = UUID.randomUUID(),
             ))
-        whenever(documentRepository.findCurrent(LegalDocumentType.AGE_DECLARATION, "ru"))
-            .thenReturn(LegalDocument(
-                type = LegalDocumentType.AGE_DECLARATION,
-                version = 1,
-                locale = "ru",
-                effectiveAt = Instant.now(),
-                contentHash = "h",
-                contentUrl = "/legal/age",
-                id = UUID.randomUUID(),
-            ))
-
         whenever(acceptanceRepository.findHighestAcceptedVersion(
             eq(userId), eq(LegalDocumentType.TERMS), eq("ru"),
         )).thenReturn(1) // user accepted v1, current is v2 → outdated
@@ -260,9 +249,6 @@ class LegalDocumentServiceTest {
         )).thenReturn(1)
         whenever(acceptanceRepository.findHighestAcceptedVersion(
             eq(userId), eq(LegalDocumentType.PD_CONSENT), eq("ru"),
-        )).thenReturn(1)
-        whenever(acceptanceRepository.findHighestAcceptedVersion(
-            eq(userId), eq(LegalDocumentType.AGE_DECLARATION), eq("ru"),
         )).thenReturn(1)
 
         val outdated = service.requiresReacceptance(userId)
@@ -276,8 +262,6 @@ class LegalDocumentServiceTest {
         whenever(documentRepository.findCurrent(LegalDocumentType.PRIVACY, "ru"))
             .thenReturn(privacyDoc)
         whenever(documentRepository.findCurrent(LegalDocumentType.PD_CONSENT, "ru"))
-            .thenReturn(null)
-        whenever(documentRepository.findCurrent(LegalDocumentType.AGE_DECLARATION, "ru"))
             .thenReturn(null)
         whenever(acceptanceRepository.findHighestAcceptedVersion(
             eq(userId), eq(LegalDocumentType.TERMS), eq("ru"),

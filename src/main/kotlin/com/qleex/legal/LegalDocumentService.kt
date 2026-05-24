@@ -205,10 +205,19 @@ class LegalDocumentService(
     /**
      * Document types where the user's latest active acceptance is below
      * the current version. Drives the Sprint 4 re-acceptance modal.
+     *
+     * Iteration 2 (2026-05-24): we recheck both the click-wrap mandatory
+     * type (PD_CONSENT) and the browse-wrap signup types (TERMS, PRIVACY)
+     * — even though the latter aren't required at the gate, the user did
+     * accept their previous versions and the audit row tracks it. A
+     * version bump in T&C/Privacy must surface the re-acceptance modal so
+     * the user re-affirms (or the system rejects continued use).
      */
     fun requiresReacceptance(userId: UUID, locale: String = "ru"): Set<LegalDocumentType> {
         val outdated = mutableSetOf<LegalDocumentType>()
-        for (type in LegalDocumentType.MANDATORY_AT_SIGNUP) {
+        val typesToCheck = LegalDocumentType.MANDATORY_AT_SIGNUP +
+            LegalDocumentType.BROWSE_WRAP_AT_SIGNUP
+        for (type in typesToCheck) {
             val current = documentRepository.findCurrent(type, locale) ?: continue
             val highestAccepted = acceptanceRepository.findHighestAcceptedVersion(userId, type, locale) ?: 0
             if (highestAccepted < current.version) {

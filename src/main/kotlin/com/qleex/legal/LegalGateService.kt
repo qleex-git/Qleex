@@ -13,56 +13,74 @@ import java.util.UUID
  * Single-purpose gatekeeper for first-time-create acceptance flow.
  *
  * Implements **Guardrail 1** of the legal-doc plan: no user may register
- * without recorded acceptances of TERMS + PRIVACY + PD_CONSENT +
- * AGE_DECLARATION at their CURRENT versions. Every code path that creates
- * a fresh `users` row (the six entry points in `AuthController`) calls
+ * without (a) a recorded **click-wrap acceptance** of PD_CONSENT at its
+ * CURRENT version, and (b) a **birth-date** that proves the user is at
+ * least 18 years old per server clock. Every code path that creates a
+ * fresh `users` row (the six entry points in `AuthController`) calls
  * [assertAcceptanceComplete] before persisting the user.
  *
- * Birth-date validation: if supplied, must be ≥18 years before today.
- * Birth-date is NOT a substitute for the AGE_DECLARATION acceptance —
- * it's a personalisation hint. The legally-binding 18+ assertion is
- * the AGE_DECLARATION row in `user_legal_acceptances`.
+ * **Slim consent UX (2026-05-24, two iterations)** — first iteration
+ * promoted AGE_DECLARATION + TERMS + PRIVACY to mandatory checkboxes;
+ * second iteration (this version) dropped them to the legally-minimum
+ * shape that top RU services (Yandex/VK/Ozon/Tinkoff/Sber/WB) use:
+ *
+ *  - **PD_CONSENT** — click-wrap mandatory (156-ФЗ от 24.06.2025 forbids
+ *    browse-wrap for ПДн-consent; 152-ФЗ ст.9 requires explicit
+ *    «информированное и однозначное волеизъявление»).
+ *  - **TERMS** — browse-wrap (ГК ст.435 oferta; ст.438 ч.3 conclusive
+ *    action — clicking «Создать аккаунт» + visible footer disclosure).
+ *  - **PRIVACY** — browse-wrap (152-ФЗ ст.18.1 ч.2 publication; no
+ *    consent required, disclosure sufficient).
+ *  - **AGE 18+** — DOB field + server-side `Period.between` check.
+ *    Verifiable data is stronger than self-attestation; 124-ФЗ doesn't
+ *    require a separate checkbox for non-18+-rated services.
+ *
+ * Browse-wrap TERMS+PRIVACY acceptance rows are appended server-side
+ * in `AuthService.completePendingRegistration` (with
+ * `acceptance_mode = BROWSE`) so the full audit trail with
+ * timestamp+IP+UA+request_id is preserved per document.
  */
 @Service
 class LegalGateService(
     private val documentRepository: LegalDocumentRepository,
 ) {
     /**
-     * Validate the acceptance set + age declaration for a brand-new user.
+     * Validate the acceptance set + age for a brand-new user.
      *
      * Throws [BusinessRuleException] with a precise reason on:
-     * - any mandatory document type missing from `acceptedDocumentIds`
-     * - `ageDeclared == false`
-     * - `birthDate` set and less than 18 years before today
+     * - PD_CONSENT missing from `acceptedDocumentIds`
+     * - `birthDate` null (now mandatory — UX collects it)
+     * - `birthDate` in the future or less than 18 years before server today
      * - any document ID that doesn't resolve to a current non-deprecated row
      *
      * The same check runs across all six first-time-create endpoints
      * (`AuthControllerLegalGateTest` covers the matrix).
+     *
+     * `ageDeclared` parameter is accepted for back-compat but no longer
+     * gates registration — server derives 18+ from `birthDate` directly.
      */
     fun assertAcceptanceComplete(
         acceptedDocumentIds: List<UUID>,
-        ageDeclared: Boolean,
+        @Suppress("UNUSED_PARAMETER") ageDeclared: Boolean,
         birthDate: LocalDate?,
         locale: String = "ru",
     ): List<LegalDocument> {
-        if (!ageDeclared) {
-            throw BusinessRuleException("Подтвердите, что вам исполнилось 18 лет")
+        if (birthDate == null) {
+            throw BusinessRuleException("Укажите дату рождения для регистрации")
         }
 
-        if (birthDate != null) {
-            val today = LocalDate.now()
-            if (birthDate.isAfter(today)) {
-                throw BusinessRuleException("Дата рождения не может быть в будущем")
-            }
-            val years = Period.between(birthDate, today).years
-            if (years < MINIMUM_REGISTRATION_AGE) {
-                throw BusinessRuleException("Сервис доступен с $MINIMUM_REGISTRATION_AGE лет")
-            }
+        val today = LocalDate.now()
+        if (birthDate.isAfter(today)) {
+            throw BusinessRuleException("Дата рождения не может быть в будущем")
+        }
+        val years = Period.between(birthDate, today).years
+        if (years < MINIMUM_REGISTRATION_AGE) {
+            throw BusinessRuleException("Сервис доступен с $MINIMUM_REGISTRATION_AGE лет")
         }
 
         if (acceptedDocumentIds.isEmpty()) {
             throw BusinessRuleException(
-                "Для регистрации необходимо принять условия пользования и политику обработки персональных данных",
+                "Для регистрации необходимо согласие на обработку персональных данных",
             )
         }
 

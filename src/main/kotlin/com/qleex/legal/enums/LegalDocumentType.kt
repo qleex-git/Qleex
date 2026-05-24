@@ -4,15 +4,26 @@ package com.qleex.legal.enums
  * Categories of legal document the platform publishes and tracks acceptance
  * for. Maps 1:1 to the V39 `legal_documents.type` CHECK constraint.
  *
- * Mandatory at registration (gates first-time-create): TERMS, PRIVACY,
- * PD_CONSENT, AGE_DECLARATION. The remaining types are accepted later
- * (cookie banner, master-onboarding flow, booking pre-confirmation).
+ * **Click-wrap mandatory at registration (gates first-time-create)**:
+ * PD_CONSENT only. 156-ФЗ от 24.06.2025 + 152-ФЗ ст.9 require explicit
+ * affirmative checkbox specifically for ПДн-consent — bundling forbidden.
  *
- * AGE_DECLARATION is a self-declaration document — user clicks "I am
- * 18+ and capable" at signup, the rendered page at `/legal/age-declaration`
- * explains the legal basis (ГК ст.21, 124-ФЗ, СанПиН 2.1.3678-20 etc.).
- * Stored as a normal `legal_documents` row so the same audit/version
- * machinery applies (e.g. if law changes the floor age, we bump version).
+ * **Browse-wrap acceptance (recorded server-side at registration)**:
+ * TERMS (ГК ст.435 civil-law oferta, acceptance via conclusive action
+ * per ст.438 ч.3 — clicking «Создать аккаунт») and PRIVACY (152-ФЗ
+ * ст.18.1 ч.2 publication, no user consent required — disclosure
+ * sufficient). Both written to `user_legal_acceptances` with
+ * `acceptance_mode = BROWSE` so the audit trail is complete; the
+ * registration footer carries the visible disclosure.
+ *
+ * AGE_DECLARATION is no longer a separate click — server derives
+ * 18+ verification from the mandatory `birthDate` field on the consent
+ * step (computed via `Period.between` against server clock). The
+ * document row is kept for back-compat / forensic reference but is
+ * NOT recorded as a per-user acceptance row in the new flow.
+ *
+ * Other types (cookie banner, master-onboarding flow, booking
+ * pre-confirmation) are accepted later in their dedicated contexts.
  */
 enum class LegalDocumentType {
     TERMS,
@@ -33,12 +44,27 @@ enum class LegalDocumentType {
 
     companion object {
         /**
-         * Document types that must be accepted by every new user during
-         * the first-time-create code path. Enforced by `LegalGateService`
-         * and verified by `AuthControllerLegalGateTest` (Guardrail 1).
+         * Document types that must be **click-wrap accepted** by every new
+         * user during the first-time-create code path. Enforced by
+         * `LegalGateService` and verified by `AuthControllerLegalGateTest`
+         * (Guardrail 1).
+         *
+         * Only PD_CONSENT — 156-ФЗ от 24.06.2025 forbids browse-wrap for
+         * ПДн-consent. TERMS + PRIVACY are still recorded as acceptance
+         * rows (with `acceptance_mode = BROWSE`) but appended server-side
+         * in `AuthService.completePendingRegistration`, not validated as
+         * mandatory in the client payload.
          */
-        val MANDATORY_AT_SIGNUP: Set<LegalDocumentType> = setOf(
-            TERMS, PRIVACY, PD_CONSENT, AGE_DECLARATION,
-        )
+        val MANDATORY_AT_SIGNUP: Set<LegalDocumentType> = setOf(PD_CONSENT)
+
+        /**
+         * Document types appended server-side as browse-wrap acceptance
+         * rows during registration. The user's click on «Создать аккаунт»
+         * + the visible footer disclosure («Создавая аккаунт, вы
+         * подтверждаете, что ознакомлены с …») constitute the acceptance
+         * act per ГК ст.438 ч.3 (conclusive action) for T&C and the
+         * 152-ФЗ ст.18.1 publication acknowledgement for Privacy.
+         */
+        val BROWSE_WRAP_AT_SIGNUP: Set<LegalDocumentType> = setOf(TERMS, PRIVACY)
     }
 }

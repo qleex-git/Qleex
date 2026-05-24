@@ -67,6 +67,7 @@ class AuthServiceTest {
     @Mock lateinit var passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder
 
     @Mock lateinit var legalGateService: com.qleex.legal.LegalGateService
+    @Mock lateinit var legalDocumentRepository: com.qleex.legal.repository.LegalDocumentRepository
 
     @Mock lateinit var legalDocumentService: com.qleex.legal.LegalDocumentService
 
@@ -126,6 +127,7 @@ class AuthServiceTest {
             java.time.Clock.systemUTC(),
             legalGateService,
             legalDocumentService,
+            legalDocumentRepository,
             refreshTokenExpiration,
         )
     }
@@ -183,7 +185,7 @@ class AuthServiceTest {
             staffAuthProperties,
             com.qleex.common.config.AppUrlProperties(clientBaseUrl = "https://qleex.com"),
             meterRegistry, java.time.Clock.systemUTC(),
-            legalGateService, legalDocumentService,
+            legalGateService, legalDocumentService, legalDocumentRepository,
             refreshTokenExpiration,
             otpCooldownSeconds = 60, otpTtlSeconds = 300,
             applicationEventPublisher = publisher,
