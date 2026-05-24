@@ -2,8 +2,8 @@ package com.qleex.auth.dto
 
 /**
  * Pending-registration handoff returned by verify endpoints in the two-stage
- * signup flow (`app.auth.split-consent.enabled`). The client POSTs
- * [pendingToken] back to `/auth/registration/complete` with the legal
+ * signup flow (default + only signup path since 2026-05-23). The client
+ * POSTs [pendingToken] back to `/auth/registration/complete` with the legal
  * acceptance bundle within [expiresInSeconds] to finalise the account.
  *
  * `expiresInSeconds` (not `expiresAt: Instant`) — skew-immune; client can

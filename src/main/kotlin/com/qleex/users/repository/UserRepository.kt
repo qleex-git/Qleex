@@ -36,6 +36,12 @@ interface UserRepository : JpaRepository<User, UUID> {
 
     fun countByRole(role: Role): Long
 
+    // Replaces `findAll().filter { it.role in roles }` in digest schedulers
+    // (ModerationDigestScheduler, TicketDigestScheduler). At table size this
+    // loaded every user into JVM heap once per day. Targeted by role(s) at
+    // SQL layer instead.
+    fun findByRoleIn(roles: Collection<Role>): List<User>
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): User?

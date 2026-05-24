@@ -32,7 +32,13 @@ class AuditChainHealthGaugeTest {
             work.invoke()
             JobResult.Completed(Unit, 0)
         }
-        return AuditChainHealthGauge(em, executor, meterRegistry)
+        return AuditChainHealthGauge(
+            em = em,
+            executor = executor,
+            meterRegistry = meterRegistry,
+            securityIncidentNotifier = mock(),
+            clock = java.time.Clock.systemUTC(),
+        )
     }
 
     @Test

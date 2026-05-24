@@ -1,6 +1,7 @@
 package com.qleex.support.repository
 
 import com.qleex.support.entity.SupportTicket
+import com.qleex.support.enums.TicketSeverity
 import com.qleex.support.enums.TicketStatus
 import com.qleex.support.enums.TicketType
 import org.springframework.data.domain.Page
@@ -45,4 +46,35 @@ interface SupportTicketRepository : JpaRepository<SupportTicket, UUID> {
     ): Page<SupportTicket>
 
     fun countByAuthorIdAndCreatedAtAfter(authorId: UUID, after: Instant): Long
+
+    // ─── Digest queries (TicketDigestScheduler) ─────────────────────────
+    //
+    // Plain SQL `count` on indexed `status` + `severity` columns. At MVP
+    // ticket volume these are sub-ms; at scale (>10M tickets) consider
+    // pre-aggregated `support_ticket_digest_stats` table or pg_stat sampling.
+
+    /** Count tickets that need attention (open or in-progress). */
+    fun countByStatusIn(statuses: Collection<TicketStatus>): Long
+
+    /** Count tickets that are open/in-progress AND elevated severity. */
+    fun countByStatusInAndSeverityIn(
+        statuses: Collection<TicketStatus>,
+        severities: Collection<TicketSeverity>,
+    ): Long
+
+    /**
+     * Count actively open tickets older than [olderThan] — SLA risk proxy.
+     * The team's first-response SLA is ~24h; tickets in OPEN status past
+     * that age are the risk pool (IN_PROGRESS = a staffer has touched it,
+     * so by definition the SLA timer was reset).
+     */
+    fun countByStatusAndCreatedAtBefore(status: TicketStatus, olderThan: Instant): Long
+
+    /**
+     * Count OPEN tickets with no assignee. After `assignTicket` runs the
+     * status auto-flips to IN_PROGRESS, so this is exactly the "needs to be
+     * picked up" queue depth.
+     */
+    @Query("SELECT COUNT(t) FROM SupportTicket t WHERE t.status = :status AND t.assignedTo IS NULL")
+    fun countByStatusAndAssignedToIsNull(@Param("status") status: TicketStatus): Long
 }

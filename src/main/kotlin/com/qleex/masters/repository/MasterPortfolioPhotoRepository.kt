@@ -16,6 +16,15 @@ interface MasterPortfolioPhotoRepository : JpaRepository<MasterPortfolioPhoto, U
     fun countByMasterId(masterId: UUID): Long
     fun existsByMasterId(masterId: UUID): Boolean
 
+    /**
+     * Count photos awaiting admin review. Used by
+     * [com.qleex.admin.ModerationDigestScheduler] to populate the daily
+     * moderation digest. Was previously a `0L` stub because the
+     * [ModerationStatus] enum didn't have a PENDING value (added 2026-05-24
+     * via V63 migration).
+     */
+    fun countByModerationStatus(status: ModerationStatus): Long
+
     fun findAllByMasterIdAndServiceIdOrderBySortOrderAsc(masterId: UUID, serviceId: UUID): List<MasterPortfolioPhoto>
 
     @Modifying

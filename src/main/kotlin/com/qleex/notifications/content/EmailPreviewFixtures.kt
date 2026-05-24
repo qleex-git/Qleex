@@ -571,8 +571,12 @@ object EmailPreviewFixtures {
         -> null
         // Fiscal-receipt button is the primary CTA on the receipt family.
         "payment-receipt", "refund-receipt", "tip-receipt" -> "fiscalReceiptUrl"
-        // Async export ready → download URL.
-        "data-export-ready", "data-export-ready-admin" -> "downloadUrl"
+        // Async export ready → download URL. Includes the admin-unique
+        // audit/salon exports added in Phase C+ part 3 (same CTA semantics —
+        // the button is the download link, not a navigation link).
+        "data-export-ready", "data-export-ready-admin",
+        "audit-export-ready-admin", "salon-export-ready-admin",
+        -> "downloadUrl"
         // Magic-link login → loginUrl.
         "magic-link-login" -> "loginUrl"
         // Default for the booking / lifecycle / retention family.

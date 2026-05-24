@@ -32,6 +32,16 @@ class EmailTemplateInventoryTest {
     private val mjmlDir = File("src/main/resources/email-src")
     private val compiledDir = File("src/main/resources/templates/email")
 
+    // ADR 0012 — react-email parallel pipeline. RX-only templates have NO
+    // MJML source; the inventory rules below accept either presence.
+    private val rxSourceNames: Set<String> by lazy {
+        File("src/main/resources/email-src-rx")
+            .listFiles { f -> f.isFile && f.name.endsWith(".tsx") && !f.name.startsWith("_") }
+            ?.map { it.nameWithoutExtension }
+            ?.toSet()
+            .orEmpty()
+    }
+
     /**
      * PR-22 review-fix HIGH-2: shared lazy field so the forward + reverse
      * @TestFactory methods consume the SAME filtered set. Extracting prevents
@@ -115,12 +125,13 @@ class EmailTemplateInventoryTest {
         // PR-22 review-fix HIGH-2: shares the `mjmlNames` lazy field with
         // the forward factory so the filter predicate lives in one place.
         return EmailPreviewFixtures.ALL_TEMPLATES.map { listed ->
-            DynamicTest.dynamicTest("$listed — present in EmailPreviewFixtures.ALL_TEMPLATES has a real MJML file") {
+            DynamicTest.dynamicTest("$listed — present in EmailPreviewFixtures.ALL_TEMPLATES has an MJML or RX source") {
                 assertTrue(
-                    listed in mjmlNames,
-                    "Template '$listed' is in EmailPreviewFixtures.ALL_TEMPLATES but " +
-                        "src/main/resources/email-src/$listed.mjml does NOT exist. " +
-                        "Either restore the MJML or remove the ALL_TEMPLATES entry + the seedModel branch.",
+                    listed in mjmlNames || listed in rxSourceNames,
+                    "Template '$listed' is in EmailPreviewFixtures.ALL_TEMPLATES but neither " +
+                        "src/main/resources/email-src/$listed.mjml NOR " +
+                        "src/main/resources/email-src-rx/$listed.tsx exists. " +
+                        "Either restore the source or remove the ALL_TEMPLATES entry + the seedModel branch.",
                 )
             }
         }

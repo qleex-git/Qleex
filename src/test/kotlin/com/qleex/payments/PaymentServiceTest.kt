@@ -147,6 +147,7 @@ class PaymentServiceTest {
             receiptBuilder = receiptBuilder,
             clock = java.time.Clock.systemUTC(),
             transactionManager = noOpTM,
+            refundFailureNotifier = mock(),
         )
         paymentService = PaymentService(
             paymentRepository = paymentRepository,

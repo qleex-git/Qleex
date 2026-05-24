@@ -78,6 +78,7 @@ class PayoutServiceTest {
             identityRepository = org.mockito.kotlin.mock(),
             lifecycleEmailService = org.mockito.kotlin.mock(),
             clock = clock,
+            payoutBatchNotifier = org.mockito.kotlin.mock(),
         )
     }
 

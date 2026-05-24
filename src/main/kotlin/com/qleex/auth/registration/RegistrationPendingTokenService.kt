@@ -22,7 +22,7 @@ import java.util.Base64
 /**
  * Mints and consumes opaque single-use registration tokens that bridge the
  * OTP-verify step and the consent-completion step in the two-stage signup
- * flow (gated by `app.auth.split-consent.enabled`).
+ * flow (default + only signup path since 2026-05-23).
  *
  * Token shape: 32 random bytes from [SecureRandom] → URL-safe Base64 (43
  * chars, no padding). The raw token is returned to the client exactly once
@@ -90,16 +90,33 @@ class RegistrationPendingTokenService(
         val tokenHash = sha256Hex(rawToken)
         val expiresAt = now.plusSeconds(ttlSeconds)
 
-        repository.save(
-            RegistrationPendingToken(
-                tokenHash = tokenHash,
-                provider = provider,
-                providerUserId = providerUserId,
-                accountContext = accountContext,
-                expiresAt = expiresAt,
-                createdAt = now,
-            ),
-        )
+        try {
+            repository.save(
+                RegistrationPendingToken(
+                    tokenHash = tokenHash,
+                    provider = provider,
+                    providerUserId = providerUserId,
+                    accountContext = accountContext,
+                    expiresAt = expiresAt,
+                    createdAt = now,
+                ),
+            )
+        } catch (ex: org.springframework.dao.DataIntegrityViolationException) {
+            // Two concurrent OTP-verify requests for the same brand-new
+            // identifier can race past `invalidateLiveForIdentifier` (both
+            // see 0 rows because neither has inserted yet) and both attempt
+            // INSERT — the `uq_reg_pending_active_per_identifier` unique
+            // partial index lets one win and the other hits this. Convert
+            // to a retryable BusinessRuleException so the client gets a
+            // clear "retry the OTP request" message instead of a generic
+            // 500 with stack trace. Matches the pattern in
+            // [com.qleex.auth.AuthService.findOrCreateUser].
+            meterRegistry.counter("auth.registration.pending.concurrent_insert").increment()
+            throw BusinessRuleException(
+                "Параллельный запрос — повторите попытку",
+                ErrorCode.CONCURRENT_MODIFICATION,
+            )
+        }
 
         // (4) Audit + metric.
         auditService.log(
@@ -189,34 +206,14 @@ class RegistrationPendingTokenService(
     }
 
     /**
-     * Masking for audit metadata. **Identical** to
-     * `AuthService.maskIdentifier(...)` — same format because both write into
-     * `audit_events.metadata` which feeds the V25 hash chain. Two different
-     * formats for the same identifier across audit-row producers would not
-     * break the chain (each row hashes its own metadata in isolation), but
-     * any operator joining `OTP_REQUESTED` / `OTP_VERIFIED` (written by
-     * AuthService) with `REGISTRATION_PENDING_ISSUED` / `_COMPLETED` (written
-     * here) by masked identifier could not correlate. Keep the formats in
-     * lockstep.
-     *
-     * Phone format: country code only → `+7***`.
-     * Email format: first 2 of local + `***@` + first 2 of domain + `***`
-     * (or `***` if domain ≤ 4 chars).
-     *
-     * Pin tests: `MaskIdentifierImmutabilityTest` (AuthService) +
-     * `RegistrationPendingTokenServiceTest.maskIdentifier *` (here).
-     * If the format ever needs to change, BOTH tests and BOTH implementations
-     * must move together. Better yet: extract to a single utility — deferred.
+     * Delegate to the shared [com.qleex.auth.IdentifierMasker] so this and
+     * `AuthService` produce byte-for-byte identical masked output — the V25
+     * audit chain's tamper detector requires the two producers to agree, and
+     * the prior duplicate implementations were a known footgun (the earlier
+     * KDoc here explicitly flagged extraction as deferred). Both pinning
+     * tests now exercise the same `IdentifierMasker.mask` code path.
      */
-    internal fun maskIdentifier(id: String): String = when {
-        id.startsWith("+") -> id.take(2) + "***" // e.g. "+79991234567" → "+7***"
-        id.contains("@") -> {
-            val domain = id.substringAfter("@")
-            val maskedDomain = if (domain.length > 4) domain.take(2) + "***" else "***"
-            id.take(2) + "***@" + maskedDomain
-        }
-        else -> "***"
-    }
+    internal fun maskIdentifier(id: String): String = com.qleex.auth.IdentifierMasker.mask(id)
 
     data class ValidatedPending(
         val provider: AuthProvider,

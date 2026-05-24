@@ -115,9 +115,13 @@ class NotificationContentBuilderDailySummaryTest {
 
     @Test
     fun `first booking hint uses injected now — not Instant·now() — for deterministic snapshots`() {
-        // First booking 90 minutes after fixed now → must render "1ч 30мин".
-        // If the implementation called Instant.now() under the hood, the
-        // computed delta would drift on every CI run and snapshots would flap.
+        // 2026-05-22 (commit ddd4079): hint changed from relative ("через 1ч 30мин")
+        // to concrete local time ("Первая запись в HH:MM") per user feedback —
+        // relative goes stale when the email sits in the inbox.
+        // First booking at fixedNow (2026-05-15T07:00Z) + 90 min = 08:30 UTC,
+        // formatted in master's tz (default Europe/Moscow, UTC+3) → 11:30.
+        // Determinism contract: the rendered time is computed off the injected
+        // `now`, not Instant.now() — so snapshots don't flap on every CI run.
         val first = fixedNow.plusSeconds(90 * 60)
         val data = baseData(listOf(bookingItem(time = first))).copy(firstBookingStartsAt = first)
         val email = builder.buildDailySummaryEmail(
@@ -128,7 +132,10 @@ class NotificationContentBuilderDailySummaryTest {
             ctaUrl = "https://master.qleex.com/master/bookings",
             now = fixedNow,
         )
-        assertTrue(email!!.htmlBody.contains("через 1ч 30мин"), "Expected '1ч 30мин' computed from injected now")
+        assertTrue(
+            email!!.htmlBody.contains("Первая запись в 11:30"),
+            "Expected 'Первая запись в 11:30' (concrete local time computed from injected now)",
+        )
     }
 
     @Test

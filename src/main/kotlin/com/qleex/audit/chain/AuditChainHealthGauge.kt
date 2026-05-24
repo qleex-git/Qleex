@@ -54,6 +54,8 @@ class AuditChainHealthGauge(
     private val em: EntityManager,
     private val executor: ScheduledJobExecutor,
     meterRegistry: MeterRegistry,
+    private val securityIncidentNotifier: com.qleex.notifications.SecurityIncidentNotifier,
+    private val clock: java.time.Clock,
 ) {
     private val log = LoggerFactory.getLogger(AuditChainHealthGauge::class.java)
 
@@ -157,6 +159,24 @@ class AuditChainHealthGauge(
                             "rls={} force_rls={} trigger={} — see docs/runbooks/audit-chain-failover.md",
                         rlsEnabled.get(), forceRlsEnabled.get(), triggerEnabled.get(),
                     )
+                    // Fire security-incident-admin (previously dead send path).
+                    // 60-min dedup inside the notifier prevents alert-storm if
+                    // the condition persists across consecutive daily polls.
+                    runCatching {
+                        securityIncidentNotifier.notify(
+                            incidentKey = buildString {
+                                append("audit-chain")
+                                if (rlsEnabled.get() == 0) append("-rls-off")
+                                if (forceRlsEnabled.get() == 0) append("-force-rls-off")
+                                if (triggerEnabled.get() == 0) append("-trigger-off")
+                            },
+                            incidentType = "AUDIT_CHAIN_TAMPER_EVIDENCE_COMPROMISED",
+                            severity = "CRITICAL",
+                            detectedAt = java.time.Instant.now(clock),
+                        )
+                    }.onFailure {
+                        log.warn("[audit-chain-health] security-incident notification failed: {}", it.message)
+                    }
                 }
             } catch (e: Exception) {
                 log.error("[audit-chain-health] poll failed: {}", e.message, e)

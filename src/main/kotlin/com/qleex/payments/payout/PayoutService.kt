@@ -50,6 +50,7 @@ class PayoutService(
     private val identityRepository: UserAuthIdentityRepository,
     private val lifecycleEmailService: LifecycleEmailService,
     private val clock: Clock,
+    private val payoutBatchNotifier: PayoutBatchNotifier,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -66,9 +67,19 @@ class PayoutService(
 
         log.info("Processing {} eligible payouts", eligible.size)
 
+        // Track terminal outcomes so the post-batch admin notification can
+        // accurately report success/failure split. `submitPayout` flips status
+        // to SUCCEEDED or PENDING (provider-acked); explicit FAILED happens
+        // only in the catch branch below. Status read AFTER submit so we see
+        // the terminal value.
+        var succeeded = 0
+        var failed = 0
+        var totalAmountKopecks = 0L
         eligible.forEach { payout ->
             try {
                 submitPayout(payout)
+                if (payout.status == PayoutStatus.SUCCEEDED) succeeded++
+                totalAmountKopecks += payout.netAmountKopecks
             } catch (e: Exception) {
                 log.error("Failed to submit payout {}: {}", payout.id, e.message)
                 payout.status = PayoutStatus.FAILED
@@ -76,8 +87,21 @@ class PayoutService(
                 payout.updatedAt = Instant.now(clock)
                 payoutRepository.save(payout)
                 meterRegistry.counter("payouts.submit_error").increment()
+                failed++
             }
         }
+
+        // Best-effort batch summary email — wires payout-batch-complete-admin.
+        // runCatching to keep a notifier failure from rolling back the batch
+        // (the actual state is durable in the database regardless).
+        runCatching {
+            payoutBatchNotifier.notifyComplete(
+                processed = eligible.size,
+                succeeded = succeeded,
+                failed = failed,
+                totalAmountKopecks = totalAmountKopecks,
+            )
+        }.onFailure { log.warn("payout-batch-complete notification failed: {}", it.message) }
     }
 
     @Transactional

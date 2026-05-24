@@ -66,9 +66,10 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneOtpResponseDto>> {
-        if (!phoneAuthFlag.isEnabled) {
+        val host = request.getHeader("Host")
+        if (!phoneAuthFlag.isEnabled || phoneAuthFlag.isStaffSubdomain(host)) {
             recordPhoneAuthDisabledHit("request", request)
-            phoneAuthFlag.require()
+            phoneAuthFlag.require(host)
         }
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.PHONE_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
@@ -83,9 +84,10 @@ class AuthController(
         @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
-        if (!phoneAuthFlag.isEnabled) {
+        val host = request.getHeader("Host")
+        if (!phoneAuthFlag.isEnabled || phoneAuthFlag.isStaffSubdomain(host)) {
             recordPhoneAuthDisabledHit("verify", request)
-            phoneAuthFlag.require()
+            phoneAuthFlag.require(host)
         }
         val context = resolveContext(contextHeader, request)
         val tokens = authService.verifyPhoneOtp(dto, context, buildLegalContext(dto.registrationData, request))
@@ -121,7 +123,16 @@ class AuthController(
 
     private fun hashForAudit(value: String?): String? {
         if (value.isNullOrBlank()) return null
-        val keyBytes = otpPepper.ifBlank { "qleex-audit-hasher-fallback" }.toByteArray(StandardCharsets.UTF_8)
+        // Returning null when the pepper is unconfigured is intentional. The
+        // earlier hardcoded fallback key (`"qleex-audit-hasher-fallback"`)
+        // produced a deterministic HMAC anyone reading the source could
+        // recompute — defeating the pseudonymisation that justifies storing
+        // IP / UA hashes at all. On prod / staging the pepper IS configured
+        // (validated by OtpCodeService bean wiring), so the audit row still
+        // gets the forensic value. On dev / test profiles the row simply
+        // omits ipHash / uaHash — no fake pseudonym.
+        if (otpPepper.isBlank()) return null
+        val keyBytes = otpPepper.toByteArray(StandardCharsets.UTF_8)
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(keyBytes, "HmacSHA256")) }
         val digest = mac.doFinal(value.toByteArray(StandardCharsets.UTF_8))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest).take(16)
@@ -160,10 +171,10 @@ class AuthController(
      * marketing opt-in. All of it lands in one database transaction with
      * user creation — no drift between auth state and consent state.
      *
-     * Gated implicitly by `app.auth.split-consent.enabled` — when the flag is
-     * off, no pending tokens ever get issued (verify methods throw on missing
-     * legalContext per the legacy path), so this endpoint receives no
-     * traffic.
+     * Default + only signup path since 2026-05-23. Cached legacy clients
+     * that still bundle `registrationData` on verify use the strict path
+     * inside `findOrCreateUserWithLegalGate` and never reach this endpoint —
+     * which is the intended backwards-compat fallthrough.
      */
     @PostMapping("/registration/complete")
     fun completeRegistration(
@@ -260,7 +271,26 @@ class AuthController(
             gender = r.gender,
             birthDate = r.birthDate,
             request = request,
+            locale = resolveAcceptLanguage(request),
         )
+    }
+
+    /**
+     * Resolve the document locale from `Accept-Language`. Returns `"en"` when
+     * the highest-q tag starts with `en`, else `"ru"` (the LegalDocument seed
+     * default). Previously the locale was hardcoded to `"ru"` here, which made
+     * `LegalGateService.findCurrent(type, "ru")` resolve a different document
+     * version than what the user actually saw if their session was English.
+     * No security impact (the document ID is validated by UUID, not locale)
+     * but a UX consistency gap caught by the 2026-05-24 audit.
+     */
+    private fun resolveAcceptLanguage(request: HttpServletRequest): String {
+        val header = request.getHeader("Accept-Language")?.trim().orEmpty()
+        if (header.isEmpty()) return "ru"
+        // Best-effort parse: take the first tag, strip quality+region. Avoids
+        // pulling in a full RFC 4647 lookup just for a 2-locale split.
+        val firstTag = header.substringBefore(',').substringBefore(';').trim().lowercase()
+        return if (firstTag.startsWith("en")) "en" else "ru"
     }
 
     @PostMapping("/refresh")

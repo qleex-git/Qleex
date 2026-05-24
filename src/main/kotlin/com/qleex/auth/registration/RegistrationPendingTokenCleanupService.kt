@@ -1,10 +1,12 @@
 package com.qleex.auth.registration
 
 import com.qleex.audit.AuditService
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
+import java.time.Duration
 import java.time.temporal.ChronoUnit
 
 /**
@@ -22,6 +24,14 @@ class RegistrationPendingTokenCleanupService(
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
+    // 152-ФЗ ст.21 retention. Default 24h so a support ticket about a botched
+    // signup can still resolve "did the user actually request OTP" within
+    // business hours. Operator can extend up to ~72h via env var if
+    // forensic windows need to widen; longer than that conflicts with the
+    // minimisation principle that justifies persisting provider_user_id
+    // without explicit consent (152-ФЗ ст.6 ч.1 п.5 → ст.9 deferred).
+    @Value("\${app.auth.registration-pending.consumed-retention-hours:24}")
+    private val consumedRetentionHours: Long = 24,
 ) {
 
     @Transactional
@@ -34,8 +44,18 @@ class RegistrationPendingTokenCleanupService(
         // DELETE that previously over-counted rows consumed by concurrent
         // /complete traffic between the two queries.
         val deletedRows = repository.deleteExpiredReturning(now)
-        if (deletedRows.isEmpty()) {
-            return CleanupResult(deleted = 0, byProvider = emptyMap(), oldestAgeHours = 0)
+
+        // 152-ФЗ ст.21 — also drop CONSUMED rows past the retention window.
+        // Originally consumed rows were never purged; every successful signup
+        // and every "user reloaded tab" invalidation left a row with the
+        // normalised phone/email forever. Audit-events keeps the masked
+        // forensic record; the raw provider_user_id here must age out.
+        val consumedDeleted = repository.deleteConsumedBefore(
+            now.minus(Duration.ofHours(consumedRetentionHours)),
+        )
+
+        if (deletedRows.isEmpty() && consumedDeleted == 0) {
+            return CleanupResult(deleted = 0, byProvider = emptyMap(), oldestAgeHours = 0, consumedDeleted = 0)
         }
 
         val byProvider: Map<String, Long> = deletedRows
@@ -68,12 +88,24 @@ class RegistrationPendingTokenCleanupService(
                     "count" to deleted,
                     "byProvider" to byProvider,
                     "oldestAgeHours" to oldestAgeHours,
+                    "consumedDeleted" to consumedDeleted,
+                    "consumedRetentionHours" to consumedRetentionHours,
                 ),
             ),
         )
 
-        return CleanupResult(deleted = deleted, byProvider = byProvider, oldestAgeHours = oldestAgeHours)
+        return CleanupResult(
+            deleted = deleted,
+            byProvider = byProvider,
+            oldestAgeHours = oldestAgeHours,
+            consumedDeleted = consumedDeleted,
+        )
     }
 
-    data class CleanupResult(val deleted: Int, val byProvider: Map<String, Long>, val oldestAgeHours: Long)
+    data class CleanupResult(
+        val deleted: Int,
+        val byProvider: Map<String, Long>,
+        val oldestAgeHours: Long,
+        val consumedDeleted: Int = 0,
+    )
 }

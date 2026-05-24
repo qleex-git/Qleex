@@ -40,6 +40,7 @@ class PaymentRefundService(
     private val receiptBuilder: PaymentReceiptBuilder,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
+    private val refundFailureNotifier: RefundFailureNotifier,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -113,6 +114,12 @@ class PaymentRefundService(
                     "Provider refund call failed for booking {}, refund {} marked FAILED, payment reverted to CAPTURED: {}",
                     bookingId, ctx.refund.id, e.message
                 )
+                // Best-effort staff notification — wires refund-failed-support
+                // (previously a dead send path). Runs outside the @Transactional
+                // wrapper so a notifier failure can't roll back the
+                // refund-status-FAILED row above.
+                runCatching { refundFailureNotifier.notifyFailure(ctx.refund, e.message) }
+                    .onFailure { log.warn("refund-failed notification failed for {}: {}", ctx.refund.id, it.message) }
                 return
             }
 
@@ -195,6 +202,8 @@ class PaymentRefundService(
                     }
                 }
                 log.error("Provider refund call failed for booking {}, payment reverted to CAPTURED: {}", bookingId, e.message)
+                runCatching { refundFailureNotifier.notifyFailure(ctx.refund, e.message) }
+                    .onFailure { log.warn("refund-failed notification failed for {}: {}", ctx.refund.id, it.message) }
                 return
             }
 

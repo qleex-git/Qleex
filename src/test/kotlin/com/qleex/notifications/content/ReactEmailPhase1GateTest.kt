@@ -158,12 +158,27 @@ class ReactEmailPhase1GateTest {
                     // The structural invariant is now wordmark presence, not <img>.
                     assertTrue(
                         html.contains(">Qleex<"),
-                        "$ctx: brand wordmark text 'Qleex' missing — LayoutV2 wordmark element absent",
+                        "$ctx: brand wordmark text 'Qleex' missing — Layout wordmark element absent",
                     )
-                    assertTrue(
-                        html.contains("background-clip:text"),
-                        "$ctx: wordmark gradient (background-clip:text) missing — v2k brand motif broken",
-                    )
+                    // Detect Layout variant via the body class hook the wrapper
+                    // ships. Only the *client* layout (LayoutV2) carries the v2k
+                    // wordmark gradient — Admin (LayoutAdminV2), Support
+                    // (LayoutSupportV2), and Master (LayoutMasterV2) use
+                    // utility-first / dark-theme variants with solid-color
+                    // wordmarks. Suffix-based detection isn't enough because
+                    // `booking-cancelled-master` etc. use LayoutMasterV2 while
+                    // some -admin templates use a different shell. Reading the
+                    // body class is the authoritative signal.
+                    val isMasterVariant = html.contains("class=\"qleex-master")
+                    val isAdminVariant = html.contains("class=\"qleex-admin")
+                    val isSupportVariant = html.contains("class=\"qleex-support")
+                    val isStaffOrMaster = isAdminVariant || isSupportVariant || isMasterVariant
+                    if (!isStaffOrMaster) {
+                        assertTrue(
+                            html.contains("background-clip:text"),
+                            "$ctx: wordmark gradient (background-clip:text) missing — v2k brand motif broken",
+                        )
+                    }
 
                     // Img validation (kept for any template that still embeds images
                     // — e.g. for portfolio thumbnails, attachments, decoration. v2k

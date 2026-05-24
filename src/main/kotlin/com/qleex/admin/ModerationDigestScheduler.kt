@@ -9,9 +9,9 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import java.util.Locale
 
 /**
  * Phase C+ part 4 — daily digest of items waiting in the moderation queue.
@@ -27,13 +27,13 @@ import java.util.Locale
  * send failure logs + continues with the next recipient.
  */
 @Component
+@ConditionalOnProperty(name = ["app.admin.moderation-digest.enabled"], havingValue = "true")
 class ModerationDigestScheduler(
     private val portfolioRepository: MasterPortfolioPhotoRepository,
     private val reviewRepository: ReviewRepository,
     private val userRepository: UserRepository,
     private val identityRepository: UserAuthIdentityRepository,
     private val lifecycleEmailService: LifecycleEmailService,
-    @Value("\${app.admin.moderation-digest.enabled:false}") private val enabled: Boolean,
     @Value("\${app.admin.moderation-digest.cta-url:https://admin.qleex.com/moderation}") private val ctaUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -44,10 +44,6 @@ class ModerationDigestScheduler(
      */
     @Scheduled(cron = "0 0 9 * * *", zone = "Europe/Moscow")
     fun sendDigest() {
-        if (!enabled) {
-            log.debug("moderation-digest: disabled via app.admin.moderation-digest.enabled=false")
-            return
-        }
         val portfolioPending = countPortfolioPending()
         val reviewPending = countReviewPending()
         val masterPending = 0L // TODO: master-profile moderation queue when MASTER_REGISTRATION flag is on
@@ -57,8 +53,10 @@ class ModerationDigestScheduler(
             return
         }
 
-        val recipients = userRepository.findAll()
-            .filter { it.role == Role.SUPER_ADMIN }
+        // Targeted SQL — previously `findAll().filter` loaded the whole user
+        // table into JVM heap once per day. The new `findByRoleIn` filters
+        // at the database layer.
+        val recipients = userRepository.findByRoleIn(listOf(Role.SUPER_ADMIN))
             .mapNotNull { user ->
                 val email = identityRepository.findAllByUserId(user.id!!)
                     .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
@@ -75,7 +73,7 @@ class ModerationDigestScheduler(
             runCatching {
                 lifecycleEmailService.sendModerationQueuePending(
                     to = email,
-                    locale = Locale.forLanguageTag(lang.name.lowercase()),
+                    locale = lang.toLocale(),
                     portfolioCount = portfolioPending,
                     reviewCount = reviewPending,
                     masterCount = masterPending,
@@ -91,13 +89,16 @@ class ModerationDigestScheduler(
         )
     }
 
-    // 2026-05-22 NOTE: ModerationStatus enum currently has only APPROVED +
-    // REJECTED — no PENDING state ships yet. Portfolio + reviews default to
-    // APPROVED and are demoted to REJECTED if admin disagrees. When a true
-    // PENDING-queue model lands (admin pre-approval before publication),
-    // replace these stubs with `countByModerationStatus(PENDING)` queries.
-    // Until then, the scheduler is enabled=false by default and counts 0.
-    private fun countPortfolioPending(): Long = 0L
+    // ─── Real count queries (2026-05-24) ───────────────────────────────
+    //
+    // Previously stubs returning `0L` because ModerationStatus didn't have a
+    // PENDING value. V63 migration widened the enum + CHECK constraint;
+    // ImageProcessingHandler / future admin pre-approval flows transition
+    // photos into PENDING for explicit re-review. Reviews use the existing
+    // ReviewModerationStatus.PENDING_REVIEW state from V1.
+    private fun countPortfolioPending(): Long =
+        portfolioRepository.countByModerationStatus(com.qleex.masters.enums.ModerationStatus.PENDING)
 
-    private fun countReviewPending(): Long = 0L
+    private fun countReviewPending(): Long =
+        reviewRepository.countByModerationStatus(com.qleex.reviews.enums.ReviewModerationStatus.PENDING_REVIEW)
 }

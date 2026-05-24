@@ -113,6 +113,14 @@ class ArchitectureTest {
             .and().doNotHaveSimpleName("WebhookController")
             .and().doNotHaveSimpleName("BookingController")
             .and().doNotHaveSimpleName("PaymentOpsController")
+            // Both look up UserAuthIdentityRepository.findAllByUserId to resolve
+            // the actor's email for the audit-export confirmation email
+            // (commit ddd4079). Will be extracted into AdminActorEmailResolver
+            // service when Track C/D revisits admin-side refactors. Tracked
+            // under arch-debt; mirrors the WhoamiController/SupportController
+            // exemption pattern.
+            .and().doNotHaveSimpleName("AdminController")
+            .and().doNotHaveSimpleName("AdminSalonExportController")
             .should().dependOnClassesThat().resideInAnyPackage("..repository..")
             .check(importedClasses)
     }

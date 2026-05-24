@@ -16,7 +16,7 @@ import java.util.UUID
 /**
  * Short-lived (≤10 min TTL) single-use token issued after a successful OTP
  * verify when the request did NOT bundle [com.qleex.auth.dto.RegistrationDataDto]
- * (two-stage registration flow, gated by `app.auth.split-consent.enabled`).
+ * (two-stage registration flow — default + only signup path).
  *
  * The raw 32-byte URL-safe base64 token is returned to the client and stored
  * only as a SHA-256 hex digest in [tokenHash]. Single-use is enforced via the

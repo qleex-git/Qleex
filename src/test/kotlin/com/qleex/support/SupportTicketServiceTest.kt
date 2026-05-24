@@ -115,7 +115,19 @@ class SupportTicketServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SupportTicketService(ticketRepository, replyRepository, bookingRepository, userRepository, outboxService, auditService, tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock)
+        service = SupportTicketService(
+            ticketRepository = ticketRepository,
+            replyRepository = replyRepository,
+            bookingRepository = bookingRepository,
+            userRepository = userRepository,
+            outboxService = outboxService,
+            auditService = auditService,
+            objectMapper = tools.jackson.databind.json.JsonMapper.builder().build(),
+            clock = fixedClock,
+            identityRepository = org.mockito.kotlin.mock(),
+            lifecycleEmailService = org.mockito.kotlin.mock(),
+            ticketCtaBase = "https://support.qleex.com/tickets",
+        )
     }
 
     // --- createTicket ---

@@ -221,40 +221,5 @@ class EmailTemplateRendererTest {
      * test fast (no Spring context) and explicit (any wiring drift is caught by failing
      * resolution here).
      */
-    private fun buildRenderer(): EmailTemplateRenderer {
-        // ClassLoaderTemplateResolver — production uses SpringResourceTemplateResolver, which
-        // requires an ApplicationContext we'd otherwise have to spin up here. Both resolvers
-        // ultimately delegate to the JVM classpath; the contract being tested (model
-        // substitution, i18n, header population) is identical between them.
-        val htmlResolver = ClassLoaderTemplateResolver().apply {
-            prefix = "templates/"
-            suffix = ".html"
-            templateMode = TemplateMode.HTML
-            characterEncoding = "UTF-8"
-            isCacheable = false
-            order = 1
-            resolvablePatterns = setOf("email/*")
-        }
-        val textResolver = ClassLoaderTemplateResolver().apply {
-            prefix = "templates/"
-            suffix = ""
-            templateMode = TemplateMode.TEXT
-            characterEncoding = "UTF-8"
-            isCacheable = false
-            order = 2
-            resolvablePatterns = setOf("email/*.txt")
-        }
-        val messageSource = ResourceBundleMessageSource().apply {
-            setBasenames("messages/email/email", "messages/email/legal")
-            setDefaultEncoding("UTF-8")
-            setUseCodeAsDefaultMessage(false)
-            setFallbackToSystemLocale(false)
-        }
-        val engine = SpringTemplateEngine().apply {
-            addTemplateResolver(htmlResolver)
-            addTemplateResolver(textResolver)
-            setTemplateEngineMessageSource(messageSource)
-        }
-        return EmailTemplateRenderer(engine, messageSource)
-    }
+    private fun buildRenderer(): EmailTemplateRenderer = EmailTestRendererFactory.buildRenderer()
 }

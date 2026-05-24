@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -58,12 +59,12 @@ class EmailCanarySchedulerTest {
 
     @Test
     fun `run with success — counter incremented, email sent`() {
-        whenever(lifecycleEmail.sendEmailAddVerify(any(), any(), any()))
+        whenever(lifecycleEmail.sendEmailAddVerify(any(), any(), any(), anyOrNull()))
             .thenReturn(DeliveryResult.Sent(providerMessageId = "msg-1"))
 
         build().run()
 
-        verify(lifecycleEmail).sendEmailAddVerify(eq("canary@qleex.com"), any(), any())
+        verify(lifecycleEmail).sendEmailAddVerify(eq("canary@qleex.com"), any(), any(), anyOrNull())
         // Success counter carries the same tag-set as failure (errorClass="" sentinel) so
         // Prometheus aggregations like `sum by (result) (rate(...[5m]))` don't drop bucket.
         assertEquals(
@@ -74,7 +75,7 @@ class EmailCanarySchedulerTest {
 
     @Test
     fun `run with send failure — failure counter incremented, no exception escapes`() {
-        whenever(lifecycleEmail.sendEmailAddVerify(any(), any(), any()))
+        whenever(lifecycleEmail.sendEmailAddVerify(any(), any(), any(), anyOrNull()))
             .thenThrow(RuntimeException("Postbox 503"))
 
         // Scheduler must not throw — we want the next 15-min fire to still happen.
@@ -95,7 +96,7 @@ class EmailCanarySchedulerTest {
     fun `run with blank recipient — skip + no send + no counter`() {
         build(recipient = "").run()
 
-        verify(lifecycleEmail, never()).sendEmailAddVerify(any(), any(), any())
+        verify(lifecycleEmail, never()).sendEmailAddVerify(any(), any(), any(), anyOrNull())
         assertEquals(0.0, meterRegistry.counter("email.canary.send", "result", "success").count())
         assertEquals(0.0, meterRegistry.counter("email.canary.send", "result", "failure").count())
     }

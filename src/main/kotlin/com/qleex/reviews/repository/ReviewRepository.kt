@@ -48,6 +48,14 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
 
     fun countByMasterId(masterId: UUID): Long
 
+    /**
+     * Count reviews in PENDING_REVIEW state — used by
+     * [com.qleex.admin.ModerationDigestScheduler] for the daily digest.
+     * Previously a `0L` stub; the count method just had no caller until
+     * the scheduler was wired up to real counts on 2026-05-24.
+     */
+    fun countByModerationStatus(status: com.qleex.reviews.enums.ReviewModerationStatus): Long
+
     @Query(
         value = "SELECT master_id AS masterId, COUNT(*) AS count FROM reviews WHERE master_id IN :masterIds AND moderation_status = 'APPROVED' GROUP BY master_id",
         nativeQuery = true,

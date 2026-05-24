@@ -14,11 +14,11 @@ import java.time.Duration
  * Hourly reaper for `registration_pending_tokens`: hard-deletes rows where
  * `expires_at < now AND consumed_at IS NULL`.
  *
- * Per `feedback_no_gate_retention`: NOT gated behind
- * `app.auth.split-consent.enabled`. Once the flag has been ON and rows
- * exist, they MUST age out even after a flip back to OFF. Lazy purge in
- * [RegistrationPendingTokenService.issue] backstops this scheduler — both
- * layers are needed for resilience against scheduler drift / pod downtime.
+ * Per `feedback_no_gate_retention`: the scheduler runs unconditionally so
+ * rows are aged out even if the producer paths are later disabled. Lazy
+ * purge in [RegistrationPendingTokenService.issue] backstops this scheduler
+ * — both layers are needed for resilience against scheduler drift / pod
+ * downtime.
  *
  * Cadence: top of every hour at minute 7 (offset from other cleanup
  * schedulers — Postbox webhook dedup runs at minute 5, PendingEmailChange

@@ -35,6 +35,31 @@ function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/**
+ * Detect a Thymeleaf inline-syntax href like `[[${ctaUrl}]]` and convert it
+ * into the `THYMELEAF:varName` sentinel that the build script's post-process
+ * step swaps for `href="#" th:href="${varName}"`.
+ *
+ * KNOWN-BUG fix (2026-05-24): callers historically passed
+ * `href={'[[${ctaUrl}]]'}` which works in Thymeleaf TEXT nodes but is NEVER
+ * substituted inside an HTML attribute — Thymeleaf only processes `[[...]]`
+ * inline syntax in text content. The result: every RX CTA rendered with a
+ * literal `[[${ctaUrl}]]` href → 404 on click. Detected by
+ * EmailCtaButtonTest (now re-enabled for RX templates) and validated by
+ * scripts/build-email-templates.js post-process which fails the build if
+ * any `THYMELEAF:` sentinel survives.
+ *
+ * Returns either the bare-string sentinel (intercepted by the post-process)
+ * or the original href HTML-escaped (for static URLs / `#` placeholders).
+ */
+function normalizeHref(href: string): string {
+  const inlineMatch = href.match(/^\[\[\$\{([A-Za-z][A-Za-z0-9_]*)\}\]\]$/);
+  if (inlineMatch !== null) {
+    return `THYMELEAF:${inlineMatch[1]}`;
+  }
+  return escapeAttr(href);
+}
+
 export function ButtonV2({
   href,
   label,
@@ -62,7 +87,7 @@ export function ButtonV2({
         : 'rgba(124, 58, 237, 0.35)';
 
   const radiusPx = Math.round(height / 2); // true pill
-  const safeHref = escapeAttr(href);
+  const safeHref = normalizeHref(href);
 
   const html =
     `<!--[if mso]>\n` +

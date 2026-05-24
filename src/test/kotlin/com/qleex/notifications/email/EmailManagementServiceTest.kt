@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -106,7 +107,7 @@ class EmailManagementServiceTest {
 
         service.requestAdd(user, "new@example.com")
 
-        verify(lifecycleEmail).sendEmailAddVerify(eq("new@example.com"), any(), eq("123456"))
+        verify(lifecycleEmail).sendEmailAddVerify(eq("new@example.com"), any(), eq("123456"), anyOrNull())
         // PR-11 — pin the success counter at the same exit point. A regression that
         // moves the recordAction call OUT of the instrument wrapper would silently
         // stop emitting the metric the rollout dashboards depend on.

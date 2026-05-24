@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -69,7 +70,7 @@ class NewDeviceLoginNotifierTest {
     fun setUp() {
         whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(eq(user.id!!), eq(AuthProvider.EMAIL)))
             .thenReturn(verifiedEmailIdentity)
-        whenever(lifecycleEmailService.sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any()))
+        whenever(lifecycleEmailService.sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull()))
             .thenReturn(DeliveryResult.Sent("msg-1"))
     }
 
@@ -78,7 +79,7 @@ class NewDeviceLoginNotifierTest {
         notifier.notifyIfFirstLogin(user, deviceId = null, clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
         verify(refreshTokenRepository, never()).countByUserIdAndDeviceId(any(), any())
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_no_device_id").count())
     }
 
@@ -90,7 +91,7 @@ class NewDeviceLoginNotifierTest {
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
         verify(refreshTokenRepository, never()).countByUserIdAndDeviceId(any(), any())
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
@@ -99,7 +100,7 @@ class NewDeviceLoginNotifierTest {
 
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_recurring_device").count())
     }
 
@@ -109,7 +110,7 @@ class NewDeviceLoginNotifierTest {
 
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_count_zero_race").count())
     }
 
@@ -133,6 +134,7 @@ class NewDeviceLoginNotifierTest {
             signInAt = eq(now),
             recoveryUrl = eq("https://qleex.com/profile/security"),
             reason = eq(SignInAlertReason.NEW_DEVICE),
+            audience = anyOrNull(),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent").count())
         // PR-36 §9.3 row 2 — also writes the Redis marker so a subsequent
@@ -153,7 +155,7 @@ class NewDeviceLoginNotifierTest {
         // back to the caller (caller is the auth response thread).
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_count_error").count())
     }
 
@@ -181,6 +183,7 @@ class NewDeviceLoginNotifierTest {
             signInAt = any(),
             recoveryUrl = any(),
             reason = any(),
+            audience = anyOrNull(),
         )
     }
 
@@ -212,6 +215,7 @@ class NewDeviceLoginNotifierTest {
             signInAt = eq(now),
             recoveryUrl = eq("https://qleex.com/profile/security"),
             reason = eq(SignInAlertReason.UNFAMILIAR_LOCATION),
+            audience = anyOrNull(),
         )
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "sent_unfamiliar_geo").count())
         // Cluster updated with the new geo so next login from Voronezh is familiar.
@@ -238,7 +242,7 @@ class NewDeviceLoginNotifierTest {
             geonameHeader = 524901L, // Moscow — familiar
         )
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_recurring_device").count())
         verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
         verify(suspiciousActivitySignals, never()).markNewDeviceLogin(any())
@@ -262,7 +266,7 @@ class NewDeviceLoginNotifierTest {
             geonameHeader = 524901L,
         )
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         // Still record the geo so the cluster seeds — next visit can be evaluated.
         verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
     }
@@ -293,6 +297,7 @@ class NewDeviceLoginNotifierTest {
             signInAt = any(),
             recoveryUrl = any(),
             reason = eq(SignInAlertReason.NEW_DEVICE),
+            audience = anyOrNull(),
         )
         verify(suspiciousActivitySignals).markNewDeviceLogin(eq(user.id!!))
         verify(suspiciousActivitySignals).recordSignInGeo(eq(user.id!!), eq(524901L))
@@ -309,7 +314,7 @@ class NewDeviceLoginNotifierTest {
             user = user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null,
         )
 
-        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull())
         verify(suspiciousActivitySignals, never()).recentSignInGeos(any())
         verify(suspiciousActivitySignals, never()).recordSignInGeo(any(), any())
     }

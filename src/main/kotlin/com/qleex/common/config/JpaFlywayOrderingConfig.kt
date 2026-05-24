@@ -1,29 +1,31 @@
 package com.qleex.common.config
 
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor
-import org.springframework.beans.factory.config.ConfigurableListableBeanFactory
+import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 /**
- * Forces `entityManagerFactory` to depend on `flyway` so Hibernate's EMF
- * bootstrap waits for Flyway migrations to finish before opening its
- * schema-probe transaction.
+ * Forces `entityManagerFactory` to depend on `flywayInitializer` so
+ * Hibernate's EMF bootstrap waits for Flyway migrations to finish before
+ * opening its schema-probe transaction.
  *
  * # Why this is needed
  *
  * Spring Boot 3's `spring-boot-autoconfigure` shipped a
  * `FlywaySchemaManagementProvider` that hooked into the JPA autoconfig and
- * added `@DependsOn(flyway)` on the EMF bean automatically. That kept the
- * EMF from racing Flyway during startup.
+ * added `@DependsOn(flywayInitializer)` on the EMF bean automatically.
+ * That kept the EMF from racing Flyway during startup.
  *
  * Spring Boot 4 modularised autoconfig out of `spring-boot-autoconfigure`
  * into `spring-boot-starter-flyway`. The starter wires
  * `FlywayMigrationInitializer` correctly but **does NOT** add the
  * `@DependsOn` link on the EMF (as of 4.0.3 / Flyway 11.14.1). Without
- * that link, Hibernate opens a `SELECT FROM pg_namespace` schema-probe
- * transaction at startup that runs IN PARALLEL with Flyway's migration
- * stream.
+ * that link, Hibernate opens a `SELECT COUNT(*) FROM pg_namespace`
+ * schema-probe transaction at startup that runs IN PARALLEL with Flyway's
+ * migration stream.
  *
  * The race is benign for transactional migrations (Postgres MVCC sorts it
  * out) but **deadlocks indefinitely** on `CREATE INDEX CONCURRENTLY`:
@@ -34,21 +36,24 @@ import org.springframework.context.annotation.Configuration
  *  - `idle in transaction` running `SELECT COUNT(*) FROM pg_namespace`
  *  - `active` running the CONCURRENTLY index build
  *
- * # Fix
+ * # Why `flywayInitializer`, not `flyway`
  *
- * Register a [BeanFactoryPostProcessor] that adds `flyway` to the EMF
- * bean's `dependsOn` list. This is the same wiring SB3's autoconfig did
- * implicitly. Re-runnable, idempotent — if the SB4 starter ever fixes
- * this upstream, this no-op'd add will be safe to leave in.
+ * `flyway` is just the `Flyway` core object — it exists before any
+ * migration runs. `flywayInitializer` is the `FlywayMigrationInitializer`
+ * whose `afterPropertiesSet()` actually invokes `flyway.migrate()`.
+ * Depending on the wrong one makes EMF wait for the bean's *existence*,
+ * not its *initialization*, which doesn't block the race.
  *
- * # Why a BFPP and not @DependsOn on a @Bean
+ * # Why a static `@Bean` factory (not `@Configuration implements BFPP`)
  *
- * The EMF bean is created by `JpaBaseConfiguration.entityManagerFactory()`
- * inside `spring-boot-jpa`. We don't control that bean definition.
- * A `BeanFactoryPostProcessor` runs BEFORE bean instantiation, sees the
- * bean definition registered by autoconfig, and can mutate its
- * `dependsOn` array. This is the standard escape hatch for "I need to
- * add @DependsOn to a bean I didn't author."
+ * `@Configuration` classes that *also* implement `BeanFactoryPostProcessor`
+ * are NOT reliably picked up — Spring scans for @Configuration during
+ * its refresh phase, but BFPPs need to be registered BEFORE that scan.
+ * The class would be detected too late and the postProcessBeanFactory
+ * callback would never fire. The canonical fix is a `static @Bean`
+ * method returning the BFPP — Spring detects @Bean methods on
+ * @Configuration classes early, and `static` keeps the BFPP independent
+ * of the enclosing class's lifecycle.
  *
  * # When to remove
  *
@@ -58,45 +63,73 @@ import org.springframework.context.annotation.Configuration
  * becomes redundant and can be deleted.
  */
 @Configuration
-class JpaFlywayOrderingConfig : BeanFactoryPostProcessor {
+class JpaFlywayOrderingConfig {
 
-    private val log = LoggerFactory.getLogger(JpaFlywayOrderingConfig::class.java)
+    /**
+     * Acquire Flyway's PostgreSQL advisory lock OUTSIDE a transaction.
+     *
+     * The default keeps a session "idle in transaction" while migrations
+     * run, which deadlocks on `CREATE INDEX CONCURRENTLY` (V57_0*): CIC
+     * waits forever on a virtualxid lock held by the advisory-lock
+     * session, and that session can't commit until migrations finish —
+     * fatal circular wait. Symptom: TWO Postgres PIDs from the JDBC
+     * driver, one `idle in transaction` running `SELECT COUNT(*) FROM
+     * pg_namespace`, the other `active` running the CIC statement.
+     *
+     * Only surfaces on a fresh DB (testcontainers, CI from-scratch).
+     * `bootRun` against the persistent dev Postgres skips V57_0* (already
+     * applied) so it never hits the deadlock — that's why this slipped
+     * through earlier.
+     *
+     * Spring Boot 4's [FlywayProperties] does not expose this
+     * PostgreSQL-specific setting, so we configure it via a customizer
+     * that mutates the underlying [PostgreSQLConfigurationExtension].
+     */
+    @Bean
+    fun postgresqlNonTransactionalLockCustomizer(): FlywayConfigurationCustomizer = FlywayConfigurationCustomizer {
+        it.pluginRegister
+            .getPlugin(PostgreSQLConfigurationExtension::class.java)
+            .isTransactionalLock = false
+    }
 
-    override fun postProcessBeanFactory(beanFactory: ConfigurableListableBeanFactory) {
-        // Only act if both beans are registered. If Flyway is absent (test
-        // profile without the starter, etc.) we silently skip — there's no
-        // race to prevent. If the EMF bean is named differently in a future
-        // SB4 revision, we log a warning so the operator notices.
-        val flywayBeanName = "flyway"
-        val emfBeanName = "entityManagerFactory"
+    companion object {
+        private val log = LoggerFactory.getLogger(JpaFlywayOrderingConfig::class.java)
 
-        if (!beanFactory.containsBeanDefinition(flywayBeanName)) {
-            log.debug(
-                "JpaFlywayOrderingConfig: no '{}' bean registered — skipping @DependsOn wiring",
-                flywayBeanName,
+        // Must be static (@JvmStatic) — see class KDoc. Non-static @Bean for a
+        // BFPP forces Spring to instantiate the enclosing @Configuration class
+        // before the BFPP can register, defeating the early-phase intent.
+        @Bean
+        @JvmStatic
+        fun jpaFlywayOrderingPostProcessor(): BeanFactoryPostProcessor = BeanFactoryPostProcessor { beanFactory ->
+            val flywayInitializerBeanName = "flywayInitializer"
+            val emfBeanName = "entityManagerFactory"
+
+            if (!beanFactory.containsBeanDefinition(flywayInitializerBeanName)) {
+                log.debug(
+                    "JpaFlywayOrderingConfig: no '{}' bean — skipping",
+                    flywayInitializerBeanName,
+                )
+                return@BeanFactoryPostProcessor
+            }
+            if (!beanFactory.containsBeanDefinition(emfBeanName)) {
+                log.warn(
+                    "JpaFlywayOrderingConfig: '{}' bean not found — Hibernate/Flyway race possible. " +
+                        "Check if Spring Boot 4 renamed the EMF bean.",
+                    emfBeanName,
+                )
+                return@BeanFactoryPostProcessor
+            }
+
+            val emfDef = beanFactory.getBeanDefinition(emfBeanName)
+            val existingDeps = emfDef.dependsOn?.toMutableList() ?: mutableListOf()
+            if (flywayInitializerBeanName in existingDeps) return@BeanFactoryPostProcessor
+
+            existingDeps.add(flywayInitializerBeanName)
+            emfDef.setDependsOn(*existingDeps.toTypedArray())
+            log.info(
+                "JpaFlywayOrderingConfig: added @DependsOn('{}') to '{}' (SB4 starter does not auto-wire this)",
+                flywayInitializerBeanName, emfBeanName,
             )
-            return
         }
-        if (!beanFactory.containsBeanDefinition(emfBeanName)) {
-            log.warn(
-                "JpaFlywayOrderingConfig: '{}' bean not found — Hibernate/Flyway race remains possible. " +
-                    "Check whether Spring Boot 4 renamed the EMF bean.",
-                emfBeanName,
-            )
-            return
-        }
-
-        val emfDef = beanFactory.getBeanDefinition(emfBeanName)
-        val existingDeps = emfDef.dependsOn?.toMutableList() ?: mutableListOf()
-        if (flywayBeanName in existingDeps) {
-            log.debug("JpaFlywayOrderingConfig: '{}' already depends on '{}' — no-op", emfBeanName, flywayBeanName)
-            return
-        }
-        existingDeps.add(flywayBeanName)
-        emfDef.setDependsOn(*existingDeps.toTypedArray())
-        log.info(
-            "JpaFlywayOrderingConfig: added @DependsOn('{}') to '{}' (workaround for SB4 starter not auto-wiring)",
-            flywayBeanName, emfBeanName,
-        )
     }
 }

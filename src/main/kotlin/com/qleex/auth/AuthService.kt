@@ -14,6 +14,8 @@ import com.qleex.auth.registration.RegistrationOutcome
 import com.qleex.auth.registration.RegistrationPendingTokenService
 import com.qleex.consent.dto.UpdateConsentDto
 import com.qleex.consent.enums.ConsentDecision
+// AuthSplitConsentProperties removed 2026-05-23 — the two-stage registration
+// flow is now the only path, no longer behind a feature flag.
 import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.DeliveryChannel
 import com.qleex.auth.sender.EmailNormalizer
@@ -89,12 +91,11 @@ class AuthService(
     // are easier to mock + swap than a hidden context lookup.
     private val applicationEventPublisher: ApplicationEventPublisher? = null,
     private val clientIpResolver: ClientIpResolver? = null,
-    // Two-stage registration deps — defaulted so existing positional test
+    // Two-stage registration dep — defaulted so existing positional test
     // fixtures continue to compile without modification. Production wiring
     // is via Spring DI; tests that exercise the new flow construct AuthService
-    // with explicit values for both.
+    // with explicit value.
     private val registrationPendingTokenService: RegistrationPendingTokenService? = null,
-    private val authSplitConsentProperties: AuthSplitConsentProperties = AuthSplitConsentProperties(),
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -277,6 +278,11 @@ class AuthService(
         }
 
         if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) {
+            // Consume the OTP attempt — same reason as the not-found / blocked-status
+            // paths above. Skipping consumption here lets a valid leaked code be
+            // replayed once the lockout window expires, undoing the lockout's
+            // safety purpose. Match the timing of the other paths too.
+            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
             auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
             throw BadCredentialsException("Invalid email or code")
@@ -389,10 +395,10 @@ class AuthService(
             throw BadCredentialsException("Invalid OTP code")
         }
 
-        // Branch on RegistrationOutcome — sealed exhaustive. Pending path only
-        // fires when `app.auth.split-consent.enabled=true` AND legalContext is
-        // null; legacy path (regData bundled) always returns Existing or
-        // NewCreated regardless of flag value.
+        // Branch on RegistrationOutcome — sealed exhaustive. Default path:
+        // legalContext null → NewPending (frontend will route to consent
+        // step). Legacy clients that bundle regData → NewCreated (strict
+        // path created user immediately).
         return when (val outcome = findOrCreateUserOrPending(provider, identifier, context, legalContext)) {
             is RegistrationOutcome.Existing -> issueTokensForUser(
                 outcome.user, deviceId, otpType, provider, isNewUser = false,
@@ -404,11 +410,19 @@ class AuthService(
                 // No user created yet — OTP_VERIFIED audit row still fires (the
                 // OTP itself was legitimately consumed) but we tag it with the
                 // pending-handoff so audit-chain readers can correlate.
+                // Include masked identifier so an operator can join this row
+                // with the adjacent OTP_REQUESTED + REGISTRATION_PENDING_ISSUED
+                // rows by identifier — without it the correlation needs a
+                // 3-table join through the pending-token table.
                 auditService.log(
                     action = "OTP_VERIFIED",
                     entityType = "AUTH",
                     metadata = objectMapper.writeValueAsString(
-                        mapOf("type" to otpType.name, "outcome" to "REGISTRATION_PENDING"),
+                        mapOf(
+                            "type" to otpType.name,
+                            "outcome" to "REGISTRATION_PENDING",
+                            "identifier" to maskIdentifier(identifier),
+                        ),
                     ),
                 )
                 AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
@@ -439,6 +453,27 @@ class AuthService(
         emitOtpVerifiedAudit: Boolean = true,
     ): AuthVerifyResponseDto {
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
+
+        // Staff (SUPPORT / FINANCE / ADMIN / SUPER_ADMIN) must NEVER authenticate
+        // via phone-OTP. Phone-OTP is client/master only by design — staff use
+        // email-OTP or staff email+password on admin.*/support.* sub-sites.
+        // The controller surface check ([PhoneAuthFeatureFlag.require(host)])
+        // already rejects requests originating from staff sub-sites; this is
+        // defense-in-depth against host-spoofing or a staff account that
+        // happens to have a phone identity linked. Generic 401 — no audience
+        // enumeration. Logged as STAFF_PHONE_LOGIN_BLOCKED for forensic
+        // traceability.
+        if (provider == AuthProvider.PHONE && user.role.isStaff) {
+            auditService.log(
+                action = "STAFF_PHONE_LOGIN_BLOCKED",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("role" to user.role.name)),
+            )
+            meterRegistry.counter("auth.phone.staff_blocked", "role", user.role.name).increment()
+            throw BadCredentialsException("Authentication failed")
+        }
+
         meterRegistry.counter("auth.logins", "provider", provider.name).increment()
         if (emitOtpVerifiedAudit && otpType != null) {
             auditService.log(action = "OTP_VERIFIED", actorId = user.id, entityType = "AUTH",
@@ -690,8 +725,12 @@ class AuthService(
                     catalogUrl = appUrlProperties.clientUrl("/masters"),
                 )
             } catch (e: Exception) {
-                org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
-                    .warn("Failed to send welcome email for new userId={}: {}", user.id, e.message)
+                // Use the class-level `log` + pass `e` as the final arg so the
+                // stack trace lands in the structured logging field (Logback
+                // recognises a trailing Throwable). Earlier `e.message` lost
+                // the stack trace AND created a redundant LoggerFactory
+                // lookup on every new-user registration.
+                log.warn("Failed to send welcome email for new userId={}", user.id, e)
             }
         }
 
@@ -706,15 +745,17 @@ class AuthService(
      *  - **NewCreated**: identity row absent AND [legalContext] present → user
      *    created via the legacy strict path (legal docs validated, V25 chain
      *    row written, welcome-email sent for EMAIL+CLIENT).
-     *  - **NewPending**: identity row absent AND [legalContext] null AND
-     *    `app.auth.split-consent.enabled=true` → opaque pending-token issued
-     *    via [RegistrationPendingTokenService.issue]. The caller (verify
-     *    method) returns this raw token to the client; client POSTs back to
-     *    `/auth/registration/complete` with the full legal-acceptance bundle.
+     *  - **NewPending**: identity row absent AND [legalContext] null → opaque
+     *    pending-token issued via [RegistrationPendingTokenService.issue].
+     *    The caller (verify method) returns this raw token to the client;
+     *    client POSTs back to `/auth/registration/complete` with the full
+     *    legal-acceptance bundle. This is the default path since 2026-05-23
+     *    when [registrationPendingTokenService] is wired (production always).
      *
-     * When the split-consent flag is **false** and legalContext is null, this
-     * delegates to [findOrCreateUserWithLegalGate], which throws — preserving
-     * the legacy behaviour for clients that haven't migrated to the new flow.
+     * Cached legacy clients that still bundle `registrationData` on verify
+     * land in the **NewCreated** branch — the strict path in
+     * [findOrCreateUserWithLegalGate] creates the user immediately. This is
+     * the backwards-compat fallthrough so old clients don't break.
      *
      * All paths execute in the caller's transaction (REQUIRED) so OTP consume
      * + audit row + outcome computation are atomic — no audit-chain hole if
@@ -736,14 +777,18 @@ class AuthService(
             return RegistrationOutcome.Existing(existingIdentity.user)
         }
 
-        return if (authSplitConsentProperties.enabled && legalContext == null && registrationPendingTokenService != null) {
+        return if (legalContext == null && registrationPendingTokenService != null) {
             // Two-stage path — issue pending token; user not created yet.
+            // Frontend will POST `/auth/registration/complete` with the legal
+            // bundle to finalise. Only path for clients that don't bundle
+            // `registrationData` on verify (new FE).
             registrationPendingTokenService.issue(provider, providerUserId, context)
         } else {
-            // Legacy strict path — either legalContext present (user gets created)
-            // OR legalContext null with flag off (findOrCreateUserWithLegalGate
-            // throws BusinessRuleException). The throw is the legacy guard; if a
-            // test mock bypasses the throw, treat the returned user as NewCreated.
+            // Legacy strict path — either legalContext present (FE sent it,
+            // user gets created immediately) OR no pending-token service wired
+            // (test fixtures that construct AuthService positionally with
+            // defaulted-null). In production, the service is always wired by
+            // Spring DI.
             val (user, _) = findOrCreateUserWithLegalGate(provider, providerUserId, context, legalContext)
             RegistrationOutcome.NewCreated(user)
         }
@@ -800,21 +845,37 @@ class AuthService(
             )
         } catch (ex: BusinessRuleException) {
             // Legal-gate rejection at /complete — likely incomplete legal-acceptance
-            // bundle. Bump a counter so ops can alert on >5/min rate (humans don't
-            // legitimately retry /complete with different bundles; a spike signals
-            // either UX regression upstream or token-validation-bypass probing).
-            // Counter (Micrometer) is non-transactional so it survives the outer
-            // @Transactional rollback. Warn-log carries the masked identifier for
-            // forensic correlation without persisting a chained audit row (that
-            // would also roll back). The pending token is preserved as "consumed"
-            // because consume() ran in the same tx — that rollback restores it,
-            // so the user can retry /complete with a corrected bundle within the
-            // remaining TTL.
+            // bundle. Three forensic signals fire:
+            //
+            //   1. Counter (Micrometer, non-transactional) — survives rollback;
+            //      powers RegistrationCompletionLegalGateRejectSpike alert.
+            //   2. Audit row via AuditService.log — survives rollback because
+            //      AuditEventWriter.handle uses AFTER_COMPLETION phase
+            //      explicitly (see AuditService.kt:25-33 — same mechanism
+            //      that keeps OTP_VERIFY_FAILED audits durable on rollback).
+            //   3. Warn-log with masked identifier — operator-readable trail.
+            //
+            // The pending token rolled back to its pre-consume state when the
+            // outer tx rolls back, so the user can retry /complete with a
+            // corrected bundle within the remaining TTL.
             meterRegistry.counter(
                 "auth.registration.complete.legal_gate_rejected",
                 "provider", validated.provider.name,
                 "code", ex.errorCode?.name ?: "BUSINESS_RULE",
             ).increment()
+            auditService.log(
+                action = AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf(
+                        "provider" to validated.provider.name,
+                        "identifier" to maskIdentifier(validated.providerUserId),
+                        "errorCode" to (ex.errorCode?.name ?: "BUSINESS_RULE"),
+                    ),
+                ),
+                ipAddress = ip,
+                userAgent = ua,
+            )
             log.warn(
                 "completePendingRegistration: legal-gate rejected provider={} maskedId={} code={}: {}",
                 validated.provider, maskIdentifier(validated.providerUserId), ex.errorCode, ex.message,
@@ -912,28 +973,10 @@ class AuthService(
         )
     }
 
-    // Audit-log mask: the result is persisted in audit_events.metadata and read by
-    // support/admin. Keep enough to distinguish identifier TYPE (phone vs email) but
-    // not enough to re-identify a user — the prior "+799***67" shape leaked 4 prefix
-    // + 2 suffix digits, which is enough to correlate against a known MSISDN.
-    //
-    // F18 — DO NOT change the masking format without a chain-rebuild plan.
-    // The metadata produced here is hashed into the audit chain by the V25
-    // trigger via `canonical_audit_payload(metadata::text)`. Once a row is
-    // committed, its metadata bytes are immutable — any code path that
-    // re-serialises an audit row's metadata through a different masker and
-    // writes it back will trigger a spurious tamper alert in
-    // AuditHashVerifier. Sentry/log-pipeline scrubbers (LogPiiMasker) are
-    // free to evolve independently because logs are not chained.
-    private fun maskIdentifier(id: String): String = when {
-        id.startsWith("+") -> id.take(2) + "***" // e.g. "+79991234567" → "+7***"
-        id.contains("@") -> {
-            val domain = id.substringAfter("@")
-            val maskedDomain = if (domain.length > 4) domain.take(2) + "***" else "***"
-            id.take(2) + "***@" + maskedDomain
-        }
-        else -> "***"
-    }
+    // Delegate to the shared [IdentifierMasker] — the maskIdentifier-format
+    // is load-bearing for the V25 audit hash chain. See IdentifierMasker.kt
+    // for the F18 rationale + the two pinning tests.
+    private fun maskIdentifier(id: String): String = IdentifierMasker.mask(id)
 
     private fun hashToken(token: String): String {
         val digest = MessageDigest.getInstance("SHA-256")

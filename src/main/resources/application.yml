@@ -179,11 +179,63 @@ app:
     # The engine-by-template override map allows surgical per-template flips for staged
     # rollout AND for surgical rollback after cutover — config-reload, no redeploy.
     engine: ${EMAIL_ENGINE:mjml}
-    engine-by-template: {}
-      # Example — Phase 3.1 wave opts otp-login into react-email while default stays mjml:
-      # otp-login: react_email
-      # Example — post-cutover surgical rollback of one template back to mjml:
-      # daily-summary: mjml
+    # 39 templates that exist ONLY as .tsx (no MJML source). They MUST resolve
+    # via react_email or the renderer will look for a non-existent
+    # templates/email/<name>.html and fail with TemplateInputException at the
+    # first live send. AdminController.exportAudit, AdminSalonExportController,
+    # and AdminUserCommandService.updateUserRole all hit live RX-only paths
+    # today — without these entries those sends silently fail (each is wrapped
+    # in `runCatching { }.onFailure { log.warn(...) }` so the admin response
+    # still succeeds but no email arrives).
+    #
+    # When the global default flips to react_email (Phase 4 cutover), this
+    # whole block becomes redundant — the per-template overrides only matter
+    # while the default is mjml. Until then it's the only correct routing.
+    engine-by-template:
+      # ── Phase C+ admin/support variants of client lifecycle ──────────
+      otp-login-admin: react_email
+      otp-login-support: react_email
+      password-changed-admin: react_email
+      password-changed-support: react_email
+      account-locked-admin: react_email
+      account-locked-support: react_email
+      account-welcome-admin: react_email
+      account-deletion-confirmed-admin: react_email
+      new-device-login-admin: react_email
+      new-device-login-support: react_email
+      email-add-verify-admin: react_email
+      email-add-verify-support: react_email
+      email-change-verify-admin: react_email
+      email-change-verify-support: react_email
+      email-change-alert-admin: react_email
+      email-change-alert-support: react_email
+      email-changed-confirmed-admin: react_email
+      email-changed-confirmed-support: react_email
+      email-reverted-admin: react_email
+      email-reverted-support: react_email
+      data-export-ready-admin: react_email
+      # ── Master-side dark-theme variants ──────────────────────────────
+      booking-cancelled-master: react_email
+      booking-rescheduled-master: react_email
+      reminder-24h-master: react_email
+      # ── Phase C+ part 3 — admin-unique workflow emails ───────────────
+      audit-export-ready-admin: react_email
+      salon-export-ready-admin: react_email
+      moderation-queue-pending-admin: react_email
+      security-incident-admin: react_email
+      admin-role-granted-admin: react_email
+      # ── Phase C+ part 4 — campaign + payout ──────────────────────────
+      campaign-review-approved-admin: react_email
+      campaign-review-rejected-admin: react_email
+      payout-settings-verified-master: react_email
+      payout-settings-rejected-master: react_email
+      payout-batch-complete-admin: react_email
+      # ── Phase D — support ticketing (callers blocked on ticket service) ─
+      ticket-assigned-support: react_email
+      ticket-new-urgent-support: react_email
+      ticket-customer-replied-support: react_email
+      refund-failed-support: react_email
+      ticket-queue-digest-support: react_email
     # Yandex Cloud Postbox transport. Defaults are safe for prod; test/local profiles override
     # in their respective application-*.yml + EmailFeatureFlag routes everything to
     # MockEmailProvider when the flag is empty.
@@ -366,27 +418,37 @@ app:
     staff-access-token-expiration: 300000  # 5 минут в мс (staff roles)
     refresh-token-expiration: 2592000000  # 30 дней в мс
   auth:
-    # Phone-OTP master gate. When false, AuthController.requestPhoneOtp /
-    # verifyPhoneOtp return 404 (PhoneAuthDisabledException), SmsSenderStartup-
-    # Validator bean is absent, and disabled-hit audit + counter fire on each
-    # disabled-endpoint call for observability. Frontend mirrors with
-    # NEXT_PUBLIC_PHONE_AUTH_ENABLED; both layers must move together.
-    # Enable procedure: docs/runbooks/phone-auth-toggle.md.
+    # Phone-OTP runtime gate. Enabled by default since 2026-05-24 — phone-OTP
+    # is now part of the standard sign-in surface for CLIENT and MASTER
+    # sub-sites (qleex.com + master.qleex.com).
+    #
+    # Surface is intentionally **client/master only**: admin.* and support.*
+    # sub-sites always return 404 on /auth/phone/*, even when this flag is
+    # true. Enforcement:
+    #  - controller: PhoneAuthFeatureFlag.require(host) checks
+    #    StaffAudience.fromHost (admin.* / support.* → 404)
+    #  - service: AuthService.issueTokensForUser blocks existing staff users
+    #    (Role.isStaff) from completing phone-OTP — generic 401, defense in
+    #    depth against host spoofing.
+    #
+    # Frontend mirrors via NEXT_PUBLIC_PHONE_AUTH_ENABLED; admin-web and
+    # support-web hide phone-OTP regardless. Set PHONE_AUTH_ENABLED=false to
+    # kill-switch the entire surface — SmsSenderStartupValidator goes silent
+    # and every /auth/phone/* call falls through to PHONE_AUTH_DISABLED_HIT.
+    # Enable/disable runbook: docs/runbooks/phone-auth-toggle.md.
     phone:
-      enabled: ${PHONE_AUTH_ENABLED:false}
-    # Two-stage registration flow (verify-OTP → consent → account). When false,
-    # verify endpoints throw on missing legal acceptance (legacy behaviour).
-    # When true, they issue a pending-registration token instead and the
-    # frontend's AuthConsentStep collects consent post-OTP. Frontend mirror:
-    # NEXT_PUBLIC_SPLIT_CONSENT_ENABLED. Rollout: docs/runbooks/auth-consent-split.md.
-    split-consent:
-      enabled: ${APP_AUTH_SPLIT_CONSENT_ENABLED:false}
+      enabled: ${PHONE_AUTH_ENABLED:true}
+    # Two-stage registration (verify-OTP → consent → account) is now the
+    # default + only flow. Legacy `findOrCreateUserWithLegalGate` strict path
+    # remains as a delegate target when the client bundles `registrationData`
+    # on verify (backwards compat for any cached old client). Runbook:
+    # docs/runbooks/auth-consent-split.md.
     registration-pending:
-      # TTL of opaque pending-registration tokens issued at OTP-verify (when
-      # split-consent is on). Client has this many seconds to POST the legal
-      # bundle to /auth/registration/complete before the token expires and the
-      # cleanup scheduler hard-deletes it. Keep ≤ 15 min — longer windows
-      # accumulate stale rows + give attackers more time on a stolen token.
+      # TTL of opaque pending-registration tokens issued at OTP-verify. Client
+      # has this many seconds to POST the legal bundle to
+      # /auth/registration/complete before the token expires and the cleanup
+      # scheduler hard-deletes it. Keep ≤ 15 min — longer windows accumulate
+      # stale rows + give attackers more time on a stolen token.
       ttl-seconds: ${APP_AUTH_REGISTRATION_PENDING_TTL:600}
     otp:
       code-length: 6

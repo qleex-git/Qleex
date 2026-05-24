@@ -17,7 +17,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
  * ```
  *
  * **`result == "registration_pending"`** (new user, no `legalContext` in
- * request — only when `app.auth.split-consent.enabled=true`):
+ * request — default + only signup path since 2026-05-23):
  * ```json
  * { "result": "registration_pending",
  *   "pendingRegistration": { "pendingToken": "<43-char base64url>", "expiresInSeconds": 600 },

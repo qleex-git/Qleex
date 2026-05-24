@@ -66,8 +66,7 @@ export default function PayoutSettingsRejectedMaster(): ReactNode {
       <Show when="rejectReason">
         <Section style={reasonSectionStyle} className="qleex-card">
           <Text style={reasonTextStyle} className="qleex-text-secondary">
-            <I18n k="payoutSettings.reasonPrefix" />{' '}
-            <Var k="rejectReason" />
+            <I18n k="payoutSettings.reasonLine" args={['rejectReason']} />
           </Text>
         </Section>
       </Show>

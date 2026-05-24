@@ -36,6 +36,10 @@ class EmailHeadDarkModeTest {
      */
     private val NO_SUBHEAD_TEMPLATES: Set<String> = setOf(
         "email-change-alert",
+        // -admin and -support variants share the same no-subhead layout — same
+        // exemption applies to each role-scoped clone.
+        "email-change-alert-admin",
+        "email-change-alert-support",
     )
 
     @TestFactory

@@ -1,12 +1,14 @@
 -- Two-stage registration: pending-token table for OTP-verify → consent → account flow.
 -- See ~/.claude/plans/crystalline-enchanting-eich.md Rev 2 + docs/audits/auth-consent-redesign-2026-05-23.md.
 --
--- When a user verifies OTP successfully but did NOT send registrationData (new
--- two-stage flow, app.auth.split-consent.enabled=true), backend issues an
--- opaque single-use token (SHA-256 stored) here instead of creating the user
--- right away. The consent screen on the frontend then POSTs the raw token +
--- legal acceptances to /auth/registration/complete, which consumes this row
--- and creates the user via the legacy strict findOrCreateUserWithLegalGate.
+-- When a user verifies OTP successfully but did NOT send registrationData
+-- (default + only signup path since 2026-05-23), backend issues an opaque
+-- single-use token (SHA-256 stored) here instead of creating the user right
+-- away. The consent screen on the frontend then POSTs the raw token + legal
+-- acceptances to /auth/registration/complete, which consumes this row and
+-- creates the user via the strict findOrCreateUserWithLegalGate (which is
+-- still reachable via the legacy bundle-on-verify path for cached old
+-- clients — that path bypasses this table entirely).
 --
 -- Retention: 10 min TTL (app.auth.registration-pending.ttl-seconds:600) + up
 -- to 60 min until cleanup scheduler tick = max ~70 min total. After — hard

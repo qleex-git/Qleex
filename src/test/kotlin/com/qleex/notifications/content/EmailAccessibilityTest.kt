@@ -125,38 +125,7 @@ class EmailAccessibilityTest {
         }
     }
 
-    private fun buildRenderer(): EmailTemplateRenderer {
-        val htmlResolver = ClassLoaderTemplateResolver().apply {
-            prefix = "templates/"
-            suffix = ".html"
-            templateMode = TemplateMode.HTML
-            characterEncoding = "UTF-8"
-            isCacheable = false
-            order = 1
-            resolvablePatterns = setOf("email/*")
-        }
-        val textResolver = ClassLoaderTemplateResolver().apply {
-            prefix = "templates/"
-            suffix = ""
-            templateMode = TemplateMode.TEXT
-            characterEncoding = "UTF-8"
-            isCacheable = false
-            order = 2
-            resolvablePatterns = setOf("email/*.txt")
-        }
-        val messageSource = ResourceBundleMessageSource().apply {
-            setBasenames("messages/email/email", "messages/email/legal")
-            setDefaultEncoding("UTF-8")
-            setUseCodeAsDefaultMessage(false)
-            setFallbackToSystemLocale(false)
-        }
-        val engine = SpringTemplateEngine().apply {
-            addTemplateResolver(htmlResolver)
-            addTemplateResolver(textResolver)
-            setTemplateEngineMessageSource(messageSource)
-        }
-        return EmailTemplateRenderer(engine, messageSource)
-    }
+    private fun buildRenderer(): EmailTemplateRenderer = EmailTestRendererFactory.buildRenderer()
 
     companion object {
         private val LANG_REGEX = Regex("""<html[^>]*\blang\s*=\s*['"][a-zA-Z-]+['"]""", RegexOption.IGNORE_CASE)

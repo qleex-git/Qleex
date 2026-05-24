@@ -179,12 +179,17 @@ class EmailTemplateRegistryAuditTest {
         }
 
         // Reverse-direction Gap 5b: a TEMPLATE_CATEGORIES entry without a
-        // corresponding MJML file is dead code. Catches renames + deletions
-        // that silently leave the map stale.
+        // corresponding source file (MJML or RX) is dead code. Catches renames
+        // + deletions that silently leave the map stale. ADR 0012 — react-email
+        // migration adds .tsx as an equally valid source.
         val mjmlNames = mjmlFiles.map { it.nameWithoutExtension }.toSet()
-        val orphaned = EmailTemplateRenderer.PurposeCategory.knownTemplates() - mjmlNames
+        val rxNames = java.io.File("src/main/resources/email-src-rx")
+            .listFiles { f -> f.name.endsWith(".tsx") && !f.name.startsWith("_") }
+            ?.map { it.nameWithoutExtension }?.toSet().orEmpty()
+        val sourceNames = mjmlNames + rxNames
+        val orphaned = EmailTemplateRenderer.PurposeCategory.knownTemplates() - sourceNames
         orphaned.forEach { tpl ->
-            gaps.add("$tpl → listed in PurposeCategory.TEMPLATE_CATEGORIES but has no matching MJML file (rename / deletion left a stale entry)")
+            gaps.add("$tpl → listed in PurposeCategory.TEMPLATE_CATEGORIES but has no source file (no MJML nor RX — rename / deletion left a stale entry)")
         }
 
         assertTrue(gaps.isEmpty()) {

@@ -70,6 +70,13 @@ class AdminControllerTest {
 
     @MockitoBean lateinit var serviceCategoryAdminService: ServiceCategoryAdminService
 
+    // AdminController gained these two deps in commit ddd4079 (audit-export
+    // confirmation email): repository lookup for the actor's email + the
+    // lifecycle mailer. @WebMvcTest doesn't auto-discover repositories.
+    @MockitoBean lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+
+    @MockitoBean lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

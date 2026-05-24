@@ -90,9 +90,15 @@ class OtpEmailService(
                 subject = subject,
                 htmlBody = email.htmlBody,
                 plainBody = email.plainBody,
-                headers = email.headers + ("X-Qleex-Template" to "otp-login"),
+                // `email.headers` already carries the correct X-Qleex-Template
+                // value (set by EmailTemplateRenderer from `templateName`).
+                // The earlier override hardcoded "otp-login" — that clobbered
+                // the renderer's value so admin/support OTPs reported the
+                // wrong template in headers AND Postbox tag metadata. Pass
+                // through unmodified.
+                headers = email.headers,
                 tags = mapOf(
-                    "template" to "otp-login",
+                    "template" to templateName,
                     "deliveryId" to deliveryId.toString(),
                     "staff" to staff.toString(),
                 ),

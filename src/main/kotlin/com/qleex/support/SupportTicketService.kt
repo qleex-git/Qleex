@@ -9,6 +9,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
 import com.qleex.common.outbox.TicketEventData
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.support.dto.CreateReplyDto
 import com.qleex.support.dto.CreateTicketDto
 import com.qleex.support.dto.SupportTicketDto
@@ -17,14 +18,19 @@ import com.qleex.support.dto.TicketDetailDto
 import com.qleex.support.dto.TicketReplyDto
 import com.qleex.support.entity.SupportTicket
 import com.qleex.support.entity.TicketReply
+import com.qleex.support.enums.TicketSeverity
 import com.qleex.support.enums.TicketStatus
 import com.qleex.support.enums.TicketType
 import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.support.repository.TicketReplyRepository
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
@@ -46,7 +52,12 @@ class SupportTicketService(
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
+    private val identityRepository: UserAuthIdentityRepository,
+    private val lifecycleEmailService: LifecycleEmailService,
+    @Value("\${app.support.ticket-cta-base:https://support.qleex.com/tickets}")
+    private val ticketCtaBase: String,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
     private val createBuckets = Caffeine.newBuilder()
         .maximumSize(10_000).expireAfterAccess(2, TimeUnit.HOURS)
         .build<UUID, Bucket>()
@@ -110,6 +121,12 @@ class SupportTicketService(
         )
 
         publishTicketEvent(DomainEvent.TicketCreated(ticket.id!!, buildEventData(ticket)))
+
+        // Notify staff inbox when a new ticket lands at elevated severity.
+        // Wires ticket-new-urgent-support (previously a dead send path).
+        if (dto.effectiveSeverity in elevatedSeverities) {
+            notifyStaffOfNewUrgentTicket(ticket, customerName = user.name ?: "Клиент")
+        }
 
         return buildDetailDto(ticket, listOf(reply))
     }
@@ -192,6 +209,11 @@ class SupportTicketService(
 
         if (!isInternal) {
             publishTicketEvent(DomainEvent.TicketReplyAdded(ticket.id!!, buildEventData(ticket)))
+            // Notify staff when the customer replies on a ticket that already
+            // has an assignee. Wires ticket-customer-replied-support.
+            if (!isStaff) {
+                notifyStaffOfCustomerReply(ticket)
+            }
         }
 
         return TicketReplyDto.from(reply)
@@ -259,6 +281,11 @@ class SupportTicketService(
                 mapOf("assignedTo" to assigneeId, "previousAssignee" to previousAssigneeId),
             ),
         )
+        // Notify the new assignee — wires ticket-assigned-support. Only fires
+        // on a transition (no email when re-saving an unchanged assignment).
+        if (assigneeId != null && assigneeId != previousAssigneeId) {
+            notifyAssigneeOfNewAssignment(ticket, actor)
+        }
         return SupportTicketDto.from(ticket)
     }
 
@@ -304,5 +331,115 @@ class SupportTicketService(
                 .build()
         }!!
         if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много ответов, попробуйте позже")
+    }
+
+    // ─── Notification wiring (2026-05-24) ──────────────────────────────
+    //
+    // These three send paths were previously dead code in
+    // LifecycleEmailService — the templates existed and were tested by the
+    // pilot smoke harness, but no caller fired them. Wired here best-effort:
+    // any send failure logs + continues (matches the runCatching pattern
+    // used elsewhere in the codebase for non-critical transactional sends).
+
+    private val elevatedSeverities = setOf(TicketSeverity.URGENT, TicketSeverity.SAFETY)
+
+    /**
+     * Look up the first verified email identity for a user. Returns null
+     * (rather than throwing) so the notification path stays best-effort —
+     * an assignee without a verified email gets no notification but the
+     * core operation succeeds.
+     */
+    private fun verifiedEmail(userId: UUID): String? =
+        identityRepository.findAllByUserId(userId)
+            .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
+            ?.providerUserId
+
+    private fun ticketCtaUrl(ticketId: UUID): String =
+        "${ticketCtaBase.trimEnd('/')}/$ticketId"
+
+    private fun notifyAssigneeOfNewAssignment(ticket: SupportTicket, actor: User) {
+        val assignee = ticket.assignedTo ?: return
+        val email = verifiedEmail(assignee.id!!) ?: run {
+            log.warn("ticket-assigned: assignee {} has no verified email; notification skipped", assignee.id)
+            return
+        }
+        runCatching {
+            lifecycleEmailService.sendTicketAssigned(
+                to = email,
+                locale = assignee.preferredLanguage.toLocale(),
+                ticketId = ticket.id.toString(),
+                ticketSubject = ticket.subject ?: ticket.category.name,
+                ticketCategory = ticket.category.name,
+                ticketSeverity = ticket.severity.name,
+                assignedBy = actor.name ?: "support",
+                ctaUrl = ticketCtaUrl(ticket.id!!),
+            )
+        }.onFailure { ex ->
+            log.warn("ticket-assigned: send to {} failed: {}", email, ex.message)
+        }
+    }
+
+    private fun notifyStaffOfNewUrgentTicket(ticket: SupportTicket, customerName: String) {
+        val recipients = userRepository.findByRoleIn(listOf(Role.SUPPORT, Role.SUPER_ADMIN))
+            .mapNotNull { user ->
+                val email = verifiedEmail(user.id!!) ?: return@mapNotNull null
+                email to user.preferredLanguage.toLocale()
+            }
+        if (recipients.isEmpty()) {
+            log.warn("ticket-new-urgent: no SUPPORT or SUPER_ADMIN with verified email; notification dropped")
+            return
+        }
+        for ((email, locale) in recipients) {
+            runCatching {
+                lifecycleEmailService.sendTicketNewUrgent(
+                    to = email,
+                    locale = locale,
+                    ticketId = ticket.id.toString(),
+                    ticketSubject = ticket.subject ?: ticket.category.name,
+                    ticketCategory = ticket.category.name,
+                    ticketSeverity = ticket.severity.name,
+                    customerName = customerName,
+                    ctaUrl = ticketCtaUrl(ticket.id!!),
+                )
+            }.onFailure { ex ->
+                log.warn("ticket-new-urgent: send to {} failed: {}", email, ex.message)
+            }
+        }
+    }
+
+    private fun notifyStaffOfCustomerReply(ticket: SupportTicket) {
+        // Send to the assignee if set; else broadcast to all SUPPORT staff.
+        // Skipping unassigned tickets entirely would drop the signal — the
+        // TicketDigestScheduler picks them up next morning, but a same-day
+        // ack is better.
+        val recipients: List<Pair<String, java.util.Locale>> = ticket.assignedTo?.let { assignee ->
+            verifiedEmail(assignee.id!!)?.let {
+                listOf(it to assignee.preferredLanguage.toLocale())
+            } ?: emptyList()
+        } ?: userRepository.findByRoleIn(listOf(Role.SUPPORT, Role.SUPER_ADMIN))
+            .mapNotNull { user ->
+                val email = verifiedEmail(user.id!!) ?: return@mapNotNull null
+                email to user.preferredLanguage.toLocale()
+            }
+
+        if (recipients.isEmpty()) {
+            log.warn("ticket-customer-replied: no recipient for ticket {}; notification dropped", ticket.id)
+            return
+        }
+        val customerName = ticket.author.name ?: "Клиент"
+        for ((email, locale) in recipients) {
+            runCatching {
+                lifecycleEmailService.sendTicketCustomerReplied(
+                    to = email,
+                    locale = locale,
+                    ticketId = ticket.id.toString(),
+                    ticketSubject = ticket.subject ?: ticket.category.name,
+                    customerName = customerName,
+                    ctaUrl = ticketCtaUrl(ticket.id!!),
+                )
+            }.onFailure { ex ->
+                log.warn("ticket-customer-replied: send to {} failed: {}", email, ex.message)
+            }
+        }
     }
 }

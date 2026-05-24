@@ -54,6 +54,21 @@ class LifecycleEmailService(
         ),
 ) {
     /**
+     * Exhaustive routing helper: pick `<base>-admin` / `<base>-support` /
+     * `<base>` from a nullable [com.qleex.auth.StaffAudience]. The `when`
+     * over `null + each enum value` is compiler-checked exhaustive — adding
+     * a future `StaffAudience.FINANCE` will fail compilation at this single
+     * site instead of silently routing through the previous `else -> base`
+     * branch (which sent admin/support emails to the client template).
+     */
+    private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
+        when (audience) {
+            com.qleex.auth.StaffAudience.ADMIN -> "$base-admin"
+            com.qleex.auth.StaffAudience.SUPPORT -> "$base-support"
+            null -> base
+        }
+
+    /**
      * [to] is the recipient email. The user's preferred [locale] drives both subject and
      * body translation; the per-template `intro` / `recoveryWindowText` strings carry the
      * RU/EN copy hard-coded here because they're security-sensitive (mistranslation could
@@ -71,7 +86,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "password-changed-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "password-changed-support"; else -> "password-changed" },
+            template = templateFor("password-changed", audience),
             to = to,
             locale = locale,
             eventType = "PASSWORD_CHANGED",
@@ -105,7 +120,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "account-locked-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "account-locked-support"; else -> "account-locked" },
+            template = templateFor("account-locked", audience),
             to = to,
             locale = locale,
             eventType = "ACCOUNT_LOCKED",
@@ -157,7 +172,7 @@ class LifecycleEmailService(
                 if (isRu) "Проверить безопасность" else "Review security"
         }
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "new-device-login-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "new-device-login-support"; else -> "new-device-login" },
+            template = templateFor("new-device-login", audience),
             to = to,
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",
@@ -336,7 +351,7 @@ class LifecycleEmailService(
     fun sendEmailAddVerify(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-add-verify-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-add-verify-support"; else -> "email-add-verify" },
+            template = templateFor("email-add-verify", audience),
             to = to,
             locale = locale,
             eventType = "EMAIL_ADD_VERIFY",
@@ -356,7 +371,7 @@ class LifecycleEmailService(
     fun sendEmailChangeOtp(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-change-verify-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-change-verify-support"; else -> "email-change-verify" },
+            template = templateFor("email-change-verify", audience),
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_VERIFY",
@@ -387,7 +402,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-change-alert-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-change-alert-support"; else -> "email-change-alert" },
+            template = templateFor("email-change-alert", audience),
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGE_ALERT",
@@ -416,7 +431,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-changed-confirmed-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-changed-confirmed-support"; else -> "email-changed-confirmed" },
+            template = templateFor("email-changed-confirmed", audience),
             to = to,
             locale = locale,
             eventType = "EMAIL_CHANGED_CONFIRMED",
@@ -439,7 +454,7 @@ class LifecycleEmailService(
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         return send(
-            template = when (audience) { com.qleex.auth.StaffAudience.ADMIN -> "email-reverted-admin"; com.qleex.auth.StaffAudience.SUPPORT -> "email-reverted-support"; else -> "email-reverted" },
+            template = templateFor("email-reverted", audience),
             to = to,
             locale = locale,
             eventType = "EMAIL_REVERTED",

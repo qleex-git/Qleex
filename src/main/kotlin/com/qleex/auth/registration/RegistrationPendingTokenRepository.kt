@@ -86,4 +86,29 @@ interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPending
     @Query("SELECT COUNT(t) FROM RegistrationPendingToken t WHERE t.consumedAt IS NULL AND t.expiresAt >= :now")
     fun countLiveActive(@Param("now") now: Instant): Long
 
+    /**
+     * Hard-delete consumed-and-aged rows. Originally consumed rows were
+     * never purged — only `consumed_at IS NULL` rows were eligible — which
+     * meant every successful registration AND every "user reloaded the tab"
+     * invalidation left a row containing the normalised phone / email
+     * (provider_user_id) in the table forever. That's an unbounded ПДн
+     * growth violation under 152-ФЗ ст.21 retention principles.
+     *
+     * The grace window exists so a forensic operator can still look up
+     * "how did this user register" for ~24h after the fact (e.g. for a
+     * support ticket about a botched signup). After the grace, the row is
+     * deleted; the audit-events trail (REGISTRATION_PENDING_ISSUED /
+     * _COMPLETED with masked identifier) remains as the durable record.
+     *
+     * Returns the count of consumed rows deleted — caller adds to the
+     * scheduler audit row so the byProvider metric still nets correct.
+     */
+    @Modifying
+    @Query(
+        value = "DELETE FROM registration_pending_tokens " +
+            "WHERE consumed_at IS NOT NULL AND consumed_at < :cutoff",
+        nativeQuery = true,
+    )
+    fun deleteConsumedBefore(@Param("cutoff") cutoff: Instant): Int
+
 }

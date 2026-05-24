@@ -65,8 +65,7 @@ export default function CampaignReviewApprovedAdmin(): ReactNode {
       <Show when="reviewNotes">
         <Section style={notesSectionStyle} className="qleex-card">
           <Text style={notesTextStyle} className="qleex-mute">
-            <I18n k="campaignReview.notesPrefix" />{' '}
-            <Var k="reviewNotes" />
+            <I18n k="campaignReview.notesLine" args={['reviewNotes']} />
           </Text>
         </Section>
       </Show>

@@ -283,6 +283,70 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `verifyPhoneOtp rejects existing staff user with generic 401 (phone-OTP is client+master only)`() {
+        // Staff (ADMIN/SUPPORT/FINANCE/SUPER_ADMIN) must never log in via phone-OTP
+        // even if they happen to have a PHONE identity linked. The controller-level
+        // staff-subdomain check ([PhoneAuthFeatureFlag.require(host)]) already
+        // rejects requests originating from admin.*/support.*; this is the
+        // defense-in-depth check at the service layer against host-spoofing or
+        // a staff account with a phone identity reused on the client surface.
+        val adminUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+        val identity = UserAuthIdentity(user = adminUser, provider = AuthProvider.PHONE, providerUserId = "+79991234567", verified = true)
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", deviceId = "device1")
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            authService.verifyPhoneOtp(dto)
+        }
+        assertEquals("Authentication failed", ex.message, "Must use generic 401 message — no role enumeration")
+
+        // Forensic trail still fires. Use captor (not partial matchers) since
+        // AuditService.log has 8 nullable params with defaults — Mockito can't
+        // mix named matchers with positional defaults.
+        val actionCaptor = argumentCaptor<String>()
+        verify(auditService, atLeastOnce()).log(
+            action = actionCaptor.capture(),
+            actorId = anyOrNull(),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        assertTrue(
+            actionCaptor.allValues.contains("STAFF_PHONE_LOGIN_BLOCKED"),
+            "Expected a STAFF_PHONE_LOGIN_BLOCKED audit row for the blocked admin",
+        )
+        assertEquals(1.0, meterRegistry.counter("auth.phone.staff_blocked", "role", "ADMIN").count())
+
+        // Critical: no tokens generated, no refresh token persisted.
+        verify(jwtService, never()).generateAccessToken(any<User>())
+        verify(refreshTokenRepository, never()).save(any<RefreshToken>())
+    }
+
+    @Test
+    fun `verifyPhoneOtp allows existing CLIENT user (control case for staff-role gate)`() {
+        // Sanity: CLIENT role still authenticates normally — confirms the staff
+        // gate above isn't accidentally over-blocking.
+        val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        val identity = UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79991234567", verified = true)
+        val dto = PhoneOtpVerifyDto(phone = "+79991234567", code = "123456", deviceId = "device1")
+
+        whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
+        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = authService.verifyPhoneOtp(dto)
+        assertEquals("access-token", result.accessToken)
+        assertEquals(0.0, meterRegistry.counter("auth.phone.staff_blocked", "role", "CLIENT").count())
+    }
+
+    @Test
     fun `requestEmailOtp generates code and sends email`() {
         whenever(otpCodeService.generate("user@example.com", OtpType.EMAIL))
             .thenReturn(OtpIssue(UUID.randomUUID(), "654321", Instant.now().plusSeconds(300)))
@@ -290,7 +354,13 @@ class AuthServiceTest {
         authService.requestEmailOtp("user@example.com")
 
         verify(otpCodeService).generate("user@example.com", OtpType.EMAIL)
-        verify(otpEmailService).sendCode(to = eq("user@example.com"), code = eq("654321"), locale = any(), staff = eq(false))
+        verify(otpEmailService).sendCode(
+            to = eq("user@example.com"),
+            code = eq("654321"),
+            locale = any(),
+            staff = eq(false),
+            staffAudience = anyOrNull(),
+        )
         assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "EMAIL").count())
     }
 
@@ -720,6 +790,7 @@ class AuthServiceTest {
             any(),
             eq(user.lockedUntil!!),
             eq("https://qleex.com/auth/recover"),
+            anyOrNull(),
         )
     }
 
@@ -739,7 +810,7 @@ class AuthServiceTest {
         }
         assertEquals(3, user.failedLoginAttempts)
         assertNull(user.lockedUntil)
-        verify(lifecycleEmailService, never()).sendAccountLocked(any(), any(), any(), any())
+        verify(lifecycleEmailService, never()).sendAccountLocked(any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
@@ -753,7 +824,7 @@ class AuthServiceTest {
         whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
         whenever(passwordEncoder.matches("wrong", "hashed-password")).thenReturn(false)
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
-        whenever(lifecycleEmailService.sendAccountLocked(any(), any(), any(), any()))
+        whenever(lifecycleEmailService.sendAccountLocked(any(), any(), any(), any(), anyOrNull()))
             .thenThrow(RuntimeException("postbox down"))
 
         assertThrows(BadCredentialsException::class.java) {
@@ -842,7 +913,12 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `staffEmailOtpLogin locked account throws without consuming OTP`() {
+    fun `staffEmailOtpLogin locked account throws AND consumes OTP (no replay after lockout expires)`() {
+        // 2026-05-24 security fix: previously the locked-path skipped OTP
+        // consumption, so a code obtained out-of-band could be replayed once
+        // the lockout window expired — undoing the lockout's purpose. The
+        // OTP MUST be consumed, matching the not-found / blocked-status
+        // branches above (timing parity + replay safety).
         val user = staffUser(lockedUntil = Instant.now().plusSeconds(1800))
         val identity = staffIdentity(user)
 
@@ -852,8 +928,7 @@ class AuthServiceTest {
         assertThrows(BadCredentialsException::class.java) {
             authService.staffEmailOtpLogin("admin@qleex.com", "123456", null)
         }
-        // OTP should NOT be consumed for locked accounts (lockedUntil branch)
-        verify(otpCodeService, never()).verify(any(), any(), any())
+        verify(otpCodeService).verify(eq("admin@qleex.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))
     }
 
     @Test

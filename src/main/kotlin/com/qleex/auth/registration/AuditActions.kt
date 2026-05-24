@@ -10,4 +10,21 @@ object AuditActions {
     const val REGISTRATION_PENDING_ISSUED = "REGISTRATION_PENDING_ISSUED"
     const val REGISTRATION_PENDING_COMPLETED = "REGISTRATION_PENDING_COMPLETED"
     const val REGISTRATION_PENDING_EXPIRED = "REGISTRATION_PENDING_EXPIRED"
+    /**
+     * Emitted when `/auth/registration/complete` consumed a valid pending
+     * token but `LegalGateService.assertAcceptanceComplete` rejected the
+     * bundled acceptances (e.g. missing mandatory document, ageDeclared
+     * false, birth-date < 18y). The outer `@Transactional` rolls back
+     * (token returns to consumed→reverted state, user not created), but
+     * the audit row persists because `AuditEventWriter.handle` uses
+     * `AFTER_COMPLETION` phase explicitly for this exact failure-audit
+     * use case (see AuditService.kt:25-33).
+     *
+     * Forensic value: an attacker probing the legal-gate boundary via
+     * crafted payloads leaves a trail. The matching counter
+     * `auth.registration.complete.legal_gate_rejected` powers the
+     * `RegistrationCompletionLegalGateRejectSpike` Prometheus alert.
+     */
+    const val REGISTRATION_PENDING_LEGAL_GATE_REJECTED =
+        "REGISTRATION_PENDING_LEGAL_GATE_REJECTED"
 }
