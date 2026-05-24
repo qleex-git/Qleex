@@ -1,8 +1,21 @@
 # Email system — comprehensive plan (production-grade, 2026)
 
+> **Status update 2026-05-24 (commit `0627f28`):** Section 2 "wire 8 dead
+> templates" is **CLOSED**. The 6 dead-since-launch send paths
+> (ticket-assigned/new-urgent/customer-replied-support, refund-failed-support,
+> payout-batch-complete-admin, security-incident-admin) are wired via 3 new
+> notifier services (`RefundFailureNotifier`, `PayoutBatchNotifier`,
+> `SecurityIncidentNotifier`) plus inline `SupportTicketService` calls. The
+> earlier `new-device-login` + `email-change-verify` family wirings stayed.
+> ButtonV2 inline-href bug fixed (every RX CTA was rendering literal
+> `[[${ctaUrl}]]`); ModerationStatus gained PENDING; digest schedulers run
+> on real counts (not `0L` stubs). 5210 tests green. See
+> [[email-templates-todo]] memory for the closed rollup, [[audit-closure-2026-05-24]]
+> for the full diff inventory.
+
 ## Context
 
-After I52 Postbox close-out (`4b87ef3` 2026-05-13) the email plumbing is mostly working: render pipeline, provider, webhook ingest, suppression list, unsubscribe, dedup, consent gates. **13/21 templates are wired**, 8 are dead, several `DomainEventType` values lack templates entirely, and the user-management surface for email is **completely missing**. Phone-OTP users — the post-Phase-1 majority — have no email at all and silently miss booking confirmations, reminders, 54-ФЗ receipts, and security alerts.
+After I52 Postbox close-out (`4b87ef3` 2026-05-13) the email plumbing is mostly working: render pipeline, provider, webhook ingest, suppression list, unsubscribe, dedup, consent gates. **13/21 templates were wired at that point; the remaining 8 dead paths closed in 0627f28 (2026-05-24).** Several `DomainEventType` values still lack templates, and the user-management surface for email is **completely missing**. Phone-OTP users — the post-Phase-1 majority — have no email at all and silently miss booking confirmations, reminders, 54-ФЗ receipts, and security alerts.
 
 This document is the **single source of truth** for everything email-related Qleex must still build to reach feature parity with top-tier transactional programs (Booking.com, Fresha, Yandex Eda, Tinkoff) **with production-grade rollout discipline**. The plan integrates the review-pass that surfaced 90+ production gaps + RU-market constraints + safe-rollout principles. Sections 1–16 are the WHAT. Sections 17–22 are the HOW (rollout, observability, acceptance, guardrails, open questions, ownership).
 
