@@ -22,6 +22,22 @@
 --
 -- Rollback: db/migration-rollback/V64_rollback.sql
 
+-- (1) Сначала расширяем V39 CHECK constraint legal_documents_type_chk —
+--     иначе INSERT ниже падает с "new row violates check constraint".
+--     DROP + ADD единственный способ изменить CHECK в Postgres.
+ALTER TABLE legal_documents
+    DROP CONSTRAINT IF EXISTS legal_documents_type_chk;
+
+ALTER TABLE legal_documents
+    ADD CONSTRAINT legal_documents_type_chk CHECK (
+        type IN (
+            'TERMS', 'PRIVACY', 'PD_CONSENT', 'COOKIE_POLICY',
+            'MASTER_TERMS', 'REFUND_POLICY', 'AGE_DECLARATION',
+            'RANKING_POLICY', 'DISPUTE_PROCEDURE'
+        )
+    );
+
+-- (2) Сидим сами документы.
 INSERT INTO legal_documents (type, version, locale, effective_at, content_hash, content_url)
 VALUES
     ('RANKING_POLICY',    1, 'ru', '2026-10-01T00:00:00Z', 'initial-1', '/legal/ranking-policy'),

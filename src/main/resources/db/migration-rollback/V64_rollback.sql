@@ -12,3 +12,15 @@ DELETE FROM legal_documents
  WHERE type IN ('RANKING_POLICY', 'DISPUTE_PROCEDURE')
    AND version = 1
    AND locale = 'ru';
+
+-- Восстанавливаем V39 CHECK constraint к исходному списку из 7 типов.
+ALTER TABLE legal_documents
+    DROP CONSTRAINT IF EXISTS legal_documents_type_chk;
+
+ALTER TABLE legal_documents
+    ADD CONSTRAINT legal_documents_type_chk CHECK (
+        type IN (
+            'TERMS', 'PRIVACY', 'PD_CONSENT', 'COOKIE_POLICY',
+            'MASTER_TERMS', 'REFUND_POLICY', 'AGE_DECLARATION'
+        )
+    );
