@@ -823,6 +823,39 @@ class AuthService(
         // (1) Consume — single-use; throws REGISTRATION_PENDING_INVALID / EXPIRED.
         val validated = pendingService.consume(dto.pendingToken)
 
+        // (1.5) Server-authoritative age cross-check (2026-05-24 audit closure).
+        //       Client may lie: ageDeclared=true + birthDate=2010-xx-xx. Refuse with
+        //       AGE_DECLARATION_MISMATCH audit + counter + BadCredentials-style 400.
+        //       We compute against `clock` (server time), NEVER trusting client clock.
+        val dobOnPayload = dto.registrationData.birthDate
+        val ageDeclaredOnPayload = dto.registrationData.ageDeclared ?: false
+        if (ageDeclaredOnPayload && dobOnPayload != null) {
+            val today = java.time.LocalDate.now(clock)
+            val ageYears = java.time.Period.between(dobOnPayload, today).years
+            if (ageYears < 18) {
+                meterRegistry.counter(
+                    "auth.registration.age_declaration_mismatch",
+                    "provider", validated.provider.name,
+                ).increment()
+                auditService.log(
+                    action = AuditActions.AGE_DECLARATION_MISMATCH,
+                    entityType = "AUTH",
+                    metadata = objectMapper.writeValueAsString(
+                        mapOf(
+                            "provider" to validated.provider.name,
+                            "identifier" to maskIdentifier(validated.providerUserId),
+                            "computedAgeYears" to ageYears,
+                            "declaredAdult" to true,
+                        ),
+                    ),
+                )
+                throw BusinessRuleException(
+                    "Регистрация доступна с 18 лет.",
+                    ErrorCode.AGE_DECLARATION_MISMATCH,
+                )
+            }
+        }
+
         // (2) Build LegalRegistrationContext from the request body and run the
         //     legacy strict path. This throws (BusinessRuleException) if the
         //     acceptances are incomplete — that's the desired affirmative-act

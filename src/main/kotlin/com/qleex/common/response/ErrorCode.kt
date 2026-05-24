@@ -56,4 +56,12 @@ enum class ErrorCode {
     // Two-stage registration (split-consent flow, app.auth.split-consent.enabled).
     REGISTRATION_PENDING_INVALID,  // /complete: token unknown or already consumed
     REGISTRATION_PENDING_EXPIRED,  // /complete: token past expires_at
+
+    /**
+     * /complete: client sent ageDeclared=true but birthDate is < 18 years from
+     * server clock — bypass attempt detected. Counter
+     * `auth.registration.age_declaration_mismatch` + AGE_DECLARATION_MISMATCH
+     * audit row + 400 response.
+     */
+    AGE_DECLARATION_MISMATCH,
 }

@@ -1,7 +1,10 @@
 package com.qleex.legal.entity
 
+import com.qleex.legal.enums.AcceptanceMode
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
@@ -54,6 +57,17 @@ class UserLegalAcceptance(
 
     @Column(name = "withdrawal_reason", length = 500)
     var withdrawalReason: String? = null,
+
+    /**
+     * V65 forensic field — how the user expressed acceptance for this
+     * document. CLICK by default for back-compat with V39-V64 rows.
+     * BROWSE is only legal for civil-law oferta acceptance (T&C); never
+     * use BROWSE for ПДн consent or AGE_DECLARATION (152-ФЗ ст.9 ч.2
+     * требует явный affirmative act).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "acceptance_mode", nullable = false, length = 16)
+    val acceptanceMode: AcceptanceMode = AcceptanceMode.CLICK,
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

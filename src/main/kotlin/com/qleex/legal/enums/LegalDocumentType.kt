@@ -8,10 +8,11 @@ package com.qleex.legal.enums
  * PD_CONSENT, AGE_DECLARATION. The remaining types are accepted later
  * (cookie banner, master-onboarding flow, booking pre-confirmation).
  *
- * AGE_DECLARATION is a synthetic document — no rendered page; just a
- * legal record that the user clicked "I am 18+" at signup. Stored as a
- * normal `legal_documents` row so the same audit/version machinery
- * applies (e.g. if law changes the floor age, we bump version).
+ * AGE_DECLARATION is a self-declaration document — user clicks "I am
+ * 18+ and capable" at signup, the rendered page at `/legal/age-declaration`
+ * explains the legal basis (ГК ст.21, 124-ФЗ, СанПиН 2.1.3678-20 etc.).
+ * Stored as a normal `legal_documents` row so the same audit/version
+ * machinery applies (e.g. if law changes the floor age, we bump version).
  */
 enum class LegalDocumentType {
     TERMS,
@@ -21,6 +22,13 @@ enum class LegalDocumentType {
     MASTER_TERMS,
     REFUND_POLICY,
     AGE_DECLARATION,
+
+    // 289-ФЗ (Платформенная экономика) — обязательная публикация с 1 окт 2026.
+    // НЕ входят в MANDATORY_AT_SIGNUP — пользователь не должен принимать их
+    // отдельным актом, документы reference-only (политика ранжирования + порядок
+    // разбора жалоб). Сидятся V63 с effective_at = 2026-10-01.
+    RANKING_POLICY,
+    DISPUTE_PROCEDURE,
     ;
 
     companion object {

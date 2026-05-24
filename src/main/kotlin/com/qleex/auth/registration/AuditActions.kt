@@ -27,4 +27,16 @@ object AuditActions {
      */
     const val REGISTRATION_PENDING_LEGAL_GATE_REJECTED =
         "REGISTRATION_PENDING_LEGAL_GATE_REJECTED"
+
+    /**
+     * Emitted when `/auth/registration/complete` received a payload with
+     * `ageDeclared=true` but the server-computed age from `birthDate` is
+     * `<18`. Client lied (DevTools manipulation or modified mobile bundle).
+     * Forensic value: counts genuine attempts to bypass the 18+ floor; if
+     * the rate spikes, frontend or API may be under abuse.
+     *
+     * Counter: `auth.registration.age_declaration_mismatch{provider=...}`.
+     * Audit row carries provider, masked identifier, computed age years.
+     */
+    const val AGE_DECLARATION_MISMATCH = "AGE_DECLARATION_MISMATCH"
 }

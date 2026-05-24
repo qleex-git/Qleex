@@ -7,6 +7,7 @@ import com.qleex.legal.dto.LegalDocumentDto
 import com.qleex.legal.dto.UserLegalAcceptanceDto
 import com.qleex.legal.entity.LegalDocument
 import com.qleex.legal.entity.UserLegalAcceptance
+import com.qleex.legal.enums.AcceptanceMode
 import com.qleex.legal.enums.LegalDocumentType
 import com.qleex.legal.repository.LegalDocumentRepository
 import com.qleex.legal.repository.UserLegalAcceptanceRepository
@@ -91,11 +92,27 @@ class LegalDocumentService(
      * list). Closes the race window where a document could be deprecated
      * between the gate check and the recorder fetch in the same transaction.
      */
+    /**
+     * Persist acceptance rows for each [doc], optionally tagging the
+     * acceptance mode (CLICK vs BROWSE) per-document via [modesByDocId].
+     *
+     * Doc IDs not present in [modesByDocId] default to [AcceptanceMode.CLICK]
+     * — that's the historical / safest mode, matching every pre-V65 row.
+     *
+     * **CRITICAL legal invariant** (156-ФЗ + Roskomnadzor 2025-2026): never
+     * pass [AcceptanceMode.BROWSE] for `PD_CONSENT`, `AGE_DECLARATION`, or
+     * any marketing-related document. ПДн consent must be an explicit
+     * affirmative act. Browse-wrap is only legal for civil-law oferta
+     * acceptance (Terms of Use; Privacy Policy is publication, no row
+     * needed). The check is enforced here as a fail-fast guard so a future
+     * caller mistake surfaces at write time, not as a 700k₽ inspection.
+     */
     @Transactional
     fun recordAcceptanceForDocs(
         userId: UUID,
         docs: List<LegalDocument>,
         request: HttpServletRequest?,
+        modesByDocId: Map<UUID, AcceptanceMode> = emptyMap(),
     ): List<UserLegalAcceptanceDto> {
         if (docs.isEmpty()) {
             throw BusinessRuleException("docs must not be empty")
@@ -107,14 +124,22 @@ class LegalDocumentService(
         val now = Instant.now(clock)
 
         val saved = docs.map { doc ->
+            val docId = requireNotNull(doc.id)
+            val mode = modesByDocId[docId] ?: AcceptanceMode.CLICK
+            // BROWSE only legal for civil-law oferta types — guard fail-fast.
+            require(mode == AcceptanceMode.CLICK || doc.type in BROWSE_ELIGIBLE_TYPES) {
+                "AcceptanceMode.BROWSE is not legal for document type ${doc.type} " +
+                    "(152-ФЗ ст.9 requires affirmative click for ПДн consent / age / marketing)"
+            }
             val acceptance = UserLegalAcceptance(
                 userId = userId,
-                documentId = requireNotNull(doc.id),
+                documentId = docId,
                 documentVersion = doc.version,
                 acceptedAt = now,
                 ipAddress = ipAddress,
                 userAgent = userAgent,
                 requestId = requestId,
+                acceptanceMode = mode,
             )
             val persisted = acceptanceRepository.save(acceptance)
             auditService.log(
@@ -122,7 +147,7 @@ class LegalDocumentService(
                 actorId = userId,
                 entityType = "LegalDocument",
                 entityId = doc.id.toString(),
-                metadata = """{"type":"${doc.type.name}","version":${doc.version},"locale":"${doc.locale}"}""",
+                metadata = """{"type":"${doc.type.name}","version":${doc.version},"locale":"${doc.locale}","mode":"${mode.name}"}""",
                 ipAddress = ipAddress,
                 userAgent = userAgent,
                 requestId = requestId,
@@ -196,5 +221,16 @@ class LegalDocumentService(
     companion object {
         private const val MAX_UA_LENGTH = 512
         private const val MAX_REASON_LENGTH = 500
+
+        /**
+         * Document types where browse-wrap (BROWSE mode) acceptance is
+         * legally defensible — civil-law oferta acceptance per ГК ст.435.
+         * Everything else (ПДн consent, age declaration, marketing) MUST
+         * be CLICK to satisfy 152-ФЗ ст.9 ч.2.
+         */
+        private val BROWSE_ELIGIBLE_TYPES = setOf(
+            LegalDocumentType.TERMS,
+            LegalDocumentType.PRIVACY,
+        )
     }
 }
