@@ -72,6 +72,8 @@ class DataExportCollectorTest {
 
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
 
+    @Mock lateinit var pendingPhoneChangeRepository: com.qleex.auth.sender.PendingPhoneChangeRepository
+
     private lateinit var collector: DataExportCollector
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -96,6 +98,7 @@ class DataExportCollectorTest {
             masterPortfolioPhotoRepository,
             payoutRepository,
             refreshTokenRepository,
+            pendingPhoneChangeRepository,
         )
     }
 
@@ -116,6 +119,9 @@ class DataExportCollectorTest {
         whenever(auditRepository.findByActorIdOrderByCreatedAtDesc(eq(userId), any()))
             .thenReturn(PageImpl(emptyList()))
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        // V69 — pending phone changes (Stage 3). Default to empty so existing
+        // tests don't have to know about the new section.
+        whenever(pendingPhoneChangeRepository.findAllByUserId(userId)).thenReturn(emptyList())
     }
 
     @Test
@@ -224,5 +230,30 @@ class DataExportCollectorTest {
         assertTrue(result.clientBookings.isEmpty())
         assertTrue(result.identities.isEmpty())
         assertNull(result.masterProfile)
+        // Stage 3 — Section is always present (default empty) so the export
+        // shape is stable for clients consuming the JSON schema.
+        assertTrue(result.pendingPhoneChanges.isEmpty())
+    }
+
+    @Test
+    fun `collect includes pending phone changes for 152-ФЗ subject access`() {
+        val user = testUser(id = userId)
+        stubCommonRepos()
+        val pending = com.qleex.auth.sender.PendingPhoneChange(
+            user = user,
+            oldPhone = "+79991234500",
+            newPhone = "+79991234567",
+            revertTokenHash = "h",
+            oldPhoneAlertSentAt = java.time.Instant.parse("2026-05-25T10:00:00Z"),
+            revertExpiresAt = java.time.Instant.parse("2026-05-26T10:00:00Z"),
+            createdAt = java.time.Instant.parse("2026-05-25T10:00:00Z"),
+        )
+        whenever(pendingPhoneChangeRepository.findAllByUserId(userId)).thenReturn(listOf(pending))
+
+        val result = collector.collect(user)
+
+        assertEquals(1, result.pendingPhoneChanges.size)
+        assertEquals("+79991234500", result.pendingPhoneChanges[0].oldPhone)
+        assertEquals("+79991234567", result.pendingPhoneChanges[0].newPhone)
     }
 }

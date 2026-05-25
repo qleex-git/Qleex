@@ -5,6 +5,7 @@ import com.qleex.users.dto.AuthIdentityExportItem
 import com.qleex.users.dto.BookingExportItem
 import com.qleex.users.dto.DataExportDto
 import com.qleex.users.dto.ExportSection
+import com.qleex.users.dto.PendingPhoneChangeExportItem
 import com.qleex.users.dto.SessionExportItem
 import com.qleex.users.dto.FavoriteExportItem
 import com.qleex.users.dto.MasterProfileExportSection
@@ -265,6 +266,25 @@ class DataExportAssembler {
                     lastUsedAt = rt.lastUsedAt,
                     createdAt = rt.createdAt,
                     expiresAt = rt.expiresAt,
+                )
+            },
+            pendingPhoneChanges = raw.pendingPhoneChanges.map { row ->
+                PendingPhoneChangeExportItem(
+                    id = row.id,
+                    oldPhone = row.oldPhone,
+                    newPhone = row.newPhone,
+                    createdAt = row.createdAt,
+                    oldPhoneAlertSentAt = row.oldPhoneAlertSentAt,
+                    revertExpiresAt = row.revertExpiresAt,
+                    finalizedAt = row.finalizedAt,
+                    revertedAt = row.revertedAt,
+                    revokedAt = row.revokedAt,
+                    status = when {
+                        row.finalizedAt != null -> "FINALIZED"
+                        row.revertedAt != null -> "REVERTED"
+                        row.revokedAt != null -> "REVOKED"
+                        else -> "ACTIVE"
+                    },
                 )
             },
         )

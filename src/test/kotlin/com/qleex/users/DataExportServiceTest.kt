@@ -97,6 +97,7 @@ class DataExportServiceTest {
         bookingMasterNames = emptyMap(),
         bookingServiceTitles = emptyMap(),
         sessions = emptyList(),
+        pendingPhoneChanges = emptyList(),
     )
 
     private fun testMasterProfile(): MasterProfile {

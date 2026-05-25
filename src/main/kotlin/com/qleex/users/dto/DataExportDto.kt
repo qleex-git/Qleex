@@ -30,6 +30,15 @@ data class DataExportDto(
     val payouts: List<PayoutExportItem>?,
     /** V68 — active refresh-token sessions. PD: IP-prefix + UA per session. */
     val sessions: List<SessionExportItem>,
+    /**
+     * V69 — pending phone changes (Stage 3 snazzy-swinging-river.md). PD:
+     * old_phone + new_phone in E.164 form. 152-ФЗ ст. 14 requires the subject
+     * to be able to access this data. Includes terminal-state rows (finalized
+     * / reverted / revoked) for forensic completeness — the reaper purges
+     * after the row's natural lifecycle, but until then the user has the
+     * right to see what's stored.
+     */
+    val pendingPhoneChanges: List<PendingPhoneChangeExportItem>,
 )
 
 data class SessionExportItem(
@@ -40,6 +49,20 @@ data class SessionExportItem(
     val lastUsedAt: Instant?,
     val createdAt: Instant,
     val expiresAt: Instant,
+)
+
+data class PendingPhoneChangeExportItem(
+    val id: UUID,
+    val oldPhone: String,
+    val newPhone: String,
+    val createdAt: Instant,
+    val oldPhoneAlertSentAt: Instant,
+    val revertExpiresAt: Instant,
+    val finalizedAt: Instant?,
+    val revertedAt: Instant?,
+    val revokedAt: Instant?,
+    /** Derived: which terminal state, or "ACTIVE" if all three are null. */
+    val status: String,
 )
 
 data class ExportSection<T>(

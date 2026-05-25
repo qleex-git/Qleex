@@ -58,6 +58,8 @@ class AccountDeletionServiceTest {
 
     @Mock lateinit var deviceTrustService: DeviceTrustService
 
+    @Mock lateinit var pendingPhoneChangeRepository: com.qleex.auth.sender.PendingPhoneChangeRepository
+
     private lateinit var service: AccountDeletionService
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -77,7 +79,8 @@ class AccountDeletionServiceTest {
             auditService,
             savedPaymentMethodService,
             deviceTrustService,
-            org.mockito.kotlin.mock(),
+            org.mockito.kotlin.mock(), // LifecycleEmailService
+            pendingPhoneChangeRepository,
             java.time.Clock.systemUTC(),
         )
     }
@@ -241,6 +244,10 @@ class AccountDeletionServiceTest {
         service.finalizeExpiredDeletions()
 
         verify(userAuthIdentityRepository).deleteAllByUserId(userId)
+        // Stage 3 — 152-ФЗ erasure obligation for pending_phone_changes PII
+        // (old_phone + new_phone). CASCADE FK doesn't fire because the user
+        // row is soft-deleted (status=DELETED, kept for forensic retention).
+        verify(pendingPhoneChangeRepository).deleteAllByUserId(userId)
         assertNull(user.name)
         assertNull(user.telegramClientChatId)
         assertNull(user.telegramMasterChatId)

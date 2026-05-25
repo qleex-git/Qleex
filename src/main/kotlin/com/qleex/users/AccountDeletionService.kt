@@ -1,6 +1,7 @@
 package com.qleex.users
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.sender.PendingPhoneChangeRepository
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.bot.NotificationService
@@ -39,6 +40,7 @@ class AccountDeletionService(
     private val savedPaymentMethodService: SavedPaymentMethodService,
     private val deviceTrustService: DeviceTrustService,
     private val lifecycleEmailService: LifecycleEmailService,
+    private val pendingPhoneChangeRepository: PendingPhoneChangeRepository,
     // F85: route every wall-clock read through Clock for testability and
     // consistency with the rest of the codebase (Batch 11 convention).
     private val clock: java.time.Clock,
@@ -160,6 +162,14 @@ class AccountDeletionService(
         val requestedAtForFarewell = user.deletionRequestedAt
 
         userAuthIdentityRepository.deleteAllByUserId(user.id!!)
+
+        // V69 — pending_phone_changes holds old_phone + new_phone in E.164
+        // (PII). The `ON DELETE CASCADE` FK on user_id doesn't fire because
+        // finalisation soft-deletes the user (status=DELETED, row kept for
+        // forensic continuity per F77 / 152-ФЗ ст.5 §7 audit retention).
+        // Explicit purge required to honour ст.21 §1 erasure obligation.
+        // No-op when the user never used the management surface (typical case).
+        pendingPhoneChangeRepository.deleteAllByUserId(user.id!!)
 
         // F77 (152-ФЗ biometric data): clear avatar reference AND remove the
         // underlying S3 object if it lives under our storage namespace. A face

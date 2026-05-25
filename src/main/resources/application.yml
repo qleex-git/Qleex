@@ -496,6 +496,26 @@ app:
         client-id: ${APPLE_CLIENT_ID:}
         jwks-uri: https://appleid.apple.com/auth/keys
         issuer: https://appleid.apple.com
+  # ── Phone-management surface (Stage 3 of snazzy-swinging-river.md) ──────────
+  # Authenticated /me/phone/add + /change + public /phone/revert. INDEPENDENT
+  # of `app.auth.phone.*` (login flag) — a deployment can run management while
+  # phone-OTP-login is off (email-first cohort attaching a phone for marketing-
+  # only notifications). Both flags carry distinct kill-switches.
+  #
+  # Defaults OFF — controllers register only when enabled (@ConditionalOnProperty)
+  # so every route returns 404 until the operator flips the flag. Runbook:
+  # docs/runbooks/phone-management-toggle.md.
+  #
+  # Per docs/plans/snazzy-swinging-river.md decisions:
+  #  - change-cooldown 48h: defeats rapid-swap-out lock-out via stolen session
+  #  - revert-window 24h: SMS-cost vs hijack-recovery — same as email surface
+  #  - OTP TTL 5 min: matches phone-OTP-login (RU carrier latency typically <30s)
+  phone:
+    management:
+      enabled: ${PHONE_MANAGEMENT_ENABLED:false}
+      change-cooldown-hours: ${PHONE_CHANGE_COOLDOWN_HOURS:48}
+      revert-window-hours: ${PHONE_REVERT_WINDOW_HOURS:24}
+      otp-ttl-seconds: ${PHONE_MANAGEMENT_OTP_TTL_SECONDS:300}
   security:
     turnstile:
       # Default `false` is intentional: a deploy that boots without the

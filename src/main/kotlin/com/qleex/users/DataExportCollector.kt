@@ -2,6 +2,8 @@ package com.qleex.users
 
 import com.qleex.audit.AuditEvent
 import com.qleex.audit.AuditRepository
+import com.qleex.auth.sender.PendingPhoneChange
+import com.qleex.auth.sender.PendingPhoneChangeRepository
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.favorites.FavoriteRepository
@@ -53,6 +55,8 @@ data class RawExportData(
     val auditEvents: Page<AuditEvent>,
     /** V68 — active refresh-token sessions (PD: IP-prefix + UA per session). */
     val sessions: List<com.qleex.users.entity.RefreshToken>,
+    /** V69 — pending phone changes (Stage 3 snazzy-swinging-river.md). */
+    val pendingPhoneChanges: List<PendingPhoneChange>,
     // Master-only
     val masterProfile: MasterProfile?,
     val masterServices: List<MasterService>?,
@@ -86,6 +90,7 @@ class DataExportCollector(
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val payoutRepository: PayoutRepository,
     private val refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository,
+    private val pendingPhoneChangeRepository: PendingPhoneChangeRepository,
 ) {
 
     companion object {
@@ -108,6 +113,13 @@ class DataExportCollector(
         // them to be exportable. Soft-cap not applied — sessions list is
         // inherently bounded by RT TTL (30d) × device-count.
         val sessions = refreshTokenRepository.findAllByUserIdOrderByLastUsedAtDesc(userId)
+        // V69 — pending phone changes (all states). Soft-cap not applied — the
+        // reaper (PendingPhoneChangeCleanupScheduler) finalises after 24h
+        // revert window, so the row count per user is at most one active +
+        // a small history of terminal rows; 48h cooldown caps the rate of
+        // accumulation. 152-ФЗ ст. 14 requires the subject to access all
+        // PII attached to them, including terminal-state rows until purged.
+        val pendingPhoneChanges = pendingPhoneChangeRepository.findAllByUserId(userId)
 
         // B9 — client bookings batched via pageable iteration. The
         // unbounded `findAllByClientIdOrderByStartsAtDesc(userId)` loaded
@@ -205,6 +217,7 @@ class DataExportCollector(
             notificationPreferences = notificationPreferences,
             auditEvents = auditEvents,
             sessions = sessions,
+            pendingPhoneChanges = pendingPhoneChanges,
             masterProfile = masterProfile,
             masterServices = masterServices,
             masterSchedules = masterSchedules,

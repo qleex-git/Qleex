@@ -158,4 +158,30 @@ interface PendingPhoneChangeRepository : JpaRepository<PendingPhoneChange, UUID>
         """,
     )
     fun finalizeExpired(@Param("now") now: Instant): Int
+
+    /**
+     * All rows for [userId] regardless of terminal state. Used by
+     * [com.qleex.users.DataExportCollector] for 152-ФЗ ст. 14 export (subject
+     * has access right to all stored PII attached to them) and by tests.
+     */
+    @Query(
+        """
+        SELECT p FROM PendingPhoneChange p
+         WHERE p.user.id = :userId
+         ORDER BY p.createdAt DESC
+        """,
+    )
+    fun findAllByUserId(@Param("userId") userId: UUID): List<PendingPhoneChange>
+
+    /**
+     * Hard-delete every row for [userId]. Called from
+     * [com.qleex.users.AccountDeletionService.finalizeOne] — the user-row's
+     * `ON DELETE CASCADE` doesn't fire because finalisation soft-deletes
+     * (sets `status=DELETED`, keeps the row). 152-ФЗ ст. 21 §1 requires PII
+     * erasure on subject request.
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM PendingPhoneChange p WHERE p.user.id = :userId")
+    fun deleteAllByUserId(@Param("userId") userId: UUID): Int
 }
