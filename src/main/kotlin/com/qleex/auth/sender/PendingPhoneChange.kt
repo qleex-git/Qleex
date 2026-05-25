@@ -179,8 +179,14 @@ interface PendingPhoneChangeRepository : JpaRepository<PendingPhoneChange, UUID>
      * `ON DELETE CASCADE` doesn't fire because finalisation soft-deletes
      * (sets `status=DELETED`, keeps the row). 152-ФЗ ст. 21 §1 requires PII
      * erasure on subject request.
+     *
+     * `clearAutomatically=true` + `flushAutomatically=true` mirrors
+     * UserRepository's convention (Stage 3 review M1): the bulk DML doesn't
+     * touch the JPA L1 cache, so any previously-loaded PendingPhoneChange
+     * entity in the persistence context would otherwise stay stale for the
+     * rest of the transaction.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("DELETE FROM PendingPhoneChange p WHERE p.user.id = :userId")
     fun deleteAllByUserId(@Param("userId") userId: UUID): Int

@@ -60,6 +60,10 @@ class AccountDeletionServiceTest {
 
     @Mock lateinit var pendingPhoneChangeRepository: com.qleex.auth.sender.PendingPhoneChangeRepository
 
+    @Mock lateinit var pendingEmailChangeRepository: com.qleex.notifications.email.PendingEmailChangeRepository
+
+    @Mock lateinit var suspiciousActivitySignals: com.qleex.notifications.email.SuspiciousActivitySignals
+
     private lateinit var service: AccountDeletionService
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -81,6 +85,8 @@ class AccountDeletionServiceTest {
             deviceTrustService,
             org.mockito.kotlin.mock(), // LifecycleEmailService
             pendingPhoneChangeRepository,
+            pendingEmailChangeRepository,
+            suspiciousActivitySignals,
             java.time.Clock.systemUTC(),
         )
     }
@@ -248,6 +254,12 @@ class AccountDeletionServiceTest {
         // (old_phone + new_phone). CASCADE FK doesn't fire because the user
         // row is soft-deleted (status=DELETED, kept for forensic retention).
         verify(pendingPhoneChangeRepository).deleteAllByUserId(userId)
+        // Stage 3 review C — same obligation for pending_email_changes PII
+        // (old_email + new_email). Closes the parallel email-side gap.
+        verify(pendingEmailChangeRepository).deleteAllByUserId(userId)
+        // Stage 3 review H2 — wipe Redis suspicious-signal markers so a
+        // future UUID reuse cannot inherit the deleted user's geo-cluster.
+        verify(suspiciousActivitySignals).clearAllForUser(userId)
         assertNull(user.name)
         assertNull(user.telegramClientChatId)
         assertNull(user.telegramMasterChatId)

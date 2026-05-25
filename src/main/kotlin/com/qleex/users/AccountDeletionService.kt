@@ -8,6 +8,8 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.notifications.email.PendingEmailChangeRepository
+import com.qleex.notifications.email.SuspiciousActivitySignals
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.SavedPaymentMethodService
@@ -41,6 +43,8 @@ class AccountDeletionService(
     private val deviceTrustService: DeviceTrustService,
     private val lifecycleEmailService: LifecycleEmailService,
     private val pendingPhoneChangeRepository: PendingPhoneChangeRepository,
+    private val pendingEmailChangeRepository: PendingEmailChangeRepository,
+    private val suspiciousActivitySignals: SuspiciousActivitySignals,
     // F85: route every wall-clock read through Clock for testability and
     // consistency with the rest of the codebase (Batch 11 convention).
     private val clock: java.time.Clock,
@@ -170,6 +174,19 @@ class AccountDeletionService(
         // Explicit purge required to honour ст.21 §1 erasure obligation.
         // No-op when the user never used the management surface (typical case).
         pendingPhoneChangeRepository.deleteAllByUserId(user.id!!)
+        // V49 — pending_email_changes carries old_email + new_email (PII).
+        // Same CASCADE-doesn't-fire reasoning as the phone purge above.
+        // Stage 3 review H1 closure — previously this table survived account
+        // deletion indefinitely, a 152-ФЗ ст.21 §1 violation that mirrored
+        // the phone gap I had already fixed.
+        pendingEmailChangeRepository.deleteAllByUserId(user.id!!)
+        // Stage 3 review H2 — wipe transient security signal markers in
+        // Redis. `last_device_change` self-expires within 1h but
+        // `signin_geo` carries a 30-day TTL; explicit cleanup avoids
+        // inheriting a previous user's geo-cluster on any future
+        // same-UUID reuse (collision is astronomical but the gap is a
+        // cheap one-call delete).
+        suspiciousActivitySignals.clearAllForUser(user.id!!)
 
         // F77 (152-ФЗ biometric data): clear avatar reference AND remove the
         // underlying S3 object if it lives under our storage namespace. A face

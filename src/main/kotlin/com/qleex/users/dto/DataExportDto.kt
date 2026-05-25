@@ -6,7 +6,14 @@ import java.time.LocalTime
 import java.util.UUID
 
 data class DataExportDto(
-    val schemaVersion: Int = 1,
+    // Schema bumped to 2 in 2026-05 — added `sessions` (V68 / Stage 2),
+    // `pendingPhoneChanges` (V69 / Stage 3), and `pendingEmailChanges`
+    // (Stage 3 review C2) as required (non-optional) fields. A v1 consumer
+    // deserialising a v2 payload encounters unknown sections; a v2 consumer
+    // deserialising a hypothetical persisted v1 dump would fail on the
+    // missing fields. Add a `schemaVersion` switch in any downstream
+    // consumer before bumping again.
+    val schemaVersion: Int = 2,
     val exportedAt: Instant,
     val platform: String = "Qleex",
     val scope: String = "All user data stored in Qleex application domain. Binary files exported as URLs. Capped sections declare truncation.",
@@ -39,6 +46,15 @@ data class DataExportDto(
      * right to see what's stored.
      */
     val pendingPhoneChanges: List<PendingPhoneChangeExportItem>,
+    /**
+     * V49 — pending email changes (Phase 0 of email-system plan, Stage 3
+     * review C2 closure). Same shape + rationale as [pendingPhoneChanges]
+     * — symmetry across both identity-management surfaces. Previously the
+     * email-pending table was silently absent from export despite carrying
+     * comparable PII (old_email + new_email) — caught in the Stage 3 final
+     * security review.
+     */
+    val pendingEmailChanges: List<PendingEmailChangeExportItem>,
 )
 
 data class SessionExportItem(
@@ -57,6 +73,20 @@ data class PendingPhoneChangeExportItem(
     val newPhone: String,
     val createdAt: Instant,
     val oldPhoneAlertSentAt: Instant,
+    val revertExpiresAt: Instant,
+    val finalizedAt: Instant?,
+    val revertedAt: Instant?,
+    val revokedAt: Instant?,
+    /** Derived: which terminal state, or "ACTIVE" if all three are null. */
+    val status: String,
+)
+
+data class PendingEmailChangeExportItem(
+    val id: UUID,
+    val oldEmail: String,
+    val newEmail: String,
+    val createdAt: Instant,
+    val oldEmailAlertSentAt: Instant,
     val revertExpiresAt: Instant,
     val finalizedAt: Instant?,
     val revertedAt: Instant?,

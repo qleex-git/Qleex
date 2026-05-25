@@ -6,6 +6,8 @@ import com.qleex.auth.sender.PendingPhoneChange
 import com.qleex.auth.sender.PendingPhoneChangeRepository
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.notifications.email.PendingEmailChange
+import com.qleex.notifications.email.PendingEmailChangeRepository
 import com.qleex.favorites.FavoriteRepository
 import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.entity.MasterPortfolioPhoto
@@ -57,6 +59,8 @@ data class RawExportData(
     val sessions: List<com.qleex.users.entity.RefreshToken>,
     /** V69 — pending phone changes (Stage 3 snazzy-swinging-river.md). */
     val pendingPhoneChanges: List<PendingPhoneChange>,
+    /** V49 — pending email changes (Phase 0 email-system + Stage 3 review C2). */
+    val pendingEmailChanges: List<PendingEmailChange>,
     // Master-only
     val masterProfile: MasterProfile?,
     val masterServices: List<MasterService>?,
@@ -91,6 +95,7 @@ class DataExportCollector(
     private val payoutRepository: PayoutRepository,
     private val refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository,
     private val pendingPhoneChangeRepository: PendingPhoneChangeRepository,
+    private val pendingEmailChangeRepository: PendingEmailChangeRepository,
 ) {
 
     companion object {
@@ -120,6 +125,9 @@ class DataExportCollector(
         // accumulation. 152-ФЗ ст. 14 requires the subject to access all
         // PII attached to them, including terminal-state rows until purged.
         val pendingPhoneChanges = pendingPhoneChangeRepository.findAllByUserId(userId)
+        // V49 — pending email changes. Same reasoning as phone: 24h revert
+        // window + 48h cooldown bound the natural row count per user.
+        val pendingEmailChanges = pendingEmailChangeRepository.findAllByUserId(userId)
 
         // B9 — client bookings batched via pageable iteration. The
         // unbounded `findAllByClientIdOrderByStartsAtDesc(userId)` loaded
@@ -218,6 +226,7 @@ class DataExportCollector(
             auditEvents = auditEvents,
             sessions = sessions,
             pendingPhoneChanges = pendingPhoneChanges,
+            pendingEmailChanges = pendingEmailChanges,
             masterProfile = masterProfile,
             masterServices = masterServices,
             masterSchedules = masterSchedules,

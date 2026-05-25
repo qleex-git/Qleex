@@ -175,6 +175,32 @@ class SuspiciousActivitySignals(
         }
     }
 
+    /**
+     * Stage 3 review H2 — wipe both marker keys for [userId] on account
+     * deletion. Called from
+     * [com.qleex.users.AccountDeletionService.finalizeOne].
+     *
+     * Why this matters: `last_device_change` self-expires within an hour
+     * (harmless), but `signin_geo` carries a 30-day TTL. Without explicit
+     * cleanup, a UUID4 reissue (collision is ~10^-38 per assignment — but
+     * also: any future "re-create with same external id" admin tool) would
+     * inherit the previous user's familiar-geo cluster and suppress the
+     * unfamiliar-geo detector for 30 days. Cheap one-call delete eliminates
+     * the gap.
+     *
+     * Best-effort: a Redis exception is logged and dropped — deletion of
+     * the user row must not block on Redis availability, the markers will
+     * self-expire eventually anyway.
+     */
+    fun clearAllForUser(userId: UUID) {
+        try {
+            redisTemplate.delete(listOf(newDeviceKey(userId), signInGeoKey(userId)))
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "clear_user").increment()
+            log.warn("SuspiciousActivitySignals: failed to clear markers for userId={}, cause={}", userId, e.message)
+        }
+    }
+
     private fun newDeviceKey(userId: UUID): String =
         "$environment:suspicious:last_device_change:$userId"
 

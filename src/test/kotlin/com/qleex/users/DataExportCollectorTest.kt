@@ -74,6 +74,8 @@ class DataExportCollectorTest {
 
     @Mock lateinit var pendingPhoneChangeRepository: com.qleex.auth.sender.PendingPhoneChangeRepository
 
+    @Mock lateinit var pendingEmailChangeRepository: com.qleex.notifications.email.PendingEmailChangeRepository
+
     private lateinit var collector: DataExportCollector
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -99,6 +101,7 @@ class DataExportCollectorTest {
             payoutRepository,
             refreshTokenRepository,
             pendingPhoneChangeRepository,
+            pendingEmailChangeRepository,
         )
     }
 
@@ -122,6 +125,8 @@ class DataExportCollectorTest {
         // V69 — pending phone changes (Stage 3). Default to empty so existing
         // tests don't have to know about the new section.
         whenever(pendingPhoneChangeRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        // V49 — pending email changes (Stage 3 review C2). Same default.
+        whenever(pendingEmailChangeRepository.findAllByUserId(userId)).thenReturn(emptyList())
     }
 
     @Test
@@ -233,6 +238,7 @@ class DataExportCollectorTest {
         // Stage 3 — Section is always present (default empty) so the export
         // shape is stable for clients consuming the JSON schema.
         assertTrue(result.pendingPhoneChanges.isEmpty())
+        assertTrue(result.pendingEmailChanges.isEmpty())
     }
 
     @Test
@@ -255,5 +261,27 @@ class DataExportCollectorTest {
         assertEquals(1, result.pendingPhoneChanges.size)
         assertEquals("+79991234500", result.pendingPhoneChanges[0].oldPhone)
         assertEquals("+79991234567", result.pendingPhoneChanges[0].newPhone)
+    }
+
+    @Test
+    fun `collect includes pending email changes for 152-ФЗ subject access (Stage 3 review C2)`() {
+        val user = testUser(id = userId)
+        stubCommonRepos()
+        val pending = com.qleex.notifications.email.PendingEmailChange(
+            user = user,
+            oldEmail = "old@example.com",
+            newEmail = "new@example.com",
+            revertTokenHash = "h",
+            oldEmailAlertSentAt = java.time.Instant.parse("2026-05-25T10:00:00Z"),
+            revertExpiresAt = java.time.Instant.parse("2026-05-26T10:00:00Z"),
+            createdAt = java.time.Instant.parse("2026-05-25T10:00:00Z"),
+        )
+        whenever(pendingEmailChangeRepository.findAllByUserId(userId)).thenReturn(listOf(pending))
+
+        val result = collector.collect(user)
+
+        assertEquals(1, result.pendingEmailChanges.size)
+        assertEquals("old@example.com", result.pendingEmailChanges[0].oldEmail)
+        assertEquals("new@example.com", result.pendingEmailChanges[0].newEmail)
     }
 }

@@ -98,6 +98,7 @@ class DataExportServiceTest {
         bookingServiceTitles = emptyMap(),
         sessions = emptyList(),
         pendingPhoneChanges = emptyList(),
+        pendingEmailChanges = emptyList(),
     )
 
     private fun testMasterProfile(): MasterProfile {
@@ -123,7 +124,10 @@ class DataExportServiceTest {
 
         assertTrue(zip.isNotEmpty())
         val dto = extractDtoFromZip(zip)
-        assertEquals(1, dto.schemaVersion)
+        // Stage 3 review C2 — bumped to 2 when pendingEmailChanges +
+        // pendingPhoneChanges + sessions sections were added as required
+        // fields. v1 → v2 is additive non-optional; consumers must gate.
+        assertEquals(2, dto.schemaVersion)
         assertEquals("Qleex", dto.platform)
         assertNotNull(dto.exportedAt)
     }

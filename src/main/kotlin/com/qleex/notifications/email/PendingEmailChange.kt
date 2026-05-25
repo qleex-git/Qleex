@@ -175,4 +175,38 @@ interface PendingEmailChangeRepository : JpaRepository<PendingEmailChange, UUID>
         """,
     )
     fun finalizeExpired(@Param("now") now: Instant): Int
+
+    /**
+     * All rows for [userId] regardless of terminal state. Used by
+     * [com.qleex.users.DataExportCollector] for 152-ФЗ ст. 14 export
+     * (subject access right to all stored PII). Stage 3 review C2 — closes
+     * the asymmetry where phone-pending was exportable but email-pending
+     * wasn't.
+     */
+    @Query(
+        """
+        SELECT p FROM PendingEmailChange p
+         WHERE p.user.id = :userId
+         ORDER BY p.createdAt DESC
+        """,
+    )
+    fun findAllByUserId(@Param("userId") userId: UUID): List<PendingEmailChange>
+
+    /**
+     * Hard-delete every row for [userId]. Called from
+     * [com.qleex.users.AccountDeletionService.finalizeOne] — the user-row's
+     * `ON DELETE CASCADE` doesn't fire because finalisation soft-deletes
+     * (sets `status=DELETED`, keeps the row for forensic continuity).
+     * 152-ФЗ ст. 21 §1 requires PII erasure on subject request.
+     *
+     * `clearAutomatically=true` + `flushAutomatically=true` mirrors
+     * UserRepository's convention (Stage 3 review C1): the bulk DML doesn't
+     * touch the JPA L1 cache, so any previously-loaded PendingEmailChange
+     * entity in the persistence context would otherwise stay stale for the
+     * rest of the transaction.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query("DELETE FROM PendingEmailChange p WHERE p.user.id = :userId")
+    fun deleteAllByUserId(@Param("userId") userId: UUID): Int
 }

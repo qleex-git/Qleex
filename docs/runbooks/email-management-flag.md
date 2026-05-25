@@ -59,6 +59,25 @@ adds the *surface*, not the gate.
 5. **Suppression-list snapshot taken.** `pg_dump --table=email_suppressions
    --data-only` to the cold-backup S3 bucket, dated. Lets us rebuild after a
    webhook-side regression in the first 24 h of management traffic.
+6. **152-ФЗ wiring confirmed.** Stage 3 review closure (commit `<next>`)
+   added `pending_email_changes` rows to:
+   - `DataExportCollector` — subject can access their full email-change
+     history via `GET /me/data-export` (ст. 14)
+   - `AccountDeletionService.finalizeOne` — PII is purged on account
+     erasure via `pendingEmailChangeRepository.deleteAllByUserId(userId)`
+     (ст. 21 §1; `ON DELETE CASCADE` doesn't fire because the user row is
+     soft-deleted with `status=DELETED`)
+
+   Verify by enumerating recently-deleted accounts:
+   ```sql
+   SELECT u.id, count(p.*) AS leftover
+     FROM users u LEFT JOIN pending_email_changes p ON p.user_id = u.id
+    WHERE u.status = 'DELETED'
+      AND u.deletion_finalized_at > now() - interval '7 days'
+    GROUP BY u.id HAVING count(p.*) > 0;
+   ```
+   Must return zero rows. Any leftover row means the deletion pipeline did
+   not fire `deleteAllByUserId` — investigate before flipping.
 
 ---
 
