@@ -145,18 +145,25 @@ class RateLimitFilter(
     // Rate-limit category taxonomy. Each category maps to a max-request/window pair.
     // Key = IP + category. Categories are mutually exclusive (first match wins).
     //
-    // otp             | /auth/phone/request, /email/request, /telegram/intent | 5/min   | OTP generation abuse
-    // staff_login     | /auth/staff/                                          | 5/15min | Staff brute-force prevention
-    // verify          | any path containing /verify                           | 10/min  | OTP brute-force prevention
-    // auth            | /auth/ (catch-all)                                    | 20/min  | General auth rate limit
-    // webhook         | /webhooks/                                            | 300/min | Payment webhook throughput
-    // card_bind       | /app/cards/bind                                       | 5/hr    | Sensitive card binding
-    // card_ops        | /app/cards/ (catch-all)                               | 10/hr   | Card operations
-    // booking_create  | POST /app/bookings                                    | 5/min   | Booking spam prevention
-    // gift_card_check | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
-    // csv_export      | /admin/audit/export                                   | 1/hr    | Resource-intensive export
-    // campaign_preview| /admin/email-campaigns/{id}/preview                   | 30/min  | EXISTS-heavy audience query
-    // default         | everything else                                       | 100/min | Default
+    // otp              | /auth/phone/request, /email/request, /telegram/intent | 5/min   | OTP generation abuse
+    // staff_login      | /auth/staff/                                          | 5/15min | Staff brute-force prevention
+    // verify           | any path containing /verify + change-confirm          | 10/min  | OTP brute-force prevention
+    // email_mgmt_request | /me/email/add + /change-request                     | 10/hr   | Email-mgmt OTP issue + identity-swap
+    // phone_mgmt_request | /me/phone/add + /verify-add + /change-request       | 10/hr   | Phone-mgmt OTP issue + identity-swap (SMS-billed)
+    // email_revert     | POST /public/email/revert                             | 5/hr/(ip,token) | Revert token bulk-invalidation
+    // phone_revert     | GET+POST /public/phone/revert                         | 5/hr/(ip,token) | Revert token bulk-invalidation
+    // session_revoke   | DELETE /me/sessions/{id} + revoke-other               | 10/min  | Account-control mutations
+    // auth             | /auth/ (catch-all)                                    | 20/min  | General auth rate limit
+    // webhook          | /webhooks/                                            | 300/min | Payment webhook throughput
+    // card_bind        | /app/cards/bind                                       | 5/hr    | Sensitive card binding
+    // card_ops         | /app/cards/ (catch-all)                               | 10/hr   | Card operations
+    // booking_create   | POST /app/bookings                                    | 5/min   | Booking spam prevention
+    // gift_card_check  | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
+    // csv_export       | /admin/audit/export                                   | 1/hr    | Resource-intensive export
+    // campaign_preview | /admin/email-campaigns/{id}/preview                   | 30/min  | EXISTS-heavy audience query
+    // campaign_schedule| /admin/email-campaigns/{id}/schedule                  | 5/hr    | SERIALIZABLE bulk-INSERT
+    // analytics        | POST /public/events                                   | 20/min  | Anonymous analytics ingest
+    // default          | everything else                                       | 100/min | Default
     fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||

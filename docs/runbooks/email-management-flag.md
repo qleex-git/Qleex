@@ -69,6 +69,9 @@ adds the *surface*, not the gate.
      soft-deleted with `status=DELETED`)
 
    Verify by enumerating recently-deleted accounts:
+   <!-- WARNING: output contains internal user UUIDs. Do not paste the
+        result into shared issue trackers, Slack channels, or incident
+        tickets — internal IDs are reversible to PII via DB lookup. -->
    ```sql
    SELECT u.id, count(p.*) AS leftover
      FROM users u LEFT JOIN pending_email_changes p ON p.user_id = u.id

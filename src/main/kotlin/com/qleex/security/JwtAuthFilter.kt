@@ -28,6 +28,20 @@ class JwtAuthFilter(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
+        /**
+         * Statuses that reject authenticated requests at the filter level
+         * (HTTP 401, no controller invocation).
+         *
+         * `PENDING_DELETION` is intentionally ABSENT: during the 30-day
+         * grace window the subject retains the right to access + export
+         * their data (152-ФЗ ст. 14), revoke the deletion request, and
+         * complete pending operations. Authenticated traffic is allowed;
+         * if the eventual deletion finalises, the status flips to DELETED
+         * and this filter starts blocking. The grace-window data export
+         * captures pre-deletion PII as a point-in-time snapshot — see
+         * [com.qleex.users.DataExportService.export] KDoc on the
+         * export ↔ erasure race.
+         */
         private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
     }
 

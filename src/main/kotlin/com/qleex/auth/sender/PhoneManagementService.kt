@@ -88,7 +88,7 @@ class PhoneManagementService(
     // change_confirm, revert_lookup, revert_execute} × `result` ∈
     // {success, rejected, tampered, error}. 6×4 = 24 series.
     private val meterRegistry: MeterRegistry? = null,
-    // Review L1 — phone-change suspicious-pattern detectors mirror the
+    // Phone-change suspicious-pattern detectors mirror the
     // email surface. Nullable + defaulted-last so existing positional
     // test fixtures (those that terminate before this parameter) keep
     // compiling. In any environment where management.enabled=true, the
@@ -123,7 +123,7 @@ class PhoneManagementService(
                     "or disable app.phone.management.enabled.",
             )
         }
-        // Review L1 — surface a missing SuspiciousActivitySignals wire at
+        // Surface a missing SuspiciousActivitySignals wire at
         // boot rather than as a silent production miss. The detectors are
         // side-effect-only (audit + counter, never block), so an absent
         // bean would not break the happy path, but it would mean ops never
@@ -257,7 +257,7 @@ class PhoneManagementService(
             )
         }
 
-        // Review M7: check ACTIVE PENDING first, COOLDOWN second.
+        // Check ACTIVE PENDING first, COOLDOWN second.
         // `findLatestByUserId` returns the active row too if one exists, so
         // doing cooldown first surfaces "повторите после X" when the actual
         // condition is "у вас уже идёт смена" — the user can complete that
@@ -288,17 +288,20 @@ class PhoneManagementService(
             }
         }
 
-        // Review L1 — suspicious-pattern detectors mirror the email surface:
+        // Suspicious-pattern detectors mirror the email surface:
         // "credential change → contact swap" is the classic account-takeover
         // signature (attacker steals creds → sets new password to extend
         // session lifetime → changes recovery contact to lock victim out).
         // Phone is high-impact because once `PHONE_AUTH_ENABLED=true`, the
         // attached SIM grants standalone sign-in.
         //
-        // CRITICAL ordering: detectors run BEFORE `otpCodeService.generate`
-        // so the audit row + counter land BEFORE the OTP reaches the
-        // attacker-controlled SIM. Putting them after would mean ops only
-        // sees the signal after the credential-bearing message has shipped.
+        // Ordering: detectors are CALLED before `otpCodeService.generate`
+        // so the audit-event publish + counter fire AT OR BEFORE the OTP
+        // ships. Caveat: `auditService.log` dispatches via the bounded
+        // `auditExecutor` (4/8/1000 CALLER_RUNS) — under saturation the
+        // audit row commit may settle AFTER the SMS lands. Under normal
+        // load the executor polls within microseconds so audit always
+        // wins. The counter increment is fully synchronous.
         //
         // Side-effects only — calling flow proceeds regardless. The signal
         // is high-fidelity-but-not-unambiguous (a panicked self-recovery
@@ -497,7 +500,7 @@ class PhoneManagementService(
      * Verify a presented token (HMAC + DB lookup, NO consume). Used by GET
      * /p/revert?t=... to render the confirm page.
      *
-     * Review L3: intentionally NOT audited — the GET endpoint is hit by
+     * Intentionally NOT audited — the GET endpoint is hit by
      * SMS-link-preview scanners (some carrier MMSCs, spam filters) before
      * any user click, so auditing every lookup would flood the audit chain
      * with noise and obscure the meaningful POST/executeRevert audits. The
@@ -568,7 +571,7 @@ class PhoneManagementService(
         // Roll back identity — same row, original providerUserId.
         val identity = findVerifiedPhone(pending.user.id!!)
             ?: throw IllegalStateException("PHONE identity vanished mid-revert for user ${pending.user.id}")
-        // Review H1 — defence-in-depth: with cooldown (48h) > revert window (24h)
+        // Defence-in-depth: with cooldown (48h) > revert window (24h)
         // a sequential A→B→C scenario where C is current and we try to roll
         // back B→A should be impossible. But if those properties ever drift,
         // OR an admin tool bypasses cooldown, OR clock-skew opens a window,
@@ -692,26 +695,16 @@ class PhoneManagementService(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
-    /**
-     * `+7 *** *** ** 35` — reveal-last-2 strategy, format-agnostic. Used in
-     * audit metadata and in the alert SMS to OLD number ("Кто-то меняет ваш
-     * номер на •••35"). NOT the same as the frontend `maskPhone` in
-     * `identifier-mask.ts` — that one is for UI legibility (bullets); this one
-     * uses ASCII `*` for SMS character set compatibility (Cyrillic GSM-7
-     * doesn't include `•` and switching to UCS-2 halves the segment length).
-     */
-    internal fun maskPhone(phone: String): String {
-        val digits = phone.filter { it.isDigit() }
-        if (digits.length < 4) return "***"
-        val country = digits.first()
-        val last2 = digits.takeLast(2)
-        return "+$country *** *** ** $last2"
-    }
+    /** Delegate to [PhoneIdentifierMasker] — kept as service-level alias so
+     *  call sites that grew up around `service.maskPhone(...)` (controller,
+     *  tests) don't all need to be rewritten. The actual implementation
+     *  lives in the pure util. */
+    internal fun maskPhone(phone: String): String = PhoneIdentifierMasker.mask(phone)
 
     private companion object {
         const val NONCE_LENGTH_BYTES = 12
 
-        // Review L1 — matches plan §9.3 row 1 (5 min) and email surface.
+        // Matches plan §9.3 row 1 (5 min) and email surface.
         // Short enough that the attacker's "set password → change phone"
         // sequence falls inside it; long enough that a legitimate
         // self-recovery flow (user notices breach, changes password, then
@@ -719,7 +712,7 @@ class PhoneManagementService(
         // The detector emits for both; ops triages from the audit metadata.
         val SUSPICIOUS_PHONE_AFTER_PASSWORD_WINDOW: Duration = Duration.ofMinutes(5)
 
-        // Review L1 — matches plan §9.3 row 2 (10 min) and email surface.
+        // Matches plan §9.3 row 2 (10 min) and email surface.
         // Wider than the password window because a user who legitimately
         // sets up a new device has more reason to update their phone
         // shortly after (account-recovery clean-up, contact-change

@@ -61,10 +61,17 @@ internal object PhoneRevertPayloadParser : HmacTokenPayloadParser<PhoneRevertPay
         if (fields[0] != PhoneRevertPayload.DOMAIN) return null
         val pendingId = try { UUID.fromString(fields[1]) } catch (_: IllegalArgumentException) { return null }
         val exp = fields[2].toLongOrNull() ?: return null
+        val nonce = fields[3]
+        // Defensive: reject empty nonce. The HMAC would fail-fast on any
+        // empty-nonce input from a legitimate issuer (because [issue] never
+        // produces one), but parsing the structure successfully and only
+        // failing at HMAC verification is a wasted round-trip — explicit
+        // structural rejection at the parser level is cheaper + clearer.
+        if (nonce.isEmpty()) return null
         return PhoneRevertPayload(
             pendingId = pendingId,
             expiresAt = Instant.ofEpochSecond(exp),
-            nonce = fields[3],
+            nonce = nonce,
         )
     }
 }
