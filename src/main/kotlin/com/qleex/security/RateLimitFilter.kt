@@ -190,13 +190,23 @@ class RateLimitFilter(
         // by spraying /me/email/add with target addresses.
         path == "/api/v1/app/me/email/add" ||
             path == "/api/v1/app/me/email/change-request" -> "email_mgmt_request"
-        // Stage 3 phone-management OTP-issuing endpoints. SMS billing makes the
-        // abuse posture stricter than email — a 10/hr/IP cap matches the email
-        // surface but the attacker pays nothing while we burn ₽1.5-3 per SMS.
-        // Service-layer 48h cooldown + per-(identifier × type) OTP rate-limit
-        // are the user-scoped layers; this filter caps the per-IP enumeration
-        // (spraying different target numbers from one IP).
+        // Stage 3 phone-management OTP-issuing + identity-mutating endpoints.
+        // SMS billing makes the abuse posture stricter than email — a 10/hr/IP
+        // cap matches email's `email_mgmt_request` but the attacker pays
+        // nothing while we burn ₽1.5-3 per SMS. Service-layer 48h cooldown +
+        // per-(identifier × type) OTP rate-limit are the user-scoped layers;
+        // this filter caps the per-IP enumeration (spraying different target
+        // numbers from one IP).
+        //
+        // Review M2: `verify-add` is included here (not just in the `verify`
+        // catch-all at 10/min) because /add issues an OTP at 10/hr and the
+        // matching /verify-add must be capped at the same rate per IP —
+        // otherwise an attacker harvesting OTPs across many ATs from one IP
+        // gets 10/hr issued + 600/hr verifies, eroding the IP-level cap. The
+        // OTP-layer 5-attempts-per-identifier hard stop still applies; this
+        // is defence-in-depth across multiple identifiers.
         path == "/api/v1/app/me/phone/add" ||
+            path == "/api/v1/app/me/phone/verify-add" ||
             path == "/api/v1/app/me/phone/change-request" -> "phone_mgmt_request"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         // V68 / Stage-2 session-management. DELETE one + POST revoke-other
@@ -238,7 +248,14 @@ class RateLimitFilter(
         // Stage 3 phone-revert. Same composite-key strategy as email_revert
         // (see buildRateLimitKey) so a leaked-link bulk-invalidation attack
         // from one IP can't grind through many tokens.
-        path == "/api/v1/public/phone/revert" && method == "POST" -> "phone_revert"
+        //
+        // Review L9: GET ALSO mapped here (email surface is POST-only). SMS-
+        // link-preview scanners may HEAD/GET the revert link before the user
+        // clicks; without the cap, a scanner fanning out across many IPs
+        // could still hit one IP at default 100/min triggering 100 DB reads
+        // per minute via findActiveRevertable. Composite key by token-prefix
+        // means legitimate retry by the same user gets the full budget.
+        path == "/api/v1/public/phone/revert" -> "phone_revert"
         // M10 — public analytics ingestion. TrackEventsDto already caps the
         // batch size at 50 via @Size, but without a category the endpoint
         // falls into "default" (100/min) and a single IP can flood

@@ -332,6 +332,37 @@ class PhoneManagementServiceTest {
         assertEquals("+79991234567", pendingCaptor.firstValue.newPhone)
         assertEquals(now, pendingCaptor.firstValue.oldPhoneAlertSentAt)
         assertEquals(now.plusSeconds(24 * 3600), pendingCaptor.firstValue.revertExpiresAt)
+        // Review M5 — pin the success counter at the proxy boundary. A regression
+        // that moves recordAction("success") out of the instrument wrapper would
+        // silently stop emitting the counter that change-rate dashboards
+        // depend on.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.action", "action", "change_confirm", "result", "success").count(),
+        )
+    }
+
+    @Test
+    fun `confirmChange handles parallel-save DataIntegrityViolation → PHONE_ALREADY_TAKEN`() {
+        // Review M6 — covers the race where another user claims the new number
+        // between our pre-OTP isPhoneTakenByAnotherUser check and the save.
+        // The DB unique index (uq_identity_provider_userid_context OR
+        // uq_pending_phone_changes_new_phone_active) fires; we translate to
+        // BusinessRuleException for the correct 409 envelope.
+        val identity = verifiedPhone("+79991234500")
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(identity)
+        whenever(otpService.verify("+79991234567", OtpType.PHONE_CHANGE, "654321")).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(identityRepo.save(any<UserAuthIdentity>()))
+            .thenThrow(DataIntegrityViolationException("uq_identity violation"))
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.confirmChange(user, "+79991234567", "654321")
+        }
+        assertEquals(ErrorCode.PHONE_ALREADY_TAKEN, ex.errorCode)
+        // Pending row must NOT be saved when the identity-swap failed.
+        verify(pendingRepo, never()).save(any<PendingPhoneChange>())
     }
 
     @Test
@@ -504,6 +535,76 @@ class PhoneManagementServiceTest {
         }
         assertEquals(ErrorCode.PHONE_MANAGEMENT_DISABLED, ex.errorCode)
         verify(identityRepo, never()).save(any<UserAuthIdentity>())
+    }
+
+    @Test
+    fun `staff rejection does NOT bump per-action result=rejected counter (M4 de-dup)`() {
+        // Review M4: staff_blocked is the authoritative signal for staff probes.
+        // The per-action result=rejected counter is reserved for user-input
+        // rejections (already-attached, taken, cooldown). Mixing the two would
+        // pollute dashboards that alert on add_request/rejected spikes.
+        val staffUser = testUser(id = UUID.randomUUID(), role = Role.SUPPORT)
+        assertThrows(BusinessRuleException::class.java) {
+            service.requestAdd(staffUser, "+79991234567")
+        }
+        assertEquals(
+            0.0,
+            meterRegistry.counter("phone.management.action", "action", "add_request", "result", "rejected").count(),
+        )
+        // staff_blocked counter DOES fire — the authoritative signal.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.staff_blocked", "role", "SUPPORT").count(),
+        )
+    }
+
+    @Test
+    fun `lookupRevert returns Invalid on tampered token + bumps tampered counter`() {
+        val result = service.lookupRevert("clearly-not-a-real-token")
+        assertEquals(PhoneManagementService.RevertLookup.Invalid, result)
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.action", "action", "revert_lookup", "result", "tampered").count(),
+        )
+    }
+
+    @Test
+    fun `executeRevert identity-drift guard (H1) — surfaces Expired without rollback when current phone diverged`() {
+        // Review H1: cooldown (48h) > revert window (24h) makes A→B→C impossible
+        // in practice, but defence-in-depth — if it ever happens (admin tool,
+        // clock skew, config drift), we MUST NOT overwrite C with A.
+        val identity = verifiedPhone("+79991234500")
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(identity)
+        whenever(otpService.verify("+79991234567", OtpType.PHONE_CHANGE, "654321")).thenReturn(true)
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        val outcome = service.confirmChange(user, "+79991234567", "654321")
+
+        // Now simulate "user did a SECOND change to a third number" — the
+        // identity has drifted from pending.newPhone (which our revert token
+        // references) to a different value.
+        identity.providerUserId = "+79997777777" // imagined C
+        val pendingId = (org.mockito.Mockito.mockingDetails(pendingRepo).invocations
+            .first { it.method.name == "save" }
+            .arguments[0] as PendingPhoneChange).id
+        whenever(pendingRepo.findActiveRevertable(any(), any())).thenReturn(
+            PendingPhoneChange(
+                user = user, oldPhone = "+79991234500", newPhone = "+79991234567",
+                revertTokenHash = "h", oldPhoneAlertSentAt = now,
+                revertExpiresAt = now.plusSeconds(24 * 3600), createdAt = now, id = pendingId,
+            ),
+        )
+        whenever(pendingRepo.consumeRevertAtomic(any(), any())).thenReturn(1)
+
+        val result = service.executeRevert(outcome.revertToken)
+        assertEquals(PhoneManagementService.RevertOutcome.Expired, result)
+        // Critical: identity was NOT mutated to pending.oldPhone — it stays at C.
+        assertEquals("+79997777777", identity.providerUserId)
+        // Counter fires for ops visibility.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.revert.identity_drift").count(),
+        )
     }
 
     @Test

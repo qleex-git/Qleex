@@ -59,8 +59,10 @@ enum class ErrorCode {
     PHONE_NO_VERIFIED_IDENTITY,    // change-request when user has no phone yet
     PHONE_CHANGE_COOLDOWN,         // change-request inside 48h cooldown
     PHONE_CHANGE_PENDING,          // change-request while another change is mid-flow
-    PHONE_REVERT_EXPIRED,          // 24h revert window passed
-    PHONE_REVERT_INVALID_TOKEN,    // token tampered/malformed/already-consumed
+    // Note: no PHONE_REVERT_EXPIRED / PHONE_REVERT_INVALID_TOKEN — the
+    // /public/phone/revert endpoint returns HTML pages (browser-rendered),
+    // not JSON envelopes, so a wire-level error code is never read by any
+    // client. The HTML body itself carries the user-facing copy.
     // No PHONE_CHANGE_CONFLICT — GlobalExceptionHandler.handleSerializationConflict
     // surfaces every Postgres SQLState 40001 with EMAIL_CHANGE_CONFLICT. Both
     // surfaces share the same "retry" semantics so the frontend treats them

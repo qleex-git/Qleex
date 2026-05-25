@@ -8,12 +8,14 @@ import java.util.UUID
 /**
  * Token payload for the phone-revert link sent via SMS to the OLD number.
  * Carries enough to identify the pending change WITHOUT exposing the new phone
- * number (masked in the SMS body too — see `PhoneManagementService.maskPhone`).
+ * number (the SMS body itself also avoids leaking the new number — see
+ * `PhoneManagementController.attemptAlertSmsWithRetry`).
  *
- * Canonical form: `pendingId|expEpochSeconds|nonce`. The pending row's hash of the
- * full token (HMAC output, not the canonical) is stored in
+ * Canonical form: `phone-revert|pendingId|expEpochSeconds|nonce`. The pending
+ * row's hash of the full token (HMAC output, not the canonical) is stored in
  * `pending_phone_changes.revert_token_hash` so verifying a presented token =
- *   1. parse + verify HMAC via [com.qleex.common.security.HmacTokenService] (proves not tampered)
+ *   1. parse + verify HMAC via [com.qleex.common.security.HmacTokenService]
+ *      (proves not tampered)
  *   2. look up `pending_phone_changes` by SHA-256 of the entire token string
  *   3. atomic UPDATE-RETURNING to consume single-use
  *
@@ -23,13 +25,16 @@ import java.util.UUID
  * `revert_expires_at` (so the window is enforced even if HMAC verification is
  * somehow bypassed).
  *
- * Structurally distinct from [com.qleex.notifications.email.EmailRevertPayload]
- * by purpose only — both share the same 3-field canonical shape. Cross-purpose
- * substitution is prevented by per-purpose secrets (the email-revert HMAC uses
- * the same [com.qleex.notifications.unsubscribe.UnsubscribeProperties.secret]
- * as the phone-revert HMAC; if these are ever rotated independently, swap the
- * secret used in [PhoneManagementService.revertTokenService] to a dedicated
- * `app.phone.management.revert-secret` to avoid token-reuse across surfaces).
+ * **Review M1 — domain separator.** The literal `phone-revert|` prefix in
+ * [toCanonical] is the HMAC input's first field, so a token signed for
+ * [com.qleex.notifications.email.EmailRevertPayload] (canonical
+ * `pendingId|epoch|nonce`) cannot pass phone-revert HMAC verification even
+ * though both share the same `UnsubscribeProperties.secret`. The parser
+ * REQUIRES the literal prefix and rejects anything else — defence against
+ * cross-surface token substitution that previously depended only on
+ * per-table DB lookup. If a separate secret is provisioned later (e.g.
+ * `app.phone.management.revert-secret`), the domain prefix stays for
+ * defence-in-depth.
  */
 internal data class PhoneRevertPayload(
     val pendingId: UUID,
@@ -37,19 +42,29 @@ internal data class PhoneRevertPayload(
     val nonce: String,
 ) : HmacTokenPayload {
     override fun toCanonical(): String =
-        "$pendingId|${expiresAt.epochSecond}|$nonce"
+        "$DOMAIN|$pendingId|${expiresAt.epochSecond}|$nonce"
+
+    internal companion object {
+        // Domain separator — first field of the canonical HMAC input. Must
+        // match exactly in the parser (verification rejects on mismatch).
+        // Changing this value rotates every issued token; do not edit in
+        // place — add a new value + dual-accept on parse during cutover.
+        const val DOMAIN = "phone-revert"
+    }
 }
 
 internal object PhoneRevertPayloadParser : HmacTokenPayloadParser<PhoneRevertPayload> {
     override fun parse(canonical: String): PhoneRevertPayload? {
         val fields = canonical.split("|")
-        if (fields.size != 3) return null
-        val pendingId = try { UUID.fromString(fields[0]) } catch (_: IllegalArgumentException) { return null }
-        val exp = fields[1].toLongOrNull() ?: return null
+        // 4 fields after the domain prefix is added: [DOMAIN, pendingId, exp, nonce].
+        if (fields.size != 4) return null
+        if (fields[0] != PhoneRevertPayload.DOMAIN) return null
+        val pendingId = try { UUID.fromString(fields[1]) } catch (_: IllegalArgumentException) { return null }
+        val exp = fields[2].toLongOrNull() ?: return null
         return PhoneRevertPayload(
             pendingId = pendingId,
             expiresAt = Instant.ofEpochSecond(exp),
-            nonce = fields[2],
+            nonce = fields[3],
         )
     }
 }

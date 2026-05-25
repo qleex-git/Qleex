@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
@@ -90,15 +91,21 @@ class PhoneManagementController(
     fun add(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: PhoneAddRequestDto,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneRequestAck>> {
-        // No Turnstile / domain-throttle layer for phone (no "domain" concept).
-        // Anti-abuse for phone management is:
+        // Anti-abuse layers for phone management:
         //   - RateLimitFilter category `phone_mgmt_request` (10/hr per IP, fail-closed)
+        //     covers add + verify-add + change-request — see RateLimitFilter.resolveCategory
         //   - OtpCodeService per-(identifier × type) cooldown + rate limit
         //   - Service-layer 48h cooldown (change only) + 1-active-pending check
-        // SMS billing makes this stricter than email — but the layered counts are
-        // approximately equivalent because email has its own per-domain throttle
-        // protecting BCC-targeting.
+        // Step-up required (review S1): attaching a phone identity is an account-
+        // mutation that, once `PHONE_AUTH_ENABLED` flips ON, enables sign-in via
+        // that SIM. A stolen-AT attacker who attaches their own number without
+        // step-up effectively waits out the gating flag to convert AT-compromise
+        // into permanent account takeover. Same requirement as change-* paths.
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        val token = requireBearerToken(request)
+        reAuthService.requireStepUp(token, userId)
         service.requestAdd(user, dto.phone)
         return ResponseEntity.ok(
             ApiResponse.success(PhoneRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),
@@ -109,7 +116,16 @@ class PhoneManagementController(
     fun verifyAdd(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: PhoneVerifyDto,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneVerifyResponse>> {
+        // Step-up also on verify-add (review S1): without it, a stolen AT plus a
+        // legitimately-acquired OTP (e.g. attacker's own SIM that the victim
+        // typed during /add via social-engineering) lets the attacker finalise
+        // attachment of their number without re-auth. The step-up marker is
+        // single-use (GETDEL in ReAuthService) so verify-add consumes its own.
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        val token = requireBearerToken(request)
+        reAuthService.requireStepUp(token, userId)
         service.verifyAdd(user, dto.phone, dto.code)
         return ResponseEntity.ok(ApiResponse.success(PhoneVerifyResponse(verified = true)))
     }
@@ -240,9 +256,13 @@ class PhoneManagementController(
     private fun attemptAlertSmsWithRetry(outcome: PhoneManagementService.ChangeOutcome): Boolean {
         val maxAttempts = 3
         val backoffMs = longArrayOf(0L, 2_000L, 4_000L)
-        val maskedNew = service.maskPhone(outcome.newPhone)
+        // Review L2: do NOT include the new number (even masked) in the alert
+        // SMS body. An attacker who has compromised the OLD SIM can read this
+        // SMS — leaking the last 2 digits of the new number gives them a
+        // partial oracle for no operational benefit (the legitimate owner
+        // already has the revert URL in hand, that's all they need).
         val revertUrl = appUrlProperties.clientUrl("/p/revert?t=${outcome.revertToken}")
-        val body = "Qleex: номер изменён на $maskedNew. Отменить: $revertUrl"
+        val body = "Qleex: номер на аккаунте изменён. Не вы? Отменить: $revertUrl"
         for (attempt in 0 until maxAttempts) {
             if (backoffMs[attempt] > 0) {
                 try { Thread.sleep(backoffMs[attempt]) } catch (_: InterruptedException) {
@@ -325,13 +345,28 @@ class PhoneManagementController(
 
 // ── DTOs ───────────────────────────────────────────────────────────────────
 
+/**
+ * Bean-Validation guard (review M3): `@Size(max = 24)` caps the input before
+ * `PhoneNormalizer.normalize` allocates a digit-only copy. E.164 max is 15
+ * digits + `+` + formatting noise (spaces, dashes, parens) — 24 fits any
+ * realistic input. The `@Pattern` rejects obviously-malicious input
+ * (control chars, unicode, SQL-shaped tokens) before service.
+ *
+ * Pattern intentionally loose: allows `+7 (999) 123-45-67`, `8-999-123-45-67`,
+ * `+79991234567`. Server-side `PhoneNormalizer` is the canonical validator
+ * and rejects anything not RU-format with `OTP_INVALID_IDENTIFIER`.
+ */
 data class PhoneAddRequestDto(
     @field:NotBlank
+    @field:Size(max = 24, message = "Phone too long")
+    @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
     val phone: String,
 )
 
 data class PhoneVerifyDto(
     @field:NotBlank
+    @field:Size(max = 24, message = "Phone too long")
+    @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
     val phone: String,
     @field:NotBlank
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")

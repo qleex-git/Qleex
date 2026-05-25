@@ -225,10 +225,23 @@ class PhoneManagementService(
             )
         }
 
+        // Review M7: check ACTIVE PENDING first, COOLDOWN second.
+        // `findLatestByUserId` returns the active row too if one exists, so
+        // doing cooldown first surfaces "повторите после X" when the actual
+        // condition is "у вас уже идёт смена" — the user can complete that
+        // one instead of waiting 48h. Active-pending is the more specific
+        // and actionable error, so it goes first.
+        if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
+            throw BusinessRuleException(
+                "Активная смена номера уже идёт — завершите или отмените её",
+                ErrorCode.PHONE_CHANGE_PENDING,
+            )
+        }
         // Cooldown — 48h since last change ATTEMPT (any state, terminal or in-flight).
         // Mirrors email-change rationale: rate-limits attempts, not just completions,
         // so an attacker with a stolen session cannot rapid-init multiple changes
-        // hoping one bypasses alerts.
+        // hoping one bypasses alerts. After the active-pending check above, the
+        // "recent" row here is always a TERMINAL one (finalized/reverted/revoked).
         val cooldown = Duration.ofHours(managementProperties.changeCooldownHours)
         val recent = pendingChangeRepository
             .findLatestByUserId(user.id!!, PageRequest.of(0, 1))
@@ -241,13 +254,6 @@ class PhoneManagementService(
                     ErrorCode.PHONE_CHANGE_COOLDOWN,
                 )
             }
-        }
-        // Reject if there's already an active in-flight change.
-        if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
-            throw BusinessRuleException(
-                "Активная смена номера уже идёт — завершите или отмените её",
-                ErrorCode.PHONE_CHANGE_PENDING,
-            )
         }
 
         // OTP to the NEW number — proves SIM possession before swap.
@@ -268,12 +274,16 @@ class PhoneManagementService(
      * responsible for sending the alert SMS to OLD with the returned token.
      *
      * SERIALIZABLE isolation prevents two parallel confirm calls from racing
-     * on the identity swap — the second hits a serialization failure that
-     * `GlobalExceptionHandler.handleSerializationConflict` maps to HTTP 409
-     * with `ErrorCode.PHONE_CHANGE_CONFLICT` for client retry. We do NOT
-     * auto-retry server-side because the operation is user-intent (clicking
-     * "confirm") — silent retry could double-apply if the original commit
-     * landed too.
+     * on the identity swap. Concretely: Postgres SSI (Serializable Snapshot
+     * Isolation) places PREDICATE LOCKS on the `findVerifiedPhone` read —
+     * NOT row-locks — and a conflicting concurrent transaction aborts at
+     * commit-validation with SQLState 40001
+     * (`CannotSerializeTransactionException`).
+     * `GlobalExceptionHandler.handleSerializationConflict` maps this to HTTP
+     * 409 with `ErrorCode.EMAIL_CHANGE_CONFLICT` (shared envelope across
+     * email + phone surfaces; same "retry" semantics). We do NOT auto-retry
+     * server-side because the operation is user-intent (clicking "confirm")
+     * — silent retry could double-apply if the original commit landed too.
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
     fun confirmChange(user: User, rawNewPhone: String, code: String): ChangeOutcome = instrument("change_confirm") {
@@ -356,6 +366,13 @@ class PhoneManagementService(
     /**
      * Verify a presented token (HMAC + DB lookup, NO consume). Used by GET
      * /p/revert?t=... to render the confirm page.
+     *
+     * Review L3: intentionally NOT audited — the GET endpoint is hit by
+     * SMS-link-preview scanners (some carrier MMSCs, spam filters) before
+     * any user click, so auditing every lookup would flood the audit chain
+     * with noise and obscure the meaningful POST/executeRevert audits. The
+     * per-branch counter (`revert_lookup/success|rejected|tampered`) gives
+     * ops the signal they need without the chain pollution.
      */
     fun lookupRevert(token: String): RevertLookup {
         val outcome = when (val r = revertTokenService.verify(token)) {
@@ -421,6 +438,23 @@ class PhoneManagementService(
         // Roll back identity — same row, original providerUserId.
         val identity = findVerifiedPhone(pending.user.id!!)
             ?: throw IllegalStateException("PHONE identity vanished mid-revert for user ${pending.user.id}")
+        // Review H1 — defence-in-depth: with cooldown (48h) > revert window (24h)
+        // a sequential A→B→C scenario where C is current and we try to roll
+        // back B→A should be impossible. But if those properties ever drift,
+        // OR an admin tool bypasses cooldown, OR clock-skew opens a window,
+        // we must NOT silently overwrite C with A — that would discard the
+        // user's deliberate second change. The token is already consumed
+        // (consumeRevertAtomic returned 1), so surface as Expired without
+        // mutating. The user's revert SMS is harmlessly stale.
+        if (identity.providerUserId != pending.newPhone) {
+            log.warn(
+                "executeRevert: identity drift detected for userId={} — expected providerUserId={}, found={}. " +
+                    "Token consumed without rollback to avoid overwriting subsequent change.",
+                pending.user.id, maskPhone(pending.newPhone), maskPhone(identity.providerUserId),
+            )
+            meterRegistry?.counter("phone.management.revert.identity_drift")?.increment()
+            return RevertOutcome.Expired
+        }
         identity.providerUserId = pending.oldPhone
         userAuthIdentityRepository.save(identity)
 
@@ -444,6 +478,15 @@ class PhoneManagementService(
      * Same shape as EmailManagementService.instrument — see that KDoc for the
      * SERIALIZABLE commit-failure caveat (counter records `success` before the
      * tx commit; rare 40001 conflicts over-count success by 1).
+     *
+     * Review M4: staff-rejected paths bump `phone.management.staff_blocked`
+     * with the role tag inside [rejectIfStaff] already. Without the
+     * `errorCode != PHONE_MANAGEMENT_DISABLED` guard here, every staff probe
+     * would ALSO increment `phone.management.action{*,rejected}`, polluting
+     * dashboards that key on `result=rejected` to alert on user-input errors
+     * (already-attached, taken, cooldown). The staff_blocked counter is the
+     * authoritative signal for staff probes; the per-action counter intentionally
+     * skips them.
      */
     private inline fun <T> instrument(action: String, block: () -> T): T {
         return try {
@@ -451,7 +494,9 @@ class PhoneManagementService(
             recordAction(action, "success")
             r
         } catch (e: BusinessRuleException) {
-            recordAction(action, "rejected")
+            if (e.errorCode != ErrorCode.PHONE_MANAGEMENT_DISABLED) {
+                recordAction(action, "rejected")
+            }
             throw e
         } catch (e: Exception) {
             recordAction(action, "error")
