@@ -176,6 +176,13 @@ class RateLimitFilter(
         // Redis down via SECURITY_CRITICAL_CATEGORIES membership.
         path == "/api/v1/app/me/email/change-confirm" -> "verify"
         path == "/api/v1/app/me/phone/change-confirm" -> "verify"
+        // Stage 4 — step-up reauth endpoint. Treated as `verify` because it
+        // verifies a fresh OTP against the user's existing phone/email
+        // identity. fail-CLOSED via SECURITY_CRITICAL_CATEGORIES. Without
+        // this mapping the path falls into `default` (100/min) which would
+        // let a stolen-OTP attacker burn through brute-force attempts before
+        // the per-OTP max-attempts (5) hard-stop fires.
+        path == "/api/v1/app/me/auth/reauth" -> "verify"
         path.contains("/verify") -> "verify"
         // Two-stage registration completion. The 32-byte opaque token is the
         // primary protection (brute-force is computationally infeasible in
