@@ -1,0 +1,568 @@
+package com.qleex.auth.sender
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.otp.OtpType
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.response.ErrorCode
+import com.qleex.common.security.HmacTokenService
+import com.qleex.common.security.HmacTokenVerifyResult
+import com.qleex.notifications.unsubscribe.UnsubscribeProperties
+import com.qleex.users.entity.User
+import com.qleex.users.entity.UserAuthIdentity
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.Language
+import com.qleex.users.repository.UserAuthIdentityRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+
+/**
+ * Implements phone add / change / revert per Stage 3 of plan
+ * `snazzy-swinging-river.md`. Mirror of
+ * [com.qleex.notifications.email.EmailManagementService] adapted for the
+ * SMS surface.
+ *
+ * 5 operations, all gated by [PhoneManagementProperties.enabled] at the
+ * controller AND by staff-role rejection in this service:
+ *
+ *  - [requestAdd]     — user (no phone identity yet) requests OTP to a fresh
+ *                       phone number. OTP issued via [OtpCodeService] (type=
+ *                       PHONE_ADD), SMS sent by [SmsSender] directly (no TG-
+ *                       Gateway routing — proving SIM possession is the point).
+ *  - [verifyAdd]      — submit OTP, create UserAuthIdentity(PHONE, verified).
+ *                       Rejects if number already verified by another user.
+ *  - [requestChange]  — start replacement of existing verified phone. Sends OTP
+ *                       to NEW number. Rate-limited (cooldown 48h since last
+ *                       change ATTEMPT).
+ *  - [confirmChange]  — submit OTP, swap UserAuthIdentity.providerUserId,
+ *                       create pending_phone_changes row with 24h revert
+ *                       window. SERIALIZABLE transaction; serialization
+ *                       failures surface as HTTP 409 via
+ *                       `GlobalExceptionHandler.handleSerializationConflict`
+ *                       (currently emits `EMAIL_CHANGE_CONFLICT` for both
+ *                       surfaces — same retry semantics, intentional shared
+ *                       envelope; see ErrorCode KDoc note). Caller (controller)
+ *                       sends the alert SMS to OLD with the returned
+ *                       [ChangeOutcome.revertToken].
+ *  - [executeRevert]  — consume revert token atomically (single-use UPDATE-
+ *                       RETURNING), rollback the identity.
+ *
+ * **Staff rejection** (per `phone-otp-client-master-only` memory note):
+ * every operation calls [rejectIfStaff] first. Defense-in-depth on top of the
+ * controller's host-based gating — even if a staff role somehow gets a phone
+ * identity linked (legacy or migration bug), they can never use this surface.
+ *
+ * **PHONE_AUTH_ENABLED is NOT re-checked here** — the master flag is
+ * orthogonal: phone-auth (login) and phone-management are independent
+ * surfaces. The controller is annotated with `@ConditionalOnProperty
+ * app.phone.management.enabled=true`; a deployment can run phone-management
+ * with phone-auth-login off (e.g. a migration cohort that signed up via email
+ * and wants to attach a phone for marketing-only notification).
+ *
+ * Re-auth gating happens at the controller via `com.qleex.auth.ReAuthService`.
+ */
+@Service
+class PhoneManagementService(
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val pendingChangeRepository: PendingPhoneChangeRepository,
+    private val otpCodeService: OtpCodeService,
+    private val smsSender: SmsSender?,
+    private val auditService: AuditService,
+    private val managementProperties: PhoneManagementProperties,
+    private val unsubscribeProperties: UnsubscribeProperties,
+    private val clock: Clock = Clock.systemUTC(),
+    // Tags `action` ∈ {add_request, add_verify, change_request,
+    // change_confirm, revert_lookup, revert_execute} × `result` ∈
+    // {success, rejected, tampered, error}. 6×4 = 24 series.
+    private val meterRegistry: MeterRegistry? = null,
+) {
+    private val log = LoggerFactory.getLogger(PhoneManagementService::class.java)
+    private val rng = SecureRandom()
+
+    init {
+        // Defence-in-depth — refuse to start the phone-management surface when its
+        // signing secret is empty. Same posture as EmailManagementService.init.
+        if (managementProperties.enabled && unsubscribeProperties.secret.isBlank()) {
+            throw IllegalStateException(
+                "app.unsubscribe.secret must be set when app.phone.management.enabled=true — " +
+                    "the phone-revert HMAC token is signed with this key. Configure UNSUBSCRIBE_SECRET " +
+                    "(min 32 bytes) before flipping the phone-management flag.",
+            )
+        }
+        // SmsSender is the only delivery channel for phone-management OTP + alerts.
+        // PhoneCodeDeliveryService (with TG-Gateway routing) is deliberately NOT
+        // used here: proving SIM possession is the entire point of phone-OTP, and
+        // a TG-Gateway-delivered code arrives via the user's existing TG account
+        // rather than the new SIM. With management.enabled=true the bean must be
+        // wired (prod/staging already enforce this via SmsSenderStartupValidator
+        // for the login flag — the management flag should not run without it).
+        if (managementProperties.enabled && smsSender == null) {
+            log.warn(
+                "PhoneManagementService: SmsSender bean is NOT wired — " +
+                    "OTP and revert-alert SMS will fail at send. Configure SMS_SENDER_PROVIDER " +
+                    "or disable app.phone.management.enabled.",
+            )
+        }
+    }
+
+    /**
+     * Reuses [unsubscribeProperties.secret] for revert-token signing — both share
+     * the same operational rotation lifecycle and per-purpose namespacing is
+     * already enforced by the payload structure (canonical-shape collision with
+     * email-revert is irrelevant because the DB lookup is per-table: a phone
+     * token can only match a pending_phone_changes row, never a
+     * pending_email_changes row).
+     */
+    private val revertTokenService = HmacTokenService(
+        secret = unsubscribeProperties.secret,
+        parser = PhoneRevertPayloadParser,
+        clock = clock,
+    )
+
+    // ── add (first-time phone attach) ──────────────────────────────────────────
+
+    fun requestAdd(user: User, rawPhone: String) = instrument("add_request") {
+        rejectIfStaff(user)
+        val phone = PhoneNormalizer.normalize(rawPhone)
+
+        if (findVerifiedPhone(user.id!!) != null) {
+            throw BusinessRuleException(
+                "Телефон уже привязан — используйте смену номера",
+                ErrorCode.PHONE_ALREADY_VERIFIED,
+            )
+        }
+        if (isPhoneTakenByAnotherUser(phone, excludingUserId = user.id!!)) {
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        val issue = otpCodeService.generate(phone, OtpType.PHONE_ADD)
+        sendOtpSms(phone, issue.code)
+
+        auditService.log(
+            action = "PHONE_ADD_REQUESTED",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(phone),
+        )
+    }
+
+    fun verifyAdd(user: User, rawPhone: String, code: String) = instrument("add_verify") {
+        rejectIfStaff(user)
+        val phone = PhoneNormalizer.normalize(rawPhone)
+
+        if (findVerifiedPhone(user.id!!) != null) {
+            throw BusinessRuleException("Телефон уже привязан", ErrorCode.PHONE_ALREADY_VERIFIED)
+        }
+        if (!otpCodeService.verify(phone, OtpType.PHONE_ADD, code)) {
+            throw BusinessRuleException("Неверный код", ErrorCode.OTP_MAX_ATTEMPTS)
+        }
+        // Re-check uniqueness AFTER OTP verify (window between request + verify).
+        if (isPhoneTakenByAnotherUser(phone, excludingUserId = user.id!!)) {
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        try {
+            userAuthIdentityRepository.save(
+                UserAuthIdentity(
+                    user = user,
+                    provider = AuthProvider.PHONE,
+                    providerUserId = phone,
+                    verified = true,
+                    accountContext = user.accountContext,
+                ),
+            )
+        } catch (e: DataIntegrityViolationException) {
+            // Race with parallel verify (uq_identity_provider_userid_context).
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        auditService.log(
+            action = "PHONE_ADDED",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(phone),
+        )
+    }
+
+    // ── change (swap existing verified phone) ──────────────────────────────────
+
+    fun requestChange(user: User, rawNewPhone: String) = instrument("change_request") {
+        rejectIfStaff(user)
+        val newPhone = PhoneNormalizer.normalize(rawNewPhone)
+        val current = findVerifiedPhone(user.id!!)
+            ?: throw BusinessRuleException(
+                "У вас не привязан телефон — используйте флоу добавления, не смены",
+                ErrorCode.PHONE_NO_VERIFIED_IDENTITY,
+            )
+        if (current.providerUserId == newPhone) {
+            throw BusinessRuleException("Новый номер совпадает с текущим", ErrorCode.VALIDATION_ERROR)
+        }
+        if (isPhoneTakenByAnotherUser(newPhone, excludingUserId = user.id!!)) {
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        // Cooldown — 48h since last change ATTEMPT (any state, terminal or in-flight).
+        // Mirrors email-change rationale: rate-limits attempts, not just completions,
+        // so an attacker with a stolen session cannot rapid-init multiple changes
+        // hoping one bypasses alerts.
+        val cooldown = Duration.ofHours(managementProperties.changeCooldownHours)
+        val recent = pendingChangeRepository
+            .findLatestByUserId(user.id!!, PageRequest.of(0, 1))
+            .firstOrNull()
+        if (recent != null) {
+            val unlockAt = recent.createdAt.plus(cooldown)
+            if (unlockAt.isAfter(clock.instant())) {
+                throw BusinessRuleException(
+                    "Слишком частая смена номера — повторите после $unlockAt",
+                    ErrorCode.PHONE_CHANGE_COOLDOWN,
+                )
+            }
+        }
+        // Reject if there's already an active in-flight change.
+        if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
+            throw BusinessRuleException(
+                "Активная смена номера уже идёт — завершите или отмените её",
+                ErrorCode.PHONE_CHANGE_PENDING,
+            )
+        }
+
+        // OTP to the NEW number — proves SIM possession before swap.
+        val issue = otpCodeService.generate(newPhone, OtpType.PHONE_CHANGE)
+        sendOtpSms(newPhone, issue.code)
+
+        auditService.log(
+            action = "PHONE_CHANGE_REQUESTED",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(current.providerUserId) + " → " + maskPhone(newPhone),
+        )
+    }
+
+    /**
+     * Verify OTP, swap identity, persist pending_phone_changes row anchoring
+     * the 24h revert window to the alert-sent time. Caller (controller) is
+     * responsible for sending the alert SMS to OLD with the returned token.
+     *
+     * SERIALIZABLE isolation prevents two parallel confirm calls from racing
+     * on the identity swap — the second hits a serialization failure that
+     * `GlobalExceptionHandler.handleSerializationConflict` maps to HTTP 409
+     * with `ErrorCode.PHONE_CHANGE_CONFLICT` for client retry. We do NOT
+     * auto-retry server-side because the operation is user-intent (clicking
+     * "confirm") — silent retry could double-apply if the original commit
+     * landed too.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun confirmChange(user: User, rawNewPhone: String, code: String): ChangeOutcome = instrument("change_confirm") {
+        rejectIfStaff(user)
+        val newPhone = PhoneNormalizer.normalize(rawNewPhone)
+        val identity = findVerifiedPhone(user.id!!)
+            ?: throw BusinessRuleException(
+                "У вас не привязан телефон",
+                ErrorCode.PHONE_NO_VERIFIED_IDENTITY,
+            )
+        val oldPhone = identity.providerUserId
+
+        if (!otpCodeService.verify(newPhone, OtpType.PHONE_CHANGE, code)) {
+            throw BusinessRuleException("Неверный код", ErrorCode.OTP_MAX_ATTEMPTS)
+        }
+        if (isPhoneTakenByAnotherUser(newPhone, excludingUserId = user.id!!)) {
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        // Build revert payload + token before any DB mutation so we can store
+        // the hash in the pending row in one transaction step.
+        val pendingId = UUID.randomUUID()
+        val now = clock.instant()
+        val revertExpiresAt = now.plus(Duration.ofHours(managementProperties.revertWindowHours))
+        val nonce = randomNonce()
+        val payload = PhoneRevertPayload(pendingId, revertExpiresAt, nonce)
+        val tokenString = revertTokenService.issue(payload)
+        val tokenHash = sha256(tokenString)
+
+        identity.providerUserId = newPhone
+        try {
+            userAuthIdentityRepository.save(identity)
+
+            pendingChangeRepository.save(
+                PendingPhoneChange(
+                    user = user,
+                    oldPhone = oldPhone,
+                    newPhone = newPhone,
+                    revertTokenHash = tokenHash,
+                    oldPhoneAlertSentAt = now,
+                    revertExpiresAt = revertExpiresAt,
+                    createdAt = now,
+                    id = pendingId,
+                ),
+            )
+        } catch (e: DataIntegrityViolationException) {
+            // Either uq_identity_provider_userid_context (another user claimed the
+            // number) or uq_pending_phone_changes_new_phone_active (another user
+            // mid-change targets it).
+            throw BusinessRuleException(
+                "Этот номер уже используется другим аккаунтом",
+                ErrorCode.PHONE_ALREADY_TAKEN,
+            )
+        }
+
+        auditService.log(
+            action = "PHONE_CHANGED",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(oldPhone) + " → " + maskPhone(newPhone),
+        )
+
+        // Drop `return` keyword: lambda's last expression IS the returned value.
+        // Non-local `return` from an inline lambda would skip instrument()'s
+        // recordAction("success") line. Same as EmailManagementService.confirmChange.
+        ChangeOutcome(
+            oldPhone = oldPhone,
+            newPhone = newPhone,
+            revertToken = tokenString,
+            revertExpiresAt = revertExpiresAt,
+            userLocale = user.preferredLanguage,
+        )
+    }
+
+    // ── revert ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Verify a presented token (HMAC + DB lookup, NO consume). Used by GET
+     * /p/revert?t=... to render the confirm page.
+     */
+    fun lookupRevert(token: String): RevertLookup {
+        val outcome = when (val r = revertTokenService.verify(token)) {
+            is HmacTokenVerifyResult.Valid -> {
+                val tokenHash = sha256(token)
+                val pending = pendingChangeRepository.findActiveRevertable(tokenHash, clock.instant())
+                if (pending == null) {
+                    RevertLookup.Expired // either already consumed or window passed
+                } else {
+                    RevertLookup.Renderable(maskPhone(pending.newPhone))
+                }
+            }
+            HmacTokenVerifyResult.Expired -> RevertLookup.Expired
+            HmacTokenVerifyResult.Tampered, HmacTokenVerifyResult.Malformed -> RevertLookup.Invalid
+        }
+        recordAction(
+            "revert_lookup",
+            when (outcome) {
+                is RevertLookup.Renderable -> "success"
+                RevertLookup.Expired -> "rejected"
+                RevertLookup.Invalid -> "tampered"
+            },
+        )
+        return outcome
+    }
+
+    /**
+     * Atomically consume the revert token + roll back identity. Single-use
+     * guaranteed by the UPDATE-RETURNING in
+     * [PendingPhoneChangeRepository.consumeRevertAtomic].
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun executeRevert(token: String): RevertOutcome {
+        val outcome = doExecuteRevert(token)
+        recordAction(
+            "revert_execute",
+            when (outcome) {
+                is RevertOutcome.Reverted -> "success"
+                RevertOutcome.Expired -> "rejected"
+                RevertOutcome.Invalid -> "tampered"
+            },
+        )
+        return outcome
+    }
+
+    private fun doExecuteRevert(token: String): RevertOutcome {
+        // Exhaustive `when` — sealed-interface drift fails compile rather than
+        // silently mapping to Invalid via an `else` arm.
+        val verifyResult = revertTokenService.verify(token)
+        when (verifyResult) {
+            is HmacTokenVerifyResult.Valid -> { /* fall through to consume */ }
+            HmacTokenVerifyResult.Expired -> return RevertOutcome.Expired
+            HmacTokenVerifyResult.Tampered, HmacTokenVerifyResult.Malformed -> return RevertOutcome.Invalid
+        }
+        val tokenHash = sha256(token)
+
+        val pending = pendingChangeRepository.findActiveRevertable(tokenHash, clock.instant())
+            ?: return RevertOutcome.Expired
+
+        val updated = pendingChangeRepository.consumeRevertAtomic(tokenHash, clock.instant())
+        if (updated == 0) return RevertOutcome.Expired // race: someone else just consumed it
+
+        // Roll back identity — same row, original providerUserId.
+        val identity = findVerifiedPhone(pending.user.id!!)
+            ?: throw IllegalStateException("PHONE identity vanished mid-revert for user ${pending.user.id}")
+        identity.providerUserId = pending.oldPhone
+        userAuthIdentityRepository.save(identity)
+
+        auditService.log(
+            action = "PHONE_CHANGE_REVERTED",
+            actorId = pending.user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(pending.newPhone) + " → " + maskPhone(pending.oldPhone),
+        )
+
+        return RevertOutcome.Reverted(
+            oldPhone = pending.oldPhone,
+            newPhone = pending.newPhone,
+            userLocale = pending.user.preferredLanguage,
+        )
+    }
+
+    // ── observability helpers ──────────────────────────────────────────────────
+
+    /**
+     * Same shape as EmailManagementService.instrument — see that KDoc for the
+     * SERIALIZABLE commit-failure caveat (counter records `success` before the
+     * tx commit; rare 40001 conflicts over-count success by 1).
+     */
+    private inline fun <T> instrument(action: String, block: () -> T): T {
+        return try {
+            val r = block()
+            recordAction(action, "success")
+            r
+        } catch (e: BusinessRuleException) {
+            recordAction(action, "rejected")
+            throw e
+        } catch (e: Exception) {
+            recordAction(action, "error")
+            throw e
+        }
+    }
+
+    private fun recordAction(action: String, result: String) {
+        meterRegistry?.counter("phone.management.action", "action", action, "result", result)?.increment()
+    }
+
+    // ── helpers ────────────────────────────────────────────────────────────────
+
+    private fun rejectIfStaff(user: User) {
+        if (user.role.isStaff) {
+            auditService.log(
+                action = "STAFF_PHONE_MANAGEMENT_BLOCKED",
+                actorId = user.id,
+                entityType = "PHONE",
+                metadata = """{"role":"${user.role.name}"}""",
+            )
+            meterRegistry?.counter("phone.management.staff_blocked", "role", user.role.name)?.increment()
+            // Same envelope shape as PhoneAuthFeatureFlag — staff sees a generic
+            // "disabled" 403 with no enumeration of why.
+            throw BusinessRuleException(
+                "Phone management disabled for this account",
+                ErrorCode.PHONE_MANAGEMENT_DISABLED,
+            )
+        }
+    }
+
+    private fun findVerifiedPhone(userId: UUID): UserAuthIdentity? =
+        userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(
+            userId = userId,
+            provider = AuthProvider.PHONE,
+        )
+
+    private fun isPhoneTakenByAnotherUser(phone: String, excludingUserId: UUID): Boolean {
+        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, phone)
+        return identity != null && identity.user.id != excludingUserId && identity.verified
+    }
+
+    private fun sendOtpSms(phone: String, code: String) {
+        val sender = smsSender
+            ?: throw IllegalStateException(
+                "SmsSender not wired but phone-management OTP requested — " +
+                    "this should have been caught at boot. Check SmsSenderStartupValidator config.",
+            )
+        // Format consistent with PhoneCodeDeliveryService.sendViaSms — same wording
+        // so RU SMS-aggregator templates (sender-name-binding, anti-spam keyword
+        // allowlist) match either origin without separate registration.
+        sender.sendSms(phone, "Qleex: код $code")
+    }
+
+    private fun randomNonce(): String {
+        val b = ByteArray(NONCE_LENGTH_BYTES)
+        rng.nextBytes(b)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    }
+
+    // ThreadLocal-cached MessageDigest avoids the JCA Provider-registry lock
+    // on every confirmChange / executeRevert. Same pattern as EmailManagementService.
+    private val sha256Cache: ThreadLocal<MessageDigest> =
+        ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
+    private fun sha256(s: String): String {
+        val digest = sha256Cache.get().digest(s.toByteArray(Charsets.UTF_8))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    /**
+     * `+7 *** *** ** 35` — reveal-last-2 strategy, format-agnostic. Used in
+     * audit metadata and in the alert SMS to OLD number ("Кто-то меняет ваш
+     * номер на •••35"). NOT the same as the frontend `maskPhone` in
+     * `identifier-mask.ts` — that one is for UI legibility (bullets); this one
+     * uses ASCII `*` for SMS character set compatibility (Cyrillic GSM-7
+     * doesn't include `•` and switching to UCS-2 halves the segment length).
+     */
+    internal fun maskPhone(phone: String): String {
+        val digits = phone.filter { it.isDigit() }
+        if (digits.length < 4) return "***"
+        val country = digits.first()
+        val last2 = digits.takeLast(2)
+        return "+$country *** *** ** $last2"
+    }
+
+    private companion object {
+        const val NONCE_LENGTH_BYTES = 12
+    }
+
+    // ── outcome types — caller (controller) uses these to drive SMS sends ──
+
+    data class ChangeOutcome(
+        val oldPhone: String,
+        val newPhone: String,
+        val revertToken: String,
+        val revertExpiresAt: Instant,
+        val userLocale: Language,
+    )
+
+    sealed interface RevertLookup {
+        data class Renderable(val maskedNewPhone: String) : RevertLookup
+        /** Token cryptographically valid but window passed or already consumed. */
+        data object Expired : RevertLookup
+        /** Token tampered or malformed. */
+        data object Invalid : RevertLookup
+    }
+
+    sealed interface RevertOutcome {
+        data class Reverted(val oldPhone: String, val newPhone: String, val userLocale: Language) : RevertOutcome
+        data object Expired : RevertOutcome
+        data object Invalid : RevertOutcome
+    }
+}

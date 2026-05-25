@@ -8,13 +8,16 @@ import org.springframework.validation.annotation.Validated
  * `app.phone.management.*` — top-level toggle for the phone-add / phone-change
  * endpoints introduced by Stage 3 of plan snazzy-swinging-river.md.
  *
- * **Two-flag gating**: this flag controls the new management surface. The
- * existing `app.auth.phone.enabled` (PHONE_AUTH_ENABLED) controls login OTP +
- * staff/client gating. Both must be `true` for `/me/phone/*` to be reachable —
- * if phone-auth is off there's no point exposing management.
+ * **Independent flag**: this controls ONLY the management surface and is
+ * intentionally decoupled from `app.auth.phone.enabled` (PHONE_AUTH_ENABLED,
+ * which gates login OTP + staff/client routing). A deployment can run
+ * phone-management while phone-OTP-login is off — useful for an email-first
+ * cohort that wants to attach a phone for marketing-only push without
+ * exposing the login surface yet.
  *
  * Default OFF. Flipping `enabled=true` exposes the controller; staff users are
- * always rejected at the service layer regardless of either flag.
+ * always rejected at the service layer regardless of the flag (see
+ * [com.qleex.auth.sender.PhoneManagementService.rejectIfStaff]).
  */
 @Validated
 @ConfigurationProperties(prefix = "app.phone.management")

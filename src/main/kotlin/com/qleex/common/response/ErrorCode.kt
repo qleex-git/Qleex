@@ -53,6 +53,21 @@ enum class ErrorCode {
     EMAIL_CAMPAIGN_NOT_APPROVED, // /schedule on a campaign with approved_by_user_id IS NULL (V56 two-operator rule)
     EMAIL_CAMPAIGN_SELF_APPROVAL_FORBIDDEN, // /approve where approver == createdByUserId (V56 two-operator rule)
 
+    // Phone management (Stage 3 of plan snazzy-swinging-river.md). Mirror of email codes.
+    PHONE_ALREADY_VERIFIED,        // user already has verified PHONE identity (during add)
+    PHONE_ALREADY_TAKEN,           // another user already has this phone verified
+    PHONE_NO_VERIFIED_IDENTITY,    // change-request when user has no phone yet
+    PHONE_CHANGE_COOLDOWN,         // change-request inside 48h cooldown
+    PHONE_CHANGE_PENDING,          // change-request while another change is mid-flow
+    PHONE_REVERT_EXPIRED,          // 24h revert window passed
+    PHONE_REVERT_INVALID_TOKEN,    // token tampered/malformed/already-consumed
+    // No PHONE_CHANGE_CONFLICT — GlobalExceptionHandler.handleSerializationConflict
+    // surfaces every Postgres SQLState 40001 with EMAIL_CHANGE_CONFLICT. Both
+    // surfaces share the same "retry" semantics so the frontend treats them
+    // identically; adding a phone-tagged variant would require introspecting
+    // the failing tx to pick the right enum, which has no UX value.
+    PHONE_MANAGEMENT_DISABLED,     // app.phone.management.enabled=false OR staff role
+
     // Two-stage registration (split-consent flow, app.auth.split-consent.enabled).
     REGISTRATION_PENDING_INVALID,  // /complete: token unknown or already consumed
     REGISTRATION_PENDING_EXPIRED,  // /complete: token past expires_at
