@@ -45,4 +45,26 @@ interface UserRepository : JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): User?
+
+    /**
+     * Atomic shallow-merge of [patchJson] into [users.ui_state] via PostgreSQL
+     * `jsonb || jsonb` operator. Two concurrent calls with disjoint keys both
+     * land — the lost-update class of bug that Kotlin-side read-modify-write
+     * (`user.uiState.toMutableMap().apply{putAll(...)}; save(user)`) creates is
+     * precisely what `ui_state` exists to fix in user-facing UI dismissals;
+     * we don't want to recreate it on the server.
+     *
+     * Native query bypasses JPA L1 cache — callers MUST refetch via findById
+     * after invoking this if they need the merged row, OR re-read via a fresh
+     * session.
+     *
+     * Returns the JDBC update-count (1 = row touched, 0 = no such user).
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(
+        value = "UPDATE users SET ui_state = ui_state || CAST(:patch AS jsonb) WHERE id = :id",
+        nativeQuery = true,
+    )
+    fun mergeUiState(@Param("id") id: UUID, @Param("patch") patchJson: String): Int
 }

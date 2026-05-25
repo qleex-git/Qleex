@@ -118,18 +118,40 @@ class JwtService(
         }
     }
 
-    fun generateAccessToken(user: User): String {
+    /**
+     * Issue a new access-token for [user].
+     *
+     * [sessionId] (optional) is encoded as the `sid` claim — it lets
+     * `/me/sessions` match the current session to a `refresh_tokens` row for
+     * the `isCurrent` flag and the «revoke-other-sessions» flow. Passing
+     * `null` is allowed for paths that don't bind to a specific refresh
+     * token (e.g. legacy test-data routes); the resulting AT works for
+     * normal API calls but cannot be matched against the sessions list.
+     */
+    fun generateAccessToken(user: User, sessionId: UUID? = null): String {
         val now = System.currentTimeMillis()
         val ttl = if (user.role.isStaff) staffAccessTokenExpiration else accessTokenExpiration
-        return Jwts.builder()
+        val builder = Jwts.builder()
             .subject(user.id!!.toString())
             .claim("role", user.role.name)
             .claim("ctx", user.accountContext.name)
             .issuedAt(Date(now))
             .expiration(Date(now + ttl))
+        if (sessionId != null) {
+            builder.claim("sid", sessionId.toString())
+        }
+        return builder
             .signWith(signingKey) // ВСЕГДА primary
             .compact()
     }
+
+    /**
+     * Extract the `sid` claim if present. Pre-V68 tokens (and test-route
+     * tokens) don't carry it — returns null in that case.
+     */
+    fun extractSessionId(token: String): UUID? =
+        extractClaims(token).get("sid", String::class.java)
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
     fun extractUserId(token: String): UUID =
         UUID.fromString(extractClaims(token).subject)

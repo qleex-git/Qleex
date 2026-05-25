@@ -95,6 +95,11 @@ class AuthService(
     // are easier to mock + swap than a hidden context lookup.
     private val applicationEventPublisher: ApplicationEventPublisher? = null,
     private val clientIpResolver: ClientIpResolver? = null,
+    // V68 — populate session metadata (UA + IP-prefix) immediately after RT
+    // insert so /me/sessions can render a useful list even before the first
+    // refresh-rotation. Nullable + defaulted to keep positional test
+    // fixtures compiling.
+    private val sessionMetadataService: com.qleex.users.SessionMetadataService? = null,
     // Two-stage registration dep — defaulted so existing positional test
     // fixtures continue to compile without modification. Production wiring
     // is via Spring DI; tests that exercise the new flow construct AuthService
@@ -485,7 +490,7 @@ class AuthService(
         }
 
         val rawRefreshToken = generateRawToken()
-        saveRefreshToken(user, rawRefreshToken, deviceId)
+        val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId)
 
         // PR-10 — fire the new-device security email (async). Captures IP / UA /
         // geoname header from the current request via Spring's RequestContextHolder
@@ -496,7 +501,7 @@ class AuthService(
         notifyNewDeviceLoginIfApplicable(user, deviceId)
 
         val tokens = TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user),
+            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )
@@ -593,13 +598,18 @@ class AuthService(
 
         val deviceId = refreshToken.deviceId ?: dto.deviceId
         refreshTokenReuseService.markAsUsed(tokenHash, user.id!!)
+        // Capture sessionId BEFORE delete — Hibernate may detach the entity.
+        val inheritedSid = refreshToken.sessionId
         refreshTokenRepository.delete(refreshToken)
 
         val rawRefreshToken = generateRawToken()
-        saveRefreshToken(user, rawRefreshToken, deviceId)
+        // Carry sessionId forward — logical session identity must be stable
+        // across rotations so `isCurrent` + `revoke-other` work correctly
+        // (see saveRefreshToken KDoc).
+        val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid)
 
         return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user),
+            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
             refreshToken = rawRefreshToken,
         )
     }
@@ -1012,12 +1022,12 @@ class AuthService(
 
     fun generateTokens(user: User, deviceId: String?, isNewUser: Boolean = false): TokenResponseDto {
         val rawRefreshToken = generateRawToken()
-        saveRefreshToken(user, rawRefreshToken, deviceId)
+        val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId)
         if (deviceId != null && user.id != null) {
             consentService.mergeOnLogin(deviceId, user.id!!)
         }
         return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user),
+            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )
@@ -1031,15 +1041,62 @@ class AuthService(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
-    fun saveRefreshToken(user: User, rawToken: String, deviceId: String?) {
-        refreshTokenRepository.save(
+    /**
+     * Persist a new refresh token row + return the persisted entity so the
+     * caller can read the freshly-generated `sessionId` and bake it into the
+     * paired access-token's `sid` claim. V68: every RT carries a stable
+     * sessionId — see [com.qleex.users.entity.RefreshToken].
+     *
+     * **Rotation contract** — `inheritSessionId` MUST be supplied by the
+     * refresh-rotation path (carrying forward the old RT's sessionId) so
+     * the logical session identity stays stable across rotations. Without
+     * this, an in-flight AT with the pre-rotation sid would not match any
+     * row in `/me/sessions` — and worse, calling `/me/sessions/revoke-other`
+     * with a stale sid would delete ALL of the user's RTs (since no row's
+     * sid matches the stale one), kicking them out at next AT expiry.
+     * Initial-login paths pass null → a fresh sid is minted.
+     *
+     * Also opportunistically populates `userAgentShort` + `ipPrefix` from the
+     * current request via SessionMetadataService. Best-effort: a missing
+     * service or absent request context (background callers) leaves the
+     * columns null — the row is still listable in /me/sessions, just with
+     * "Unknown device" labels.
+     */
+    fun saveRefreshToken(
+        user: User,
+        rawToken: String,
+        deviceId: String?,
+        inheritSessionId: UUID? = null,
+    ): RefreshToken {
+        val saved = refreshTokenRepository.save(
             RefreshToken(
                 user = user,
                 tokenHash = hashToken(rawToken),
                 deviceId = deviceId,
                 expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
+                sessionId = inheritSessionId ?: UUID.randomUUID(),
             ),
         )
+        populateSessionMetadata(saved.sessionId)
+        return saved
+    }
+
+    /**
+     * Best-effort metadata capture from the current request context. Failure
+     * to read request attributes (background thread, no servlet) is silently
+     * skipped — the row remains in the table with NULL metadata.
+     */
+    private fun populateSessionMetadata(sessionId: UUID) {
+        val service = sessionMetadataService ?: return
+        try {
+            val attrs = RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes
+            val request = attrs?.request
+            val clientIp = request?.let { clientIpResolver?.resolve(it) }
+            val userAgent = request?.getHeader("User-Agent")
+            service.recordRefresh(sessionId, userAgent, clientIp)
+        } catch (e: Exception) {
+            log.warn("populateSessionMetadata failed for sid={}: {}", sessionId, e.message)
+        }
     }
 
     // Delegate to the shared [IdentifierMasker] — the maskIdentifier-format

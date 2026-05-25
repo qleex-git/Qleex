@@ -29,4 +29,15 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     @Modifying
     @Query("DELETE FROM RefreshToken rt WHERE rt.expiresAt < :now")
     fun deleteExpiredBefore(@Param("now") now: Instant): Int
+
+    /** V68 — lookup by stable per-session UUID (used for `/me/sessions` matching + metadata bumps). */
+    fun findBySessionId(sessionId: UUID): RefreshToken?
+
+    /** Active session list for [userId], freshest first. */
+    fun findAllByUserIdOrderByLastUsedAtDesc(userId: UUID): List<RefreshToken>
+
+    /** Bulk-revoke every RT for [userId] EXCEPT the one identified by [keepSessionId]. */
+    @Modifying
+    @Query("DELETE FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.sessionId <> :keepSessionId")
+    fun deleteByUserIdExceptSession(@Param("userId") userId: UUID, @Param("keepSessionId") keepSessionId: UUID): Int
 }

@@ -28,6 +28,18 @@ data class DataExportDto(
     val masterBookings: ExportSection<BookingExportItem>?,
     val reviewsReceived: List<ReviewExportItem>?,
     val payouts: List<PayoutExportItem>?,
+    /** V68 — active refresh-token sessions. PD: IP-prefix + UA per session. */
+    val sessions: List<SessionExportItem>,
+)
+
+data class SessionExportItem(
+    val sessionId: UUID,
+    val deviceId: String?,
+    val userAgent: String?,
+    val ipPrefix: String?,
+    val lastUsedAt: Instant?,
+    val createdAt: Instant,
+    val expiresAt: Instant,
 )
 
 data class ExportSection<T>(

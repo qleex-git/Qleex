@@ -21,6 +21,7 @@ import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.support.repository.TicketReplyRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -69,6 +70,8 @@ class DataExportCollectorTest {
 
     @Mock lateinit var payoutRepository: PayoutRepository
 
+    @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+
     private lateinit var collector: DataExportCollector
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -92,6 +95,7 @@ class DataExportCollectorTest {
             masterScheduleExceptionRepository,
             masterPortfolioPhotoRepository,
             payoutRepository,
+            refreshTokenRepository,
         )
     }
 

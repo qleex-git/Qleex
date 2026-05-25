@@ -5,6 +5,7 @@ import com.qleex.users.dto.AuthIdentityExportItem
 import com.qleex.users.dto.BookingExportItem
 import com.qleex.users.dto.DataExportDto
 import com.qleex.users.dto.ExportSection
+import com.qleex.users.dto.SessionExportItem
 import com.qleex.users.dto.FavoriteExportItem
 import com.qleex.users.dto.MasterProfileExportSection
 import com.qleex.users.dto.MasterScheduleExceptionExportItem
@@ -253,6 +254,17 @@ class DataExportAssembler {
                     type = payout.providerFlowType.name,
                     createdAt = payout.createdAt,
                     processedAt = payout.processedAt,
+                )
+            },
+            sessions = raw.sessions.map { rt ->
+                SessionExportItem(
+                    sessionId = rt.sessionId,
+                    deviceId = rt.deviceId,
+                    userAgent = rt.userAgentShort,
+                    ipPrefix = rt.ipPrefix,
+                    lastUsedAt = rt.lastUsedAt,
+                    createdAt = rt.createdAt,
+                    expiresAt = rt.expiresAt,
                 )
             },
         )

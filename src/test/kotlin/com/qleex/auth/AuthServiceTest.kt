@@ -198,7 +198,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         notifierWiredAuthService.verifyPhoneOtp(dto)
@@ -221,7 +221,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyPhoneOtp(dto)
@@ -248,7 +248,7 @@ class AuthServiceTest {
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(null)
         whenever(userRepository.save(any<User>())).thenReturn(newUser)
         whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(newUser)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(newUser), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyPhoneOtp(dto, AccountContext.CLIENT, regCtx)
@@ -326,7 +326,7 @@ class AuthServiceTest {
         assertEquals(1.0, meterRegistry.counter("auth.phone.staff_blocked", "role", "ADMIN").count())
 
         // Critical: no tokens generated, no refresh token persisted.
-        verify(jwtService, never()).generateAccessToken(any<User>())
+        verify(jwtService, never()).generateAccessToken(any<User>(), anyOrNull())
         verify(refreshTokenRepository, never()).save(any<RefreshToken>())
     }
 
@@ -340,7 +340,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyPhoneOtp(dto)
@@ -374,7 +374,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.EMAIL, "user@example.com", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyEmailOtp(dto)
@@ -405,7 +405,7 @@ class AuthServiceTest {
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("new-access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("new-access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val dto = RefreshRequestDto(refreshToken = "raw-refresh-token", deviceId = "device1")
@@ -484,7 +484,7 @@ class AuthServiceTest {
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("new-access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("new-access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         authService.refresh(RefreshRequestDto(refreshToken = "raw-refresh-token", deviceId = "device1"))
@@ -600,7 +600,7 @@ class AuthServiceTest {
         )).thenReturn(null)
         whenever(userRepository.save(any<User>())).thenReturn(user)
         whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyPhoneOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
@@ -620,7 +620,7 @@ class AuthServiceTest {
         )).thenReturn(null)
         whenever(userRepository.save(any<User>())).thenReturn(user)
         whenever(userAuthIdentityRepository.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyEmailOtp(dto, AccountContext.MASTER, legalContextWithRequest(legalContext()))
@@ -654,7 +654,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, "+79991234567", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyPhoneOtp(dto)
@@ -671,7 +671,7 @@ class AuthServiceTest {
 
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.EMAIL, "user@example.com", AccountContext.CLIENT)).thenReturn(identity)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("access-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = authService.verifyEmailOtp(dto)
@@ -705,7 +705,7 @@ class AuthServiceTest {
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
         whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
         whenever(passwordEncoder.matches("correct-pw", "hashed-password")).thenReturn(true)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("staff-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("staff-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
 
@@ -859,7 +859,7 @@ class AuthServiceTest {
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
         whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
         whenever(passwordEncoder.matches("correct-pw", "hashed-password")).thenReturn(true)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("staff-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("staff-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
 
@@ -878,7 +878,7 @@ class AuthServiceTest {
         whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
         whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("otp-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
 
@@ -941,7 +941,7 @@ class AuthServiceTest {
         whenever(otpCodeService.verify("admin@qleex.com", OtpType.EMAIL_STAFF, "123456")).thenReturn(true)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, "admin@qleex.com")).thenReturn(identity)
         whenever(userRepository.findByIdForUpdate(user.id!!)).thenReturn(user)
-        whenever(jwtService.generateAccessToken(user)).thenReturn("otp-token")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("otp-token")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(userRepository.save(any<User>())).thenAnswer { it.arguments[0] }
 

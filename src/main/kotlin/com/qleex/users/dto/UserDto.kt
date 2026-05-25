@@ -30,6 +30,13 @@ data class UserDto(
     val birthDate: LocalDate?,
     /** V39: timestamp of the binding 18+ self-declaration at registration. Immutable post-set. */
     val ageDeclaredAt: Instant?,
+    /**
+     * V67: per-account UI state (dismissals, preferences). Server-side allowlist
+     * documented in UiStateValidator. Map keys are camelCase; values are scalar
+     * (string / null / boolean). Forward-compatible — new keys land here before
+     * the FE knows about them, so the FE Zod parser uses `.passthrough()`.
+     */
+    val uiState: Map<String, Any?>,
 ) {
     companion object {
         fun from(user: User, identities: List<UserAuthIdentity> = emptyList()) = UserDto(
@@ -49,6 +56,7 @@ data class UserDto(
             gender = user.gender,
             birthDate = user.birthDate,
             ageDeclaredAt = user.ageDeclaredAt,
+            uiState = user.uiState,
         )
     }
 }

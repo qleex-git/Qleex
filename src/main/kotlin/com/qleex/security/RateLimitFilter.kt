@@ -102,6 +102,10 @@ class RateLimitFilter(
         private val SECURITY_CRITICAL_CATEGORIES =
             setOf(
                 "otp", "verify", "staff_login", "card_bind", "webhook", "email_mgmt_request",
+                // V68 — session revoke is account-control. Fail-CLOSED on Redis
+                // outage so a blip cannot uncap mass-revoke abuse from a
+                // compromised AT.
+                "session_revoke",
                 // /auth/registration/complete consumes a pending token and
                 // creates a real account. Fail-CLOSED on Redis outage so a
                 // Redis blip cannot uncap account-creation rate.
@@ -178,6 +182,15 @@ class RateLimitFilter(
         path == "/api/v1/app/me/email/add" ||
             path == "/api/v1/app/me/email/change-request" -> "email_mgmt_request"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
+        // V68 / Stage-2 session-management. DELETE one + POST revoke-other
+        // are account-control mutations: an attacker holding a valid AT on
+        // one compromised device could otherwise sweep every other session
+        // in a tight loop before the victim notices. 10/min/IP is loose
+        // enough for legitimate "clean up all my devices" workflows but
+        // cuts mass-enumeration. GET is read-only — leave in "default".
+        (path.startsWith("/api/v1/app/me/sessions") && method == "DELETE") ||
+            (path == "/api/v1/app/me/sessions/revoke-other" && method == "POST") ->
+            "session_revoke"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
         // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
         // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
@@ -261,6 +274,7 @@ class RateLimitFilter(
         // an attacker spraying targets, not to throttle the honest path.
         "email_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
+        "session_revoke" -> CategoryLimit(10, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
         "data_export" -> CategoryLimit(3, Duration.ofMinutes(1))
         // 30/min: covers legitimate parallel-tab opens (5 tabs × 1 detect each

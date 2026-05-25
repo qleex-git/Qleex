@@ -12,6 +12,8 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.util.UUID
 
@@ -103,6 +105,16 @@ class User(
      */
     @Column(name = "age_declared_at")
     var ageDeclaredAt: Instant? = null,
+
+    /**
+     * Per-account UI state — dismissals + preferences. Allowlist-bounded by
+     * UiStateValidator; schema documented there. Mutated via atomic JSONB merge
+     * in UserRepository.mergeUiState (native query) — never via JPA save() on this
+     * field, otherwise read-modify-write loses concurrent updates.
+     */
+    @Column(name = "ui_state", columnDefinition = "jsonb", nullable = false)
+    @JdbcTypeCode(SqlTypes.JSON)
+    var uiState: Map<String, Any?> = emptyMap(),
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

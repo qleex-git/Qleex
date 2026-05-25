@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -26,6 +27,7 @@ class WhoamiController(
     private val userRepository: UserRepository,
     private val accountDeletionService: AccountDeletionService,
     private val clientSelfStatsQueries: ClientSelfStatsQueries,
+    private val uiStateService: UiStateService,
 ) {
 
     @GetMapping("/me")
@@ -85,6 +87,33 @@ class WhoamiController(
         @AuthenticationPrincipal user: User,
     ): ResponseEntity<ApiResponse<ClientSelfStatsDto>> =
         ResponseEntity.ok(ApiResponse.success(clientSelfStatsQueries.getMyStats(user.id!!)))
+
+    /**
+     * Shallow-merge a partial UI-state patch into the current user's
+     * `users.ui_state` JSONB column. The merge happens atomically at the DB
+     * layer (PostgreSQL `jsonb || jsonb`) — two concurrent PATCHes with
+     * disjoint keys never lose each other.
+     *
+     * Body is `Map<String, Any?>`. The [UiStateValidator] rejects any key
+     * not in the allowlist enum, any value of the wrong type / oversized,
+     * and any patch exceeding the per-request size cap → 400.
+     *
+     * Returns the freshly-loaded user (after merge) so the FE doesn't need
+     * a follow-up whoami refetch.
+     */
+    @PatchMapping("/me/ui-state")
+    fun patchUiState(
+        @AuthenticationPrincipal user: User,
+        @RequestBody rawPatch: Map<String, Any?>,
+    ): ResponseEntity<ApiResponse<UserDto>> {
+        val userId = requireNotNull(user.id) { "authenticated user lacks id" }
+        uiStateService.merge(userId, rawPatch)
+        // Native query bypassed JPA — refetch to read merged jsonb back.
+        val saved = userRepository.findById(userId)
+            .orElseThrow { IllegalStateException("user $userId vanished post-merge") }
+        val identities = userAuthIdentityRepository.findAllByUserId(userId)
+        return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))
+    }
 
     private companion object {
         // Profile-edit floor — must mirror LegalGateService.MINIMUM_REGISTRATION_AGE.

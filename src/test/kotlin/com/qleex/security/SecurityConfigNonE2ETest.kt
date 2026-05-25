@@ -73,6 +73,8 @@ class SecurityConfigNonE2ETest {
 
     @MockitoBean lateinit var clientSelfStatsQueries: com.qleex.analytics.query.ClientSelfStatsQueries
 
+    @MockitoBean lateinit var uiStateService: com.qleex.users.UiStateService
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))

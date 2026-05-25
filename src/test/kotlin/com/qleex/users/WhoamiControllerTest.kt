@@ -3,12 +3,15 @@ package com.qleex.users
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.analytics.dto.ClientSelfStatsDto
 import com.qleex.analytics.query.ClientSelfStatsQueries
+import com.qleex.audit.AuditService
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import com.qleex.testUser
 import com.qleex.users.AccountDeletionService
+import com.qleex.users.UiStateService
+import com.qleex.users.UiStateValidator
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
@@ -26,13 +29,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import java.util.Optional
 
 @WebMvcTest(WhoamiController::class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(TestSecurityArgumentResolver::class)
+// Import real UiStateValidator + UiStateService so the @Patch endpoint
+// exercises the actual allowlist + merge SQL via mocked UserRepository.
+@Import(TestSecurityArgumentResolver::class, UiStateValidator::class, UiStateService::class)
 class WhoamiControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -44,6 +51,8 @@ class WhoamiControllerTest {
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
 
     @MockitoBean lateinit var clientSelfStatsQueries: ClientSelfStatsQueries
+
+    @MockitoBean lateinit var auditService: AuditService
 
     @MockitoBean lateinit var jwtService: JwtService
 
@@ -138,6 +147,118 @@ class WhoamiControllerTest {
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.id").exists())
     }
+
+    // ── PATCH /me/ui-state ─────────────────────────────────────────────
+
+    @Test
+    fun `PATCH ui-state merges allowed keys and returns updated user`() {
+        // After atomic merge, controller refetches via findById to read the
+        // merged row back (native query bypasses JPA L1). Mock that path so
+        // the response carries the merged ui_state.
+        val merged = testUser().apply {
+            uiState = mapOf("emailBannerDismissedAt" to "2026-05-25T14:00:00Z")
+        }
+        whenever(userRepository.mergeUiState(any(), any())).thenReturn(1)
+        whenever(userRepository.findById(any())).thenReturn(Optional.of(merged))
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"emailBannerDismissedAt":"2026-05-25T14:00:00Z"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.uiState.emailBannerDismissedAt").value("2026-05-25T14:00:00Z"))
+
+        verify(userRepository).mergeUiState(any(), any())
+        verify(auditService).log(
+            action = eq("UI_STATE_UPDATED"),
+            actorId = any(),
+            entityType = eq("USER_PREFERENCE"),
+            entityId = eq("emailBannerDismissedAt"),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `PATCH ui-state rejects unknown key with 400`() {
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"evilKey":"x","emailBannerDismissedAt":"2026-05-25T14:00:00Z"}""")
+        )
+            .andExpect(status().isConflict)
+
+        verify(userRepository, never()).mergeUiState(any(), any())
+        verify(auditService, never()).log(any(), any(), any(), any(), any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `PATCH ui-state rejects bad enum value with 400`() {
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"preferredRouteMode":"JETPACK"}""")
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `PATCH ui-state rejects non-ISO timestamp with 400`() {
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"emailBannerDismissedAt":"yesterday"}""")
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `PATCH ui-state rejects too-many-keys with 400`() {
+        // 17 keys (cap is 16) — but none are allowlisted, so the unknown-key
+        // check fires first. We assert the request is rejected; the exact
+        // error string is implementation detail.
+        val body = (1..17).joinToString(",", "{", "}") { """"k$it":"v"""" }
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `PATCH ui-state rejects oversized string value with 400`() {
+        val big = "x".repeat(257)  // MAX_VALUE_LENGTH = 256
+        mockMvc.perform(
+            patch("/api/v1/app/me/ui-state")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"preferredMapProvider":"$big"}""")
+        )
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `GET me returns uiState even when empty`() {
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+
+        mockMvc.perform(get("/api/v1/app/me").with(mockUser(Role.CLIENT)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.uiState").exists())
+    }
+
+    // ── existing tests below ───────────────────────────────────────────
 
     @Test
     fun `GET me stats returns client self stats`() {

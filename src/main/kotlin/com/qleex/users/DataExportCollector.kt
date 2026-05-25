@@ -51,6 +51,8 @@ data class RawExportData(
     val notifications: Page<InboxNotification>,
     val notificationPreferences: List<NotificationPreference>,
     val auditEvents: Page<AuditEvent>,
+    /** V68 — active refresh-token sessions (PD: IP-prefix + UA per session). */
+    val sessions: List<com.qleex.users.entity.RefreshToken>,
     // Master-only
     val masterProfile: MasterProfile?,
     val masterServices: List<MasterService>?,
@@ -83,6 +85,7 @@ class DataExportCollector(
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val payoutRepository: PayoutRepository,
+    private val refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository,
 ) {
 
     companion object {
@@ -101,6 +104,10 @@ class DataExportCollector(
         val userId = user.id!!
 
         val identities = userAuthIdentityRepository.findAllByUserId(userId)
+        // V68 — active RT rows are PD (UA + IP-prefix); 152-ФЗ ст. 14 requires
+        // them to be exportable. Soft-cap not applied — sessions list is
+        // inherently bounded by RT TTL (30d) × device-count.
+        val sessions = refreshTokenRepository.findAllByUserIdOrderByLastUsedAtDesc(userId)
 
         // B9 — client bookings batched via pageable iteration. The
         // unbounded `findAllByClientIdOrderByStartsAtDesc(userId)` loaded
@@ -197,6 +204,7 @@ class DataExportCollector(
             notifications = notifications,
             notificationPreferences = notificationPreferences,
             auditEvents = auditEvents,
+            sessions = sessions,
             masterProfile = masterProfile,
             masterServices = masterServices,
             masterSchedules = masterSchedules,
