@@ -194,10 +194,69 @@ class SuspiciousActivitySignals(
      */
     fun clearAllForUser(userId: UUID) {
         try {
-            redisTemplate.delete(listOf(newDeviceKey(userId), signInGeoKey(userId)))
+            redisTemplate.delete(
+                listOf(
+                    newDeviceKey(userId),
+                    signInGeoKey(userId),
+                    identityDisconnectKey(userId),
+                ),
+            )
         } catch (e: Exception) {
             meterRegistry.counter(METRIC_ERRORS, "op", "clear_user").increment()
             log.warn("SuspiciousActivitySignals: failed to clear markers for userId={}, cause={}", userId, e.message)
+        }
+    }
+
+    /**
+     * Stage 4 — record a disconnect event in a per-user sliding window.
+     * Used by [IdentityManagementService] to detect "user is rapidly
+     * removing all their identities" patterns that signal account-takeover.
+     *
+     * Storage: ZSET keyed `${env}:suspicious:identity_disconnect:${userId}`
+     * with score = epoch-ms. Trimmed implicitly by [disconnectBurstCount]
+     * which only counts entries with score > `now - windowMs`. TTL on the
+     * key is the burst window itself — inactive users' rows age out fast.
+     *
+     * Best-effort: Redis exception logged + dropped. Missing the signal
+     * downgrades the detector to silent — never affects the calling
+     * disconnect's success path.
+     */
+    fun markIdentityDisconnect(userId: UUID, windowMs: Long) {
+        try {
+            val key = identityDisconnectKey(userId)
+            val zset = redisTemplate.opsForZSet()
+            val now = clock.instant().toEpochMilli()
+            zset.add(key, java.util.UUID.randomUUID().toString(), now.toDouble())
+            // Refresh the TTL to be slightly longer than the window so an
+            // active user's entries don't expire mid-window.
+            redisTemplate.expire(key, java.time.Duration.ofMillis(windowMs * 2))
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "mark_identity_disconnect").increment()
+            log.warn("SuspiciousActivitySignals: failed to mark identity disconnect for userId={}, cause={}", userId, e.message)
+        }
+    }
+
+    /**
+     * Returns the count of disconnect events for [userId] in the trailing
+     * [windowMs] milliseconds. Trims older entries opportunistically as a
+     * side-effect of the range query. Caller compares against the
+     * configured burst threshold to decide whether to fire the audit/counter.
+     *
+     * Best-effort: returns 0 on Redis exception (detector silently misses
+     * this user, same fail-open posture as the rest of this service).
+     */
+    fun disconnectBurstCount(userId: UUID, windowMs: Long): Long {
+        return try {
+            val key = identityDisconnectKey(userId)
+            val cutoff = (clock.instant().toEpochMilli() - windowMs).toDouble()
+            val zset = redisTemplate.opsForZSet()
+            // Trim opportunistically — bounds key size even under abuse.
+            zset.removeRangeByScore(key, 0.0, cutoff)
+            zset.zCard(key) ?: 0L
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "read_identity_disconnect").increment()
+            log.warn("SuspiciousActivitySignals: failed to read disconnect burst for userId={}, cause={}", userId, e.message)
+            0L
         }
     }
 
@@ -206,6 +265,9 @@ class SuspiciousActivitySignals(
 
     private fun signInGeoKey(userId: UUID): String =
         "$environment:suspicious:signin_geo:$userId"
+
+    private fun identityDisconnectKey(userId: UUID): String =
+        "$environment:suspicious:identity_disconnect:$userId"
 
     companion object {
         // TTL > detection window so the key is reliably present across

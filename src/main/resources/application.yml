@@ -516,6 +516,20 @@ app:
       change-cooldown-hours: ${PHONE_CHANGE_COOLDOWN_HOURS:48}
       revert-window-hours: ${PHONE_REVERT_WINDOW_HOURS:24}
       otp-ttl-seconds: ${PHONE_MANAGEMENT_OTP_TTL_SECONDS:300}
+  # ── Identity-management surface (Stage 4 snazzy-swinging-river.md) ─────────
+  # Authenticated /me/identities/* for attach/detach Google, Apple, Telegram.
+  # Defaults OFF — controllers register only via @ConditionalOnProperty.
+  # Independent of app.auth.oauth.* (login flag) — but connect/google etc.
+  # additionally require the corresponding oauth.<provider>.enabled because a
+  # disabled provider can't mint id_tokens we'd trust.
+  # See docs/runbooks/identity-management-toggle.md for the pre-flip checklist.
+  identity:
+    management:
+      enabled: ${IDENTITY_MANAGEMENT_ENABLED:false}
+      telegram-link-ttl-seconds: ${IDENTITY_TG_LINK_TTL_SECONDS:600}
+      connect-nonce-ttl-seconds: ${IDENTITY_CONNECT_NONCE_TTL_SECONDS:300}
+      disconnect-burst-threshold: ${IDENTITY_DISCONNECT_BURST_THRESHOLD:3}
+      disconnect-burst-window-minutes: ${IDENTITY_DISCONNECT_BURST_WINDOW_MIN:10}
   security:
     turnstile:
       # Default `false` is intentional: a deploy that boots without the

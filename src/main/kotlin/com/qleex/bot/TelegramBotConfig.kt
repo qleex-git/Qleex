@@ -43,6 +43,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         userAuthIdentityRepository: UserAuthIdentityRepository,
         telegramLinkTokenRepository: TelegramLinkTokenRepository,
         telegramLoginService: TelegramLoginService?,
+        identityManagementService: com.qleex.auth.identity.IdentityManagementService?,
         clock: java.time.Clock,
     ): TelegramUpdateHandler = TelegramUpdateHandler(
         botContext = BotContext.CLIENT,
@@ -53,6 +54,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         miniAppUrl = props.clientBot.miniAppUrl,
         telegramLoginService = telegramLoginService,
         clock = clock,
+        identityManagementService = identityManagementService,
     )
 
     @Bean("masterUpdateHandler")
@@ -62,6 +64,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         userAuthIdentityRepository: UserAuthIdentityRepository,
         telegramLinkTokenRepository: TelegramLinkTokenRepository,
         telegramLoginService: TelegramLoginService?,
+        identityManagementService: com.qleex.auth.identity.IdentityManagementService?,
         clock: java.time.Clock,
     ): TelegramUpdateHandler = TelegramUpdateHandler(
         botContext = BotContext.MASTER,
@@ -72,6 +75,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         miniAppUrl = props.masterBot.miniAppUrl,
         telegramLoginService = telegramLoginService,
         clock = clock,
+        identityManagementService = identityManagementService,
     )
 
     @Bean

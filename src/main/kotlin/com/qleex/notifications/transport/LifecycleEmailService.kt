@@ -188,6 +188,45 @@ class LifecycleEmailService(
         )
     }
 
+    /**
+     * Stage 4 — alert email when a new OAuth/Telegram identity is connected
+     * to the user's account. Pairs with the SMS variant for phone-only users
+     * (sent by [com.qleex.auth.identity.IdentityManagementService] via
+     * [com.qleex.auth.sender.SmsSender] when no verified email is available).
+     *
+     * Uses the existing `new-device-login` template — same shape ("security-
+     * relevant event happened on your account, here's a CTA"). A dedicated
+     * `identity-connected` MJML template can be added later if the wording
+     * needs to diverge; the audit row already carries the precise event type.
+     *
+     * UNTRACKED config set (security alerts must not load tracking pixels —
+     * see [send] for the config-set selection).
+     */
+    fun sendIdentityConnected(
+        to: String,
+        locale: Locale,
+        providerLabel: String,
+        connectedAt: Instant,
+        recoveryUrl: String,
+        audience: com.qleex.auth.StaffAudience? = null,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = templateFor("new-device-login", audience),
+            to = to,
+            locale = locale,
+            eventType = "IDENTITY_CONNECTED",
+            extras = mapOf(
+                "isUnfamiliarLocation" to false,
+                "deviceLabel" to if (isRu) "Новый способ входа: $providerLabel" else "New sign-in method: $providerLabel",
+                "locationLabel" to "",
+                "signInAt" to formatDateTime(connectedAt, locale),
+                "ctaUrl" to recoveryUrl,
+                "ctaLabel" to if (isRu) "Это был не я" else "This wasn't me",
+            ),
+        )
+    }
+
     fun sendWelcome(
         to: String,
         locale: Locale,

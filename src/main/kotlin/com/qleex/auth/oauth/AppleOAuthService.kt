@@ -76,7 +76,15 @@ class AppleOAuthService(
         }
     }
 
-    private fun verifyIdToken(idToken: String): JWTClaimsSet {
+    private fun verifyIdToken(idToken: String): JWTClaimsSet =
+        verifyIdToken(idToken, expectedNonce = null)
+
+    /**
+     * Stage 4 — nonce-aware verification for the identity-management
+     * connect flow. See GoogleOAuthService.verifyIdToken(String,String?)
+     * for the rationale.
+     */
+    internal fun verifyIdToken(idToken: String, expectedNonce: String?): JWTClaimsSet {
         try {
             val props = oAuthProperties.apple
             val processor = DefaultJWTProcessor<SecurityContext>()
@@ -94,11 +102,17 @@ class AppleOAuthService(
             }
 
             // M8 — see GoogleOAuthService.verifyIdToken for rationale.
-            // Apple's `azp` is rare in id_tokens (typically uses single
-            // aud), but when present it MUST match our clientId.
             val azp = claims.getStringClaim("azp")
             if (azp != null && azp != props.clientId) {
                 throw BadCredentialsException("Authentication failed")
+            }
+
+            // Stage 4 nonce check — only fires on the connect path.
+            if (expectedNonce != null) {
+                val tokenNonce = claims.getStringClaim("nonce")
+                if (tokenNonce == null || tokenNonce != expectedNonce) {
+                    throw BadCredentialsException("Authentication failed")
+                }
             }
 
             return claims

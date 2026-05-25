@@ -70,6 +70,17 @@ enum class ErrorCode {
     // the failing tx to pick the right enum, which has no UX value.
     PHONE_MANAGEMENT_DISABLED,     // app.phone.management.enabled=false OR staff role
 
+    // Identity management (Stage 4 of plan snazzy-swinging-river.md).
+    IDENTITY_ALREADY_BOUND,        // provider sub bound to another user
+    IDENTITY_ALREADY_CONNECTED,    // this user already has the same provider
+    IDENTITY_LAST_REMAINING,       // disconnect would leave 0 verified identities
+    IDENTITY_NOT_FOUND,            // disconnect for provider not connected
+    IDENTITY_MANAGEMENT_DISABLED,  // app.identity.management.enabled=false
+    IDENTITY_USE_DEDICATED_SURFACE,// disconnect EMAIL/PHONE via identities — use change-flow
+    IDENTITY_NONCE_INVALID,        // connect nonce missing / mismatched / consumed
+    IDENTITY_STAFF_BLOCKED,        // staff cannot attach OAuth / TG identities
+    IDENTITY_TELEGRAM_LINK_PENDING,// rapid re-issue inside TTL (idempotent reuse path)
+
     // Two-stage registration (split-consent flow, app.auth.split-consent.enabled).
     REGISTRATION_PENDING_INVALID,  // /complete: token unknown or already consumed
     REGISTRATION_PENDING_EXPIRED,  // /complete: token past expires_at

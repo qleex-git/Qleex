@@ -131,6 +131,14 @@ class RateLimitFilter(
                 // existence enumeration or revert-token bulk invalidation.
                 "phone_mgmt_request",
                 "phone_revert",
+                // Stage 4 — identity management surface. Same posture as
+                // phone_mgmt_request: identity-mutation paths must fail-CLOSED
+                // on Redis down so a blip cannot uncap attacker probing the
+                // /connect surface (id_token replay tries, sub-enumeration
+                // via IDENTITY_ALREADY_BOUND timing).
+                "identity_mgmt_request",
+                "identity_disconnect",
+                "identity_nonce",
             )
 
         /**
@@ -222,6 +230,14 @@ class RateLimitFilter(
         path == "/api/v1/app/me/phone/add" ||
             path == "/api/v1/app/me/phone/verify-add" ||
             path == "/api/v1/app/me/phone/change-request" -> "phone_mgmt_request"
+        // Stage 4 identity-management — connect paths route here. 10/hr per IP
+        // (mirror of phone_mgmt_request rationale). Disconnect goes to its
+        // dedicated `identity_disconnect` (5/hr) below; nonce-issue goes to
+        // `identity_nonce` (20/hr — higher because each connect attempt
+        // requires a fresh nonce roundtrip).
+        path.startsWith("/api/v1/app/me/identities/connect/") -> "identity_mgmt_request"
+        path == "/api/v1/app/me/identities/connect-nonce" -> "identity_nonce"
+        path.startsWith("/api/v1/app/me/identities/") && method == "DELETE" -> "identity_disconnect"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         // V68 / Stage-2 session-management. DELETE one + POST revoke-other
         // are account-control mutations: an attacker holding a valid AT on
@@ -333,6 +349,18 @@ class RateLimitFilter(
         // legitimate "attach a phone" is one POST per user per session, and
         // SMS billing makes the abuse cost ratio strongly favour stricter caps.
         "phone_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
+        // Stage 4 identity-management connect paths — 10/hr/IP same as
+        // phone/email. Per-user attempt limits handled inside the service
+        // (cooldown / step-up); this is the per-IP enumeration cap.
+        "identity_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
+        // Disconnect tighter (5/hr) — disconnecting many identities in a
+        // burst is account-takeover signature. The burst-detector in
+        // IdentityManagementService emits an audit at 3/10min; this filter
+        // is a complementary IP-level cap.
+        "identity_disconnect" -> CategoryLimit(5, Duration.ofHours(1))
+        // Nonce-issue must permit one per connect attempt; 20/hr leaves
+        // headroom for user retries without flooding Redis.
+        "identity_nonce" -> CategoryLimit(20, Duration.ofHours(1))
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "session_revoke" -> CategoryLimit(10, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))

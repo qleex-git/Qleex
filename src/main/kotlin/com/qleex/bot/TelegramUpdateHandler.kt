@@ -22,6 +22,14 @@ class TelegramUpdateHandler(
     private val miniAppUrl: String,
     private val telegramLoginService: TelegramLoginService?,
     private val clock: Clock,
+    /**
+     * Stage 4 — optional. When wired, link-token confirmation also creates
+     * a verified `UserAuthIdentity(TELEGRAM, telegramUserId)` so the
+     * connected-accounts surface lists Telegram. Nullable + defaulted-last
+     * so existing wiring (TelegramBotConfig) keeps compiling unchanged;
+     * production prod-config passes the bean once Stage 4 ships.
+     */
+    private val identityManagementService: com.qleex.auth.identity.IdentityManagementService? = null,
 ) {
     companion object {
         // login_ tokens: UUID.randomUUID().toString().replace("-", "") = 32 lowercase hex chars.
@@ -72,7 +80,7 @@ class TelegramUpdateHandler(
                 log.debug("Invalid link_ token format from chatId={}", chatId)
                 return
             }
-            handleLinkToken(token, chatId)
+            handleLinkToken(token, chatId, telegramUserId)
             return
         }
 
@@ -135,7 +143,7 @@ class TelegramUpdateHandler(
         }
     }
 
-    private fun handleLinkToken(token: String, chatId: Long) {
+    private fun handleLinkToken(token: String, chatId: Long, telegramUserId: Long) {
         val linkToken = telegramLinkTokenRepository
             .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, Instant.now(clock))
 
@@ -149,6 +157,13 @@ class TelegramUpdateHandler(
 
         linkToken.usedAt = Instant.now(clock)
         telegramLinkTokenRepository.save(linkToken)
+
+        // Stage 4 — also create the verified TELEGRAM UserAuthIdentity so the
+        // connected-accounts surface lists Telegram. Service handles idempotency
+        // and the "sub bound to another user" race. The chat-id binding above
+        // is the legacy notification-routing path; this new call is for the
+        // identity-management surface.
+        identityManagementService?.confirmTelegramLink(user, telegramUserId)
 
         telegramBotClient.sendMessage(chatId, "Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")
     }

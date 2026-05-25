@@ -77,7 +77,21 @@ class GoogleOAuthService(
         }
     }
 
-    private fun verifyIdToken(idToken: String): JWTClaimsSet {
+    private fun verifyIdToken(idToken: String): JWTClaimsSet =
+        verifyIdToken(idToken, expectedNonce = null)
+
+    /**
+     * Stage 4 — nonce-aware verification used by the identity-management
+     * connect flow. Adds one extra check on top of the login-flow:
+     * `claims.nonce` must equal [expectedNonce] when non-null. The login
+     * path passes null and skips it.
+     *
+     * Why nonce matters for connect: an id_token captured from the user's
+     * own login flow could be replayed against `/me/identities/connect/google`
+     * within the ~1h Google TTL. Login id_tokens have no server-issued nonce
+     * (or carry a different one), so they fail this check.
+     */
+    internal fun verifyIdToken(idToken: String, expectedNonce: String?): JWTClaimsSet {
         try {
             val props = oAuthProperties.google
             val processor = DefaultJWTProcessor<SecurityContext>()
@@ -95,19 +109,18 @@ class GoogleOAuthService(
             }
 
             // M8 — RFC 7519 §4.1.3 recommends verifying `azp` (authorized
-            // party) when the token has multiple audiences. Google issues
-            // multi-aud tokens when the token was issued for a different
-            // app in the same Google Cloud Organization; `azp` identifies
-            // the actually-authorized client. Without this check, an
-            // attacker holding such a token for a sibling app of qleex's
-            // Google Cloud project could authenticate as qleex.
-            //
-            // Behaviour: if `azp` claim is present (always for Google) it
-            // MUST equal our clientId. If absent (rare; older issuers),
-            // single-aud check above is the only barrier — accept.
+            // party) when the token has multiple audiences.
             val azp = claims.getStringClaim("azp")
             if (azp != null && azp != props.clientId) {
                 throw BadCredentialsException("Authentication failed")
+            }
+
+            // Stage 4 nonce check — only fires on the connect path.
+            if (expectedNonce != null) {
+                val tokenNonce = claims.getStringClaim("nonce")
+                if (tokenNonce == null || tokenNonce != expectedNonce) {
+                    throw BadCredentialsException("Authentication failed")
+                }
             }
 
             return claims
