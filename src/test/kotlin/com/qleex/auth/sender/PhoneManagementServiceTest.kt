@@ -7,6 +7,7 @@ import com.qleex.auth.otp.OtpIssue
 import com.qleex.auth.otp.OtpType
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ErrorCode
+import com.qleex.notifications.email.SuspiciousActivitySignals
 import com.qleex.notifications.unsubscribe.UnsubscribeProperties
 import com.qleex.testUser
 import com.qleex.users.entity.UserAuthIdentity
@@ -55,6 +56,7 @@ class PhoneManagementServiceTest {
     private val otpService: OtpCodeService = mock()
     private val smsSender: SmsSender = mock()
     private val auditService: AuditService = mock()
+    private val suspiciousActivitySignals: SuspiciousActivitySignals = mock()
     private lateinit var meterRegistry: io.micrometer.core.instrument.simple.SimpleMeterRegistry
     private val managementProps = PhoneManagementProperties(
         enabled = true,
@@ -78,6 +80,7 @@ class PhoneManagementServiceTest {
             identityRepo, pendingRepo, otpService, smsSender, auditService,
             managementProps, unsubscribeProps, clock,
             meterRegistry = meterRegistry,
+            suspiciousActivitySignals = suspiciousActivitySignals,
         )
     }
 
@@ -305,6 +308,142 @@ class PhoneManagementServiceTest {
             requestId = org.mockito.kotlin.anyOrNull(),
         )
         assertEquals("PHONE_CHANGE_REQUESTED", actionCaptor.firstValue)
+    }
+
+    // ── suspicious-pattern detectors (L1) ───────────────────────────────────
+
+    @Test
+    fun `requestChange audits SUSPICIOUS_PHONE_CHANGE_AFTER_PASSWORD when password changed inside the 5-min window (L1)`() {
+        // Attacker hijacks a session, sets a new password, then changes the
+        // phone identity to lock the victim out of recovery. Detector emits
+        // but DOES NOT block — the change request still proceeds.
+        user.passwordChangedAt = now.minusSeconds(3 * 60)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(verifiedPhone("+79991234500"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
+        whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
+            .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "+79991234567")
+
+        // Two audit rows fire — SUSPICIOUS first (before OTP issue), then
+        // the regular PHONE_CHANGE_REQUESTED. Order is LOAD-BEARING: the
+        // detector MUST run before `otpCodeService.generate` so the alert
+        // reaches ops before the OTP lands in the attacker-controlled SIM.
+        val actionCaptor = argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService, org.mockito.kotlin.times(2)).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals(
+            listOf("SUSPICIOUS_PHONE_CHANGE_AFTER_PASSWORD", "PHONE_CHANGE_REQUESTED"),
+            actionCaptor.allValues,
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.suspicious_pattern", "pattern", "phone_change_after_password").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit suspicious-pattern when password change was 10 min ago`() {
+        user.passwordChangedAt = now.minusSeconds(10 * 60)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(verifiedPhone("+79991234500"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
+        whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
+            .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "+79991234567")
+
+        val actionCaptor = argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals("PHONE_CHANGE_REQUESTED", actionCaptor.firstValue)
+        assertEquals(
+            0.0,
+            meterRegistry.counter("phone.suspicious_pattern", "pattern", "phone_change_after_password").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange audits SUSPICIOUS_PHONE_CHANGE_AFTER_DEVICE_CHANGE when new-device marker is fresh (L1)`() {
+        // Device-takeover → phone-takeover pivot. Wider 10-min window than
+        // password (legitimate device-setup users may update contact info
+        // shortly after).
+        whenever(suspiciousActivitySignals.lastNewDeviceLoginAt(userId))
+            .thenReturn(now.minusSeconds(5 * 60))
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(verifiedPhone("+79991234500"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
+        whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
+            .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "+79991234567")
+
+        val actionCaptor = argumentCaptor<String>()
+        org.mockito.kotlin.verify(auditService, org.mockito.kotlin.times(2)).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals(
+            listOf("SUSPICIOUS_PHONE_CHANGE_AFTER_DEVICE_CHANGE", "PHONE_CHANGE_REQUESTED"),
+            actionCaptor.allValues,
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.suspicious_pattern", "pattern", "phone_change_after_device_change").count(),
+        )
+    }
+
+    @Test
+    fun `requestChange does NOT emit device-change pattern when marker is absent (signals service down or no recent device)`() {
+        // Fail-open posture: empty marker means no detector signal — the
+        // calling flow proceeds without an audit row.
+        whenever(suspiciousActivitySignals.lastNewDeviceLoginAt(userId)).thenReturn(null)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(verifiedPhone("+79991234500"))
+        whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
+        whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
+            .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
+
+        service.requestChange(user, "+79991234567")
+
+        assertEquals(
+            0.0,
+            meterRegistry.counter("phone.suspicious_pattern", "pattern", "phone_change_after_device_change").count(),
+        )
     }
 
     // ── confirm ─────────────────────────────────────────────────────────────

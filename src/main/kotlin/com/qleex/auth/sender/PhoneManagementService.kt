@@ -7,6 +7,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ErrorCode
 import com.qleex.common.security.HmacTokenService
 import com.qleex.common.security.HmacTokenVerifyResult
+import com.qleex.notifications.email.SuspiciousActivitySignals
 import com.qleex.notifications.unsubscribe.UnsubscribeProperties
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
@@ -87,6 +88,13 @@ class PhoneManagementService(
     // change_confirm, revert_lookup, revert_execute} × `result` ∈
     // {success, rejected, tampered, error}. 6×4 = 24 series.
     private val meterRegistry: MeterRegistry? = null,
+    // Review L1 — phone-change suspicious-pattern detectors mirror the
+    // email surface. Nullable + defaulted-last so existing positional
+    // test fixtures (those that terminate before this parameter) keep
+    // compiling. In any environment where management.enabled=true, the
+    // detector is part of the security contract and the bean MUST be
+    // wired; the init block below warns if it isn't.
+    private val suspiciousActivitySignals: SuspiciousActivitySignals? = null,
 ) {
     private val log = LoggerFactory.getLogger(PhoneManagementService::class.java)
     private val rng = SecureRandom()
@@ -113,6 +121,18 @@ class PhoneManagementService(
                 "PhoneManagementService: SmsSender bean is NOT wired — " +
                     "OTP and revert-alert SMS will fail at send. Configure SMS_SENDER_PROVIDER " +
                     "or disable app.phone.management.enabled.",
+            )
+        }
+        // Review L1 — surface a missing SuspiciousActivitySignals wire at
+        // boot rather than as a silent production miss. The detectors are
+        // side-effect-only (audit + counter, never block), so an absent
+        // bean would not break the happy path, but it would mean ops never
+        // sees the takeover-pattern signal.
+        if (managementProperties.enabled && suspiciousActivitySignals == null) {
+            log.warn(
+                "PhoneManagementService: SuspiciousActivitySignals bean is NOT wired — " +
+                    "phone-change-after-password and phone-change-after-device-change " +
+                    "detectors are silently disabled.",
             )
         }
     }
@@ -256,6 +276,25 @@ class PhoneManagementService(
             }
         }
 
+        // Review L1 — suspicious-pattern detectors mirror the email surface:
+        // "credential change → contact swap" is the classic account-takeover
+        // signature (attacker steals creds → sets new password to extend
+        // session lifetime → changes recovery contact to lock victim out).
+        // Phone is high-impact because once `PHONE_AUTH_ENABLED=true`, the
+        // attached SIM grants standalone sign-in.
+        //
+        // CRITICAL ordering: detectors run BEFORE `otpCodeService.generate`
+        // so the audit row + counter land BEFORE the OTP reaches the
+        // attacker-controlled SIM. Putting them after would mean ops only
+        // sees the signal after the credential-bearing message has shipped.
+        //
+        // Side-effects only — calling flow proceeds regardless. The signal
+        // is high-fidelity-but-not-unambiguous (a panicked self-recovery
+        // produces the same sequence), so auto-blocking would degrade UX
+        // for legitimate users without proportionate security gain.
+        detectSuspiciousPhoneAfterPasswordChange(user, current.providerUserId, newPhone)
+        detectSuspiciousPhoneAfterDeviceChange(user, current.providerUserId, newPhone)
+
         // OTP to the NEW number — proves SIM possession before swap.
         val issue = otpCodeService.generate(newPhone, OtpType.PHONE_CHANGE)
         sendOtpSms(newPhone, issue.code)
@@ -266,6 +305,71 @@ class PhoneManagementService(
             entityType = "PHONE",
             entityId = maskPhone(current.providerUserId) + " → " + maskPhone(newPhone),
         )
+    }
+
+    /**
+     * §9.3 row 1 (phone variant) — fires when [requestChange] is called
+     * within [SUSPICIOUS_PHONE_AFTER_PASSWORD_WINDOW] of a successful
+     * password set. Side effects only (audit + counter); calling flow
+     * proceeds. `user.passwordChangedAt` may be null for accounts created
+     * before the tracking column existed or for accounts that never had a
+     * password — both skipped silently.
+     */
+    private fun detectSuspiciousPhoneAfterPasswordChange(user: User, oldPhone: String, newPhone: String) {
+        val passwordChangedAt = user.passwordChangedAt
+        if (passwordChangedAt == null) {
+            log.debug("suspicious-pattern detector: passwordChangedAt null for userId={}, skipping", user.id)
+            return
+        }
+        val sincePasswordChange = Duration.between(passwordChangedAt, clock.instant())
+        if (sincePasswordChange.isNegative || sincePasswordChange > SUSPICIOUS_PHONE_AFTER_PASSWORD_WINDOW) {
+            return
+        }
+        auditService.log(
+            action = "SUSPICIOUS_PHONE_CHANGE_AFTER_PASSWORD",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(oldPhone) + " → " + maskPhone(newPhone),
+            metadata = """{"millisSincePasswordChange":${sincePasswordChange.toMillis()}}""",
+        )
+        meterRegistry?.counter(
+            "phone.suspicious_pattern",
+            "pattern", "phone_change_after_password",
+        )?.increment()
+    }
+
+    /**
+     * §9.3 row 2 (phone variant) — fires when [requestChange] runs within
+     * [SUSPICIOUS_PHONE_AFTER_DEVICE_CHANGE_WINDOW] of a successful new-device
+     * login. The sequence "new device → change phone" is the same
+     * account-takeover signature as the password→phone variant just above,
+     * from a different starting move. Side effects only.
+     *
+     * Signal source: Redis marker set by
+     * [com.qleex.notifications.email.NewDeviceLoginNotifier.notifyIfFirstLogin]
+     * via [SuspiciousActivitySignals.markNewDeviceLogin]. Marker absence
+     * means "no recent device change OR signals service unavailable" —
+     * either way the detector skips silently (fail-open posture).
+     */
+    private fun detectSuspiciousPhoneAfterDeviceChange(user: User, oldPhone: String, newPhone: String) {
+        val userId = user.id ?: return
+        val signals = suspiciousActivitySignals ?: return
+        val lastDeviceChange = signals.lastNewDeviceLoginAt(userId) ?: return
+        val sinceDeviceChange = Duration.between(lastDeviceChange, clock.instant())
+        if (sinceDeviceChange.isNegative || sinceDeviceChange > SUSPICIOUS_PHONE_AFTER_DEVICE_CHANGE_WINDOW) {
+            return
+        }
+        auditService.log(
+            action = "SUSPICIOUS_PHONE_CHANGE_AFTER_DEVICE_CHANGE",
+            actorId = userId,
+            entityType = "PHONE",
+            entityId = maskPhone(oldPhone) + " → " + maskPhone(newPhone),
+            metadata = """{"millisSinceDeviceChange":${sinceDeviceChange.toMillis()}}""",
+        )
+        meterRegistry?.counter(
+            "phone.suspicious_pattern",
+            "pattern", "phone_change_after_device_change",
+        )?.increment()
     }
 
     /**
@@ -585,6 +689,23 @@ class PhoneManagementService(
 
     private companion object {
         const val NONCE_LENGTH_BYTES = 12
+
+        // Review L1 — matches plan §9.3 row 1 (5 min) and email surface.
+        // Short enough that the attacker's "set password → change phone"
+        // sequence falls inside it; long enough that a legitimate
+        // self-recovery flow (user notices breach, changes password, then
+        // updates phone on the same screen session) also falls inside it.
+        // The detector emits for both; ops triages from the audit metadata.
+        val SUSPICIOUS_PHONE_AFTER_PASSWORD_WINDOW: Duration = Duration.ofMinutes(5)
+
+        // Review L1 — matches plan §9.3 row 2 (10 min) and email surface.
+        // Wider than the password window because a user who legitimately
+        // sets up a new device has more reason to update their phone
+        // shortly after (account-recovery clean-up, contact-change
+        // alongside device-change). Wider = more false positives accepted
+        // in exchange for catching slower attacks where the adversary
+        // takes longer to pivot from device-takeover to contact-takeover.
+        val SUSPICIOUS_PHONE_AFTER_DEVICE_CHANGE_WINDOW: Duration = Duration.ofMinutes(10)
     }
 
     // ── outcome types — caller (controller) uses these to drive SMS sends ──
