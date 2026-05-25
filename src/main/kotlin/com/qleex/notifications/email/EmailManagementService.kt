@@ -535,6 +535,22 @@ class EmailManagementService(
         // Roll back identity — same row, original providerUserId.
         val identity = findVerifiedEmail(pending.user.id!!)
             ?: throw IllegalStateException("EMAIL identity vanished mid-revert for user ${pending.user.id}")
+        // Stage 3 review (code MED, mirror of phone H1) — defence-in-depth:
+        // with cooldown (48h) > revert window (24h) a sequential A→B→C
+        // scenario where C is current and we try to roll back B→A should
+        // be impossible. But if those properties ever drift (admin tool
+        // bypasses cooldown, clock skew), we must NOT silently overwrite
+        // C with A. The token is already consumed (consumeRevertAtomic
+        // returned 1), surface as Expired without mutating.
+        if (identity.providerUserId != pending.newEmail) {
+            log.warn(
+                "executeRevert: identity drift detected for userId={} — expected providerUserId={}, found={}. " +
+                    "Token consumed without rollback to avoid overwriting subsequent change.",
+                pending.user.id, maskEmail(pending.newEmail), maskEmail(identity.providerUserId),
+            )
+            meterRegistry?.counter("email.management.revert.identity_drift")?.increment()
+            return RevertOutcome.Expired
+        }
         identity.providerUserId = pending.oldEmail
         userAuthIdentityRepository.save(identity)
 

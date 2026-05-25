@@ -153,8 +153,12 @@ class PhoneManagementService(
 
     // ── add (first-time phone attach) ──────────────────────────────────────────
 
-    fun requestAdd(user: User, rawPhone: String) = instrument("add_request") {
+    fun requestAdd(user: User, rawPhone: String) {
         rejectIfStaff(user)
+        doRequestAdd(user, rawPhone)
+    }
+
+    private fun doRequestAdd(user: User, rawPhone: String) = instrument("add_request") {
         val phone = PhoneNormalizer.normalize(rawPhone)
 
         if (findVerifiedPhone(user.id!!) != null) {
@@ -181,8 +185,12 @@ class PhoneManagementService(
         )
     }
 
-    fun verifyAdd(user: User, rawPhone: String, code: String) = instrument("add_verify") {
+    fun verifyAdd(user: User, rawPhone: String, code: String) {
         rejectIfStaff(user)
+        doVerifyAdd(user, rawPhone, code)
+    }
+
+    private fun doVerifyAdd(user: User, rawPhone: String, code: String) = instrument("add_verify") {
         val phone = PhoneNormalizer.normalize(rawPhone)
 
         if (findVerifiedPhone(user.id!!) != null) {
@@ -227,8 +235,12 @@ class PhoneManagementService(
 
     // ── change (swap existing verified phone) ──────────────────────────────────
 
-    fun requestChange(user: User, rawNewPhone: String) = instrument("change_request") {
+    fun requestChange(user: User, rawNewPhone: String) {
         rejectIfStaff(user)
+        doRequestChange(user, rawNewPhone)
+    }
+
+    private fun doRequestChange(user: User, rawNewPhone: String) = instrument("change_request") {
         val newPhone = PhoneNormalizer.normalize(rawNewPhone)
         val current = findVerifiedPhone(user.id!!)
             ?: throw BusinessRuleException(
@@ -389,9 +401,19 @@ class PhoneManagementService(
      * server-side because the operation is user-intent (clicking "confirm")
      * — silent retry could double-apply if the original commit landed too.
      */
+    // @Transactional stays on the outer method so Spring's proxy actually
+    // wraps the call. The staff guard runs first (cheap, no DB) inside the
+    // tx — Spring opens a tx, the guard throws BusinessRuleException, the
+    // tx rolls back with no DB I/O. The actual instrumented body is then
+    // invoked DIRECTLY (no proxy), but it runs inside the same tx because
+    // the proxy boundary is at `confirmChange`.
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    fun confirmChange(user: User, rawNewPhone: String, code: String): ChangeOutcome = instrument("change_confirm") {
+    fun confirmChange(user: User, rawNewPhone: String, code: String): ChangeOutcome {
         rejectIfStaff(user)
+        return instrumentedConfirmChange(user, rawNewPhone, code)
+    }
+
+    private fun instrumentedConfirmChange(user: User, rawNewPhone: String, code: String): ChangeOutcome = instrument("change_confirm") {
         val newPhone = PhoneNormalizer.normalize(rawNewPhone)
         val identity = findVerifiedPhone(user.id!!)
             ?: throw BusinessRuleException(
@@ -432,6 +454,10 @@ class PhoneManagementService(
                     revertTokenHash = tokenHash,
                     oldPhoneAlertSentAt = now,
                     revertExpiresAt = revertExpiresAt,
+                    // Explicit clock-pass (Stage 3 review): avoids the
+                    // PendingPhoneChange constructor's `Instant.now()` default
+                    // which would skew from this transaction's `now` by a
+                    // few nanoseconds and break fixed-clock test assertions.
                     createdAt = now,
                     id = pendingId,
                 ),
@@ -583,14 +609,11 @@ class PhoneManagementService(
      * SERIALIZABLE commit-failure caveat (counter records `success` before the
      * tx commit; rare 40001 conflicts over-count success by 1).
      *
-     * Review M4: staff-rejected paths bump `phone.management.staff_blocked`
-     * with the role tag inside [rejectIfStaff] already. Without the
-     * `errorCode != PHONE_MANAGEMENT_DISABLED` guard here, every staff probe
-     * would ALSO increment `phone.management.action{*,rejected}`, polluting
-     * dashboards that key on `result=rejected` to alert on user-input errors
-     * (already-attached, taken, cooldown). The staff_blocked counter is the
-     * authoritative signal for staff probes; the per-action counter intentionally
-     * skips them.
+     * Staff rejection is handled in the public-method wrapper BEFORE instrument
+     * fires (Stage 3 review H1 refactor). The dedicated
+     * `phone.management.staff_blocked` counter is the authoritative signal for
+     * staff probes; the per-action `result=rejected` counter is reserved for
+     * user-input rejections (already-attached, taken, cooldown).
      */
     private inline fun <T> instrument(action: String, block: () -> T): T {
         return try {
@@ -598,9 +621,7 @@ class PhoneManagementService(
             recordAction(action, "success")
             r
         } catch (e: BusinessRuleException) {
-            if (e.errorCode != ErrorCode.PHONE_MANAGEMENT_DISABLED) {
-                recordAction(action, "rejected")
-            }
+            recordAction(action, "rejected")
             throw e
         } catch (e: Exception) {
             recordAction(action, "error")

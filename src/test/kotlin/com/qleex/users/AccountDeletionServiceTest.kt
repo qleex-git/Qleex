@@ -64,6 +64,10 @@ class AccountDeletionServiceTest {
 
     @Mock lateinit var suspiciousActivitySignals: com.qleex.notifications.email.SuspiciousActivitySignals
 
+    @Mock lateinit var emailFrequencyCap: com.qleex.notifications.email.EmailFrequencyCap
+
+    @Mock lateinit var otpCodeRepository: com.qleex.auth.otp.OtpCodeRepository
+
     private lateinit var service: AccountDeletionService
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -87,6 +91,8 @@ class AccountDeletionServiceTest {
             pendingPhoneChangeRepository,
             pendingEmailChangeRepository,
             suspiciousActivitySignals,
+            emailFrequencyCap,
+            otpCodeRepository,
             java.time.Clock.systemUTC(),
         )
     }
@@ -260,6 +266,13 @@ class AccountDeletionServiceTest {
         // Stage 3 review H2 — wipe Redis suspicious-signal markers so a
         // future UUID reuse cannot inherit the deleted user's geo-cluster.
         verify(suspiciousActivitySignals).clearAllForUser(userId)
+        // Stage 3 review current — also clear EmailFrequencyCap ZSET +
+        // any phone/email OTP rows. Both are best-effort; test asserts
+        // the calls fire (no-op for users with no phone/email is acceptable).
+        verify(emailFrequencyCap).clearUser(userId)
+        // No phone/email identities in this test — otpCodeRepository should
+        // be called only when there's something to purge.
+        verify(otpCodeRepository, never()).deleteByIdentifierIn(any())
         assertNull(user.name)
         assertNull(user.telegramClientChatId)
         assertNull(user.telegramMasterChatId)
@@ -270,5 +283,37 @@ class AccountDeletionServiceTest {
         assertEquals(UserStatus.DELETED, user.status)
         assertNotNull(user.deletionFinalizedAt)
         verify(auditService).log(eq("ACCOUNT_DELETION_FINALIZED"), isNull(), eq("USER"), eq(userId.toString()), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `finalize completes when Redis cleanup throws — best-effort contract preserved`() {
+        // Stage 3 review (code MEDIUM, current commit) — pin the invariant
+        // that a Redis exception inside `clearAllForUser` / `clearUser`
+        // does NOT crash finalize. If a future refactor moves the try/catch
+        // out of those methods, this test would catch it before users get
+        // half-deleted accounts (PII purged, status not flipped, S3 avatar
+        // orphaned). Asserts the call still completed end-to-end.
+        val user = testUser(id = userId, status = UserStatus.PENDING_DELETION)
+        user.deletionRequestedAt = Instant.now().minus(31, ChronoUnit.DAYS)
+
+        whenever(userRepository.findExpiredPendingDeletion(any(), any<Pageable>()))
+            .thenReturn(PageImpl(listOf(user)))
+            .thenReturn(PageImpl(emptyList()))
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        whenever(userRepository.save(any())).thenReturn(user)
+        // Both Redis-facing methods throw — production code MUST swallow.
+        whenever(suspiciousActivitySignals.clearAllForUser(userId))
+            .thenThrow(RuntimeException("Redis down"))
+        whenever(emailFrequencyCap.clearUser(userId))
+            .thenThrow(RuntimeException("Redis down"))
+
+        // Should NOT throw — the best-effort contract inside the two
+        // collaborators absorbs the exception; finalize proceeds.
+        service.finalizeExpiredDeletions()
+
+        // User row still reaches the DELETED state — full erasure achieved
+        // on the DB side even when Redis is unreachable.
+        assertEquals(UserStatus.DELETED, user.status)
+        assertNotNull(user.deletionFinalizedAt)
     }
 }

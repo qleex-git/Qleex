@@ -1,6 +1,7 @@
 package com.qleex.users
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.otp.OtpCodeRepository
 import com.qleex.auth.sender.PendingPhoneChangeRepository
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
@@ -8,6 +9,7 @@ import com.qleex.bot.NotificationService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.notifications.email.EmailFrequencyCap
 import com.qleex.notifications.email.PendingEmailChangeRepository
 import com.qleex.notifications.email.SuspiciousActivitySignals
 import com.qleex.notifications.transport.LifecycleEmailService
@@ -45,6 +47,8 @@ class AccountDeletionService(
     private val pendingPhoneChangeRepository: PendingPhoneChangeRepository,
     private val pendingEmailChangeRepository: PendingEmailChangeRepository,
     private val suspiciousActivitySignals: SuspiciousActivitySignals,
+    private val emailFrequencyCap: EmailFrequencyCap,
+    private val otpCodeRepository: OtpCodeRepository,
     // F85: route every wall-clock read through Clock for testability and
     // consistency with the rest of the codebase (Batch 11 convention).
     private val clock: java.time.Clock,
@@ -165,6 +169,16 @@ class AccountDeletionService(
         val localeForFarewell = user.preferredLanguage.toLocale()
         val requestedAtForFarewell = user.deletionRequestedAt
 
+        // Stage 3 review (security MEDIUM) — capture identifier list BEFORE
+        // identity deletion so we can purge the corresponding OtpCode rows.
+        // OtpCode is keyed by `identifier` (phone E.164 / email string), not
+        // user_id; without explicit purge the rows live up to 7 days until
+        // the TTL reaper picks them up — violates ст. 21 §1 immediate-erasure.
+        val otpIdentifiers = identities
+            .filter { it.provider == AuthProvider.PHONE || it.provider == AuthProvider.EMAIL }
+            .map { it.providerUserId }
+            .toSet()
+
         userAuthIdentityRepository.deleteAllByUserId(user.id!!)
 
         // V69 — pending_phone_changes holds old_phone + new_phone in E.164
@@ -186,7 +200,35 @@ class AccountDeletionService(
         // inheriting a previous user's geo-cluster on any future
         // same-UUID reuse (collision is astronomical but the gap is a
         // cheap one-call delete).
-        suspiciousActivitySignals.clearAllForUser(user.id!!)
+        //
+        // Defence-in-depth try/catch — the collaborators (SuspiciousActivitySignals,
+        // EmailFrequencyCap) already catch Redis exceptions internally, but
+        // 152-ФЗ ст. 21 §1 erasure obligation must hold even if a future
+        // refactor removes the internal catch. The DB-side purges (above) are
+        // load-bearing; Redis cleanup is best-effort and must not block the
+        // user-row status flip.
+        try {
+            suspiciousActivitySignals.clearAllForUser(user.id!!)
+        } catch (e: Exception) {
+            log.warn("Redis cleanup (suspicious-signals) failed for userId={}: {}", user.id, e.message)
+        }
+        // Stage 3 review (security MEDIUM, current commit) — same posture for
+        // EmailFrequencyCap's per-user ZSET (7d TTL of delivery timestamps,
+        // PII-adjacent). Separate class from SuspiciousActivitySignals because
+        // the email-pipeline frequency cap is owned by a different module;
+        // both are best-effort Redis deletes.
+        try {
+            emailFrequencyCap.clearUser(user.id!!)
+        } catch (e: Exception) {
+            log.warn("Redis cleanup (email-frequency) failed for userId={}: {}", user.id, e.message)
+        }
+        // Stage 3 review (security MEDIUM, current commit) — OtpCode rows
+        // keyed by identifier (phone E.164 / email string). The TTL reaper
+        // takes up to 7 days to purge; ст. 21 §1 wants immediate. No-op if
+        // the user never had a phone/email identity (e.g. Telegram-only).
+        if (otpIdentifiers.isNotEmpty()) {
+            otpCodeRepository.deleteByIdentifierIn(otpIdentifiers)
+        }
 
         // F77 (152-ФЗ biometric data): clear avatar reference AND remove the
         // underlying S3 object if it lives under our storage namespace. A face

@@ -155,7 +155,7 @@ class EmailManagementController(
     @PostMapping("/api/v1/app/me/email/change-request")
     fun changeRequest(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: EmailAddRequestDto,
+        @Valid @RequestBody dto: EmailChangeRequestDto,
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailRequestAck>> {
@@ -170,16 +170,16 @@ class EmailManagementController(
             throw BusinessRuleException("Проверка CAPTCHA не пройдена", ErrorCode.EMAIL_TURNSTILE_FAILED)
         }
         // PR-35 §9.3 row 5 — disposable-domain blocklist (same as /add path).
-        emailDisposableDomainBlocklist.recordAndCheck(dto.email)
+        emailDisposableDomainBlocklist.recordAndCheck(dto.newEmail)
         // PR-34 §9.3 row 4 — same per-/24 throttle as /add; see KDoc there.
-        emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.email)
-        emailDomainSignupThrottle.recordAndCheck(dto.email)
+        emailIpBlockSignupThrottle.recordAndCheck(clientIp, dto.newEmail)
+        emailDomainSignupThrottle.recordAndCheck(dto.newEmail)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
-        emailAbuseDetector.recordAndCheck(userId, dto.email)
+        emailAbuseDetector.recordAndCheck(userId, dto.newEmail)
         // Step-up auth: recent JWT iat AND a fresh-OTP Redis marker (consumed atomically).
         val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, userId)
-        service.requestChange(user, dto.email)
+        service.requestChange(user, dto.newEmail)
         return ResponseEntity.ok(
             ApiResponse.success(EmailRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),
         )
@@ -188,59 +188,60 @@ class EmailManagementController(
     @PostMapping("/api/v1/app/me/email/change-confirm")
     fun changeConfirm(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: EmailVerifyDto,
+        @Valid @RequestBody dto: EmailChangeVerifyDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<EmailVerifyResponse>> {
         val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, user.id!!)
 
-        val outcome = service.confirmChange(user, dto.email, dto.code)
+        val outcome = service.confirmChange(user, dto.newEmail, dto.code)
         // Send alert + 2× confirmation AFTER the transactional change-confirm commits so a
         // Postbox blip doesn't roll back the identity swap.
         //
-        // Each send is wrapped in its own try/catch so a failure on the alert (the
-        // security-critical email) does NOT silently skip the two confirmation sends.
-        // Alert failure is logged at ERROR with userId + masked old email so ops can
-        // alert on the metric and manually re-send. Confirmation failures are warn-only.
+        // Review H2 (code-reviewer Stage 3) — dispatch all three sends on a
+        // virtual thread so the HTTP request thread returns immediately.
+        // Previously the synchronous alert-retry blocked the Tomcat worker
+        // for up to 6s under full-failure backoff; under a Postbox incident
+        // the thread pool was at risk of exhaustion. Virtual threads carry
+        // no platform-thread cost while sleeping, so the bounded backoff
+        // is free.
         val changedAt = outcome.revertExpiresAt.minusSeconds(managementProperties.revertWindowHours * 3600)
-        // Audit-R2 — the revert-alert is the security-critical link in the
-        // change flow: if Postbox is briefly unreachable (5-10 s blip),
-        // the victim of an account-takeover has no way to discover their
-        // revert URL. The full architectural fix (route through outbox +
-        // retry-processor with persisted delivery row) is tracked as a
-        // larger refactor; the inline-retry here closes the most common
-        // failure mode (transient Postbox 5xx / network blip).
-        // Max latency added on a clean failure: 2 + 4 = 6 seconds before
-        // the controller responds — tolerable on a one-shot change-confirm
-        // click and far better than dropping the alert entirely.
-        if (!attemptAlertSendWithRetry(outcome)) {
-            log.error(
-                "[CRITICAL] sendEmailChangeAlert FAILED after retries for userId={} oldEmail={} — " +
-                    "user has no revert-link email; ops must investigate Postbox + manually notify owner.",
-                user.id, service.maskEmail(outcome.oldEmail),
-            )
-        }
-        try {
-            lifecycleEmailService.sendEmailChangedConfirmed(
-                to = outcome.oldEmail,
-                locale = outcome.userLocale.toLocale(),
-                oldEmail = outcome.oldEmail,
-                newEmail = outcome.newEmail,
-                changedAt = changedAt,
-            )
-        } catch (e: Exception) {
-            log.warn("sendEmailChangedConfirmed-to-old failed for userId={}: {}", user.id, e.message)
-        }
-        try {
-            lifecycleEmailService.sendEmailChangedConfirmed(
-                to = outcome.newEmail,
-                locale = outcome.userLocale.toLocale(),
-                oldEmail = outcome.oldEmail,
-                newEmail = outcome.newEmail,
-                changedAt = changedAt,
-            )
-        } catch (e: Exception) {
-            log.warn("sendEmailChangedConfirmed-to-new failed for userId={}: {}", user.id, e.message)
+        val userId = user.id
+        Thread.startVirtualThread {
+            // Audit-R2 — the revert-alert is the security-critical link in
+            // the change flow. The full architectural fix (outbox +
+            // retry-processor with persisted delivery row) is tracked as a
+            // larger refactor; the inline-retry here closes the most common
+            // failure mode (transient Postbox 5xx / network blip).
+            if (!attemptAlertSendWithRetry(outcome)) {
+                log.error(
+                    "[CRITICAL] sendEmailChangeAlert FAILED after retries for userId={} oldEmail={} — " +
+                        "user has no revert-link email; ops must investigate Postbox + manually notify owner.",
+                    userId, service.maskEmail(outcome.oldEmail),
+                )
+            }
+            try {
+                lifecycleEmailService.sendEmailChangedConfirmed(
+                    to = outcome.oldEmail,
+                    locale = outcome.userLocale.toLocale(),
+                    oldEmail = outcome.oldEmail,
+                    newEmail = outcome.newEmail,
+                    changedAt = changedAt,
+                )
+            } catch (e: Exception) {
+                log.warn("sendEmailChangedConfirmed-to-old failed for userId={}: {}", userId, e.message)
+            }
+            try {
+                lifecycleEmailService.sendEmailChangedConfirmed(
+                    to = outcome.newEmail,
+                    locale = outcome.userLocale.toLocale(),
+                    oldEmail = outcome.oldEmail,
+                    newEmail = outcome.newEmail,
+                    changedAt = changedAt,
+                )
+            } catch (e: Exception) {
+                log.warn("sendEmailChangedConfirmed-to-new failed for userId={}: {}", userId, e.message)
+            }
         }
         return ResponseEntity.ok(ApiResponse.success(EmailVerifyResponse(verified = true)))
     }
@@ -453,7 +454,21 @@ data class EmailAddRequestDto(
     val email: String,
 )
 
-data class EmailVerifyDto(
+/**
+ * Stage 3 review H3 — distinct DTO for the change-* paths. The frontend
+ * (`emailApi.requestChange`) has always posted `{ newEmail: "..." }` against
+ * `change-request`, but the controller previously bound it to
+ * `EmailAddRequestDto.email` — a latent 400 Bad Request that didn't manifest
+ * because `EMAIL_MANAGEMENT_ENABLED` was OFF in prod. Fixed by introducing a
+ * field-name-accurate DTO. Symmetric with PhoneChangeRequestDto.
+ */
+data class EmailChangeRequestDto(
+    @field:NotBlank
+    @field:Email
+    val newEmail: String,
+)
+
+data class EmailAddVerifyDto(
     @field:NotBlank
     @field:Email
     val email: String,
@@ -461,6 +476,18 @@ data class EmailVerifyDto(
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
     val code: String,
 )
+
+data class EmailChangeVerifyDto(
+    @field:NotBlank
+    @field:Email
+    val newEmail: String,
+    @field:NotBlank
+    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    val code: String,
+)
+
+@Deprecated("Use EmailAddVerifyDto or EmailChangeVerifyDto", ReplaceWith("EmailAddVerifyDto"))
+typealias EmailVerifyDto = EmailAddVerifyDto
 
 data class EmailRequestAck(val ttlSeconds: Long)
 

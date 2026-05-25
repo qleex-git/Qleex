@@ -24,6 +24,23 @@ class DataExportService(
     private val clock: Clock,
 ) {
 
+    /**
+     * Synchronous 152-ФЗ ст. 14 subject-access export. Returns a ZIP of the
+     * user's data as a point-in-time snapshot.
+     *
+     * **Export ↔ deletion race (Stage 3 review note).** This call is NOT
+     * transactionally ordered against [AccountDeletionService.finalizeOne].
+     * A user can:
+     *  1. Request deletion → `status=PENDING_DELETION` (30-day grace window)
+     *  2. Call `/me/data-export` during the grace window → ZIP captures PII
+     *  3. Deletion finalises at the next 03:00 cron → DB rows purged
+     *
+     * The exported ZIP becomes a user-held copy of data the platform
+     * believes it has erased. This is intrinsic to any synchronous
+     * export-before-erasure system, not a defect to fix in code. The
+     * privacy notice + in-app export UI must state explicitly that
+     * exported files persist outside platform retention controls.
+     */
     fun export(user: User): ByteArray {
         reserveExportSlot(user)
 

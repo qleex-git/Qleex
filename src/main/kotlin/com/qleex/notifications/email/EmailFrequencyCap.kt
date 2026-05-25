@@ -161,6 +161,25 @@ class EmailFrequencyCap(
         }
     }
 
+    /**
+     * Stage 3 review (security MEDIUM) — clear the per-user ZSET on account
+     * deletion. The set holds delivery timestamps for the past 7 days
+     * (PII-adjacent: tells when emails were sent to the deleted user) and
+     * would otherwise self-expire only after the next inactive 7d window.
+     * Best-effort: Redis exception logged + dropped, deletion of the user
+     * row must not block on Redis availability.
+     *
+     * Called from [com.qleex.users.AccountDeletionService.finalizeOne].
+     */
+    fun clearUser(userId: UUID) {
+        try {
+            redisTemplate.delete("$environment:email:freq:$userId")
+        } catch (e: Exception) {
+            meterRegistry.counter("email.frequency.cap.errors", "op", "clear_user").increment()
+            log.warn("EmailFrequencyCap: failed to clear user ZSET for userId={}, cause={}", userId, e.message)
+        }
+    }
+
     private fun emitRejected(eventType: String, window: String) {
         meterRegistry.counter(
             "email.frequency.cap.rejected",

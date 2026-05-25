@@ -115,7 +115,7 @@ class PhoneManagementController(
     @PostMapping("/api/v1/app/me/phone/verify-add")
     fun verifyAdd(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: PhoneVerifyDto,
+        @Valid @RequestBody dto: PhoneAddVerifyDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneVerifyResponse>> {
         // Step-up also on verify-add (review S1): without it, a stolen AT plus a
@@ -135,13 +135,13 @@ class PhoneManagementController(
     @PostMapping("/api/v1/app/me/phone/change-request")
     fun changeRequest(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: PhoneAddRequestDto,
+        @Valid @RequestBody dto: PhoneChangeRequestDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneRequestAck>> {
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, userId)
-        service.requestChange(user, dto.phone)
+        service.requestChange(user, dto.newPhone)
         return ResponseEntity.ok(
             ApiResponse.success(PhoneRequestAck(ttlSeconds = managementProperties.otpTtlSeconds)),
         )
@@ -150,25 +150,37 @@ class PhoneManagementController(
     @PostMapping("/api/v1/app/me/phone/change-confirm")
     fun changeConfirm(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: PhoneVerifyDto,
+        @Valid @RequestBody dto: PhoneChangeVerifyDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PhoneVerifyResponse>> {
         val token = requireBearerToken(request)
         reAuthService.requireStepUp(token, user.id!!)
 
-        val outcome = service.confirmChange(user, dto.phone, dto.code)
+        val outcome = service.confirmChange(user, dto.newPhone, dto.code)
         // Send alert SMS to OLD number AFTER the transactional change-confirm
         // commits so an SMS-gateway blip doesn't roll back the identity swap.
-        // Bounded inline retry (same posture as email change-confirm) — the
-        // alert is security-critical: if it never lands, the victim of an
-        // account-takeover has no way to discover the revert URL. Max latency
-        // on full failure: 2 + 4 = 6 s before the controller responds.
-        if (!attemptAlertSmsWithRetry(outcome)) {
-            log.error(
-                "[CRITICAL] sendPhoneChangeAlert FAILED after retries for userId={} oldPhone={} — " +
-                    "user has no revert-link SMS; ops must investigate SMS gateway + manually notify owner.",
-                user.id, service.maskPhone(outcome.oldPhone),
-            )
+        //
+        // Review H2 (code-reviewer) — dispatch retry on a virtual thread so
+        // the HTTP request thread returns immediately. Previously this
+        // blocked the Tomcat worker for up to 6s under full-failure backoff;
+        // a slow-gateway incident would exhaust the request pool (Tomcat
+        // default 200 threads × 6s = 1200 user-seconds of blocked capacity
+        // per concurrent change-confirm). Virtual threads carry no platform-
+        // thread cost while sleeping, so the retry can backoff freely. Same
+        // pattern as `PhoneCodeDeliveryService.scheduleFallbackCheck`.
+        //
+        // If the alert eventually fails all retries the user has already
+        // seen the success toast — the CRITICAL log + counter is what ops
+        // sees, then they manually contact the owner via the OLD email.
+        val userId = user.id
+        Thread.startVirtualThread {
+            if (!attemptAlertSmsWithRetry(outcome)) {
+                log.error(
+                    "[CRITICAL] sendPhoneChangeAlert FAILED after retries for userId={} oldPhone={} — " +
+                        "user has no revert-link SMS; ops must investigate SMS gateway + manually notify owner.",
+                    userId, service.maskPhone(outcome.oldPhone),
+                )
+            }
         }
         return ResponseEntity.ok(ApiResponse.success(PhoneVerifyResponse(verified = true)))
     }
@@ -363,7 +375,22 @@ data class PhoneAddRequestDto(
     val phone: String,
 )
 
-data class PhoneVerifyDto(
+/**
+ * Stage 3 review H3 (code-reviewer) — distinct DTO for the change-* paths.
+ * Reusing `PhoneAddRequestDto.phone` for `change-request` made the wire-level
+ * field name read as "the phone" rather than "the NEW phone", a contract
+ * invisible to OpenAPI consumers. Separate DTO with [newPhone] makes the
+ * intent explicit. Mirrors the analogous EmailChangeRequestDto introduced in
+ * the same commit.
+ */
+data class PhoneChangeRequestDto(
+    @field:NotBlank
+    @field:Size(max = 24, message = "Phone too long")
+    @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
+    val newPhone: String,
+)
+
+data class PhoneAddVerifyDto(
     @field:NotBlank
     @field:Size(max = 24, message = "Phone too long")
     @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
@@ -372,6 +399,23 @@ data class PhoneVerifyDto(
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
     val code: String,
 )
+
+data class PhoneChangeVerifyDto(
+    @field:NotBlank
+    @field:Size(max = 24, message = "Phone too long")
+    @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
+    val newPhone: String,
+    @field:NotBlank
+    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    val code: String,
+)
+
+/**
+ * Deprecated alias kept temporarily — pre-rename callers may still reference
+ * this name. Removed after one release cycle.
+ */
+@Deprecated("Use PhoneAddVerifyDto or PhoneChangeVerifyDto", ReplaceWith("PhoneAddVerifyDto"))
+typealias PhoneVerifyDto = PhoneAddVerifyDto
 
 data class PhoneRequestAck(val ttlSeconds: Long)
 

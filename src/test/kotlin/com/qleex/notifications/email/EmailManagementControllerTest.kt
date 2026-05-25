@@ -212,7 +212,7 @@ class EmailManagementControllerTest {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(false)
 
         assertThrows(BusinessRuleException::class.java) {
-            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "bad-token", req())
+            controller.changeRequest(user, EmailChangeRequestDto(newEmail = "new@example.com"), "bad-token", req())
         }
 
         verify(emailDisposableDomainBlocklist, never()).recordAndCheck(any())
@@ -233,7 +233,7 @@ class EmailManagementControllerTest {
             .thenThrow(BusinessRuleException("ip-block throttled", ErrorCode.EMAIL_IP_BLOCK_THROTTLED))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "ok-token", req())
+            controller.changeRequest(user, EmailChangeRequestDto(newEmail = "new@example.com"), "ok-token", req())
         }
         assertEquals(ErrorCode.EMAIL_IP_BLOCK_THROTTLED, ex.errorCode)
 
@@ -254,7 +254,7 @@ class EmailManagementControllerTest {
             .thenThrow(BusinessRuleException("domain throttled", ErrorCode.EMAIL_DOMAIN_THROTTLED))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "ok-token", req())
+            controller.changeRequest(user, EmailChangeRequestDto(newEmail = "new@example.com"), "ok-token", req())
         }
         assertEquals(ErrorCode.EMAIL_DOMAIN_THROTTLED, ex.errorCode)
 
@@ -274,7 +274,7 @@ class EmailManagementControllerTest {
         whenever(turnstileService.verify(any(), any(), eq(TurnstileActions.EMAIL_CHANGE_REQUEST))).thenReturn(false)
 
         assertThrows(BusinessRuleException::class.java) {
-            controller.changeRequest(user, EmailAddRequestDto(email = "new@example.com"), "ok-token-for-add", req())
+            controller.changeRequest(user, EmailChangeRequestDto(newEmail = "new@example.com"), "ok-token-for-add", req())
         }
 
         // Verifies the controller asked Turnstile about CHANGE (the right action), not ADD.
