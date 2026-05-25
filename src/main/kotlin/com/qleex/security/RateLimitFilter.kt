@@ -124,6 +124,13 @@ class RateLimitFilter(
                 // many tokens; with fail-closed, the operator owns the
                 // service-restore decision.
                 "email_revert",
+                // Stage 3 (phone management) — same posture as email_mgmt_request
+                // and email_revert: SMS-billing-exposed surface + identity-swap
+                // path. Fail-closed on Redis outage so a blip cannot uncap
+                // attacker probing the per-(IP, target-number) surface for
+                // existence enumeration or revert-token bulk invalidation.
+                "phone_mgmt_request",
+                "phone_revert",
             )
 
         /**
@@ -155,11 +162,13 @@ class RateLimitFilter(
             path.startsWith("/api/v1/auth/email/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
         path.startsWith("/api/v1/auth/staff/") -> "staff_login"
-        // /me/email/change-confirm doesn't contain "/verify" so it would
-        // otherwise fall into "default" (100/min). Map to "verify" so per-IP
-        // protection on identity-swap matches what /me/email/verify-add gets.
-        // Fail-CLOSED on Redis down via SECURITY_CRITICAL_CATEGORIES membership.
+        // /me/email/change-confirm and /me/phone/change-confirm don't contain
+        // "/verify" so they would otherwise fall into "default" (100/min). Map
+        // to "verify" so per-IP protection on identity-swap matches what
+        // /me/email/verify-add and /me/phone/verify-add get. Fail-CLOSED on
+        // Redis down via SECURITY_CRITICAL_CATEGORIES membership.
         path == "/api/v1/app/me/email/change-confirm" -> "verify"
+        path == "/api/v1/app/me/phone/change-confirm" -> "verify"
         path.contains("/verify") -> "verify"
         // Two-stage registration completion. The 32-byte opaque token is the
         // primary protection (brute-force is computationally infeasible in
@@ -181,6 +190,14 @@ class RateLimitFilter(
         // by spraying /me/email/add with target addresses.
         path == "/api/v1/app/me/email/add" ||
             path == "/api/v1/app/me/email/change-request" -> "email_mgmt_request"
+        // Stage 3 phone-management OTP-issuing endpoints. SMS billing makes the
+        // abuse posture stricter than email — a 10/hr/IP cap matches the email
+        // surface but the attacker pays nothing while we burn ₽1.5-3 per SMS.
+        // Service-layer 48h cooldown + per-(identifier × type) OTP rate-limit
+        // are the user-scoped layers; this filter caps the per-IP enumeration
+        // (spraying different target numbers from one IP).
+        path == "/api/v1/app/me/phone/add" ||
+            path == "/api/v1/app/me/phone/change-request" -> "phone_mgmt_request"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         // V68 / Stage-2 session-management. DELETE one + POST revoke-other
         // are account-control mutations: an attacker holding a valid AT on
@@ -218,6 +235,10 @@ class RateLimitFilter(
         // means an attacker scanning a leaked log of revert URLs is forced to
         // distribute across many IPs.
         path == "/api/v1/public/email/revert" && method == "POST" -> "email_revert"
+        // Stage 3 phone-revert. Same composite-key strategy as email_revert
+        // (see buildRateLimitKey) so a leaked-link bulk-invalidation attack
+        // from one IP can't grind through many tokens.
+        path == "/api/v1/public/phone/revert" && method == "POST" -> "phone_revert"
         // M10 — public analytics ingestion. TrackEventsDto already caps the
         // batch size at 50 via @Size, but without a category the endpoint
         // falls into "default" (100/min) and a single IP can flood
@@ -244,8 +265,12 @@ class RateLimitFilter(
      */
     private fun buildRateLimitKey(category: String, ip: String, request: HttpServletRequest): String =
         when (category) {
-            "email_revert" -> {
-                val token = request.getParameter("token").orEmpty()
+            "email_revert", "phone_revert" -> {
+                // Phone revert uses query param `t` (shorter URL for SMS)
+                // while email keeps the legacy `token` — accept either.
+                val token = request.getParameter("token")
+                    ?: request.getParameter("t")
+                    ?: ""
                 val hashPrefix = if (token.isBlank()) "no-token" else java.security.MessageDigest
                     .getInstance("SHA-256")
                     .digest(token.toByteArray(Charsets.UTF_8))
@@ -273,6 +298,10 @@ class RateLimitFilter(
         // is one request per user per session — the per-IP cap exists to block
         // an attacker spraying targets, not to throttle the honest path.
         "email_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
+        // Stage 3 phone-management. Same per-IP cap as email_mgmt_request —
+        // legitimate "attach a phone" is one POST per user per session, and
+        // SMS billing makes the abuse cost ratio strongly favour stricter caps.
+        "phone_mgmt_request" -> CategoryLimit(10, Duration.ofHours(1))
         "gift_card_check" -> CategoryLimit(5, Duration.ofMinutes(1))
         "session_revoke" -> CategoryLimit(10, Duration.ofMinutes(1))
         "csv_export" -> CategoryLimit(1, Duration.ofHours(1))
@@ -290,6 +319,7 @@ class RateLimitFilter(
         // refresh. Composite key (see buildRateLimitKey) means an attacker
         // with many leaked tokens can't bulk-invalidate from one IP.
         "email_revert" -> CategoryLimit(5, Duration.ofHours(1))
+        "phone_revert" -> CategoryLimit(5, Duration.ofHours(1))
         // M10 — anonymous analytics. 20/min × @Size(max=50) per batch = up
         // to 1000 events/min/IP which is plenty for legitimate SPA-on-a-
         // browser-tab usage and well below DB-saturation thresholds. Not
