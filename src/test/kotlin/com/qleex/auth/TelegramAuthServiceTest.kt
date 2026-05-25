@@ -105,7 +105,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = false)
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
@@ -121,7 +121,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token", isNewUser = true)
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("99999"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.NewCreated(newUser))
-        whenever(authService.generateTokens(eq(newUser), isNull(), eq(true))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(newUser), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(true))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
@@ -172,11 +172,11 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "access-token", refreshToken = "refresh-token")
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), eq("my-device"), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), eq("my-device"), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData, deviceId = "my-device"))
 
-        verify(authService).generateTokens(eq(user), eq("my-device"), eq(false))
+        verify(authService).generateTokens(eq(user), eq("my-device"), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))
     }
 
     // --- P2-B: dual signature ---
@@ -188,7 +188,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "client-access", refreshToken = "refresh")
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
@@ -203,7 +203,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "master-access", refreshToken = "refresh")
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.MASTER), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         val result = telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
@@ -263,7 +263,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 
@@ -301,7 +301,7 @@ class TelegramAuthServiceTest {
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
 
         whenever(authService.findOrCreateUserOrPending(eq(AuthProvider.TELEGRAM), eq("12345"), eq(AccountContext.CLIENT), anyOrNull())).thenReturn(com.qleex.auth.registration.RegistrationOutcome.Existing(user))
-        whenever(authService.generateTokens(eq(user), isNull(), eq(false))).thenReturn(tokens)
+        whenever(authService.generateTokens(eq(user), isNull(), eq(com.qleex.users.enums.AuthProvider.TELEGRAM), eq(false))).thenReturn(tokens)
 
         telegramAuthService.authenticate(TelegramAuthDto(initData = initData))
 

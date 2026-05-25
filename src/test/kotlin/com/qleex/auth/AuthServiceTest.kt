@@ -331,6 +331,93 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `generateTokens blocks staff role for GOOGLE provider (Stage 4 — closes staff-OAuth-as-login bypass)`() {
+        // Stage 4 hardening: extending the existing PHONE staff-block to also
+        // reject GOOGLE / APPLE / TELEGRAM. Without this, a staff account with
+        // a Google identity attached (via legacy data, migration bug, or race
+        // against the IdentityManagementService.rejectIfStaff guard) could
+        // log in via POST /auth/google and bypass the staff-OTP-only restriction.
+        val adminUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+
+        val ex = assertThrows(BadCredentialsException::class.java) {
+            authService.generateTokens(adminUser, "device1", AuthProvider.GOOGLE)
+        }
+        assertEquals("Authentication failed", ex.message, "Generic 401 — no provider/role enumeration")
+
+        val actionCaptor = argumentCaptor<String>()
+        verify(auditService, atLeastOnce()).log(
+            action = actionCaptor.capture(),
+            actorId = anyOrNull(),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        assertTrue(
+            actionCaptor.allValues.contains("STAFF_OAUTH_LOGIN_BLOCKED"),
+            "Expected STAFF_OAUTH_LOGIN_BLOCKED audit row for staff blocked from GOOGLE",
+        )
+        assertEquals(
+            1.0,
+            meterRegistry.counter("auth.oauth.staff_blocked", "role", "ADMIN", "provider", "GOOGLE").count(),
+        )
+        // Critical: no tokens minted, no refresh token persisted.
+        verify(jwtService, never()).generateAccessToken(any<User>(), anyOrNull())
+        verify(refreshTokenRepository, never()).save(any<RefreshToken>())
+    }
+
+    @Test
+    fun `generateTokens blocks staff role for APPLE provider`() {
+        val adminUser = testUser(role = com.qleex.users.enums.Role.SUPPORT)
+        assertThrows(BadCredentialsException::class.java) {
+            authService.generateTokens(adminUser, "device1", AuthProvider.APPLE)
+        }
+        assertEquals(
+            1.0,
+            meterRegistry.counter("auth.oauth.staff_blocked", "role", "SUPPORT", "provider", "APPLE").count(),
+        )
+    }
+
+    @Test
+    fun `generateTokens blocks staff role for TELEGRAM provider`() {
+        val financeUser = testUser(role = com.qleex.users.enums.Role.FINANCE)
+        assertThrows(BadCredentialsException::class.java) {
+            authService.generateTokens(financeUser, "device1", AuthProvider.TELEGRAM)
+        }
+        assertEquals(
+            1.0,
+            meterRegistry.counter("auth.oauth.staff_blocked", "role", "FINANCE", "provider", "TELEGRAM").count(),
+        )
+    }
+
+    @Test
+    fun `generateTokens allows CLIENT role for GOOGLE provider (control case)`() {
+        // Sanity: clients can still log in via Google — the staff gate isn't
+        // over-blocking.
+        val clientUser = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(clientUser), anyOrNull())).thenReturn("access-token")
+
+        val tokens = authService.generateTokens(clientUser, "device1", AuthProvider.GOOGLE)
+        assertEquals("access-token", tokens.accessToken)
+    }
+
+    @Test
+    fun `generateTokens allows staff role for EMAIL provider (staff login path)`() {
+        // Staff CAN use EMAIL — that's the canonical staff-OTP / staff-password path.
+        // EMAIL is intentionally NOT in STAFF_BLOCKED_PROVIDERS.
+        val adminUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(adminUser), anyOrNull())).thenReturn("access-token")
+
+        val tokens = authService.generateTokens(adminUser, "device1", AuthProvider.EMAIL)
+        assertEquals("access-token", tokens.accessToken)
+    }
+
+    @Test
     fun `verifyPhoneOtp allows existing CLIENT user (control case for staff-role gate)`() {
         // Sanity: CLIENT role still authenticates normally — confirms the staff
         // gate above isn't accidentally over-blocking.

@@ -98,7 +98,7 @@ class TelegramAuthService(
                     throw BadCredentialsException("Authentication failed")
                 }
                 meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
-                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = false)
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, AuthProvider.TELEGRAM, isNewUser = false)
                 AuthVerifyResponseDto.authenticated(tokens, AuthVerifyResponseDto.NEXT_HOME)
             }
             is RegistrationOutcome.NewCreated -> {
@@ -106,7 +106,7 @@ class TelegramAuthService(
                     throw BadCredentialsException("Authentication failed")
                 }
                 meterRegistry.counter("tma.auth", "result", "success", "context", contextPrefix).increment()
-                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = true)
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, AuthProvider.TELEGRAM, isNewUser = true)
                 AuthVerifyResponseDto.authenticated(tokens, AuthVerifyResponseDto.NEXT_NAME)
             }
             is RegistrationOutcome.NewPending -> {

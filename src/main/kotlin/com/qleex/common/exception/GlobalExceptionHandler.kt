@@ -129,13 +129,24 @@ class GlobalExceptionHandler {
     }
 
     /**
-     * SERIALIZABLE-isolation transaction race (Postgres SQLState 40001). Today's
-     * primary source: parallel `EmailManagementService.confirmChange` /
-     * `executeRevert` calls. Surfaces as 409 so the client (frontend / TMA) can
-     * refetch + retry instead of getting an opaque 500. We do NOT auto-retry
-     * server-side because the operations are user-intent (a click) — silent retry
-     * could double-apply if the original commit landed too. The `EMAIL_CHANGE_CONFLICT`
-     * code lets the frontend show a polite "try again" without leaking implementation.
+     * SERIALIZABLE-isolation transaction race (Postgres SQLState 40001). Surfaces
+     * as 409 so the client can refetch + retry instead of getting an opaque 500.
+     * We do NOT auto-retry server-side because the operations are user-intent
+     * (a click) — silent retry could double-apply if the original commit landed.
+     *
+     * **Error code: `CONCURRENT_MODIFICATION`** (Stage 4 reconciliation). Used to
+     * be `EMAIL_CHANGE_CONFLICT` which made sense when email-management was the
+     * only consumer; now phone-management + identity-management surfaces all
+     * funnel through this handler, and a "Google disconnect conflict" surfacing
+     * as `EMAIL_CHANGE_CONFLICT` is confusing for API consumers.
+     *
+     * **FE backwards compatibility**: existing FE handlers keyed on
+     * `EMAIL_CHANGE_CONFLICT` will see `CONCURRENT_MODIFICATION` instead. The
+     * user-visible message is identical ("параллельный запрос — повторите
+     * попытку"), and the only programmatic effect was "retry" — which works
+     * just as well off the new code. FE should add `CONCURRENT_MODIFICATION` to
+     * the retry-friendly error set; old `EMAIL_CHANGE_CONFLICT` handlers
+     * become dead code over time.
      */
     @ExceptionHandler(org.springframework.dao.CannotSerializeTransactionException::class)
     fun handleSerializationConflict(
@@ -147,7 +158,7 @@ class GlobalExceptionHandler {
             .body(
                 ApiResponse.error(
                     "Параллельный запрос — повторите попытку",
-                    ErrorCode.EMAIL_CHANGE_CONFLICT,
+                    ErrorCode.CONCURRENT_MODIFICATION,
                 ),
             )
     }

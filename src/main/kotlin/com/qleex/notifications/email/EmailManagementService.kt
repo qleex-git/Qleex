@@ -360,7 +360,8 @@ class EmailManagementService(
      * SERIALIZABLE isolation prevents two parallel confirm calls from racing
      * on the identity swap — the second hits a serialization failure that
      * `GlobalExceptionHandler.handleSerializationConflict` maps to HTTP 409
-     * with `ErrorCode.EMAIL_CHANGE_CONFLICT` for client retry. We do NOT
+     * with `ErrorCode.CONCURRENT_MODIFICATION` for client retry (Stage 4
+     * renamed from email-specific to generic). We do NOT
      * auto-retry server-side because the operation is user-intent (clicking
      * "confirm") — silent retry could double-apply if the original commit
      * landed too.

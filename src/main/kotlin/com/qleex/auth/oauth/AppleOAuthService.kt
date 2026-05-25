@@ -54,7 +54,7 @@ class AppleOAuthService(
                     throw BadCredentialsException("Authentication failed")
                 }
                 auditService.log(action = "OAUTH_LOGIN", actorId = outcome.user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
-                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = false)
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, AuthProvider.APPLE, isNewUser = false)
                 com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_HOME)
             }
             is com.qleex.auth.registration.RegistrationOutcome.NewCreated -> {
@@ -62,7 +62,7 @@ class AppleOAuthService(
                     throw BadCredentialsException("Authentication failed")
                 }
                 auditService.log(action = "OAUTH_LOGIN", actorId = outcome.user.id, entityType = "AUTH", metadata = """{"provider":"apple"}""")
-                val tokens = authService.generateTokens(outcome.user, dto.deviceId, isNewUser = true)
+                val tokens = authService.generateTokens(outcome.user, dto.deviceId, AuthProvider.APPLE, isNewUser = true)
                 com.qleex.auth.dto.AuthVerifyResponseDto.authenticated(tokens, com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_NAME)
             }
             is com.qleex.auth.registration.RegistrationOutcome.NewPending -> {

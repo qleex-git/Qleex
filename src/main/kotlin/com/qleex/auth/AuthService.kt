@@ -109,6 +109,25 @@ class AuthService(
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
         val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
+
+        /**
+         * Providers whose authentication must NEVER mint tokens for staff
+         * roles. Staff sign in via the staff-only email-OTP / email+password
+         * flow on admin.* / support.* sub-sites; every other provider is
+         * client/master-only.
+         *
+         * Stage 4 extended this from {PHONE} to also include the OAuth +
+         * Telegram providers — without this extension, attaching a Google
+         * identity to a staff account (via the new /me/identities/connect
+         * surface) would convert that account into a Google-loginable bypass
+         * around the staff-OTP-only restriction.
+         */
+        val STAFF_BLOCKED_PROVIDERS = setOf(
+            AuthProvider.PHONE,
+            AuthProvider.GOOGLE,
+            AuthProvider.APPLE,
+            AuthProvider.TELEGRAM,
+        )
         private val COMMON_WEAK_PASSWORDS = setOf(
             "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
             "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
@@ -255,7 +274,7 @@ class AuthService(
         auditService.log(action = "STAFF_LOGIN", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
 
-        return generateTokens(user, deviceId)
+        return generateTokens(user, deviceId, AuthProvider.EMAIL)
     }
 
     /**
@@ -317,7 +336,7 @@ class AuthService(
         auditService.log(action = "STAFF_OTP_LOGIN", actorId = user.id, entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
 
-        return generateTokens(user, deviceId)
+        return generateTokens(user, deviceId, AuthProvider.EMAIL)
     }
 
     /**
@@ -464,22 +483,49 @@ class AuthService(
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
 
         // Staff (SUPPORT / FINANCE / ADMIN / SUPER_ADMIN) must NEVER authenticate
-        // via phone-OTP. Phone-OTP is client/master only by design — staff use
+        // via phone-OTP, Google OAuth, Apple OAuth, or Telegram. Staff use
         // email-OTP or staff email+password on admin.*/support.* sub-sites.
-        // The controller surface check ([PhoneAuthFeatureFlag.require(host)])
-        // already rejects requests originating from staff sub-sites; this is
-        // defense-in-depth against host-spoofing or a staff account that
-        // happens to have a phone identity linked. Generic 401 — no audience
-        // enumeration. Logged as STAFF_PHONE_LOGIN_BLOCKED for forensic
-        // traceability.
-        if (provider == AuthProvider.PHONE && user.role.isStaff) {
+        //
+        // Defence in depth:
+        //  - PhoneAuthFeatureFlag.require(host) rejects phone-OTP from staff
+        //    sub-sites at the controller layer
+        //  - Stage 4 IdentityManagementService.rejectIfStaff prevents staff
+        //    from ATTACHING Google/Apple/Telegram identities via the new
+        //    /me/identities/connect/* surface
+        //  - This service-layer block is the last line of defence: even if
+        //    a staff account somehow acquires a Google/Apple/Telegram identity
+        //    (legacy data, migration bug, race against the connect-side
+        //    guard), attempting to LOG IN via that provider gets generic 401.
+        //
+        // Stage 4 discovery: previously this block covered only PHONE. The
+        // staff-identity-as-login hole would open if Stage 4 connect were
+        // built without extending this guard to GOOGLE/APPLE/TELEGRAM.
+        // Logged as STAFF_OAUTH_LOGIN_BLOCKED for forensic traceability
+        // (single audit action covers all four blocked providers; metadata
+        // carries the specific provider).
+        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
+            val auditAction = if (provider == AuthProvider.PHONE) {
+                "STAFF_PHONE_LOGIN_BLOCKED"
+            } else {
+                "STAFF_OAUTH_LOGIN_BLOCKED"
+            }
             auditService.log(
-                action = "STAFF_PHONE_LOGIN_BLOCKED",
+                action = auditAction,
                 actorId = user.id,
                 entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("role" to user.role.name)),
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("role" to user.role.name, "provider" to provider.name),
+                ),
             )
-            meterRegistry.counter("auth.phone.staff_blocked", "role", user.role.name).increment()
+            meterRegistry.counter(
+                "auth.oauth.staff_blocked",
+                "role", user.role.name,
+                "provider", provider.name,
+            ).increment()
+            // Keep the legacy phone-specific counter for dashboard continuity.
+            if (provider == AuthProvider.PHONE) {
+                meterRegistry.counter("auth.phone.staff_blocked", "role", user.role.name).increment()
+            }
             throw BadCredentialsException("Authentication failed")
         }
 
@@ -1020,7 +1066,43 @@ class AuthService(
         return identity?.user
     }
 
-    fun generateTokens(user: User, deviceId: String?, isNewUser: Boolean = false): TokenResponseDto {
+    /**
+     * Token-mint chokepoint for all non-OTP providers (OAuth, Telegram).
+     * The OTP path goes through [issueTokensForUser] instead — both apply
+     * the same staff-block gate via [STAFF_BLOCKED_PROVIDERS]:
+     *  - PHONE → blocked in issueTokensForUser
+     *  - GOOGLE / APPLE / TELEGRAM → blocked here (Stage 4 closure of the
+     *    staff-OAuth-as-login bypass — see KDoc on STAFF_BLOCKED_PROVIDERS)
+     *  - EMAIL → not in STAFF_BLOCKED_PROVIDERS; staff uses email-OTP
+     *
+     * Callers MUST pass the actual login provider so the gate fires.
+     * Defence in depth on TOP of Stage 4's
+     * IdentityManagementService.rejectIfStaff (which prevents attaching
+     * the identity in the first place).
+     */
+    fun generateTokens(
+        user: User,
+        deviceId: String?,
+        provider: AuthProvider,
+        isNewUser: Boolean = false,
+    ): TokenResponseDto {
+        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
+            auditService.log(
+                action = "STAFF_OAUTH_LOGIN_BLOCKED",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("role" to user.role.name, "provider" to provider.name),
+                ),
+            )
+            meterRegistry.counter(
+                "auth.oauth.staff_blocked",
+                "role", user.role.name,
+                "provider", provider.name,
+            ).increment()
+            throw BadCredentialsException("Authentication failed")
+        }
+
         val rawRefreshToken = generateRawToken()
         val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId)
         if (deviceId != null && user.id != null) {

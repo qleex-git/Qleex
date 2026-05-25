@@ -52,7 +52,7 @@ import java.util.UUID
  *                       window. SERIALIZABLE transaction; serialization
  *                       failures surface as HTTP 409 via
  *                       `GlobalExceptionHandler.handleSerializationConflict`
- *                       (currently emits `EMAIL_CHANGE_CONFLICT` for both
+ *                       (emits `CONCURRENT_MODIFICATION` for all surfaces
  *                       surfaces — same retry semantics, intentional shared
  *                       envelope; see ErrorCode KDoc note). Caller (controller)
  *                       sends the alert SMS to OLD with the returned
@@ -399,7 +399,7 @@ class PhoneManagementService(
      * commit-validation with SQLState 40001
      * (`CannotSerializeTransactionException`).
      * `GlobalExceptionHandler.handleSerializationConflict` maps this to HTTP
-     * 409 with `ErrorCode.EMAIL_CHANGE_CONFLICT` (shared envelope across
+     * 409 with `ErrorCode.CONCURRENT_MODIFICATION` (shared envelope across
      * email + phone surfaces; same "retry" semantics). We do NOT auto-retry
      * server-side because the operation is user-intent (clicking "confirm")
      * — silent retry could double-apply if the original commit landed too.

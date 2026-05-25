@@ -161,7 +161,7 @@ class TelegramLoginService(
         telegramLoginSessionRepository.save(session)
         auditService.log(action = "TELEGRAM_LOGIN_VERIFIED", actorId = user.id, entityType = "AUTH")
 
-        val tokens = authService.generateTokens(user, dto.deviceId, isNewUser)
+        val tokens = authService.generateTokens(user, dto.deviceId, com.qleex.users.enums.AuthProvider.TELEGRAM, isNewUser)
         val next = if (isNewUser) {
             com.qleex.auth.dto.AuthVerifyResponseDto.NEXT_NAME
         } else {
