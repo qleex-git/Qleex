@@ -121,6 +121,15 @@ class ArchitectureTest {
             // exemption pattern.
             .and().doNotHaveSimpleName("AdminController")
             .and().doNotHaveSimpleName("AdminSalonExportController")
+            // Stage 4 (2026-05-26) — both look up UserAuthIdentityRepository
+            // .findAllByUserId: ReauthController to verify the actor has at
+            // least one EMAIL/PHONE identity for OTP step-up, and
+            // IdentityManagementController to build the alert-channel list
+            // when an identity is connected/disconnected. Mirrors the
+            // AdminController exemption pattern; will move to a
+            // UserIdentityResolver service when Track C/D revisits.
+            .and().doNotHaveSimpleName("ReauthController")
+            .and().doNotHaveSimpleName("IdentityManagementController")
             .should().dependOnClassesThat().resideInAnyPackage("..repository..")
             .check(importedClasses)
     }
