@@ -57,6 +57,71 @@ class NotificationDispatchService(
     enum class Decision { SEND, DROP_CHANNEL_OFF, DROP_CATEGORY_OPT_OUT, DROP_QUIET_HOURS }
 
     /**
+     * Single-recipient decision driven by raw policy params — for callers
+     * that don't naturally hold a [NotificationType] (e.g. the booking
+     * handler which works with `DomainEventType` names + a per-call
+     * [SuppressionCategory]). The NotificationType overload below delegates
+     * here.
+     *
+     * `typeLabel` is the counter tag — typically the event-type string for
+     * dashboard correlation. Channel-pref check still happens first so the
+     * algorithm ordering is identical regardless of overload.
+     */
+    fun shouldDispatchPolicy(
+        userId: UUID,
+        channel: NotificationChannel,
+        isSuppressible: Boolean,
+        canSuppressByQuietHours: Boolean,
+        suppressionCategory: com.qleex.retention.enums.SuppressionCategory?,
+        typeLabel: String,
+    ): Decision {
+        // 1. Channel-off (respected for all types — security alerts use path B).
+        val pref = preferenceRepository.findByUserIdAndChannel(userId, channel)
+        if (pref != null && !pref.enabled) {
+            return dropByLabel(NotificationSuppressionMetrics.DropReason.CHANNEL_OFF, channel, typeLabel, Decision.DROP_CHANNEL_OFF)
+        }
+        // 2. T1 floor short-circuit.
+        if (!isSuppressible) {
+            metrics.recordPassedByLabel(channel, typeLabel)
+            return Decision.SEND
+        }
+        // 3. Category opt-out.
+        suppressionCategory?.let { category ->
+            if (categoryOptOutRepository.existsByUserIdAndCategory(userId, category)) {
+                return dropByLabel(NotificationSuppressionMetrics.DropReason.CATEGORY_OPT_OUT, channel, typeLabel, Decision.DROP_CATEGORY_OPT_OUT)
+            }
+        }
+        // 4. Quiet hours.
+        if (canSuppressByQuietHours) {
+            val settings = settingsRepository.findByUserId(userId)
+            if (settings != null && settings.hasQuietHours()) {
+                val tz = parseZone(settings.quietHoursTz)
+                if (tz != null && QuietHoursWindow.isWithinWindow(
+                        clock.instant(),
+                        settings.quietHoursStart!!,
+                        settings.quietHoursEnd!!,
+                        tz,
+                    )
+                ) {
+                    return dropByLabel(NotificationSuppressionMetrics.DropReason.QUIET_HOURS, channel, typeLabel, Decision.DROP_QUIET_HOURS)
+                }
+            }
+        }
+        metrics.recordPassedByLabel(channel, typeLabel)
+        return Decision.SEND
+    }
+
+    private fun dropByLabel(
+        reason: NotificationSuppressionMetrics.DropReason,
+        channel: NotificationChannel,
+        typeLabel: String,
+        decision: Decision,
+    ): Decision {
+        metrics.recordDropByLabel(reason, channel, typeLabel)
+        return decision
+    }
+
+    /**
      * Single-recipient decision. Three reads max (pref + opt-out + settings);
      * each is a PK / unique-index hit.
      */

@@ -21,6 +21,7 @@ import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -85,12 +86,20 @@ class BookingEmailSmsNotificationHandlerTest {
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-15T12:00:00Z"), ZoneOffset.UTC)
     private val emailFrequencyCap: EmailFrequencyCap = mock()
     private val marketingConsentGate: MarketingConsentGate = mock()
+    private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService = mock {
+        // Default: dispatch lets every notification through (existing handler
+        // behaviour). Per-test stubs override for quiet-hours / category drop
+        // assertions; lenient because some test paths never reach this call.
+        on { shouldDispatchPolicy(any(), any(), any(), any(), anyOrNull(), any()) }
+            .thenReturn(com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND)
+    }
 
     private val handler = BookingEmailSmsNotificationHandler(
         deliveryRepository, emailDeliveryService, smsDeliveryService, contentBuilder,
         contactResolver, preferenceService, userRepository, objectMapper, meterRegistry,
         deepLinkBuilder, unsubscribeTokenService, emailFeatureFlag, consentService,
         configurationSetPicker, postboxProperties, clock, emailFrequencyCap, marketingConsentGate,
+        notificationDispatchService,
     )
 
     private val masterId = UUID.fromString("11111111-1111-1111-1111-111111111111")

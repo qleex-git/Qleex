@@ -20,6 +20,7 @@ import com.qleex.notifications.content.NotificationContentBuilder.RecipientRole
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.delivery.SmsDeliveryService
+import com.qleex.notifications.dispatch.NotificationDispatchService
 import com.qleex.notifications.email.EmailFrequencyCap
 import com.qleex.notifications.email.MarketingConsentGate
 import com.qleex.notifications.entity.NotificationDelivery
@@ -75,6 +76,14 @@ class BookingEmailSmsNotificationHandler(
     // marketing event types (DAILY_SUMMARY, AFTERCARE_SENT,
     // ABANDONED_BOOKING_RECOVERY, REBOOK_REMINDER, BIRTHDAY_GREETING).
     private val marketingConsentGate: MarketingConsentGate,
+    // Stage 5 — user-quiet-hours + per-event category opt-out enforcement.
+    // Channel-on/off remains enforced via preferenceService.isChannelEnabled
+    // (existing call at line ~453); dispatch adds quiet-hours + category
+    // gating on top. Category-level opt-out is also enforced upstream at
+    // the scheduler level for marketing events (AbandonedBookingScheduler,
+    // BirthdayScheduler, DailySummaryScheduler, AftercareScheduler) — this
+    // is defence-in-depth.
+    private val notificationDispatchService: NotificationDispatchService,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingEmailSmsNotificationHandler::class.java)
@@ -542,6 +551,54 @@ class BookingEmailSmsNotificationHandler(
                 )
             )
             meterRegistry.counter("notification.delivery", "channel", channel.name, "eventType", eventType, "status", "SKIPPED").increment()
+            return
+        }
+
+        // Stage 5 — quiet-hours + category opt-out gate. Channel-on/off
+        // already passed above. The classification below mirrors the
+        // canonical NotificationType table (plan §STAGE 5):
+        //  - T1 (isSuppressible=false): transactional booking + reassign +
+        //    recurring-series-* — bypass quiet-hours & category.
+        //  - T2 (isSuppressible=true, canSuppressByQuietHours=false): only
+        //    REMINDER_24H — appointment reminder MUST NOT silently drop in
+        //    quiet hours (reviewer iteration-1 HIGH: prevents no-shows).
+        //  - T3: REVIEW_CREATED (channel-level opt-out only) + marketing
+        //    events with explicit suppressionCategory mapping.
+        val (isSuppressible, canSuppressByQuietHours) = when (eventType) {
+            "BOOKING_CREATED", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
+            "BOOKING_COMPLETED", "BOOKING_NO_SHOW", "BOOKING_RESCHEDULED",
+            "BOOKING_REASSIGNED",
+            "AUTO_NO_SHOW", "AUTO_COMPLETED",
+            "RECURRING_SERIES_CREATED", "RECURRING_SERIES_CANCELLED" -> false to false
+            "REMINDER_24H" -> true to false
+            else -> true to true
+        }
+        val dispatchDecision = notificationDispatchService.shouldDispatchPolicy(
+            userId = userId,
+            channel = channel,
+            isSuppressible = isSuppressible,
+            canSuppressByQuietHours = canSuppressByQuietHours,
+            suppressionCategory = if (isSuppressible) suppressionCategory else null,
+            typeLabel = eventType,
+        )
+        if (dispatchDecision != NotificationDispatchService.Decision.SEND) {
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = channel,
+                    eventType = eventType,
+                    recipient = recipient,
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = maxAttempts,
+                ),
+            )
+            meterRegistry.counter(
+                "notification.delivery",
+                "channel", channel.name,
+                "eventType", eventType,
+                "status", "SKIPPED_${dispatchDecision.name.removePrefix("DROP_")}",
+            ).increment()
             return
         }
 

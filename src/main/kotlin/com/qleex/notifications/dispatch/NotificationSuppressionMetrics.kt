@@ -36,10 +36,27 @@ class NotificationSuppressionMetrics(
     }
 
     fun recordPassed(channel: NotificationChannel, type: NotificationType) {
+        recordPassedByLabel(channel, type.name)
+    }
+
+    // Label-overloads for callers that don't hold a NotificationType
+    // (e.g. BookingEmailSmsNotificationHandler uses DomainEventType.name).
+    // Same metric names; the `type` tag carries the label as-is.
+
+    fun recordDropByLabel(reason: DropReason, channel: NotificationChannel, typeLabel: String) {
+        meterRegistry.counter(
+            METRIC_DROPPED,
+            "reason", reason.name,
+            "channel", channel.name,
+            "type", typeLabel,
+        ).increment()
+    }
+
+    fun recordPassedByLabel(channel: NotificationChannel, typeLabel: String) {
         meterRegistry.counter(
             METRIC_PASSED,
             "channel", channel.name,
-            "type", type.name,
+            "type", typeLabel,
         ).increment()
     }
 
