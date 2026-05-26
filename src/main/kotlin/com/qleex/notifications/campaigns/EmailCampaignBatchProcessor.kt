@@ -6,9 +6,11 @@ import com.qleex.common.config.AppUrlProperties
 import com.qleex.notifications.EmailSuppressionService
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
+import com.qleex.notifications.dispatch.NotificationDispatchService
 import com.qleex.notifications.email.MarketingConsentGate
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.notifications.transport.ConfigurationSet
 import com.qleex.notifications.transport.OutgoingEmail
@@ -89,6 +91,10 @@ class EmailCampaignBatchProcessor(
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
     private val campaignsProperties: EmailCampaignsProperties,
+    // Stage 5 — enforces PROMO_CAMPAIGNS category opt-out + quiet hours
+    // on top of marketing-consent (consentGate). Closes the toggle-has-
+    // no-effect-on-campaigns gap.
+    private val notificationDispatchService: NotificationDispatchService,
     @Qualifier("campaignExecutor") private val executor: Executor,
     @PersistenceContext private val em: EntityManager,
 ) {
@@ -310,6 +316,36 @@ class EmailCampaignBatchProcessor(
         if (suppressionService.isSuppressed(email)) {
             markSkipped(send, EmailCampaignSendStatus.SUPPRESSED, "globally_suppressed")
             meterRegistry.counter(METRIC_SENT, "result", "suppressed").increment()
+            return
+        }
+
+        // Stage 5 — defer to dispatch chokepoint for per-user channel-off,
+        // PROMO_CAMPAIGNS category opt-out, and quiet-hours. The marketing-
+        // consent gate (`consentGate.mayReceiveCampaign`, above) is the
+        // legal authority owned by the campaigns module; dispatch adds
+        // user-preference restriction on top per the §11.5 precedence
+        // order (consent → category → quiet-hours → channel-off).
+        //
+        // Closes Stage 5 reviewer MEDIUM (3rd reviewer): without this
+        // wire-in, the FE-surfaced PROMO_CAMPAIGNS toggle had no effect
+        // on campaign sends — user-visible promise violation.
+        val dispatchDecision = notificationDispatchService.shouldDispatchPolicy(
+            userId = userId,
+            channel = NotificationChannel.EMAIL,
+            isSuppressible = true,
+            canSuppressByQuietHours = true,
+            suppressionCategory = SuppressionCategory.PROMO_CAMPAIGNS,
+            typeLabel = CAMPAIGN_EVENT_TYPE,
+        )
+        if (dispatchDecision != NotificationDispatchService.Decision.SEND) {
+            val skipReason = when (dispatchDecision) {
+                NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT -> "category_opt_out"
+                NotificationDispatchService.Decision.DROP_QUIET_HOURS -> "quiet_hours"
+                NotificationDispatchService.Decision.DROP_CHANNEL_OFF -> "channel_off"
+                NotificationDispatchService.Decision.SEND -> error("unreachable")
+            }
+            markSkipped(send, EmailCampaignSendStatus.SUPPRESSED, skipReason)
+            meterRegistry.counter(METRIC_SENT, "result", skipReason).increment()
             return
         }
 

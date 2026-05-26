@@ -57,12 +57,19 @@ class EmailCampaignBatchProcessorTest {
     private val executor: Executor = Executor { it.run() }
     private val em: EntityManager = mock()
 
+    private val dispatchService: com.qleex.notifications.dispatch.NotificationDispatchService = mock {
+        // Stage 5 — default-SEND so existing tests keep passing; per-test
+        // overrides (e.g. drop on PROMO_CAMPAIGNS opt-out) are explicit.
+        on { shouldDispatchPolicy(any(), any(), any(), any(), org.mockito.kotlin.anyOrNull(), any()) }
+            .thenReturn(com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND)
+    }
+
     private val processor = EmailCampaignBatchProcessor(
         campaignRepository, sendRepository, deliveryRepository, userRepository,
         userAuthIdentityRepository, consentGate, suppressionService, renderer,
         emailDeliveryService, unsubscribeTokenService, postboxProperties,
         appUrlProperties, auditService, objectMapper, meterRegistry, clock,
-        campaignsProperties, executor, em,
+        campaignsProperties, dispatchService, executor, em,
     ).also { p ->
         // Self-injection (review HIGH fix): tests bypass Spring's @Lazy proxy.
         // Wiring `self = this` keeps the call site contract intact (the call
@@ -133,6 +140,41 @@ class EmailCampaignBatchProcessorTest {
 
         assertEquals(EmailCampaignSendStatus.SUPPRESSED, send.status)
         assertEquals("globally_suppressed", send.lastError)
+        verify(emailDeliveryService, never()).send(any(), any())
+    }
+
+    @Test
+    fun `Stage 5 — PROMO_CAMPAIGNS opt-out drops the send via dispatch`() {
+        // Reviewer iteration-3 MEDIUM closure: FE-surfaced PROMO_CAMPAIGNS
+        // toggle now affects campaigns. Consent is granted at the campaigns
+        // layer; dispatch adds the category-opt-out gate on top.
+        whenever(consentGate.mayReceiveCampaign(eq(user.id!!))).thenReturn(true)
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(any(), any()))
+            .thenReturn(identityFor("user@test.com"))
+        whenever(suppressionService.isSuppressed(any())).thenReturn(false)
+        whenever(dispatchService.shouldDispatchPolicy(any(), any(), any(), any(), org.mockito.kotlin.anyOrNull(), any()))
+            .thenReturn(com.qleex.notifications.dispatch.NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT)
+
+        processor.processSend(campaign, send.id)
+
+        assertEquals(EmailCampaignSendStatus.SUPPRESSED, send.status)
+        assertEquals("category_opt_out", send.lastError)
+        verify(emailDeliveryService, never()).send(any(), any())
+    }
+
+    @Test
+    fun `Stage 5 — quiet-hours window drops the send via dispatch`() {
+        whenever(consentGate.mayReceiveCampaign(eq(user.id!!))).thenReturn(true)
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(any(), any()))
+            .thenReturn(identityFor("user@test.com"))
+        whenever(suppressionService.isSuppressed(any())).thenReturn(false)
+        whenever(dispatchService.shouldDispatchPolicy(any(), any(), any(), any(), org.mockito.kotlin.anyOrNull(), any()))
+            .thenReturn(com.qleex.notifications.dispatch.NotificationDispatchService.Decision.DROP_QUIET_HOURS)
+
+        processor.processSend(campaign, send.id)
+
+        assertEquals(EmailCampaignSendStatus.SUPPRESSED, send.status)
+        assertEquals("quiet_hours", send.lastError)
         verify(emailDeliveryService, never()).send(any(), any())
     }
 
