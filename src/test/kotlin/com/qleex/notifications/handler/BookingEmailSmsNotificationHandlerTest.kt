@@ -20,6 +20,7 @@ import com.qleex.notifications.unsubscribe.UnsubscribeTokenService
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
@@ -169,5 +170,25 @@ class BookingEmailSmsNotificationHandlerTest {
         handler.handle(DomainEventType.DAILY_SUMMARY, dailySummaryPayload(), aggregateId)
 
         verify(marketingConsentGate, never()).mayReceiveMarketing(any(), any())
+    }
+
+    // Stage 5 — partition guard: every DomainEventType this handler claims
+    // to support MUST have a classifyForDispatch arm. Otherwise the
+    // `else -> error(...)` branch fires at runtime → first user with that
+    // event-type gets a 500. Adding a new event-type to supportedTypes()
+    // forces the engineer to also classify it.
+    @org.junit.jupiter.api.Test
+    fun `classifyForDispatch covers every supportedTypes value`() {
+        val supported = handler.supportedTypes()
+        // Assert no exception is thrown for any supported event-type name.
+        for (eventType in supported) {
+            val triple = handler.classifyForDispatch(eventType.name)
+            // Sanity: T1 floor types must NOT be quiet-hours-suppressible
+            // (would be a classification typo).
+            if (!triple.first) {
+                assertEquals(false, triple.second, "T1 ${eventType.name} must have canSuppressByQuietHours=false")
+                assertEquals(null, triple.third, "T1 ${eventType.name} must have suppressionCategory=null")
+            }
+        }
     }
 }

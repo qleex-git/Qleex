@@ -122,50 +122,20 @@ class NotificationDispatchService(
     }
 
     /**
-     * Single-recipient decision. Three reads max (pref + opt-out + settings);
+     * Single-recipient decision driven by a typed [NotificationType] —
+     * delegates to [shouldDispatchPolicy] so the algorithm exists in
+     * exactly one place. Three reads max (pref + opt-out + settings);
      * each is a PK / unique-index hit.
      */
-    fun shouldDispatch(userId: UUID, type: NotificationType, channel: NotificationChannel): Decision {
-        // 1. Channel-off — respected for ALL types on the dispatch path,
-        // including T1 (security alerts bypass dispatch entirely).
-        val pref = preferenceRepository.findByUserIdAndChannel(userId, channel)
-        if (pref != null && !pref.enabled) {
-            return drop(DropReason.CHANNEL_OFF, channel, type, Decision.DROP_CHANNEL_OFF)
-        }
-
-        // 2. T1 floor short-circuit
-        if (!type.isSuppressible) {
-            metrics.recordPassed(channel, type)
-            return Decision.SEND
-        }
-
-        // 3. Category opt-out
-        type.suppressionCategory?.let { category ->
-            if (categoryOptOutRepository.existsByUserIdAndCategory(userId, category)) {
-                return drop(DropReason.CATEGORY_OPT_OUT, channel, type, Decision.DROP_CATEGORY_OPT_OUT)
-            }
-        }
-
-        // 4. Quiet hours
-        if (type.canSuppressByQuietHours) {
-            val settings = settingsRepository.findByUserId(userId)
-            if (settings != null && settings.hasQuietHours()) {
-                val tz = parseZone(settings.quietHoursTz)
-                if (tz != null && QuietHoursWindow.isWithinWindow(
-                        clock.instant(),
-                        settings.quietHoursStart!!,
-                        settings.quietHoursEnd!!,
-                        tz,
-                    )
-                ) {
-                    return drop(DropReason.QUIET_HOURS, channel, type, Decision.DROP_QUIET_HOURS)
-                }
-            }
-        }
-
-        metrics.recordPassed(channel, type)
-        return Decision.SEND
-    }
+    fun shouldDispatch(userId: UUID, type: NotificationType, channel: NotificationChannel): Decision =
+        shouldDispatchPolicy(
+            userId = userId,
+            channel = channel,
+            isSuppressible = type.isSuppressible,
+            canSuppressByQuietHours = type.canSuppressByQuietHours,
+            suppressionCategory = type.suppressionCategory,
+            typeLabel = type.name,
+        )
 
     /**
      * Bulk decision for fan-out (§11.5 campaigns). Issues at most 3

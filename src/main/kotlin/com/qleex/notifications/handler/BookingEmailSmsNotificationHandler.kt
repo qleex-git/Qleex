@@ -562,23 +562,26 @@ class BookingEmailSmsNotificationHandler(
         //  - T2 (isSuppressible=true, canSuppressByQuietHours=false): only
         //    REMINDER_24H — appointment reminder MUST NOT silently drop in
         //    quiet hours (reviewer iteration-1 HIGH: prevents no-shows).
-        //  - T3: REVIEW_CREATED (channel-level opt-out only) + marketing
-        //    events with explicit suppressionCategory mapping.
-        val (isSuppressible, canSuppressByQuietHours) = when (eventType) {
-            "BOOKING_CREATED", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
-            "BOOKING_COMPLETED", "BOOKING_NO_SHOW", "BOOKING_RESCHEDULED",
-            "BOOKING_REASSIGNED",
-            "AUTO_NO_SHOW", "AUTO_COMPLETED",
-            "RECURRING_SERIES_CREATED", "RECURRING_SERIES_CANCELLED" -> false to false
-            "REMINDER_24H" -> true to false
-            else -> true to true
-        }
+        //  - T3 with explicit category: AFTERCARE_TIPS, DAILY_SUMMARY,
+        //    ABANDONED_BOOKING, BIRTHDAY_MESSAGES, REBOOK_REMINDERS.
+        //  - T3 channel-level-only: REVIEW_CREATED (no category yet —
+        //    dispatchCategory=null prevents cross-contamination with
+        //    REBOOK_REMINDERS, which is the unsubscribe-token default).
+        //
+        // NOTE: the `dispatchCategory` returned here is INDEPENDENT of
+        // the `suppressionCategory` param threaded through processDelivery
+        // (which drives the List-Unsubscribe token). The latter defaults
+        // to REBOOK_REMINDERS as a placeholder for transactional bookings
+        // that need an RFC 8058 header but have no real category bucket;
+        // reusing it for dispatch gating would silently couple unrelated
+        // event types to the rebook opt-out. Keep them separate.
+        val (isSuppressible, canSuppressByQuietHours, dispatchCategory) = classifyForDispatch(eventType)
         val dispatchDecision = notificationDispatchService.shouldDispatchPolicy(
             userId = userId,
             channel = channel,
             isSuppressible = isSuppressible,
             canSuppressByQuietHours = canSuppressByQuietHours,
-            suppressionCategory = if (isSuppressible) suppressionCategory else null,
+            suppressionCategory = dispatchCategory,
             typeLabel = eventType,
         )
         if (dispatchDecision != NotificationDispatchService.Decision.SEND) {
@@ -806,6 +809,58 @@ class BookingEmailSmsNotificationHandler(
             data.masterId to RecipientRole.MASTER,
         )
         else -> emptyList()
+    }
+
+    /**
+     * Stage 5 — classifies a [DomainEventType.name] string into the
+     * dispatch policy triple. Returned `dispatchCategory` is the
+     * authoritative SuppressionCategory for the per-user opt-out check;
+     * pass it to [NotificationDispatchService.shouldDispatchPolicy].
+     *
+     * **DO NOT confuse with the [processDelivery] `suppressionCategory`
+     * param**, which defaults to REBOOK_REMINDERS as a placeholder for
+     * the List-Unsubscribe token on transactional events. Reusing that
+     * default for dispatch gating would couple unrelated event types
+     * (REVIEW_CREATED, AFTERCARE_SENT, …) to the rebook-reminder opt-out
+     * — a real bug reported in Stage 5 code review (HIGH).
+     *
+     * `else -> ???` is intentionally rejected with an exception rather
+     * than defaulting to "fully suppressible T3" — silently routing an
+     * unknown event-type through the marketing gate (and the rebook
+     * category by default) is worse than failing loudly.
+     */
+    // Visible-for-test (Kotlin internal) so the handler-test can assert
+    // that every value in supportedTypes() has a classification arm.
+    internal fun classifyForDispatch(eventType: String): Triple<Boolean, Boolean, SuppressionCategory?> = when (eventType) {
+        // T1 floor — transactional booking + recurring-series + reassign.
+        "BOOKING_CREATED", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
+        "BOOKING_COMPLETED", "BOOKING_NO_SHOW", "BOOKING_RESCHEDULED",
+        "BOOKING_REASSIGNED",
+        "AUTO_NO_SHOW", "AUTO_COMPLETED",
+        "RECURRING_SERIES_CREATED", "RECURRING_SERIES_CANCELLED" ->
+            Triple(false, false, null)
+
+        // T2 near-transactional — appointment reminder. Bypass quiet hours.
+        "REMINDER_24H" -> Triple(true, false, null)
+
+        // T3 channel-level-only — no real category bucket, must NOT inherit
+        // REBOOK_REMINDERS placeholder.
+        "REVIEW_CREATED" -> Triple(true, true, null)
+
+        // T3 with explicit category (matches SuppressionCategory enum).
+        "AFTERCARE_SENT" -> Triple(true, true, SuppressionCategory.AFTERCARE_TIPS)
+        "DAILY_SUMMARY" -> Triple(true, true, SuppressionCategory.DAILY_SUMMARY)
+        "ABANDONED_BOOKING_RECOVERY" -> Triple(true, true, SuppressionCategory.ABANDONED_BOOKING)
+        "BIRTHDAY_GREETING" -> Triple(true, true, SuppressionCategory.BIRTHDAY_MESSAGES)
+        "REBOOK_REMINDER" -> Triple(true, true, SuppressionCategory.REBOOK_REMINDERS)
+
+        // Fail loudly — new DomainEventType added to supportedTypes() but
+        // not classified here. Test `classifyForDispatch covers every
+        // supportedTypes value` (handler test) catches this at CI time.
+        else -> error(
+            "Stage 5: unclassified event type for dispatch: $eventType. " +
+                "Add an arm to BookingEmailSmsNotificationHandler.classifyForDispatch.",
+        )
     }
 
     companion object {
