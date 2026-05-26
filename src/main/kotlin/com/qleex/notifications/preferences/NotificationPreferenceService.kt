@@ -1,21 +1,30 @@
 package com.qleex.notifications.preferences
 
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.notifications.contact.PiiMasker
 import com.qleex.notifications.contact.UserContactResolver
 import com.qleex.notifications.dto.ChannelPreferenceDto
 import com.qleex.notifications.dto.NotificationPreferencesDto
+import com.qleex.notifications.dto.QuietHoursDto
 import com.qleex.notifications.dto.UpdateNotificationPreferencesDto
 import com.qleex.notifications.entity.NotificationPreference
+import com.qleex.notifications.entity.UserNotificationSettings
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.push.PushEndpointService
 import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.notifications.repository.UserNotificationSettingsRepository
 import com.qleex.retention.entity.NotificationCategoryOptOut
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 @Service
@@ -24,6 +33,8 @@ class NotificationPreferenceService(
     private val contactResolver: UserContactResolver,
     private val pushEndpointService: PushEndpointService,
     private val optOutRepository: NotificationCategoryOptOutRepository,
+    // Stage 5 — V71 user-level quiet-hours singleton.
+    private val settingsRepository: UserNotificationSettingsRepository,
 ) {
     fun getPreferences(user: User): NotificationPreferencesDto {
         val userId = user.id!!
@@ -39,7 +50,26 @@ class NotificationPreferenceService(
         val hasTelegram = user.telegramClientChatId != null || user.telegramMasterChatId != null
         val hasPush = pushEndpointService.hasActiveEndpoints(userId)
 
-        val rebookOptedOut = optOutRepository.existsByUserIdAndCategory(userId, SuppressionCategory.REBOOK_REMINDERS)
+        // Stage 5 — load every existing opt-out row in one query; surface
+        // ALL six SuppressionCategory values in the categories Map (default
+        // true = "enabled / not opted-out") so the FE can render the full
+        // toggle list regardless of which rows exist in DB.
+        val optedOutCategories: Set<SuppressionCategory> =
+            optOutRepository.findAllByUserId(userId).map { it.category }.toSet()
+        val categories: Map<SuppressionCategory, Boolean> = SuppressionCategory.entries
+            .associateWith { it !in optedOutCategories }
+
+        // Stage 5 — user-level quiet-hours row. Null when user never set
+        // them OR hasQuietHours() returns false (atomic-null state).
+        val quietHours: QuietHoursDto? = settingsRepository.findByUserId(userId)
+            ?.takeIf { it.hasQuietHours() }
+            ?.let { s ->
+                QuietHoursDto(
+                    start = s.quietHoursStart!!.format(HH_MM),
+                    end = s.quietHoursEnd!!.format(HH_MM),
+                    timezone = s.quietHoursTz!!,
+                )
+            }
 
         return NotificationPreferencesDto(
             telegram = ChannelPreferenceDto(
@@ -66,7 +96,11 @@ class NotificationPreferenceService(
                 editable = hasPush,
                 contactMasked = null,
             ),
-            rebookReminders = !rebookOptedOut,
+            // Legacy mirror — simplified per iteration-1 reviewer feedback
+            // (was double-negation).
+            rebookReminders = categories.getOrDefault(SuppressionCategory.REBOOK_REMINDERS, true),
+            quietHours = quietHours,
+            categories = categories,
         )
     }
 
@@ -85,8 +119,26 @@ class NotificationPreferenceService(
             upsertPreference(user, NotificationChannel.PUSH, dto.push)
         }
 
-        if (dto.rebookReminders != null) {
-            toggleCategoryOptOut(user, SuppressionCategory.REBOOK_REMINDERS, !dto.rebookReminders)
+        // Stage 5 — partial update for category opt-outs. `categories` takes
+        // precedence when both legacy `rebookReminders` and the new map are
+        // sent in the same body (plan §STAGE 5 backwards-compat invariant).
+        val categoryUpdates: Map<SuppressionCategory, Boolean>? = dto.categories
+            ?: dto.rebookReminders?.let { mapOf(SuppressionCategory.REBOOK_REMINDERS to it) }
+        categoryUpdates?.forEach { (category, enabled) ->
+            toggleCategoryOptOut(user, category, optOut = !enabled)
+        }
+
+        // Stage 5 — quiet-hours atomic update.
+        if (dto.clearQuietHours == true) {
+            settingsRepository.findByUserId(userId)?.let {
+                it.quietHoursStart = null
+                it.quietHoursEnd = null
+                it.quietHoursTz = null
+                it.updatedAt = Instant.now()
+                settingsRepository.save(it)
+            }
+        } else if (dto.quietHours != null) {
+            applyQuietHours(user, dto.quietHours)
         }
 
         return getPreferences(user)
@@ -100,6 +152,40 @@ class NotificationPreferenceService(
             NotificationChannel.TELEGRAM -> true                  // always on (not stored)
             NotificationChannel.PUSH -> pref?.enabled ?: true     // default ON
         }
+    }
+
+    private fun applyQuietHours(user: User, dto: QuietHoursDto) {
+        val start = parseTime(dto.start, "start")
+        val end = parseTime(dto.end, "end")
+        val tz = try {
+            ZoneId.of(dto.timezone)
+        } catch (e: DateTimeException) {
+            throw BusinessRuleException("Неизвестный часовой пояс: ${dto.timezone}")
+        }
+        val existing = settingsRepository.findByUserId(user.id!!)
+        if (existing != null) {
+            existing.quietHoursStart = start
+            existing.quietHoursEnd = end
+            existing.quietHoursTz = tz.id
+            existing.updatedAt = Instant.now()
+            settingsRepository.save(existing)
+        } else {
+            settingsRepository.save(
+                UserNotificationSettings(
+                    userId = user.id!!,
+                    user = user,
+                    quietHoursStart = start,
+                    quietHoursEnd = end,
+                    quietHoursTz = tz.id,
+                ),
+            )
+        }
+    }
+
+    private fun parseTime(raw: String, field: String): LocalTime = try {
+        LocalTime.parse(raw, HH_MM)
+    } catch (e: DateTimeParseException) {
+        throw BusinessRuleException("Неверный формат времени для $field (ожидается HH:mm): $raw")
     }
 
     private fun toggleCategoryOptOut(user: User, category: SuppressionCategory, optOut: Boolean) {
@@ -126,5 +212,9 @@ class NotificationPreferenceService(
                 )
             )
         }
+    }
+
+    private companion object {
+        private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

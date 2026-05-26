@@ -33,7 +33,10 @@ class RebookOptOutTest {
 
     @BeforeEach
     fun setUp() {
-        service = NotificationPreferenceService(prefRepository, contactResolver, pushEndpointService, optOutRepository)
+        service = NotificationPreferenceService(
+            prefRepository, contactResolver, pushEndpointService, optOutRepository,
+            org.mockito.kotlin.mock(), // UserNotificationSettingsRepository (Stage 5)
+        )
         whenever(prefRepository.findAllByUserId(any())).thenReturn(emptyList())
         whenever(contactResolver.resolveVerifiedContacts(any())).thenReturn(
             UserContactResolver.ContactInfo(null, null),
@@ -43,8 +46,10 @@ class RebookOptOutTest {
 
     @Test
     fun `preferences reflect opt-out`() {
-        whenever(optOutRepository.existsByUserIdAndCategory(user.id!!, SuppressionCategory.REBOOK_REMINDERS))
-            .thenReturn(true)
+        // Stage 5 — service now batch-loads all opt-outs in one query via
+        // findAllByUserId rather than per-category existsByUserIdAndCategory.
+        whenever(optOutRepository.findAllByUserId(user.id!!))
+            .thenReturn(listOf(NotificationCategoryOptOut(user = user, category = SuppressionCategory.REBOOK_REMINDERS)))
 
         val prefs = service.getPreferences(user)
         assertFalse(prefs.rebookReminders)
