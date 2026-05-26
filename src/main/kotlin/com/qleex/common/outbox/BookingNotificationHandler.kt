@@ -10,6 +10,9 @@ import com.qleex.common.outbox.BirthdayGreetingEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.dedup.TelegramDeliveryDedup
+import com.qleex.notifications.dispatch.DomainEventDispatchClassifier
+import com.qleex.notifications.dispatch.NotificationDispatchService
+import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.payments.dto.TipEventData
 import com.qleex.reviews.dto.ReviewReplyEventData
 import org.springframework.stereotype.Component
@@ -25,6 +28,14 @@ class BookingNotificationHandler(
     // retry) don't double-fire Telegram messages. See [TelegramDeliveryDedup]
     // kdoc for the at-least-once → exactly-once contract.
     private val dedup: TelegramDeliveryDedup,
+    // Stage 5 — gates the Telegram leg for suppressible events
+    // (BIRTHDAY_GREETING, AFTERCARE_SENT, DAILY_SUMMARY,
+    // ABANDONED_BOOKING_RECOVERY, REVIEW_*, TIP_RECEIVED — quiet-hours
+    // + per-category opt-out where applicable). Channel = TELEGRAM is
+    // always-on today (not user-toggleable), so channel-off step is a
+    // no-op; the gain is quiet-hours + category enforcement for
+    // cross-timezone recipients and per-category opt-outs.
+    private val notificationDispatchService: NotificationDispatchService,
 ) : DomainEventHandler {
 
     override fun supportedTypes() = setOf(
@@ -54,58 +65,102 @@ class BookingNotificationHandler(
         // see the message if the handler only ran one side). The dedup
         // check ignores the marker — it gates the entire (event, TELEGRAM)
         // pair.
+        //
+        // Stage 5 — every branch ALSO consults [shouldSendTelegram] (a
+        // dispatch gate for the TELEGRAM channel). T1 floor passes through
+        // automatically; suppressible events drop when the user opted out
+        // of the category or is inside their quiet-hours window. Helper
+        // is extracted to keep the branch bodies small.
         when (type) {
             DomainEventType.REVIEW_REPLY -> {
                 val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
+                if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyClientReviewReply(data)
                 }
             }
             DomainEventType.BOOKING_RESCHEDULED -> {
                 val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
+                if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyBookingRescheduled(data)
                 }
             }
             DomainEventType.TIP_RECEIVED -> {
                 val data = objectMapper.readValue(payload, TipEventData::class.java)
+                if (!shouldSendTelegram(data.masterId, type)) return
                 dedup.onceForUser(aggregateId, data.masterId, type.name) {
                     notificationService.notifyMasterTipReceived(data)
                 }
             }
             DomainEventType.RECURRING_SERIES_CANCELLED -> {
                 val data = objectMapper.readValue(payload, RecurringSeriesEventData::class.java)
+                if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyRecurringSeriesCancelled(data)
                 }
             }
             DomainEventType.DAILY_SUMMARY -> {
                 val data = objectMapper.readValue(payload, DailySummaryEventData::class.java)
+                if (!shouldSendTelegram(data.masterId, type)) return
                 dedup.onceForUser(aggregateId, data.masterId, type.name) {
                     notificationService.notifyDailySummary(data)
                 }
             }
             DomainEventType.AFTERCARE_SENT -> {
                 val data = objectMapper.readValue(payload, AftercareEventData::class.java)
+                if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyAftercare(data)
                 }
             }
             DomainEventType.BIRTHDAY_GREETING -> {
                 val data = objectMapper.readValue(payload, BirthdayGreetingEventData::class.java)
+                // Both client + master are recipients — gate each
+                // independently. The dedup wraps both legs because the
+                // (event, TELEGRAM) pair is the dedup key.
+                val sendClient = shouldSendTelegram(data.clientId, type)
+                val sendMaster = shouldSendTelegram(data.masterId, type)
+                if (!sendClient && !sendMaster) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
-                    notificationService.notifyBirthdayToClient(data)
-                    notificationService.notifyBirthdayToMaster(data)
+                    if (sendClient) notificationService.notifyBirthdayToClient(data)
+                    if (sendMaster) notificationService.notifyBirthdayToMaster(data)
                 }
             }
             DomainEventType.ABANDONED_BOOKING_RECOVERY -> {
                 val data = objectMapper.readValue(payload, AbandonedBookingRecoveryEventData::class.java)
+                if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(aggregateId, data.clientId, type.name) {
                     notificationService.notifyAbandonedBookingRecovery(data)
                 }
             }
             else -> handleBookingEvent(type, payload, aggregateId)
         }
+    }
+
+    /**
+     * Stage 5 — TELEGRAM-channel dispatch gate. Returns true if the
+     * notification should be sent (decision = SEND); false if dropped
+     * (channel-off, category opt-out, or inside a quiet-hours window).
+     *
+     * Channel-off for TELEGRAM is a no-op today (the user cannot disable
+     * the Telegram channel via prefs UI) — but the same gate runs for
+     * future-proofing. Category opt-out + quiet-hours are the meaningful
+     * gates here, especially for cross-timezone recipients (e.g. a NY
+     * client of a Moscow master receives a 09:00-Moscow birthday Telegram
+     * at 02:00 local — quiet-hours drop closes that hole).
+     */
+    private fun shouldSendTelegram(userId: UUID, type: DomainEventType): Boolean {
+        val c = DomainEventDispatchClassifier.classify(type.name)
+        val decision = notificationDispatchService.shouldDispatchPolicy(
+            userId = userId,
+            channel = NotificationChannel.TELEGRAM,
+            isSuppressible = c.isSuppressible,
+            canSuppressByQuietHours = c.canSuppressByQuietHours,
+            suppressionCategory = c.suppressionCategory,
+            typeLabel = type.name,
+        )
+        return decision == NotificationDispatchService.Decision.SEND
     }
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -137,6 +192,11 @@ class BookingNotificationHandler(
 
             else -> return
         }
+        // Stage 5 — TELEGRAM dispatch gate. T1 floor (BOOKING_*) passes
+        // through unconditionally; REVIEW_CREATED is T3 + null-category
+        // (channel-level opt-out only) so quiet-hours apply for it on
+        // the Telegram leg.
+        if (!shouldSendTelegram(markerUserId, type)) return
         dedup.onceForUser(aggregateId, markerUserId, type.name) {
             when (type) {
                 DomainEventType.BOOKING_CREATED -> notificationService.notifyMasterNewBooking(data)

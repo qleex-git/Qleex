@@ -13,7 +13,9 @@ import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -54,9 +56,16 @@ class BookingNotificationHandlerTest {
         serviceName = "Haircut",
     )
 
+    private val dispatchService: com.qleex.notifications.dispatch.NotificationDispatchService = mock {
+        // Stage 5 — default SEND so existing tests keep passing; per-test
+        // overrides cover drop paths (quiet-hours / category opt-out).
+        on { shouldDispatchPolicy(any(), any(), any(), any(), org.mockito.kotlin.anyOrNull(), any()) }
+            .thenReturn(com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND)
+    }
+
     @BeforeEach
     fun setUp() {
-        handler = BookingNotificationHandler(notificationService, objectMapper, dedup)
+        handler = BookingNotificationHandler(notificationService, objectMapper, dedup, dispatchService)
         // Wave 2b.5 — default the dedup helper to "no prior delivery"
         // (return true + invoke the lambda). Individual tests can override
         // the stub to simulate an already-delivered event. lenient()
