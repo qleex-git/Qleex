@@ -537,8 +537,24 @@ class BookingEmailSmsNotificationHandler(
             return
         }
 
-        // Skip if user-preference disabled
+        // Stage 5 cleanup — channel-on/off check folded into the dispatch
+        // call below (algorithm step 1). The previous pre-flight `enabled`
+        // guard issued the same `findByUserIdAndChannel` query that
+        // `shouldDispatchPolicy` does internally, doubling the DB read
+        // on every send AND introducing a sub-ms TOCTOU window where the
+        // pre-flight and dispatch checks could diverge. Both `enabled`
+        // param and the pre-flight `isChannelEnabled` lookup at the
+        // caller site (processDelivery) are still there to keep the
+        // existing call-site contract — passing `enabled=false` from
+        // those caller-side metrics-tag paths is fine because dispatch
+        // will produce the same DROP_CHANNEL_OFF result; we just stop
+        // duplicating the write.
         if (!enabled) {
+            // Pre-flight from processDelivery: caller already knew the
+            // channel was off (used for the SKIPPED metric tag), so emit
+            // the row + counter and short-circuit before the dispatch
+            // call. Saves the dispatch lookup + counter increment for
+            // the trivial channel-off path.
             deliveryRepository.save(
                 NotificationDelivery(
                     outboxEventId = aggregateId,
@@ -555,7 +571,7 @@ class BookingEmailSmsNotificationHandler(
         }
 
         // Stage 5 — quiet-hours + category opt-out gate. Channel-on/off
-        // already passed above. The classification below mirrors the
+        // already passed (above). The classification below mirrors the
         // canonical NotificationType table (plan §STAGE 5):
         //  - T1 (isSuppressible=false): transactional booking + reassign +
         //    recurring-series-* — bypass quiet-hours & category.

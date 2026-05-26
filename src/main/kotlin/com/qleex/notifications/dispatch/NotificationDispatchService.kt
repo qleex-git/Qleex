@@ -8,6 +8,7 @@ import com.qleex.notifications.repository.UserNotificationSettingsRepository
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.ZoneId
@@ -66,7 +67,12 @@ class NotificationDispatchService(
      * `typeLabel` is the counter tag — typically the event-type string for
      * dashboard correlation. Channel-pref check still happens first so the
      * algorithm ordering is identical regardless of overload.
+     *
+     * Wrapped in [Transactional] (readOnly) so the up-to-3 sequential
+     * reads share a single Hibernate session + connection (closes
+     * reviewer-flagged MEDIUM about session-per-call churn).
      */
+    @Transactional(readOnly = true)
     fun shouldDispatchPolicy(
         userId: UUID,
         channel: NotificationChannel,
@@ -94,14 +100,14 @@ class NotificationDispatchService(
         // 4. Quiet hours.
         if (canSuppressByQuietHours) {
             val settings = settingsRepository.findByUserId(userId)
-            if (settings != null && settings.hasQuietHours()) {
+            if (settings != null) {
+                val start = settings.quietHoursStart
+                val end = settings.quietHoursEnd
                 val tz = parseZone(settings.quietHoursTz)
-                if (tz != null && QuietHoursWindow.isWithinWindow(
-                        clock.instant(),
-                        settings.quietHoursStart!!,
-                        settings.quietHoursEnd!!,
-                        tz,
-                    )
+                // Triple-null check satisfies the atomic CHECK invariant
+                // and removes the `!!` on the fields below (reviewer LOW).
+                if (start != null && end != null && tz != null &&
+                    QuietHoursWindow.isWithinWindow(clock.instant(), start, end, tz)
                 ) {
                     return dropByLabel(NotificationSuppressionMetrics.DropReason.QUIET_HOURS, channel, typeLabel, Decision.DROP_QUIET_HOURS)
                 }
@@ -203,14 +209,12 @@ class NotificationDispatchService(
         }
         if (type.canSuppressByQuietHours) {
             val settings = settingsByUserId[userId]
-            if (settings != null && settings.hasQuietHours()) {
+            if (settings != null) {
+                val start = settings.quietHoursStart
+                val end = settings.quietHoursEnd
                 val tz = parseZone(settings.quietHoursTz)
-                if (tz != null && QuietHoursWindow.isWithinWindow(
-                        now,
-                        settings.quietHoursStart!!,
-                        settings.quietHoursEnd!!,
-                        tz,
-                    )
+                if (start != null && end != null && tz != null &&
+                    QuietHoursWindow.isWithinWindow(now, start, end, tz)
                 ) {
                     return drop(DropReason.QUIET_HOURS, channel, type, Decision.DROP_QUIET_HOURS)
                 }
