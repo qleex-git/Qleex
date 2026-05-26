@@ -70,9 +70,15 @@ class ConnectNonceService(
         if (nonce.isBlank()) return false
         return try {
             redisTemplate.opsForValue().getAndDelete(key(userId, nonce)) != null
-        } catch (e: Exception) {
-            // Fail-CLOSED: reject the connect rather than skip the replay
-            // defence. Better UX impact (user retries) than security regression.
+        } catch (e: org.springframework.dao.DataAccessException) {
+            // Stage 4 review K-H3 — catch Spring's Redis exception hierarchy
+            // SPECIFICALLY (not bare `Exception`). Programming errors (NPE,
+            // ClassCastException) propagate so they're visible in logs and
+            // metrics instead of silently masquerading as "fail-CLOSED reject".
+            // Fail-CLOSED on real Redis outages: reject the connect rather
+            // than skip the replay defence.
+            org.slf4j.LoggerFactory.getLogger(ConnectNonceService::class.java)
+                .warn("ConnectNonceService.consume Redis error for userId={}, cause={}", userId, e.message)
             false
         }
     }

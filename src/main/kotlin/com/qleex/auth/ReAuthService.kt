@@ -103,7 +103,14 @@ class ReAuthService(
      * Returns the timestamp embedded in the marker so the caller can include it in
      * audit metadata.
      */
-    fun markStepUpPassed(userId: UUID, ttl: Duration = DEFAULT_MARKER_TTL): Instant {
+    /**
+     * Result of [markStepUpPassed] — issued-at + actual expires-at so callers
+     * can surface a meaningful "step-up valid until X" timestamp without
+     * duplicating the TTL constant (Stage 4 review K-H1).
+     */
+    data class MarkResult(val issuedAt: Instant, val expiresAt: Instant)
+
+    fun markStepUpPassed(userId: UUID, ttl: Duration = DEFAULT_MARKER_TTL): MarkResult {
         val now = clock.instant()
         // Value is the issuance timestamp — useful for forensics if the marker is
         // ever exfiltrated from Redis (tells us *when* the legitimate user re-OTP'd).
@@ -113,7 +120,7 @@ class ReAuthService(
             now.toEpochMilli().toString(),
             ttl,
         )
-        return now
+        return MarkResult(issuedAt = now, expiresAt = now.plus(ttl))
     }
 
     /**

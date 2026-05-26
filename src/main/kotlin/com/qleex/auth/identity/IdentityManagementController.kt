@@ -78,7 +78,14 @@ class IdentityManagementController(
     ): ResponseEntity<ApiResponse<ConnectNonceDto>> {
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         val token = requireBearerToken(request)
-        reAuthService.requireStepUp(token, userId)
+        // **Critical (Stage 4 review S-H1)** — use `requireRecentAuth` here,
+        // NOT `requireStepUp`. The step-up marker is single-use (GETDEL); if
+        // we consume it now, the subsequent `/connect/{provider}` call (which
+        // is the actual identity-mutating action) would 401 with
+        // MISSING_OTP_MARKER. The step-up marker is reserved for the mutation
+        // endpoint; nonce issuance is just a preparatory step that needs
+        // recent-auth proof (JWT-iat ≤5min) but doesn't burn the marker.
+        reAuthService.requireRecentAuth(token)
 
         val nonce = connectNonceService.issue(userId)
         return ResponseEntity.ok(
@@ -165,12 +172,22 @@ class IdentityManagementController(
         }
 
         service.disconnect(user, parsedProvider)
+        // Stage 4 review S-H2 — disconnect fires a security alert too.
+        // Removing a login vector narrows recovery options; legitimate-owner
+        // must be notified so they can spot an attacker rapidly removing
+        // their channels.
+        dispatchIdentityAlert(user, providerLabel(parsedProvider), event = AlertEvent.DISCONNECTED)
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     // ── alert dispatch (async via virtual thread, Stage-3 H1 pattern) ──────────
 
-    private fun dispatchConnectedAlert(user: User, providerLabel: String) {
+    private enum class AlertEvent { CONNECTED, DISCONNECTED }
+
+    private fun dispatchConnectedAlert(user: User, providerLabel: String) =
+        dispatchIdentityAlert(user, providerLabel, AlertEvent.CONNECTED)
+
+    private fun dispatchIdentityAlert(user: User, providerLabel: String, event: AlertEvent) {
         val userId = user.id ?: return
         // Snapshot identities at controller time so the virtual thread doesn't
         // depend on persistence context (would error on lazy-load after the
@@ -179,44 +196,57 @@ class IdentityManagementController(
         val verifiedEmail = identities.firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }?.providerUserId
         val verifiedPhone = identities.firstOrNull { it.provider == AuthProvider.PHONE && it.verified }?.providerUserId
         val locale = user.preferredLanguage.toLocale()
-        val connectedAt = java.time.Instant.now(clock)
+        val now = java.time.Instant.now(clock)
         val recoveryUrl = appUrlProperties.clientUrl("/profile/security")
+        val isRu = locale.language == "ru"
+        val smsBody = when (event) {
+            AlertEvent.CONNECTED ->
+                if (isRu) "Qleex: к аккаунту привязан $providerLabel. Не вы? $recoveryUrl"
+                else "Qleex: $providerLabel connected to your account. Not you? $recoveryUrl"
+            AlertEvent.DISCONNECTED ->
+                if (isRu) "Qleex: отключён способ входа $providerLabel. Не вы? $recoveryUrl"
+                else "Qleex: $providerLabel disconnected from your account. Not you? $recoveryUrl"
+        }
 
         Thread.startVirtualThread {
-            // Email first (preferred channel). If email fails OR isn't
-            // available, fall through to SMS (phone-only users still get
-            // a security alert). If neither: log + counter (covered by
-            // identity.alert.no_channel).
             var sent = false
             if (verifiedEmail != null) {
                 try {
-                    lifecycleEmailService.sendIdentityConnected(
-                        to = verifiedEmail,
-                        locale = locale,
-                        providerLabel = providerLabel,
-                        connectedAt = connectedAt,
-                        recoveryUrl = recoveryUrl,
-                    )
+                    when (event) {
+                        AlertEvent.CONNECTED -> lifecycleEmailService.sendIdentityConnected(
+                            to = verifiedEmail, locale = locale, providerLabel = providerLabel,
+                            connectedAt = now, recoveryUrl = recoveryUrl,
+                        )
+                        AlertEvent.DISCONNECTED -> lifecycleEmailService.sendIdentityDisconnected(
+                            to = verifiedEmail, locale = locale, providerLabel = providerLabel,
+                            disconnectedAt = now, recoveryUrl = recoveryUrl,
+                        )
+                    }
                     sent = true
                 } catch (e: Exception) {
-                    log.warn("sendIdentityConnected email failed for userId={}: {}", userId, e.message)
+                    log.warn("identity-${event.name} email failed for userId={}: {}", userId, e.message)
                 }
             }
             if (!sent && verifiedPhone != null && smsSender != null) {
                 try {
-                    smsSender.sendSms(
-                        verifiedPhone,
-                        "Qleex: к аккаунту привязан $providerLabel. Не вы? $recoveryUrl",
-                    )
+                    smsSender.sendSms(verifiedPhone, smsBody)
                     sent = true
                 } catch (e: Exception) {
-                    log.warn("sendIdentityConnected SMS failed for userId={}: {}", userId, e.message)
+                    log.warn("identity-${event.name} SMS failed for userId={}: {}", userId, e.message)
                 }
             }
             if (!sent) {
-                log.warn("identity.alert.no_channel — userId={} has no verified email/phone to receive alert", userId)
+                log.warn("identity.alert.no_channel — userId={} has no verified email/phone to receive {} alert", userId, event.name)
             }
         }
+    }
+
+    private fun providerLabel(p: AuthProvider): String = when (p) {
+        AuthProvider.GOOGLE -> "Google"
+        AuthProvider.APPLE -> "Apple"
+        AuthProvider.TELEGRAM -> "Telegram"
+        AuthProvider.EMAIL -> "Email"
+        AuthProvider.PHONE -> "Phone"
     }
 
     // ── auth helpers ───────────────────────────────────────────────────────────

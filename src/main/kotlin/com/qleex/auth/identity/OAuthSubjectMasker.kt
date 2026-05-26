@@ -25,10 +25,12 @@ internal object OAuthSubjectMasker {
         AuthProvider.GOOGLE -> googleMask(subject)
         AuthProvider.APPLE -> appleMask(subject)
         AuthProvider.TELEGRAM -> telegramMask(subject)
-        // EMAIL / PHONE — caller should use the dedicated masker. Return a
-        // safe fallback if asked (defensive — avoids accidental full-PII
-        // emission when a future caller uses the wrong masker).
-        AuthProvider.EMAIL, AuthProvider.PHONE -> shortFallback(subject)
+        // EMAIL / PHONE — caller should use the dedicated masker (maskEmail
+        // / maskPhone). Stage 4 review K-M3 — return opaque "***" rather
+        // than `•••${last4}` which would leak the TLD on an email
+        // (`•••.com`) or last 4 digits of a phone. Defensive: bug-tolerant
+        // for any future caller that grabs the wrong masker.
+        AuthProvider.EMAIL, AuthProvider.PHONE -> "***"
     }
 
     private fun googleMask(sub: String): String {
@@ -45,7 +47,4 @@ internal object OAuthSubjectMasker {
         if (sub.length <= 2) return "tg•••"
         return "tg•••${sub.takeLast(2)}"
     }
-
-    private fun shortFallback(s: String): String =
-        if (s.length <= 4) "•••" else "•••${s.takeLast(4)}"
 }

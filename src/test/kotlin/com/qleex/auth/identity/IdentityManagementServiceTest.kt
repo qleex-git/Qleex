@@ -153,7 +153,7 @@ class IdentityManagementServiceTest {
                 AuthProvider.GOOGLE, "sub-12345", AccountContext.CLIENT,
             ),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>()))
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>()))
             .thenAnswer { it.arguments[0] }
 
         val result = service.connectGoogle(user, "idt", "n1")
@@ -161,7 +161,7 @@ class IdentityManagementServiceTest {
         assertEquals(AuthProvider.GOOGLE, result.provider)
         assertEquals("g•••2345", result.maskedSubject)
         val captor = argumentCaptor<UserAuthIdentity>()
-        verify(identityRepo).save(captor.capture())
+        verify(identityRepo).saveAndFlush(captor.capture())
         assertEquals("sub-12345", captor.firstValue.providerUserId)
         assertTrue(captor.firstValue.verified)
         assertEquals(
@@ -181,7 +181,7 @@ class IdentityManagementServiceTest {
         // Critical: verifyIdToken NOT called when nonce missing — avoids
         // expensive JWKS verification on a request we'll reject anyway.
         verify(googleOAuthService, never()).verifyIdToken(org.mockito.kotlin.any<String>(), org.mockito.kotlin.anyOrNull<String>())
-        verify(identityRepo, never()).save(any<UserAuthIdentity>())
+        verify(identityRepo, never()).saveAndFlush(any<UserAuthIdentity>())
     }
 
     @Test
@@ -211,7 +211,7 @@ class IdentityManagementServiceTest {
 
         assertEquals(AuthProvider.GOOGLE, result.provider)
         // Did NOT save a duplicate — idempotent path returns the existing summary.
-        verify(identityRepo, never()).save(any<UserAuthIdentity>())
+        verify(identityRepo, never()).saveAndFlush(any<UserAuthIdentity>())
     }
 
     @Test
@@ -259,7 +259,7 @@ class IdentityManagementServiceTest {
         whenever(
             identityRepo.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any()),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>()))
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>()))
             .thenThrow(DataIntegrityViolationException("uq_identity violation"))
 
         val ex = assertThrows(BusinessRuleException::class.java) {
@@ -298,7 +298,7 @@ class IdentityManagementServiceTest {
         assertEquals(ErrorCode.IDENTITY_STAFF_BLOCKED, ex.errorCode)
         verify(connectNonceService, never()).consume(any(), any())
         verify(googleOAuthService, never()).verifyIdToken(org.mockito.kotlin.any<String>(), org.mockito.kotlin.anyOrNull<String>())
-        verify(identityRepo, never()).save(any<UserAuthIdentity>())
+        verify(identityRepo, never()).saveAndFlush(any<UserAuthIdentity>())
         assertEquals(
             1.0,
             meterRegistry.counter("identity.management.staff_blocked", "role", "ADMIN", "provider", "GOOGLE").count(),
@@ -317,7 +317,7 @@ class IdentityManagementServiceTest {
                 AuthProvider.APPLE, "apple-sub-1234", AccountContext.CLIENT,
             ),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
 
         val result = service.connectApple(user, "idt-apple", "n1")
 
@@ -397,11 +397,11 @@ class IdentityManagementServiceTest {
                 AuthProvider.TELEGRAM, "9876543", AccountContext.CLIENT,
             ),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
 
         val created = service.confirmTelegramLink(user, 9876543L)
         assertTrue(created)
-        verify(identityRepo).save(any<UserAuthIdentity>())
+        verify(identityRepo).saveAndFlush(any<UserAuthIdentity>())
     }
 
     @Test
@@ -412,7 +412,7 @@ class IdentityManagementServiceTest {
 
         val created = service.confirmTelegramLink(user, 9876543L)
         assertFalse(created)
-        verify(identityRepo, never()).save(any<UserAuthIdentity>())
+        verify(identityRepo, never()).saveAndFlush(any<UserAuthIdentity>())
     }
 
     @Test
@@ -432,7 +432,7 @@ class IdentityManagementServiceTest {
 
         val created = service.confirmTelegramLink(user, 9876543L)
         assertFalse(created)
-        verify(identityRepo, never()).save(any<UserAuthIdentity>())
+        verify(identityRepo, never()).saveAndFlush(any<UserAuthIdentity>())
         // Audit fires with REJECTED action.
         val actionCaptor = argumentCaptor<String>()
         verify(auditService).log(
@@ -520,6 +520,10 @@ class IdentityManagementServiceTest {
         )
         // Mock returns 3 = threshold. Service emits the burst audit.
         whenever(suspiciousActivitySignals.disconnectBurstCount(eq(userId), any())).thenReturn(3L)
+        // Stage 4 review K-H2 — burst audit fires "once per window" via
+        // tryMarkBurstAlertFired SETNX. Test stubs it true to assert the
+        // audit + counter fire on first threshold crossing.
+        whenever(suspiciousActivitySignals.tryMarkBurstAlertFired(eq(userId), any())).thenReturn(true)
 
         service.disconnect(user, AuthProvider.GOOGLE)
 
@@ -542,6 +546,27 @@ class IdentityManagementServiceTest {
         )
     }
 
+    @Test
+    fun `disconnect burst detector — already-fired marker suppresses subsequent audits (K-H2)`() {
+        whenever(identityRepo.findAllByUserId(userId)).thenReturn(
+            listOf(
+                identity(AuthProvider.EMAIL, "a@b.com"),
+                identity(AuthProvider.GOOGLE, "g-sub"),
+            ),
+        )
+        whenever(suspiciousActivitySignals.disconnectBurstCount(eq(userId), any())).thenReturn(5L) // well above threshold
+        // tryMarkBurstAlertFired returns false → marker already set → audit suppressed.
+        whenever(suspiciousActivitySignals.tryMarkBurstAlertFired(eq(userId), any())).thenReturn(false)
+
+        service.disconnect(user, AuthProvider.GOOGLE)
+
+        // Burst counter NOT incremented (audit suppressed via marker check).
+        assertEquals(
+            0.0,
+            meterRegistry.counter("identity.suspicious_pattern", "pattern", "disconnect_burst").count(),
+        )
+    }
+
     // ── suspicious detectors on connect ────────────────────────────────────────
 
     @Test
@@ -553,7 +578,7 @@ class IdentityManagementServiceTest {
         whenever(
             identityRepo.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any()),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
 
         service.connectGoogle(user, "idt", "n1")
 
@@ -588,7 +613,7 @@ class IdentityManagementServiceTest {
         whenever(
             identityRepo.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any()),
         ).thenReturn(null)
-        whenever(identityRepo.save(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
+        whenever(identityRepo.saveAndFlush(any<UserAuthIdentity>())).thenAnswer { it.arguments[0] }
 
         service.connectGoogle(user, "idt", "n1")
 

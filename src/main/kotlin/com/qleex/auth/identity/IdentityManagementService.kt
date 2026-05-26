@@ -197,7 +197,13 @@ class IdentityManagementService(
         detectSuspiciousConnectAfterDeviceChange(user, provider)
 
         val saved = try {
-            userAuthIdentityRepository.save(
+            // Stage 4 review K-M1 — `saveAndFlush` forces Hibernate to issue
+            // the INSERT immediately (not at tx commit), so the
+            // DataIntegrityViolationException for the unique-constraint race
+            // surfaces INSIDE this try-catch. Without explicit flush, the
+            // exception lands at commit time AFTER this try-catch, propagating
+            // as 500 instead of being translated to IDENTITY_ALREADY_BOUND.
+            userAuthIdentityRepository.saveAndFlush(
                 UserAuthIdentity(
                     user = user,
                     provider = provider,
@@ -235,7 +241,12 @@ class IdentityManagementService(
      * we return its details (don't issue a new one). Avoids accumulating
      * dead rows on rapid re-click.
      */
-    @Transactional
+    // Stage 4 review K-M4 / S-M3 — SERIALIZABLE to close the race where two
+    // concurrent /connect/telegram calls both find no existing token and
+    // both save a new one. Predicate locks on the findFirstByUserId... read
+    // serialise the two transactions; the second aborts with
+    // CannotSerializeTransactionException → CONCURRENT_MODIFICATION envelope.
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     fun requestTelegramLink(user: User, context: BotContext): TelegramConnectIntentDto = instrument("connect_telegram") {
         rejectIfStaff(user, AuthProvider.TELEGRAM)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
@@ -343,7 +354,8 @@ class IdentityManagementService(
         }
 
         try {
-            userAuthIdentityRepository.save(
+            // K-M1: saveAndFlush — same reasoning as doConnectOAuth above.
+            userAuthIdentityRepository.saveAndFlush(
                 UserAuthIdentity(
                     user = user,
                     provider = AuthProvider.TELEGRAM,
@@ -415,7 +427,13 @@ class IdentityManagementService(
         val windowMs = Duration.ofMinutes(managementProperties.disconnectBurstWindowMinutes).toMillis()
         suspiciousActivitySignals?.markIdentityDisconnect(userId, windowMs)
         val burstCount = suspiciousActivitySignals?.disconnectBurstCount(userId, windowMs) ?: 0L
-        if (burstCount >= managementProperties.disconnectBurstThreshold) {
+        // Stage 4 review K-H2 — fire SUSPICIOUS audit EXACTLY ONCE per burst
+        // window crossing, not on every subsequent disconnect past threshold.
+        // tryMarkBurstAlertFired returns true the first time the marker is
+        // set within the window (SETNX semantics + TTL = remaining window);
+        // returns false on subsequent calls until the TTL expires.
+        if (burstCount >= managementProperties.disconnectBurstThreshold &&
+            suspiciousActivitySignals?.tryMarkBurstAlertFired(userId, windowMs) == true) {
             auditService.log(
                 action = "SUSPICIOUS_IDENTITY_DISCONNECT_BURST",
                 actorId = userId,
@@ -522,10 +540,13 @@ class IdentityManagementService(
             val r = block()
             meterRegistry?.counter("identity.management.action", "action", action, "result", "success")?.increment()
             r
-        } catch (e: BusinessRuleException) {
-            meterRegistry?.counter("identity.management.action", "action", action, "result", "rejected")?.increment()
-            throw e
         } catch (e: OAuthProviderDisabledException) {
+            // Stage 4 review K-M2 — distinct `disabled` tag (was `rejected`).
+            // Provider-disabled is a config gate, not a user-input rejection;
+            // mixing it into `rejected` polluted alert thresholds.
+            meterRegistry?.counter("identity.management.action", "action", action, "result", "disabled")?.increment()
+            throw e
+        } catch (e: BusinessRuleException) {
             meterRegistry?.counter("identity.management.action", "action", action, "result", "rejected")?.increment()
             throw e
         } catch (e: BadCredentialsException) {

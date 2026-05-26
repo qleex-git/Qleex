@@ -107,8 +107,12 @@ class ReauthController(
             throw BusinessRuleException("Неверный код", ErrorCode.OTP_MAX_ATTEMPTS)
         }
 
-        val expiresAt = reAuthService.markStepUpPassed(userId)
-            .plus(java.time.Duration.ofMinutes(5))
+        // Stage 4 review K-H1 — markStepUpPassed returns both issuedAt +
+        // expiresAt. Previously we hardcoded `+5min` here, duplicating the
+        // DEFAULT_MARKER_TTL constant. If that constant changes, the FE was
+        // told a wrong expiry; now the source of truth is the service.
+        val mark = reAuthService.markStepUpPassed(userId)
+        val expiresAt = mark.expiresAt
 
         auditService.log(
             action = "STEP_UP_PASSED",

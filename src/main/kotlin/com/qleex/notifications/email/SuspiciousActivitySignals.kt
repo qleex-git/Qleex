@@ -199,6 +199,7 @@ class SuspiciousActivitySignals(
                     newDeviceKey(userId),
                     signInGeoKey(userId),
                     identityDisconnectKey(userId),
+                    burstAlertFiredKey(userId),
                 ),
             )
         } catch (e: Exception) {
@@ -260,8 +261,36 @@ class SuspiciousActivitySignals(
         }
     }
 
+    /**
+     * Stage 4 review K-H2 — "fire alert exactly once per burst window".
+     * Returns true the first time the marker is set within [windowMs] for
+     * [userId], false on subsequent calls until the TTL expires.
+     *
+     * Uses Redis SETNX (`setIfAbsent`) which is atomic. On Redis exception
+     * returns false (fail-CLOSED for ops noise — better to skip the audit
+     * than emit duplicates when Redis is flapping).
+     */
+    fun tryMarkBurstAlertFired(userId: UUID, windowMs: Long): Boolean {
+        val key = burstAlertFiredKey(userId)
+        return try {
+            val set = redisTemplate.opsForValue().setIfAbsent(
+                key,
+                clock.instant().toEpochMilli().toString(),
+                java.time.Duration.ofMillis(windowMs),
+            )
+            set == true
+        } catch (e: Exception) {
+            meterRegistry.counter(METRIC_ERRORS, "op", "burst_alert_fired").increment()
+            log.warn("SuspiciousActivitySignals: failed to set burst-alert marker for userId={}, cause={}", userId, e.message)
+            false
+        }
+    }
+
     private fun newDeviceKey(userId: UUID): String =
         "$environment:suspicious:last_device_change:$userId"
+
+    private fun burstAlertFiredKey(userId: UUID): String =
+        "$environment:suspicious:burst_alert_fired:$userId"
 
     private fun signInGeoKey(userId: UUID): String =
         "$environment:suspicious:signin_geo:$userId"

@@ -227,6 +227,41 @@ class LifecycleEmailService(
         )
     }
 
+    /**
+     * Stage 4 review S-H2 — alert email when an identity is DISCONNECTED
+     * from the user's account. Removing a login vector narrows recovery
+     * options and is at least as high-signal as adding one. Pairs with
+     * [sendIdentityConnected]; both share the `new-device-login` template
+     * for now (dedicated MJML can come later).
+     *
+     * Phone-only fallback handled at the controller (mirror of connect path
+     * via SmsSender).
+     */
+    fun sendIdentityDisconnected(
+        to: String,
+        locale: Locale,
+        providerLabel: String,
+        disconnectedAt: Instant,
+        recoveryUrl: String,
+        audience: com.qleex.auth.StaffAudience? = null,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        return send(
+            template = templateFor("new-device-login", audience),
+            to = to,
+            locale = locale,
+            eventType = "IDENTITY_DISCONNECTED",
+            extras = mapOf(
+                "isUnfamiliarLocation" to false,
+                "deviceLabel" to if (isRu) "Отключён способ входа: $providerLabel" else "Sign-in method removed: $providerLabel",
+                "locationLabel" to "",
+                "signInAt" to formatDateTime(disconnectedAt, locale),
+                "ctaUrl" to recoveryUrl,
+                "ctaLabel" to if (isRu) "Это был не я" else "This wasn't me",
+            ),
+        )
+    }
+
     fun sendWelcome(
         to: String,
         locale: Locale,

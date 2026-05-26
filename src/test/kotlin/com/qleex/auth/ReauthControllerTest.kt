@@ -78,7 +78,7 @@ class ReauthControllerTest {
     fun `phone channel happy — verifies OTP and marks step-up passed`() {
         whenever(identityRepo.findAllByUserId(userId)).thenReturn(listOf(verifiedPhone("+79991234567")))
         whenever(otpCodeService.verify("+79991234567", OtpType.PHONE, "123456")).thenReturn(true)
-        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(Instant.parse("2026-05-25T12:00:00Z"))
+        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(com.qleex.auth.ReAuthService.MarkResult(issuedAt = Instant.parse("2026-05-25T12:00:00Z"), expiresAt = Instant.parse("2026-05-25T12:00:00Z").plus(java.time.Duration.ofMinutes(5))))
 
         val response = controller.reauth(user, ReauthRequestDto(otp = "123456", channel = ReauthChannel.PHONE))
 
@@ -95,7 +95,7 @@ class ReauthControllerTest {
     fun `email channel happy — verifies against email identity`() {
         whenever(identityRepo.findAllByUserId(userId)).thenReturn(listOf(verifiedEmail("user@example.com")))
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
-        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(Instant.parse("2026-05-25T12:00:00Z"))
+        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(com.qleex.auth.ReAuthService.MarkResult(issuedAt = Instant.parse("2026-05-25T12:00:00Z"), expiresAt = Instant.parse("2026-05-25T12:00:00Z").plus(java.time.Duration.ofMinutes(5))))
 
         val response = controller.reauth(user, ReauthRequestDto(otp = "654321", channel = ReauthChannel.EMAIL))
 
@@ -166,7 +166,7 @@ class ReauthControllerTest {
     fun `STEP_UP_PASSED audit carries channel in metadata`() {
         whenever(identityRepo.findAllByUserId(userId)).thenReturn(listOf(verifiedEmail("user@example.com")))
         whenever(otpCodeService.verify("user@example.com", OtpType.EMAIL, "654321")).thenReturn(true)
-        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(Instant.parse("2026-05-25T12:00:00Z"))
+        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(com.qleex.auth.ReAuthService.MarkResult(issuedAt = Instant.parse("2026-05-25T12:00:00Z"), expiresAt = Instant.parse("2026-05-25T12:00:00Z").plus(java.time.Duration.ofMinutes(5))))
 
         controller.reauth(user, ReauthRequestDto(otp = "654321", channel = ReauthChannel.EMAIL))
 

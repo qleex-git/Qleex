@@ -128,10 +128,36 @@ class AuthService(
             AuthProvider.APPLE,
             AuthProvider.TELEGRAM,
         )
+
+        /**
+         * Providers that staff ARE allowed to use for sign-in. The two sets
+         * MUST cover every value in [AuthProvider]; the init-block assertion
+         * below fails-fast at startup if a future enum addition isn't
+         * explicitly classified (Stage 4 review L2 — defaults-secure rather
+         * than defaults-allow).
+         */
+        val STAFF_ALLOWED_PROVIDERS = setOf(
+            AuthProvider.EMAIL,
+        )
         private val COMMON_WEAK_PASSWORDS = setOf(
             "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
             "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
         )
+    }
+
+    init {
+        // Stage 4 review L2 — exhaustive classification check. A new
+        // AuthProvider added without being explicitly assigned to either
+        // STAFF_BLOCKED_PROVIDERS or STAFF_ALLOWED_PROVIDERS would otherwise
+        // default to "allowed" (since generateTokens only checks BLOCKED).
+        // This makes the boundary defaults-secure: future additions must
+        // pick a side before the app boots.
+        val classified = STAFF_BLOCKED_PROVIDERS + STAFF_ALLOWED_PROVIDERS
+        val unclassified = AuthProvider.values().toSet() - classified
+        check(unclassified.isEmpty()) {
+            "AuthProvider values must be classified in STAFF_BLOCKED_PROVIDERS or " +
+                "STAFF_ALLOWED_PROVIDERS — unclassified: $unclassified"
+        }
     }
 
     fun requestPhoneOtp(phone: String, channel: DeliveryChannel = DeliveryChannel.TELEGRAM): PhoneOtpResponseDto {

@@ -139,15 +139,18 @@ class ReAuthServiceTest {
     // ── markStepUpPassed ───────────────────────────────────────────────────────
 
     @Test
-    fun `markStepUpPassed writes marker with TTL and returns issuance instant`() {
-        val issuedAt = service.markStepUpPassed(userId)
+    fun `markStepUpPassed writes marker with TTL and returns MarkResult(issuedAt + expiresAt)`() {
+        val result = service.markStepUpPassed(userId)
 
         verify(valueOps).set(
             eq("local:reauth:user:$userId"),
             eq(now.toEpochMilli().toString()),
             eq(Duration.ofMinutes(5)),
         )
-        assertEquals(now, issuedAt)
+        assertEquals(now, result.issuedAt)
+        // Stage 4 K-H1 — expiresAt is now derived from the TTL, not duplicated
+        // at the caller side.
+        assertEquals(now.plus(Duration.ofMinutes(5)), result.expiresAt)
     }
 
     @Test
