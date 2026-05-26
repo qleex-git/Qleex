@@ -621,9 +621,11 @@ class PhoneManagementService(
      * Read-only lookup of the user's active pending phone change. Returns
      * null when none. Authenticated; no step-up (read).
      *
-     * `@Transactional(readOnly=true)` batches the FK fetch into one session;
-     * the JPA `@ManyToOne(user)` is eager via the entity definition (FK
-     * column is part of the row) so no extra query fires.
+     * `@Transactional(readOnly=true)` keeps the Hibernate session open for
+     * the duration of the call. The entity's `@ManyToOne(fetch = LAZY)`
+     * on `user` doesn't trigger a second query here because the controller
+     * only reads entity-level columns (`oldPhone`, `newPhone`, `createdAt`,
+     * `revertExpiresAt`) — `pending.user` is never dereferenced.
      */
     @Transactional(readOnly = true)
     fun getActiveChange(user: User): PendingPhoneChange? {
@@ -646,11 +648,23 @@ class PhoneManagementService(
     @Transactional(isolation = Isolation.SERIALIZABLE)
     fun cancelActiveChange(user: User): CancelOutcome {
         rejectIfStaff(user)
-        val outcome = doCancelActiveChange(user)
-        // Stage-3-tail review MEDIUM — NoActive is the idempotent no-op
-        // (UI POST after the user already cancelled in another tab or via
-        // SMS link), NOT a user-input rejection. "rejected" would inflate
-        // the alarm signal on the normal idempotent path.
+        // Stage-3-tail review MEDIUM — explicit try/catch so an unexpected
+        // throw (e.g. the IllegalStateException for vanished identity) is
+        // observable via `change_cancel{result=error}` rather than silently
+        // becoming a 500 with no metric. Mirrors instrument() shape used by
+        // the request-* paths; kept inline rather than wrapping in
+        // instrument {} because the sealed outcome maps result-tag values
+        // (success/noop) that instrument() doesn't know about.
+        val outcome = try {
+            doCancelActiveChange(user)
+        } catch (e: Exception) {
+            recordAction("change_cancel", "error")
+            throw e
+        }
+        // NoActive is the idempotent no-op (UI POST after the user already
+        // cancelled in another tab or via SMS link), NOT a user-input
+        // rejection. "rejected" would inflate the alarm signal on the
+        // normal idempotent path.
         recordAction(
             "change_cancel",
             when (outcome) {

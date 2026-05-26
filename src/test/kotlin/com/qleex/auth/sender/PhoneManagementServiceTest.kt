@@ -911,6 +911,15 @@ class PhoneManagementServiceTest {
     }
 
     @Test
+    fun `getActiveChange rejects staff (review LOW — class-level invariant)`() {
+        val staffUser = testUser(id = UUID.randomUUID(), role = Role.FINANCE)
+        assertThrows(BusinessRuleException::class.java) {
+            service.getActiveChange(staffUser)
+        }
+        verify(pendingRepo, never()).findActiveByUserId(any(), any())
+    }
+
+    @Test
     fun `cancelActiveChange respects revertExpiresAt - expired rows return NoActive (review HIGH)`() {
         // Reviewer HIGH-1 closure: a row whose revert_expires_at has passed
         // but which the cleanup scheduler (daily at 04:45) hasn't yet

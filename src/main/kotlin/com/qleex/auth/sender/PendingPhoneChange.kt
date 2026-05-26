@@ -24,7 +24,12 @@ import java.util.UUID
  * Lives in three mutually-exclusive terminal states (XOR enforced by V69):
  *  - [finalizedAt] — 24h revert window expired without action; new phone permanent.
  *  - [revertedAt] — user clicked revert SMS link in time; identity rolled back.
- *  - [revokedAt] — support force-revoked. Distinct for forensic separation.
+ *  - [revokedAt] — row voluntarily cancelled. Two actors today:
+ *      (a) user-driven UI cancel — audit `PHONE_CHANGE_REVOKED_BY_USER`
+ *          (Stage-3 tail);
+ *      (b) future support force-revoke — would audit
+ *          `PHONE_CHANGE_REVOKED_BY_SUPPORT` (not yet implemented).
+ *    Distinguish actors via `audit_events.action` when investigating.
  *
  * Active rows = all three terminal columns null. Two partial unique indexes:
  *  - one active revert token at a time (atomic UPDATE-RETURNING in
