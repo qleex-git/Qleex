@@ -263,10 +263,15 @@ class PhoneManagementService(
         // condition is "у вас уже идёт смена" — the user can complete that
         // one instead of waiting 48h. Active-pending is the more specific
         // and actionable error, so it goes first.
+        // Active-pending check carries a `details.hasActive=true` hint so
+        // the FE can switch from a generic error toast to "refetch the
+        // pending lookup → show the cancel banner" path without parsing
+        // free-text. Stage-3-tail closure.
         if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
             throw BusinessRuleException(
                 "Активная смена номера уже идёт — завершите или отмените её",
                 ErrorCode.PHONE_CHANGE_PENDING,
+                details = mapOf("hasActive" to "true"),
             )
         }
         // Cooldown — 48h since last change ATTEMPT (any state, terminal or in-flight).
@@ -281,9 +286,13 @@ class PhoneManagementService(
         if (recent != null) {
             val unlockAt = recent.createdAt.plus(cooldown)
             if (unlockAt.isAfter(clock.instant())) {
+                // `details.unlockAt` is an ISO-8601 instant so the FE can
+                // render a relative-time copy ("повторить через 2 дня")
+                // without parsing the free-text message. Stage-3-tail.
                 throw BusinessRuleException(
                     "Слишком частая смена номера — повторите после $unlockAt",
                     ErrorCode.PHONE_CHANGE_COOLDOWN,
+                    details = mapOf("unlockAt" to unlockAt.toString()),
                 )
             }
         }
