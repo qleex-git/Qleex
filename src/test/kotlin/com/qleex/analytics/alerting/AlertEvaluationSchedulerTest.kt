@@ -50,6 +50,7 @@ class AlertEvaluationSchedulerTest {
         failedDeliveries24h = 0,
         pendingPayouts = 0,
         webhookBacklog = 0,
+        sessionsRevokeBurstActors15m = 0,
     )
 
     private val healthDto = OperationalHealthDto(

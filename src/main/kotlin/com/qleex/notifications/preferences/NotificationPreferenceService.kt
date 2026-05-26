@@ -64,15 +64,17 @@ class NotificationPreferenceService(
             .associateWith { it !in optedOutCategories }
 
         // Stage 5 — user-level quiet-hours row. Null when user never set
-        // them OR hasQuietHours() returns false (atomic-null state).
+        // them OR any of the three columns is null (atomic CHECK in V71
+        // ensures all-or-none, but the Kotlin type system can't see that
+        // — destructure explicitly to drop `!!` per review LOW fix).
         val quietHours: QuietHoursDto? = settingsRepository.findByUserId(userId)
-            ?.takeIf { it.hasQuietHours() }
             ?.let { s ->
-                QuietHoursDto(
-                    start = s.quietHoursStart!!.format(HH_MM),
-                    end = s.quietHoursEnd!!.format(HH_MM),
-                    timezone = s.quietHoursTz!!,
-                )
+                val start = s.quietHoursStart
+                val end = s.quietHoursEnd
+                val tz = s.quietHoursTz
+                if (start != null && end != null && tz != null) {
+                    QuietHoursDto(start = start.format(HH_MM), end = end.format(HH_MM), timezone = tz)
+                } else null
             }
 
         return NotificationPreferencesDto(

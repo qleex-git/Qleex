@@ -25,6 +25,9 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
             indicator("failed_deliveries_24h", facts.failedDeliveries24h, props.failedDeliveriesWarning, props.failedDeliveriesCritical),
             indicator("pending_payouts", facts.pendingPayouts, props.pendingPayoutsWarning, props.pendingPayoutsCritical),
             indicator("webhook_backlog", facts.webhookBacklog, props.webhookBacklogWarning, props.webhookBacklogCritical),
+            // Stage 2 §6 — mass-revoke anomaly. See HealthFactCollector
+            // for the 15-min ≥ 5-revocations-per-actor SQL.
+            indicator("sessions_revoke_burst_15m", facts.sessionsRevokeBurstActors15m, props.sessionsRevokeBurstWarning, props.sessionsRevokeBurstCritical),
         )
 
         // Outbox age is a special case: only critical (no warning level)

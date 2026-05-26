@@ -22,6 +22,12 @@ class HealthFactCollector(em: EntityManager) : AnalyticsQuerySupport(em) {
         val failedDeliveries24h: Long,
         val pendingPayouts: Long,
         val webhookBacklog: Long,
+        // Stage-2 §6 closure (mass-revoke anomaly alert): count of
+        // `SESSIONS_REVOKED_OTHER` audit rows in the last 15 minutes,
+        // grouped + filtered to "burst from one actor". Plan §6 line 187
+        // explicitly called for an alert on mass-revoke; previously only
+        // the audit row was written with no consumer.
+        val sessionsRevokeBurstActors15m: Long,
     )
 
     fun collect(): HealthFacts {
@@ -62,6 +68,25 @@ class HealthFactCollector(em: EntityManager) : AnalyticsQuerySupport(em) {
             ),
             webhookBacklog = queryLong(
                 "SELECT COUNT(*) FROM webhook_events WHERE processed_at IS NULL",
+            ),
+            // Stage 2 §6 — mass-revoke anomaly. Counts DISTINCT actors who
+            // issued ≥ 5 `SESSIONS_REVOKED_OTHER` audit events in the last
+            // 15 minutes. Threshold of ≥ 5 keeps a single user clearing
+            // their own session list under HEALTHY; a takeover script
+            // hitting many accounts in succession crosses to WARNING /
+            // CRITICAL via HealthPolicy thresholds.
+            sessionsRevokeBurstActors15m = queryLong(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT actor_id
+                    FROM audit_events
+                    WHERE action = 'SESSIONS_REVOKED_OTHER'
+                      AND created_at >= ?1
+                    GROUP BY actor_id
+                    HAVING COUNT(*) >= 5
+                ) bursts
+                """.trimIndent(),
+                now.minusSeconds(900),
             ),
         )
     }

@@ -28,4 +28,10 @@ data class HealthPolicyProperties(
     @field:Min(0) val pendingPayoutsCritical: Int = 100,
     @field:Min(0) val webhookBacklogWarning: Int = 50,
     @field:Min(0) val webhookBacklogCritical: Int = 200,
+    // Stage 2 §6 — mass-revoke anomaly thresholds. Counts ACTORS who
+    // burst-revoked (≥ 5 SESSIONS_REVOKED_OTHER in 15min). WARN at 1 (a
+    // single suspicious actor), CRITICAL at 3 (coordinated takeover
+    // signature — multiple accounts hit in the same window).
+    @field:Min(0) val sessionsRevokeBurstWarning: Int = 1,
+    @field:Min(0) val sessionsRevokeBurstCritical: Int = 3,
 )
