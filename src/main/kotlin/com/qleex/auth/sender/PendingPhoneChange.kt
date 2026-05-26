@@ -85,9 +85,13 @@ interface PendingPhoneChangeRepository : JpaRepository<PendingPhoneChange, UUID>
            AND p.finalizedAt IS NULL
            AND p.revertedAt IS NULL
            AND p.revokedAt IS NULL
+           AND p.revertExpiresAt > :now
         """,
     )
-    fun findActiveByUserId(@Param("userId") userId: UUID): PendingPhoneChange?
+    fun findActiveByUserId(
+        @Param("userId") userId: UUID,
+        @Param("now") now: Instant,
+    ): PendingPhoneChange?
 
     @Query(
         """
@@ -184,6 +188,7 @@ interface PendingPhoneChangeRepository : JpaRepository<PendingPhoneChange, UUID>
            AND p.finalizedAt IS NULL
            AND p.revertedAt IS NULL
            AND p.revokedAt IS NULL
+           AND p.revertExpiresAt > :now
         """,
     )
     fun cancelActiveByUserId(

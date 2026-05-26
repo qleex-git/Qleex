@@ -267,7 +267,7 @@ class PhoneManagementService(
         // the FE can switch from a generic error toast to "refetch the
         // pending lookup → show the cancel banner" path without parsing
         // free-text. Stage-3-tail closure.
-        if (pendingChangeRepository.findActiveByUserId(user.id!!) != null) {
+        if (pendingChangeRepository.findActiveByUserId(user.id!!, clock.instant()) != null) {
             throw BusinessRuleException(
                 "Активная смена номера уже идёт — завершите или отмените её",
                 ErrorCode.PHONE_CHANGE_PENDING,
@@ -626,8 +626,10 @@ class PhoneManagementService(
      * column is part of the row) so no extra query fires.
      */
     @Transactional(readOnly = true)
-    fun getActiveChange(user: User): PendingPhoneChange? =
-        pendingChangeRepository.findActiveByUserId(user.id!!)
+    fun getActiveChange(user: User): PendingPhoneChange? {
+        rejectIfStaff(user) // Stage-3-tail review MEDIUM — restore class-level invariant.
+        return pendingChangeRepository.findActiveByUserId(user.id!!, clock.instant())
+    }
 
     /**
      * Cancel the user's active pending change from the authenticated UI.
@@ -645,22 +647,33 @@ class PhoneManagementService(
     fun cancelActiveChange(user: User): CancelOutcome {
         rejectIfStaff(user)
         val outcome = doCancelActiveChange(user)
+        // Stage-3-tail review MEDIUM — NoActive is the idempotent no-op
+        // (UI POST after the user already cancelled in another tab or via
+        // SMS link), NOT a user-input rejection. "rejected" would inflate
+        // the alarm signal on the normal idempotent path.
         recordAction(
             "change_cancel",
             when (outcome) {
                 is CancelOutcome.Cancelled, is CancelOutcome.CancelledWithIdentityDrift -> "success"
-                CancelOutcome.NoActive -> "rejected"
+                CancelOutcome.NoActive -> "noop"
             },
         )
         return outcome
     }
 
     private fun doCancelActiveChange(user: User): CancelOutcome {
-        val pending = pendingChangeRepository.findActiveByUserId(user.id!!)
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        val now = clock.instant()
+        val pending = pendingChangeRepository.findActiveByUserId(userId, now)
             ?: return CancelOutcome.NoActive
 
         // Atomic terminal-state transition (matches consumeRevertAtomic shape).
-        val updated = pendingChangeRepository.cancelActiveByUserId(user.id!!, clock.instant())
+        // The same `revertExpiresAt > :now` predicate as findActiveByUserId
+        // closes the post-expiry-pre-cleanup zombie window — a row whose
+        // 24h window already passed but the daily cleanup scheduler hasn't
+        // yet finalized it would otherwise be swap-back-able for up to 28h
+        // (review HIGH closure).
+        val updated = pendingChangeRepository.cancelActiveByUserId(userId, now)
         if (updated == 0) {
             // Lost a race to the SMS-link revert or the cleanup scheduler.
             // Caller treats as already-cancelled (no-op success on UI).
@@ -668,21 +681,23 @@ class PhoneManagementService(
         }
 
         // Swap identity back — same defence as executeRevert.
-        val identity = findVerifiedPhone(user.id!!)
-            ?: throw IllegalStateException("PHONE identity vanished mid-cancel for user ${user.id}")
+        val identity = findVerifiedPhone(userId)
+            ?: throw IllegalStateException("PHONE identity vanished mid-cancel for user $userId")
         if (identity.providerUserId != pending.newPhone) {
             log.warn(
                 "cancelActiveChange: identity drift detected for userId={} — expected providerUserId={}, found={}. " +
                     "Pending row marked revoked, identity left untouched to preserve subsequent change.",
-                user.id, maskPhone(pending.newPhone), maskPhone(identity.providerUserId),
+                userId, maskPhone(pending.newPhone), maskPhone(identity.providerUserId),
             )
             meterRegistry?.counter("phone.management.cancel.identity_drift")?.increment()
+            // Stage-3-tail review MEDIUM — entityId reflects the actual state
+            // (no swap happened) instead of misleadingly showing newPhone→oldPhone.
             auditService.log(
                 action = "PHONE_CHANGE_REVOKED_BY_USER",
-                actorId = user.id,
+                actorId = userId,
                 entityType = "PHONE",
-                entityId = maskPhone(pending.newPhone) + " → " + maskPhone(pending.oldPhone),
-                metadata = """{"identityDrift":true}""",
+                entityId = maskPhone(pending.newPhone) + " (drift — not swapped)",
+                metadata = """{"identityDrift":true,"observedProviderUserId":"${maskPhone(identity.providerUserId)}"}""",
             )
             return CancelOutcome.CancelledWithIdentityDrift(pending.oldPhone, pending.newPhone)
         }
@@ -691,7 +706,7 @@ class PhoneManagementService(
 
         auditService.log(
             action = "PHONE_CHANGE_REVOKED_BY_USER",
-            actorId = user.id,
+            actorId = userId,
             entityType = "PHONE",
             entityId = maskPhone(pending.newPhone) + " → " + maskPhone(pending.oldPhone),
         )

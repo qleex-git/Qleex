@@ -263,7 +263,7 @@ class PhoneManagementServiceTest {
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(
             PendingPhoneChange(
                 user = user,
                 oldPhone = "+79991234500",
@@ -286,7 +286,7 @@ class PhoneManagementServiceTest {
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "654321", expiresAt = now.plusSeconds(300)))
 
@@ -321,7 +321,7 @@ class PhoneManagementServiceTest {
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
         whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
@@ -360,7 +360,7 @@ class PhoneManagementServiceTest {
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
         whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
@@ -396,7 +396,7 @@ class PhoneManagementServiceTest {
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
         whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
@@ -433,7 +433,7 @@ class PhoneManagementServiceTest {
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(verifiedPhone("+79991234500"))
         whenever(identityRepo.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991234567")).thenReturn(null)
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         whenever(pendingRepo.findLatestByUserId(eq(userId), any<PageRequest>())).thenReturn(emptyList())
         whenever(otpService.generate("+79991234567", OtpType.PHONE_CHANGE))
             .thenReturn(OtpIssue(otpId = UUID.randomUUID(), code = "123456", expiresAt = now.plusSeconds(300)))
@@ -790,7 +790,7 @@ class PhoneManagementServiceTest {
 
     @Test
     fun `cancelActiveChange returns NoActive when no pending row exists`() {
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
 
         val result = service.cancelActiveChange(user)
 
@@ -813,7 +813,7 @@ class PhoneManagementServiceTest {
     fun `cancelActiveChange happy path - swaps identity back, audits, marks revoked`() {
         val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
         val identity = verifiedPhone("+79992222222") // currently the NEW number (post-confirm)
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(pending)
         whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(1)
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(identity)
@@ -853,7 +853,7 @@ class PhoneManagementServiceTest {
         // Could happen if SMS-link revert just consumed the row, or if the
         // cleanup scheduler finalized it after expiry — both terminal.
         val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(pending)
         whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(0)
 
         val result = service.cancelActiveChange(user)
@@ -870,7 +870,7 @@ class PhoneManagementServiceTest {
         // the third value with the old one — surface as drift.
         val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
         val identity = verifiedPhone("+79993333333")
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(pending)
         whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(1)
         whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
             .thenReturn(identity)
@@ -899,14 +899,36 @@ class PhoneManagementServiceTest {
 
     @Test
     fun `getActiveChange returns null when no pending row`() {
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
         assertEquals(null, service.getActiveChange(user))
     }
 
     @Test
     fun `getActiveChange returns the active row when one exists`() {
         val pending = activePending("+79991111111", "+79992222222")
-        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(pending)
         assertEquals(pending, service.getActiveChange(user))
+    }
+
+    @Test
+    fun `cancelActiveChange respects revertExpiresAt - expired rows return NoActive (review HIGH)`() {
+        // Reviewer HIGH-1 closure: a row whose revert_expires_at has passed
+        // but which the cleanup scheduler (daily at 04:45) hasn't yet
+        // finalized would, prior to this fix, still be cancellable for
+        // ~0-28 hours. The repository filter `AND p.revertExpiresAt > :now`
+        // now matches consumeRevertAtomic; the service test pin asserts the
+        // expired-row path via the repo returning null (the SQL filter
+        // does the actual exclusion at the DB layer — Mockito stands in
+        // for the predicate evaluation here).
+        whenever(pendingRepo.findActiveByUserId(eq(userId), any())).thenReturn(null)
+
+        val result = service.cancelActiveChange(user)
+
+        assertEquals(PhoneManagementService.CancelOutcome.NoActive, result)
+        // Counter recorded "noop" (not "rejected") — review MEDIUM closure.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.action", "action", "change_cancel", "result", "noop").count(),
+        )
     }
 }
