@@ -160,6 +160,38 @@ interface PendingPhoneChangeRepository : JpaRepository<PendingPhoneChange, UUID>
     fun finalizeExpired(@Param("now") now: Instant): Int
 
     /**
+     * Atomic single-use cancel — called from the authenticated profile UI
+     * when the user wants to back out of their own change within the 24h
+     * window WITHOUT having to find the revert SMS. Two concurrent races:
+     *  - User clicks Cancel in tab 1 + SMS-link revert click in tab 2 →
+     *    one wins, the other returns 0 (treated as already-cancelled).
+     *  - User clicks Cancel + the cleanup scheduler finalizes the row →
+     *    cleanup only fires after `revert_expires_at < now`, so within
+     *    the 24h window only the user-cancel can win.
+     * Distinct from `consumeRevertAtomic` by terminal column: `revokedAt`
+     * vs `revertedAt`. Audit trail (`PHONE_CHANGE_REVOKED_BY_USER` vs
+     * `PHONE_CHANGE_REVERTED`) preserves the operator/incident-response
+     * distinction between voluntary self-correction (UI) and
+     * attack-recovery (SMS-link).
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        """
+        UPDATE PendingPhoneChange p
+           SET p.revokedAt = :now
+         WHERE p.user.id = :userId
+           AND p.finalizedAt IS NULL
+           AND p.revertedAt IS NULL
+           AND p.revokedAt IS NULL
+        """,
+    )
+    fun cancelActiveByUserId(
+        @Param("userId") userId: UUID,
+        @Param("now") now: Instant,
+    ): Int
+
+    /**
      * All rows for [userId] regardless of terminal state. Used by
      * [com.qleex.users.DataExportCollector] for 152-ФЗ ст. 14 export (subject
      * has access right to all stored PII attached to them) and by tests.

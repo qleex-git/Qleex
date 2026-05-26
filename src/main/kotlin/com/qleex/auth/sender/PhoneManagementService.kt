@@ -605,6 +605,90 @@ class PhoneManagementService(
         )
     }
 
+    // ── authenticated UI cancel (Stage-3 doudely "доделать" — closes the
+    //    "lost the SMS, gimme a way out of the 24h window" UX gap) ─────────────
+
+    /**
+     * Read-only lookup of the user's active pending phone change. Returns
+     * null when none. Authenticated; no step-up (read).
+     *
+     * `@Transactional(readOnly=true)` batches the FK fetch into one session;
+     * the JPA `@ManyToOne(user)` is eager via the entity definition (FK
+     * column is part of the row) so no extra query fires.
+     */
+    @Transactional(readOnly = true)
+    fun getActiveChange(user: User): PendingPhoneChange? =
+        pendingChangeRepository.findActiveByUserId(user.id!!)
+
+    /**
+     * Cancel the user's active pending change from the authenticated UI.
+     * Same swap-back effect as [executeRevert] (SMS-link path) but with
+     * distinct audit + counter so SOC can distinguish voluntary from
+     * involuntary cancellations.
+     *
+     * Idempotent: no active row → [CancelOutcome.NoActive].
+     * Race-safe: atomic UPDATE returning 0 → NoActive.
+     * Drift-safe: if the PHONE identity providerUserId is no longer the
+     * row's `new_phone`, do not overwrite the user's subsequent change —
+     * mark the pending row revoked and return [CancelOutcome.CancelledWithIdentityDrift].
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    fun cancelActiveChange(user: User): CancelOutcome {
+        rejectIfStaff(user)
+        val outcome = doCancelActiveChange(user)
+        recordAction(
+            "change_cancel",
+            when (outcome) {
+                is CancelOutcome.Cancelled, is CancelOutcome.CancelledWithIdentityDrift -> "success"
+                CancelOutcome.NoActive -> "rejected"
+            },
+        )
+        return outcome
+    }
+
+    private fun doCancelActiveChange(user: User): CancelOutcome {
+        val pending = pendingChangeRepository.findActiveByUserId(user.id!!)
+            ?: return CancelOutcome.NoActive
+
+        // Atomic terminal-state transition (matches consumeRevertAtomic shape).
+        val updated = pendingChangeRepository.cancelActiveByUserId(user.id!!, clock.instant())
+        if (updated == 0) {
+            // Lost a race to the SMS-link revert or the cleanup scheduler.
+            // Caller treats as already-cancelled (no-op success on UI).
+            return CancelOutcome.NoActive
+        }
+
+        // Swap identity back — same defence as executeRevert.
+        val identity = findVerifiedPhone(user.id!!)
+            ?: throw IllegalStateException("PHONE identity vanished mid-cancel for user ${user.id}")
+        if (identity.providerUserId != pending.newPhone) {
+            log.warn(
+                "cancelActiveChange: identity drift detected for userId={} — expected providerUserId={}, found={}. " +
+                    "Pending row marked revoked, identity left untouched to preserve subsequent change.",
+                user.id, maskPhone(pending.newPhone), maskPhone(identity.providerUserId),
+            )
+            meterRegistry?.counter("phone.management.cancel.identity_drift")?.increment()
+            auditService.log(
+                action = "PHONE_CHANGE_REVOKED_BY_USER",
+                actorId = user.id,
+                entityType = "PHONE",
+                entityId = maskPhone(pending.newPhone) + " → " + maskPhone(pending.oldPhone),
+                metadata = """{"identityDrift":true}""",
+            )
+            return CancelOutcome.CancelledWithIdentityDrift(pending.oldPhone, pending.newPhone)
+        }
+        identity.providerUserId = pending.oldPhone
+        userAuthIdentityRepository.save(identity)
+
+        auditService.log(
+            action = "PHONE_CHANGE_REVOKED_BY_USER",
+            actorId = user.id,
+            entityType = "PHONE",
+            entityId = maskPhone(pending.newPhone) + " → " + maskPhone(pending.oldPhone),
+        )
+        return CancelOutcome.Cancelled(pending.oldPhone, pending.newPhone)
+    }
+
     // ── observability helpers ──────────────────────────────────────────────────
 
     /**
@@ -744,5 +828,26 @@ class PhoneManagementService(
         data class Reverted(val oldPhone: String, val newPhone: String, val userLocale: Language) : RevertOutcome
         data object Expired : RevertOutcome
         data object Invalid : RevertOutcome
+    }
+
+    /**
+     * Outcome of authenticated UI cancel (`DELETE /me/phone/change`).
+     * Distinct from [RevertOutcome] because the trigger context differs
+     * (auth token vs SMS-link) and the audit trail records the
+     * provenance separately (PHONE_CHANGE_REVOKED_BY_USER vs
+     * PHONE_CHANGE_REVERTED).
+     */
+    sealed interface CancelOutcome {
+        /** Active row was found and revoked; identity swapped back to the old phone. */
+        data class Cancelled(val oldPhone: String, val newPhone: String) : CancelOutcome
+        /** No active pending row for this user — idempotent no-op. */
+        data object NoActive : CancelOutcome
+        /**
+         * Active row was revoked, but the identity providerUserId has since
+         * drifted (e.g. an admin tool wrote a third value). The pending row
+         * is marked revoked but identity is NOT mutated. Operator-visible
+         * via `phone.management.cancel.identity_drift` counter.
+         */
+        data class CancelledWithIdentityDrift(val oldPhone: String, val newPhone: String) : CancelOutcome
     }
 }

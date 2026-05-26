@@ -230,6 +230,12 @@ class RateLimitFilter(
         path == "/api/v1/app/me/phone/add" ||
             path == "/api/v1/app/me/phone/verify-add" ||
             path == "/api/v1/app/me/phone/change-request" -> "phone_mgmt_request"
+        // Stage-3-tail (cancel-from-UI): DELETE /me/phone/change → same
+        // 10/hr/IP cap as the rest of phone management. A stolen AT
+        // looping cancel calls is bounded; the SOC counter
+        // `phone.management.cancel.identity_drift` plus the
+        // `change_cancel`-tagged action counter remain the per-user signal.
+        path == "/api/v1/app/me/phone/change" && method == "DELETE" -> "phone_mgmt_request"
         // Stage 4 identity-management — connect paths route here. 10/hr per IP
         // (mirror of phone_mgmt_request rationale). Disconnect goes to its
         // dedicated `identity_disconnect` (5/hr) below; nonce-issue goes to

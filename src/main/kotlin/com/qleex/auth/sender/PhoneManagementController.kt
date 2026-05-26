@@ -16,6 +16,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -183,6 +184,56 @@ class PhoneManagementController(
             }
         }
         return ResponseEntity.ok(ApiResponse.success(PhoneVerifyResponse(verified = true)))
+    }
+
+    // ── active pending + cancel (authenticated UI) ───────────────────────────
+
+    /**
+     * Returns the user's active pending phone change (24h revert window) or
+     * 200 with `data = null` when none exists. Used by the security page to
+     * surface the "you have a pending change, cancel?" banner without
+     * forcing the user to find the SMS revert link.
+     *
+     * Read-only — no step-up. The fields are bounded (masked phones +
+     * timestamps) and never expose the revert token.
+     */
+    @GetMapping("/api/v1/app/me/phone/pending")
+    fun pending(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<PendingPhoneChangeDto?>> {
+        val active = service.getActiveChange(user)
+        val dto = active?.let {
+            PendingPhoneChangeDto(
+                oldPhoneMasked = service.maskPhone(it.oldPhone),
+                newPhoneMasked = service.maskPhone(it.newPhone),
+                createdAt = it.createdAt,
+                revertExpiresAt = it.revertExpiresAt,
+            )
+        }
+        return ResponseEntity.ok(ApiResponse.success(dto))
+    }
+
+    /**
+     * Cancel the user's active pending change from the authenticated UI.
+     * Step-up'd, mirroring the rest of the mutating phone-management
+     * surface. Idempotent: returns 200 success even when no active row
+     * (caller treats as already-cancelled).
+     */
+    @DeleteMapping("/api/v1/app/me/phone/change")
+    fun changeCancel(
+        @AuthenticationPrincipal user: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<PhoneChangeCancelResponse>> {
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        val token = requireBearerToken(request)
+        reAuthService.requireStepUp(token, userId)
+        val outcome = service.cancelActiveChange(user)
+        val response = when (outcome) {
+            is PhoneManagementService.CancelOutcome.Cancelled,
+            is PhoneManagementService.CancelOutcome.CancelledWithIdentityDrift -> PhoneChangeCancelResponse(cancelled = true)
+            PhoneManagementService.CancelOutcome.NoActive -> PhoneChangeCancelResponse(cancelled = false)
+        }
+        return ResponseEntity.ok(ApiResponse.success(response))
     }
 
     // ── revert (public) ──────────────────────────────────────────────────────
@@ -420,3 +471,23 @@ typealias PhoneVerifyDto = PhoneAddVerifyDto
 data class PhoneRequestAck(val ttlSeconds: Long)
 
 data class PhoneVerifyResponse(val verified: Boolean)
+
+/**
+ * Returned by `GET /me/phone/pending` and the security-page banner.
+ * Both phones are masked (e.g. `+7 9•• ••• •• 67`) — never expose the
+ * raw E.164 to the client, neither for old nor new (the user already
+ * knows; non-owner viewers must not see either).
+ */
+data class PendingPhoneChangeDto(
+    val oldPhoneMasked: String,
+    val newPhoneMasked: String,
+    val createdAt: java.time.Instant,
+    val revertExpiresAt: java.time.Instant,
+)
+
+/**
+ * Returned by `DELETE /me/phone/change`. `cancelled=false` when the
+ * call was a no-op (no active row) — caller treats it as success and
+ * just refetches the pending lookup.
+ */
+data class PhoneChangeCancelResponse(val cancelled: Boolean)

@@ -770,4 +770,143 @@ class PhoneManagementServiceTest {
             meterRegistry.counter("phone.management.staff_blocked", "role", "FINANCE").count(),
         )
     }
+
+    // ── cancelActiveChange — Stage-3 tail (authenticated UI cancel) ──────────
+
+    private fun activePending(
+        oldPhone: String,
+        newPhone: String,
+        revokedAt: Instant? = null,
+    ): PendingPhoneChange = PendingPhoneChange(
+        user = user,
+        oldPhone = oldPhone,
+        newPhone = newPhone,
+        revertTokenHash = "hash",
+        oldPhoneAlertSentAt = now,
+        revertExpiresAt = now.plusSeconds(86400),
+        createdAt = now,
+        revokedAt = revokedAt,
+    )
+
+    @Test
+    fun `cancelActiveChange returns NoActive when no pending row exists`() {
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+
+        val result = service.cancelActiveChange(user)
+
+        assertEquals(PhoneManagementService.CancelOutcome.NoActive, result)
+        verify(pendingRepo, never()).cancelActiveByUserId(any(), any())
+        verify(auditService, never()).log(
+            action = eq("PHONE_CHANGE_REVOKED_BY_USER"),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `cancelActiveChange happy path - swaps identity back, audits, marks revoked`() {
+        val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
+        val identity = verifiedPhone("+79992222222") // currently the NEW number (post-confirm)
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(1)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(identity)
+
+        val result = service.cancelActiveChange(user)
+
+        assertTrue(result is PhoneManagementService.CancelOutcome.Cancelled)
+        val cancelled = result as PhoneManagementService.CancelOutcome.Cancelled
+        assertEquals("+79991111111", cancelled.oldPhone)
+        assertEquals("+79992222222", cancelled.newPhone)
+        // Identity flipped back to the old number.
+        assertEquals("+79991111111", identity.providerUserId)
+        verify(identityRepo).save(identity)
+        // Audit fires with the right action.
+        val actionCaptor = argumentCaptor<String>()
+        verify(auditService).log(
+            action = actionCaptor.capture(),
+            actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(),
+            entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(),
+            ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(),
+            reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+        assertEquals("PHONE_CHANGE_REVOKED_BY_USER", actionCaptor.firstValue)
+        // Counter recorded the success.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.action", "action", "change_cancel", "result", "success").count(),
+        )
+    }
+
+    @Test
+    fun `cancelActiveChange lost-race (cancelActiveByUserId returns 0) returns NoActive`() {
+        // Could happen if SMS-link revert just consumed the row, or if the
+        // cleanup scheduler finalized it after expiry — both terminal.
+        val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(0)
+
+        val result = service.cancelActiveChange(user)
+
+        assertEquals(PhoneManagementService.CancelOutcome.NoActive, result)
+        verify(identityRepo, never()).save(any())
+    }
+
+    @Test
+    fun `cancelActiveChange with identity drift - row revoked but identity NOT mutated`() {
+        // Scenario: row.newPhone is +79992222222 (the change the user is
+        // cancelling) but identity.providerUserId is +79993333333 (a third
+        // value, e.g. set by an admin tool). Cancelling must NOT overwrite
+        // the third value with the old one — surface as drift.
+        val pending = activePending(oldPhone = "+79991111111", newPhone = "+79992222222")
+        val identity = verifiedPhone("+79993333333")
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        whenever(pendingRepo.cancelActiveByUserId(eq(userId), any())).thenReturn(1)
+        whenever(identityRepo.findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE))
+            .thenReturn(identity)
+
+        val result = service.cancelActiveChange(user)
+
+        assertTrue(result is PhoneManagementService.CancelOutcome.CancelledWithIdentityDrift)
+        // Identity NOT mutated.
+        assertEquals("+79993333333", identity.providerUserId)
+        verify(identityRepo, never()).save(any())
+        // Drift counter incremented.
+        assertEquals(
+            1.0,
+            meterRegistry.counter("phone.management.cancel.identity_drift").count(),
+        )
+    }
+
+    @Test
+    fun `cancelActiveChange rejects staff before mutation`() {
+        val staffUser = testUser(id = UUID.randomUUID(), role = Role.FINANCE)
+        assertThrows(BusinessRuleException::class.java) {
+            service.cancelActiveChange(staffUser)
+        }
+        verify(pendingRepo, never()).cancelActiveByUserId(any(), any())
+    }
+
+    @Test
+    fun `getActiveChange returns null when no pending row`() {
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(null)
+        assertEquals(null, service.getActiveChange(user))
+    }
+
+    @Test
+    fun `getActiveChange returns the active row when one exists`() {
+        val pending = activePending("+79991111111", "+79992222222")
+        whenever(pendingRepo.findActiveByUserId(userId)).thenReturn(pending)
+        assertEquals(pending, service.getActiveChange(user))
+    }
 }
