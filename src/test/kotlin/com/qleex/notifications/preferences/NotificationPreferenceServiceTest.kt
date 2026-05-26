@@ -45,6 +45,7 @@ class NotificationPreferenceServiceTest {
         service = NotificationPreferenceService(
             repository, contactResolver, pushEndpointService, optOutRepository,
             settingsRepository, // Stage 5
+            java.time.Clock.systemUTC(), // Stage-5 review MEDIUM — Clock-injected
         )
     }
 

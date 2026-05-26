@@ -35,6 +35,10 @@ class NotificationPreferenceService(
     private val optOutRepository: NotificationCategoryOptOutRepository,
     // Stage 5 — V71 user-level quiet-hours singleton.
     private val settingsRepository: UserNotificationSettingsRepository,
+    // Batch-11 / F85 convention — wall-clock reads via injected Clock so
+    // tests can fix the `updatedAt` timestamps deterministically. Closes
+    // Stage-5 reviewer MEDIUM (was 3x bare Instant.now() in this service).
+    private val clock: java.time.Clock,
 ) {
     fun getPreferences(user: User): NotificationPreferencesDto {
         val userId = user.id!!
@@ -134,7 +138,7 @@ class NotificationPreferenceService(
                 it.quietHoursStart = null
                 it.quietHoursEnd = null
                 it.quietHoursTz = null
-                it.updatedAt = Instant.now()
+                it.updatedAt = Instant.now(clock)
                 settingsRepository.save(it)
             }
         } else if (dto.quietHours != null) {
@@ -167,7 +171,7 @@ class NotificationPreferenceService(
             existing.quietHoursStart = start
             existing.quietHoursEnd = end
             existing.quietHoursTz = tz.id
-            existing.updatedAt = Instant.now()
+            existing.updatedAt = Instant.now(clock)
             settingsRepository.save(existing)
         } else {
             settingsRepository.save(
@@ -201,7 +205,7 @@ class NotificationPreferenceService(
         val existing = repository.findByUserIdAndChannel(user.id!!, channel)
         if (existing != null) {
             existing.enabled = enabled
-            existing.updatedAt = Instant.now()
+            existing.updatedAt = Instant.now(clock)
             repository.save(existing)
         } else {
             repository.save(

@@ -36,6 +36,7 @@ class RebookOptOutTest {
         service = NotificationPreferenceService(
             prefRepository, contactResolver, pushEndpointService, optOutRepository,
             org.mockito.kotlin.mock(), // UserNotificationSettingsRepository (Stage 5)
+            java.time.Clock.systemUTC(), // Stage-5 review MEDIUM — Clock-injected
         )
         whenever(prefRepository.findAllByUserId(any())).thenReturn(emptyList())
         whenever(contactResolver.resolveVerifiedContacts(any())).thenReturn(
