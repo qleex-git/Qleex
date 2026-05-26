@@ -307,6 +307,21 @@ class DataExportAssembler {
                     },
                 )
             },
+            notificationSettings = raw.notificationSettings?.let { s ->
+                com.qleex.users.dto.NotificationSettingsExportItem(
+                    quietHoursStart = s.quietHoursStart,
+                    quietHoursEnd = s.quietHoursEnd,
+                    quietHoursTz = s.quietHoursTz,
+                    createdAt = s.createdAt,
+                    updatedAt = s.updatedAt,
+                )
+            },
+            notificationCategoryOptOuts = raw.notificationCategoryOptOuts.map { row ->
+                com.qleex.users.dto.NotificationCategoryOptOutExportItem(
+                    category = row.category.name,
+                    createdAt = row.createdAt,
+                )
+            },
         )
     }
 }

@@ -6,14 +6,17 @@ import java.time.LocalTime
 import java.util.UUID
 
 data class DataExportDto(
-    // Schema bumped to 2 in 2026-05 — added `sessions` (V68 / Stage 2),
-    // `pendingPhoneChanges` (V69 / Stage 3), and `pendingEmailChanges`
-    // (Stage 3 review C2) as required (non-optional) fields. A v1 consumer
-    // deserialising a v2 payload encounters unknown sections; a v2 consumer
-    // deserialising a hypothetical persisted v1 dump would fail on the
-    // missing fields. Add a `schemaVersion` switch in any downstream
-    // consumer before bumping again.
-    val schemaVersion: Int = 2,
+    // Schema bumped to 3 in 2026-05-26 (Stage 5) — added
+    // `notificationSettings` (V71 / quiet-hours singleton) and
+    // `notificationCategoryOptOuts` (existing `notification_category_opt_outs`
+    // surface — previously absent from export despite carrying user
+    // preferences, a 152-ФЗ ст.14 gap). Previous bump to 2 in 2026-05 —
+    // added `sessions` (V68 / Stage 2), `pendingPhoneChanges` (V69 / Stage 3),
+    // and `pendingEmailChanges` (Stage 3 review C2). A v2 consumer
+    // deserialising a v3 payload encounters unknown sections; pre-bump
+    // verification (Stage 5 step-0): no FE or BE consumer pins schemaVersion
+    // (grep `=== 2` / `== 2` returned only the field declaration itself).
+    val schemaVersion: Int = 3,
     val exportedAt: Instant,
     val platform: String = "Qleex",
     val scope: String = "All user data stored in Qleex application domain. Binary files exported as URLs. Capped sections declare truncation.",
@@ -55,6 +58,31 @@ data class DataExportDto(
      * security review.
      */
     val pendingEmailChanges: List<PendingEmailChangeExportItem>,
+    /**
+     * Stage 5 — user-level notification settings (V71). Currently just
+     * quiet-hours; null when the user never set them (table row absent).
+     * 152-ФЗ ст.14 — subject's right to access their preference data.
+     */
+    val notificationSettings: NotificationSettingsExportItem?,
+    /**
+     * Stage 5 — per-category notification opt-outs. Each row records
+     * "user disabled X marketing/soft category". Empty list when none.
+     * Previously absent from export despite carrying user preferences.
+     */
+    val notificationCategoryOptOuts: List<NotificationCategoryOptOutExportItem>,
+)
+
+data class NotificationSettingsExportItem(
+    val quietHoursStart: LocalTime?,
+    val quietHoursEnd: LocalTime?,
+    val quietHoursTz: String?,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+data class NotificationCategoryOptOutExportItem(
+    val category: String,
+    val createdAt: Instant,
 )
 
 data class SessionExportItem(

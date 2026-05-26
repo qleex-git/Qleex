@@ -92,6 +92,9 @@ class DataExportCollectorTest {
             ticketReplyRepository,
             inboxNotificationRepository,
             notificationPreferenceRepository,
+            // Stage 5 — V71 settings + category opt-outs.
+            org.mockito.kotlin.mock(),
+            org.mockito.kotlin.mock(),
             auditRepository,
             masterProfileRepository,
             masterServiceRepository,

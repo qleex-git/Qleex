@@ -22,8 +22,12 @@ import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.notifications.entity.InboxNotification
 import com.qleex.notifications.entity.NotificationPreference
+import com.qleex.notifications.entity.UserNotificationSettings
 import com.qleex.notifications.repository.InboxNotificationRepository
 import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.notifications.repository.UserNotificationSettingsRepository
+import com.qleex.retention.entity.NotificationCategoryOptOut
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.payments.entity.Payment
 import com.qleex.payments.payout.entity.Payout
 import com.qleex.payments.payout.repository.PayoutRepository
@@ -54,6 +58,10 @@ data class RawExportData(
     val ticketReplies: Map<UUID, List<TicketReply>>,
     val notifications: Page<InboxNotification>,
     val notificationPreferences: List<NotificationPreference>,
+    /** Stage 5 — V71 user-level singleton (quiet-hours). Null if user never set. */
+    val notificationSettings: UserNotificationSettings?,
+    /** Stage 5 — per-category opt-outs surfaced for 152-ФЗ ст.14 export. */
+    val notificationCategoryOptOuts: List<NotificationCategoryOptOut>,
     val auditEvents: Page<AuditEvent>,
     /** V68 — active refresh-token sessions (PD: IP-prefix + UA per session). */
     val sessions: List<com.qleex.users.entity.RefreshToken>,
@@ -86,6 +94,8 @@ class DataExportCollector(
     private val ticketReplyRepository: TicketReplyRepository,
     private val inboxNotificationRepository: InboxNotificationRepository,
     private val notificationPreferenceRepository: NotificationPreferenceRepository,
+    private val userNotificationSettingsRepository: UserNotificationSettingsRepository,
+    private val notificationCategoryOptOutRepository: NotificationCategoryOptOutRepository,
     private val auditRepository: AuditRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
@@ -181,6 +191,12 @@ class DataExportCollector(
         )
 
         val notificationPreferences = notificationPreferenceRepository.findAllByUserId(userId)
+        // Stage 5 — user-level quiet-hours singleton (V71). Null when user
+        // never set them.
+        val notificationSettings = userNotificationSettingsRepository.findByUserId(userId)
+        // Stage 5 — per-category opt-outs. Bounded by SuppressionCategory
+        // enum size (6 today); no cap needed.
+        val notificationCategoryOptOuts = notificationCategoryOptOutRepository.findAllByUserId(userId)
 
         // Capped audit
         val auditEvents = auditRepository.findByActorIdOrderByCreatedAtDesc(
@@ -223,6 +239,8 @@ class DataExportCollector(
             ticketReplies = ticketReplies,
             notifications = notifications,
             notificationPreferences = notificationPreferences,
+            notificationSettings = notificationSettings,
+            notificationCategoryOptOuts = notificationCategoryOptOuts,
             auditEvents = auditEvents,
             sessions = sessions,
             pendingPhoneChanges = pendingPhoneChanges,

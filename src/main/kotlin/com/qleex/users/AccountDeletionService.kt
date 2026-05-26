@@ -12,7 +12,10 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.notifications.email.EmailFrequencyCap
 import com.qleex.notifications.email.PendingEmailChangeRepository
 import com.qleex.notifications.email.SuspiciousActivitySignals
+import com.qleex.notifications.repository.NotificationPreferenceRepository
+import com.qleex.notifications.repository.UserNotificationSettingsRepository
 import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.SavedPaymentMethodService
 import com.qleex.storage.StorageService
@@ -49,6 +52,13 @@ class AccountDeletionService(
     private val suspiciousActivitySignals: SuspiciousActivitySignals,
     private val emailFrequencyCap: EmailFrequencyCap,
     private val otpCodeRepository: OtpCodeRepository,
+    // Stage 5 — three notification-preference tables to purge on
+    // finalize (152-ФЗ ст. 21 §1). CASCADE FK fires for
+    // user_notification_preferences + user_notification_settings (V71),
+    // but soft-delete keeps user row → explicit purge needed.
+    private val notificationPreferenceRepository: NotificationPreferenceRepository,
+    private val userNotificationSettingsRepository: UserNotificationSettingsRepository,
+    private val notificationCategoryOptOutRepository: NotificationCategoryOptOutRepository,
     // F85: route every wall-clock read through Clock for testability and
     // consistency with the rest of the codebase (Batch 11 convention).
     private val clock: java.time.Clock,
@@ -194,6 +204,13 @@ class AccountDeletionService(
         // deletion indefinitely, a 152-ФЗ ст.21 §1 violation that mirrored
         // the phone gap I had already fixed.
         pendingEmailChangeRepository.deleteAllByUserId(user.id!!)
+        // Stage 5 — three notification-preference tables. CASCADE FK
+        // fires on hard-delete but soft-delete leaves the user row → these
+        // rows would survive forever otherwise. Same 152-ФЗ ст.21 §1
+        // reasoning as the pending-* purges above.
+        notificationPreferenceRepository.deleteAllByUserId(user.id!!)
+        userNotificationSettingsRepository.deleteAllByUserId(user.id!!)
+        notificationCategoryOptOutRepository.deleteAllByUserId(user.id!!)
         // Stage 3 review H2 — wipe transient security signal markers in
         // Redis. `last_device_change` self-expires within 1h but
         // `signin_geo` carries a 30-day TTL; explicit cleanup avoids

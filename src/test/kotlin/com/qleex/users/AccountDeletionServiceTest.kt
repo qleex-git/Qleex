@@ -93,6 +93,10 @@ class AccountDeletionServiceTest {
             suspiciousActivitySignals,
             emailFrequencyCap,
             otpCodeRepository,
+            // Stage 5 — notification-pref repos for finalize purge.
+            org.mockito.kotlin.mock(), // NotificationPreferenceRepository
+            org.mockito.kotlin.mock(), // UserNotificationSettingsRepository
+            org.mockito.kotlin.mock(), // NotificationCategoryOptOutRepository
             java.time.Clock.systemUTC(),
         )
     }
