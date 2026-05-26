@@ -5,6 +5,14 @@
 **Effective state:** OFF in every profile until the flip below.
 **Removal trigger:** ≥30 days green SLOs in prod with the flag ON. The flag stays as an emergency kill-switch.
 
+> **🚨 FE Hide Status (2026-05-27).** Product decision: only the
+> Telegram attach/detach path is exposed in the FE "Подключённые
+> сервисы" section. Google + Apple rows + the GIS/AppleID SDK scripts
+> are hidden via `isOAuthIdentityConnectEnabled()` hardcoded to `false`
+> in `qleex-web/src/lib/features.ts`. Backend endpoints stay shipped
+> (auth-side OAuth login is unaffected). See **§ OAuth-row
+> re-enablement** at the bottom of this runbook.
+
 ---
 
 ## Purpose
@@ -198,3 +206,49 @@ If rollback is in response to a security incident:
     `IDENTITY_STAFF_BLOCKED`
   - Login-side: `AuthService.generateTokens` →
     `STAFF_OAUTH_LOGIN_BLOCKED` audit + generic 401
+
+---
+
+## OAuth-row re-enablement
+
+When the 2026-05-27 product decision flips and Google + Apple should
+appear again alongside Telegram:
+
+1. **Code change** — `qleex-web/src/lib/features.ts`: revert
+   `isOAuthIdentityConnectEnabled()` body from `return false` to an
+   env-var read (template below). The flag MUST stay code-gated, not
+   pure-env, until the product owner explicitly approves the rollout
+   — the hardcode is the safety bar.
+
+   ```ts
+   export function isOAuthIdentityConnectEnabled(): boolean {
+     return process.env.NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED === "true"
+   }
+   ```
+
+2. **FE env** — set `NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED=true`
+   in `qleex-web/.env.production` (or staging first). Also confirm
+   `NEXT_PUBLIC_GOOGLE_CLIENT_ID` and (if Apple Sign In enabled)
+   the Apple Service ID are set — without them the buttons render
+   the "не настроен" stub.
+
+3. **Verify in browser** — open `/profile/security`, check that all
+   three rows render under "Подключённые сервисы" and that the GIS
+   + AppleID SDK scripts load in `<head>` (DevTools Network tab,
+   filter `gsi/client` + `appleid.auth.js`). No CSP violations
+   in Console.
+
+4. **Smoke test the connect flow** — for Google AND Apple:
+   - Click "Подключить" → SDK picker → step-up modal → OTP →
+     mutation success → row repaints as "connected" with masked sub.
+   - Disconnect → step-up → row reverts to "Подключить".
+
+5. **Update memory + this runbook** — flip the "FE Hide Status"
+   marker at the top of this runbook to "Active" and update
+   `memory/identity-management-fe-hidden.md` to record the
+   re-enablement date.
+
+The backend gate `app.identity.management.enabled` does NOT need to
+flip — it has remained ON throughout the hide period (Telegram path
+needs the same controller). Re-enablement is FE-only.
+
