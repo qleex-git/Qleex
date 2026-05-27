@@ -56,6 +56,8 @@ class LifecycleEmailService(
     // Phase C2.2 — security alert family extracted to SecurityAlertEmailHandler.
     // Same lazy-fallback pattern.
     private val securityAlertEmailHandler: SecurityAlertEmailHandler? = null,
+    // Phase C2.3 — support-staff workflow emails (tickets + refund-failed).
+    private val supportWorkflowEmailHandler: SupportWorkflowEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -70,6 +72,10 @@ class LifecycleEmailService(
 
     private val security: SecurityAlertEmailHandler by lazy {
         securityAlertEmailHandler ?: SecurityAlertEmailHandler(pipeline)
+    }
+
+    private val support: SupportWorkflowEmailHandler by lazy {
+        supportWorkflowEmailHandler ?: SupportWorkflowEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -726,24 +732,9 @@ class LifecycleEmailService(
         ticketSeverity: String,
         assignedBy: String,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "ticket-assigned-support",
-            to = to,
-            locale = locale,
-            eventType = "TICKET_ASSIGNED_SUPPORT",
-            extras = mapOf(
-                "ticketId" to ticketId,
-                "ticketSubject" to ticketSubject,
-                "ticketCategory" to ticketCategory,
-                "ticketSeverity" to ticketSeverity,
-                "assignedBy" to assignedBy,
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть тикет" else "Open ticket"),
-            ),
-        )
-    }
+    ): DeliveryResult = support.sendTicketAssigned(
+        to, locale, ticketId, ticketSubject, ticketCategory, ticketSeverity, assignedBy, ctaUrl,
+    )
 
     fun sendTicketNewUrgent(
         to: String,
@@ -754,24 +745,9 @@ class LifecycleEmailService(
         ticketSeverity: String,
         customerName: String,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "ticket-new-urgent-support",
-            to = to,
-            locale = locale,
-            eventType = "TICKET_NEW_URGENT_SUPPORT",
-            extras = mapOf(
-                "ticketId" to ticketId,
-                "ticketSubject" to ticketSubject,
-                "ticketCategory" to ticketCategory,
-                "ticketSeverity" to ticketSeverity,
-                "customerName" to customerName,
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть срочный тикет" else "Open urgent ticket"),
-            ),
-        )
-    }
+    ): DeliveryResult = support.sendTicketNewUrgent(
+        to, locale, ticketId, ticketSubject, ticketCategory, ticketSeverity, customerName, ctaUrl,
+    )
 
     fun sendTicketCustomerReplied(
         to: String,
@@ -780,22 +756,9 @@ class LifecycleEmailService(
         ticketSubject: String,
         customerName: String,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "ticket-customer-replied-support",
-            to = to,
-            locale = locale,
-            eventType = "TICKET_CUSTOMER_REPLIED_SUPPORT",
-            extras = mapOf(
-                "ticketId" to ticketId,
-                "ticketSubject" to ticketSubject,
-                "customerName" to customerName,
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть ответ" else "Read reply"),
-            ),
-        )
-    }
+    ): DeliveryResult = support.sendTicketCustomerReplied(
+        to, locale, ticketId, ticketSubject, customerName, ctaUrl,
+    )
 
     fun sendRefundFailed(
         to: String,
@@ -805,23 +768,9 @@ class LifecycleEmailService(
         amount: String,
         providerError: String,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "refund-failed-support",
-            to = to,
-            locale = locale,
-            eventType = "REFUND_FAILED_SUPPORT",
-            extras = mapOf(
-                "paymentId" to paymentId,
-                "customerName" to customerName,
-                "amount" to amount,
-                "providerError" to providerError,
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть платёж" else "Open payment"),
-            ),
-        )
-    }
+    ): DeliveryResult = support.sendRefundFailed(
+        to, locale, paymentId, customerName, amount, providerError, ctaUrl,
+    )
 
     fun sendTicketQueueDigest(
         to: String,
@@ -831,21 +780,7 @@ class LifecycleEmailService(
         slaRiskCount: Long,
         unassignedCount: Long,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "ticket-queue-digest-support",
-            to = to,
-            locale = locale,
-            eventType = "TICKET_QUEUE_DIGEST_SUPPORT",
-            extras = mapOf(
-                "openCount" to openCount.toString(),
-                "urgentCount" to urgentCount.toString(),
-                "slaRiskCount" to slaRiskCount.toString(),
-                "unassignedCount" to unassignedCount.toString(),
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть очередь" else "Open queue"),
-            ),
-        )
-    }
+    ): DeliveryResult = support.sendTicketQueueDigest(
+        to, locale, openCount, urgentCount, slaRiskCount, unassignedCount, ctaUrl,
+    )
 }
