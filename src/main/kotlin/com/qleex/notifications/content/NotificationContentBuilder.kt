@@ -1,6 +1,5 @@
 package com.qleex.notifications.content
 
-import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
@@ -12,7 +11,6 @@ import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.calendar.IcsCalendarBuilder
 import com.qleex.notifications.transport.EmailAttachment
 import com.qleex.notifications.transport.postbox.PostboxProperties
-import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -67,6 +65,8 @@ class NotificationContentBuilder(
     private val dailySummaryContentBuilder: DailySummaryContentBuilder? = null,
     // Phase C3.7 — booking-family SMS composer.
     private val bookingSmsContentBuilder: BookingSmsContentBuilder? = null,
+    // Phase C3.8 — booking-family email dispatcher (+ ICS attachment).
+    private val bookingEmailContentBuilder: BookingEmailContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -102,6 +102,15 @@ class NotificationContentBuilder(
         bookingSmsContentBuilder ?: BookingSmsContentBuilder(pipeline)
     }
 
+    private val bookingEmail: BookingEmailContentBuilder by lazy {
+        bookingEmailContentBuilder ?: BookingEmailContentBuilder(
+            pipeline = pipeline,
+            icsCalendarBuilder = icsCalendarBuilder,
+            postboxProperties = postboxProperties,
+            clock = clock,
+        )
+    }
+
     data class SmsContent(val text: String)
     enum class RecipientRole { CLIENT, MASTER }
 
@@ -124,246 +133,11 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
-        // PR-19 review-fix HIGH-2: recipient email threaded through so the
-        // .ics ATTENDEE line carries the actual address that the
-        // recipient's calendar client matches against to render the
-        // RSVP / "Add to Calendar" UI. With a sentinel value the inline
-        // CTA is broken on every client. Optional for backward-compat
-        // (test fixtures, legacy callers); when null the .ics is built
-        // without an ATTENDEE line — still better than a wrong sentinel.
         recipientEmail: String? = null,
-    ): EmailContent? {
-        val tz = data.masterTimezone
-        val time = formatDateTime(data.startsAt, tz)
-        val price = PaymentDisplayFormatter.formatRub(data.priceKopecks)
+    ): EmailContent? = bookingEmail.buildEmail(
+        type, data, role, locale, deliveryId, unsubscribeUrl, cta, recipientEmail,
+    )
 
-        val template: String
-        val heading: String
-        val intro: String
-        val extras = mutableMapOf<String, Any?>()
-
-        when (type) {
-            DomainEventType.BOOKING_CREATED -> {
-                template = "booking-created"
-                // heading + intro live in i18n (bookingCreated.heading / .intro).
-                heading = ""
-                intro = ""
-                extras["serviceName"] = data.serviceName
-                extras["clientDisplayName"] = (data.clientName ?: "Клиент")
-                extras["startsAt"] = "$time · $price"
-            }
-            DomainEventType.BOOKING_CONFIRMED -> {
-                template = "booking-confirmed"
-                // heading + intro live in i18n (bookingConfirmed.heading / .intro).
-                heading = ""
-                intro = ""
-                extras["serviceName"] = data.serviceName
-                extras["masterDisplayName"] = data.masterDisplayName
-                extras["startsAt"] = "$time · $price"
-            }
-            DomainEventType.BOOKING_CANCELLED -> {
-                // 2026-05-22 split: handler routes cancellation to the OTHER
-                // party (client cancelled → master gets email, master/system
-                // cancelled → client). Master recipients get the dark theme
-                // variant; client recipients keep light theme.
-                template = if (role == RecipientRole.CLIENT) "booking-cancelled" else "booking-cancelled-master"
-                val by = when (data.cancelledBy) {
-                    CancelledBy.CLIENT -> "клиентом"
-                    CancelledBy.MASTER -> "мастером"
-                    CancelledBy.SYSTEM -> "системой"
-                    null -> ""
-                }
-                // heading + intro live in i18n (bookingCancelled.heading / .intro.{client,master,system,unknown}
-                // + optional .reasonLine({0}=cancelReason)). Backend supplies booleans for Show/Hide branching.
-                heading = ""
-                intro = ""
-                extras["cancelledByClient"] = (data.cancelledBy == CancelledBy.CLIENT)
-                extras["cancelledByMaster"] = (data.cancelledBy == CancelledBy.MASTER)
-                extras["cancelledBySystem"] = (data.cancelledBy == CancelledBy.SYSTEM)
-                extras["cancelledByUnknown"] = (data.cancelledBy == null)
-                extras["hasCancelReason"] = (data.cancelReason != null)
-                extras["cancelReason"] = data.cancelReason ?: ""
-                extras["serviceName"] = data.serviceName
-                extras["startsAt"] = time
-                extras["cancelledByText"] = "Отменено $by"
-            }
-            DomainEventType.BOOKING_COMPLETED, DomainEventType.AUTO_COMPLETED -> {
-                template = "booking-completed"
-                // heading + intro live in i18n (bookingCompleted.heading / .intro).
-                heading = ""
-                intro = ""
-                extras["serviceName"] = data.serviceName
-                extras["masterDisplayName"] = data.masterDisplayName
-            }
-            DomainEventType.BOOKING_RESCHEDULED -> return null // handled by buildRescheduleEmail
-            DomainEventType.REMINDER_24H -> {
-                // 2026-05-22: split reminder-24h into client/master variants.
-                // Client gets light theme + violet wordmark; master gets full
-                // dark theme + "Qleex Master" pill mirroring master.qleex.com
-                // /auth. Routing happens here, not at template-render time —
-                // see `reminder-24h-master.tsx` + `_local/LayoutMasterV2.tsx`.
-                template = if (role == RecipientRole.CLIENT) "reminder-24h" else "reminder-24h-master"
-                heading = ""
-                intro = ""
-                extras["isClient"] = (role == RecipientRole.CLIENT)
-                extras["serviceName"] = data.serviceName
-                extras["startsAt"] = time
-                // counterpartyLabel kept for any pre-2026-05-22 templates that
-                // may still reference the Var; the new split templates source
-                // the label via i18n (booking.master / booking.client).
-                extras["counterpartyLabel"] = if (role == RecipientRole.CLIENT) "Мастер" else "Клиент"
-                extras["counterpartyDisplayName"] = if (role == RecipientRole.CLIENT) data.masterDisplayName else ((data.clientName ?: "Клиент"))
-            }
-            // REMINDER_1H case removed 2026-05-22 — 1h reminder cadence dropped.
-            // The 24h reminder above is the single touchpoint now. Outbox replays
-            // of pre-drop REMINDER_1H events fall through to `else -> return null`,
-            // emitting no email (the audit_events row stays, just no new delivery).
-            DomainEventType.REVIEW_CREATED -> {
-                template = "review-created"
-                // heading + intro live in i18n (reviewCreated.heading / .intro({0}=serviceName)).
-                heading = ""
-                intro = ""
-                extras["serviceName"] = data.serviceName // required by reviewCreated.intro {0} arg
-                extras["clientDisplayName"] = (data.clientName ?: "Клиент")
-                // Without rating + body in BookingNotificationData, the template falls back
-                // to the intro line; future event payload extension wires real review text.
-                extras["ratingStars"] = "★★★★★"
-                extras["reviewSnippet"] = "Откройте приложение, чтобы прочитать целиком."
-            }
-            // PR-9 — no-show client email. Same template for both manual + auto
-            // (master-marked vs system-auto); copy is intentionally identical
-            // because the client-facing impact is the same.
-            DomainEventType.BOOKING_NO_SHOW, DomainEventType.AUTO_NO_SHOW -> {
-                template = "booking-no-show"
-                // heading + intro live in i18n (bookingNoShow.heading / .intro.{auto,manual}).
-                heading = ""
-                intro = ""
-                extras["isAuto"] = (type == DomainEventType.AUTO_NO_SHOW)
-                extras["serviceName"] = data.serviceName
-                extras["startsAt"] = time
-                // Template uses {counterpartyLabel}/{counterpartyDisplayName} in the
-                // shared booking-card partial; client recipient → counterparty=master.
-                extras["counterpartyLabel"] = "Мастер"
-                extras["counterpartyDisplayName"] = data.masterDisplayName
-                // Fee-text row was removed from booking-no-show.mjml in the PR-9
-                // review fix — MJML strips `th:if` from <mj-text> so the empty-row
-                // case rendered an unconditional empty <div>. Re-add the row using
-                // a wrapping <span th:if> pattern (see booking-confirmed.mjml:42)
-                // when late-cancellation fee policy lands, and populate via extras.
-            }
-            else -> return null
-        }
-
-        // PR-19 plan §8.7 — attach a .ics calendar invite to BOOKING_CONFIRMED
-        // emails sent to the CLIENT. Master-side .ics deferred (master gets
-        // the booking via their dashboard, not via personal calendar).
-        // Skipped on legacy events where the publisher didn't enrich
-        // bookingId / endsAt — those emails ship without the attachment
-        // rather than blocking the email entirely.
-        val attachments = if (
-            type == DomainEventType.BOOKING_CONFIRMED &&
-            role == RecipientRole.CLIENT
-        ) {
-            buildBookingIcsAttachment(data, locale, recipientEmail)
-        } else {
-            emptyList()
-        }
-
-        return renderTransactional(
-            template = template,
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            heading = heading,
-            intro = intro,
-            cta = cta,
-            extras = extras,
-            attachments = attachments,
-        )
-    }
-
-    /**
-     * PR-19 — generate the booking-confirmed .ics calendar invite. Returns
-     * an empty list when:
-     *  - The IcsCalendarBuilder dep wasn't injected (test fixture path —
-     *    callers using the constructor without the builder skip the .ics
-     *    silently rather than crashing).
-     *  - The event payload lacks `bookingId` or `endsAt` (pre-PR-19
-     *    publishers) — best-effort, ship the email without the attachment.
-     *
-     * Errors during .ics generation are caught and logged at WARN — the
-     * email still goes out without the attachment, which degrades UX
-     * gracefully (no calendar entry) rather than failing the whole send.
-     */
-    private fun buildBookingIcsAttachment(
-        data: BookingNotificationData,
-        locale: Locale,
-        recipientEmail: String?,
-    ): List<EmailAttachment> {
-        val ics = icsCalendarBuilder ?: return emptyList()
-        val props = postboxProperties ?: return emptyList()
-        val clk = clock ?: java.time.Clock.systemUTC()
-        val bookingId = data.bookingId ?: return emptyList()
-        val endsAt = data.endsAt ?: return emptyList()
-
-        return try {
-            val isEn = locale.language == "en"
-            val summaryText = if (isEn) {
-                "${data.serviceName} with ${data.masterDisplayName}"
-            } else {
-                "${data.serviceName} — ${data.masterDisplayName}"
-            }
-            val bookingNumberLine = data.bookingNumber?.let {
-                if (isEn) "\nBooking: $it" else "\nЗапись: $it"
-            } ?: ""
-            val descriptionText = if (isEn) {
-                "Your booking is confirmed.$bookingNumberLine"
-            } else {
-                "Запись подтверждена.$bookingNumberLine"
-            }
-            val bytes = ics.buildBookingInvite(
-                uid = bookingId,
-                dtStart = data.startsAt,
-                dtEnd = endsAt,
-                dtStamp = java.time.Instant.now(clk),
-                summary = summaryText,
-                description = descriptionText,
-                location = null,
-                organizerEmail = props.defaultFromAddress,
-                organizerName = props.defaultFromName,
-                // PR-19 review-fix HIGH-2: pass the actual recipient
-                // address so calendar clients can match ATTENDEE against
-                // the recipient's authenticated inbox and render the
-                // inline RSVP / "Add to Calendar" UI. Null-safe — the
-                // builder skips the ATTENDEE line when null, which is
-                // strictly better than the prior sentinel that silently
-                // broke the inline CTA on every client.
-                attendeeEmail = recipientEmail,
-                sequence = 0,
-            )
-            // .ics filename — keep ASCII-only for cross-client compat.
-            val filename = "qleex-booking-$bookingId.ics"
-            // METHOD=REQUEST in Content-Type lets recipient clients show the
-            // inline "Add to Calendar" CTA. Without it, clients show a
-            // generic "Open file" link.
-            listOf(
-                EmailAttachment(
-                    filename = filename,
-                    contentType = "text/calendar; charset=UTF-8; method=REQUEST",
-                    bytes = bytes,
-                ),
-            )
-        } catch (e: Exception) {
-            // Don't fail the email send because the calendar attachment
-            // failed — the email body still has the booking details.
-            log.warn(
-                "ics_attachment: failed to build for bookingId={}: {}",
-                bookingId,
-                e.message,
-            )
-            emptyList()
-        }
-    }
 
     fun buildRescheduleEmail(
         data: RescheduleEventData,
