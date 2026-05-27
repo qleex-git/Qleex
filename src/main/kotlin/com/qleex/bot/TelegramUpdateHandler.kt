@@ -144,8 +144,14 @@ class TelegramUpdateHandler(
     }
 
     private fun handleLinkToken(token: String, chatId: Long, telegramUserId: Long) {
+        // Capture once — iter-7 review LOW-1. Two separate clock reads
+        // (expiry check + usedAt stamp) were consistent in practice but
+        // violated the project's Clock-injection discipline; a token at
+        // the very edge of TTL could theoretically pass the first read
+        // and be stamped after expiry on the second.
+        val now = Instant.now(clock)
         val linkToken = telegramLinkTokenRepository
-            .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, Instant.now(clock))
+            .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, now)
 
         if (linkToken == null) {
             telegramBotClient.sendMessage(chatId, "Ссылка недействительна или истекла. Запросите новую в приложении.")
@@ -155,7 +161,7 @@ class TelegramUpdateHandler(
         val user = linkToken.user
         linkChatId(user, chatId)
 
-        linkToken.usedAt = Instant.now(clock)
+        linkToken.usedAt = now
         telegramLinkTokenRepository.save(linkToken)
 
         // Stage 4 — also create the verified TELEGRAM UserAuthIdentity so the
