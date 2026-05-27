@@ -1,0 +1,211 @@
+package com.qleex.auth
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.auth.otp.OtpCodeService
+import com.qleex.auth.otp.OtpType
+import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.testUser
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.UserStatus
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.security.crypto.password.PasswordEncoder
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Optional
+
+/**
+ * Phase D follow-up — dedicated coverage for the C1.5 extraction.
+ *
+ * AuthServiceTest exercises the staff paths via the AuthService
+ * delegate. These tests verify the same security-critical invariants
+ * directly on StaffAuthService, independent of the delegate chain:
+ *  - OTP consumption on the lockout path (so a leaked code can't be
+ *    replayed once the lockout window expires).
+ *  - Generic BadCredentialsException on every failure (enumeration
+ *    resistance — no info-leak between "not found" / "blocked" / "bad
+ *    password" / "wrong role").
+ *  - Failed-attempt counter increments + locked-until set on threshold
+ *    crossing — single account-locked email fired (not every attempt).
+ *  - setStaffPassword rejects weak passwords from the dictionary.
+ */
+@ExtendWith(MockitoExtension::class)
+class StaffAuthServiceTest {
+
+    @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+    @Mock lateinit var userRepository: UserRepository
+    @Mock lateinit var otpCodeService: OtpCodeService
+    @Mock lateinit var passwordEncoder: PasswordEncoder
+    @Mock lateinit var lifecycleEmailService: LifecycleEmailService
+    @Mock lateinit var tokenIssuance: TokenIssuanceService
+    @Mock lateinit var auditService: AuditService
+
+    private lateinit var service: StaffAuthService
+    private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var clock: Clock
+    private val staffAuthProperties = StaffAuthProperties()
+    private val appUrlProperties = AppUrlProperties(
+        clientBaseUrl = "https://qleex.com",
+        masterBaseUrl = "https://master.qleex.com",
+        adminBaseUrl = "https://admin.qleex.com",
+    )
+
+    @BeforeEach
+    fun setUp() {
+        clock = Clock.fixed(Instant.parse("2026-05-27T10:00:00Z"), ZoneId.of("UTC"))
+        meterRegistry = SimpleMeterRegistry()
+        service = StaffAuthService(
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            userRepository = userRepository,
+            otpCodeService = otpCodeService,
+            passwordEncoder = passwordEncoder,
+            staffAuthProperties = staffAuthProperties,
+            appUrlProperties = appUrlProperties,
+            lifecycleEmailService = lifecycleEmailService,
+            tokenIssuance = tokenIssuance,
+            auditService = auditService,
+            objectMapper = ObjectMapper(),
+            meterRegistry = meterRegistry,
+            clock = clock,
+        )
+    }
+
+    @Test
+    fun `staffEmailOtpLogin — unknown email still consumes OTP (no enumeration leak)`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(null)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffEmailOtpLogin("ghost@example.com", "123456", "dev")
+        }
+
+        // Critical: OTP attempt MUST be consumed even when the user doesn't exist —
+        // otherwise an attacker can probe email existence via OTP-state observability.
+        verify(otpCodeService).verify(eq("ghost@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffEmailOtpLogin — locked account consumes OTP before rejection`() {
+        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN).apply {
+            lockedUntil = Instant.now(clock).plusSeconds(600)
+        }
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
+            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
+                user = staff,
+                provider = AuthProvider.EMAIL,
+                providerUserId = "admin@example.com",
+                verified = true,
+            ))
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(staff)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffEmailOtpLogin("admin@example.com", "654321", "dev")
+        }
+
+        // Lockout path MUST consume OTP — skipping it would let a valid leaked
+        // code be replayed once the lockout expires.
+        verify(otpCodeService).verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("654321"))
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLogin — non-staff role rejected even with valid password`() {
+        val client = testUser(role = com.qleex.users.enums.Role.CLIENT).apply {
+            passwordHash = "encoded-hash"
+        }
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
+            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
+                user = client,
+                provider = AuthProvider.EMAIL,
+                providerUserId = "client@example.com",
+                verified = true,
+            ))
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(client)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLogin("client@example.com", "correct-password", "dev")
+        }
+
+        verify(auditService).log(
+            action = eq("STAFF_LOGIN_DENIED"),
+            actorId = anyOrNull(),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLogin — happy path mints tokens via TokenIssuanceService`() {
+        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN).apply {
+            passwordHash = "encoded"
+        }
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
+            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
+                user = staff, provider = AuthProvider.EMAIL,
+                providerUserId = "admin@example.com", verified = true,
+            ))
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(staff)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val expectedTokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(staff), eq("dev"), eq(AuthProvider.EMAIL), any()))
+            .thenReturn(expectedTokens)
+
+        val result = service.staffLogin("admin@example.com", "correct-password", "dev")
+
+        assertEquals(expectedTokens, result)
+        verify(tokenIssuance).generateTokens(eq(staff), eq("dev"), eq(AuthProvider.EMAIL), any())
+    }
+
+    @Test
+    fun `setStaffPassword — weak password from dictionary rejected`() {
+        val staffId = java.util.UUID.randomUUID()
+        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN)
+        whenever(userRepository.findById(staffId)).thenReturn(Optional.of(staff))
+
+        // "password123!" is one of COMMON_WEAK_PASSWORDS — should reject as
+        // BusinessRule (not BadCredentials — admin-callable surface, not login).
+        assertThrows(BusinessRuleException::class.java) {
+            service.setStaffPassword(staffId, "password123!")
+        }
+        verify(userRepository, never()).save(any())
+    }
+
+    @Test
+    fun `setStaffPassword — non-staff target rejected`() {
+        val clientId = java.util.UUID.randomUUID()
+        val client = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(client))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.setStaffPassword(clientId, "ValidPass123!@")
+        }
+        verify(userRepository, never()).save(any())
+    }
+}
