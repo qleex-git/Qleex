@@ -118,6 +118,8 @@ class AuthService(
     private val otpSendService: OtpSendService? = null,
     // Phase C1.4 — token issuance + staff-provider gating.
     private val tokenIssuanceService: TokenIssuanceService? = null,
+    // Phase C1.5 — staff login + OTP + password-set.
+    private val staffAuthService: StaffAuthService? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -130,10 +132,7 @@ class AuthService(
         val STAFF_BLOCKED_PROVIDERS get() = TokenIssuanceService.STAFF_BLOCKED_PROVIDERS
         val STAFF_ALLOWED_PROVIDERS get() = TokenIssuanceService.STAFF_ALLOWED_PROVIDERS
 
-        private val COMMON_WEAK_PASSWORDS = setOf(
-            "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
-            "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
-        )
+        // Phase C1.5 — COMMON_WEAK_PASSWORDS moved to StaffAuthService.
     }
 
     // Phase C1.3 — OTP REQUEST path lives in OtpSendService. Same lazy
@@ -183,220 +182,18 @@ class AuthService(
         OtpType.EMAIL, AuthProvider.EMAIL, context, legalContext,
     )
 
-    /**
-     * Staff login by email + password.
-     * Finds user across ANY accountContext. Does NOT create accounts.
-     * All failure paths return generic BadCredentialsException for enumeration resistance.
-     */
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
-    fun staffLogin(email: String, password: String, deviceId: String?): TokenResponseDto {
-        val normalized = EmailNormalizer.normalize(email)
-        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, normalized)
-        // Reload with pessimistic lock to prevent race conditions on failed attempt counter
-        val user = identity?.user?.id?.let { userRepository.findByIdForUpdate(it) }
+    // Phase C1.5 — staff login + OTP + password-set moved to StaffAuthService.
+    // emailForUser helper moved with it (private to StaffAuthService — only
+    // caller was setStaffPassword for the password-changed alert email).
 
-        if (user == null || user.passwordHash == null) {
-            auditService.log(action = "STAFF_LOGIN_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "not_found")))
-            throw BadCredentialsException("Invalid email or password")
-        }
+    fun staffLogin(email: String, password: String, deviceId: String?): TokenResponseDto =
+        staff.staffLogin(email, password, deviceId)
 
-        if (user.status in BLOCKED_STATUSES) {
-            auditService.log(action = "STAFF_LOGIN_BLOCKED_STATUS", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "status" to user.status.name)))
-            throw BadCredentialsException("Invalid email or password")
-        }
+    fun staffEmailOtpLogin(email: String, code: String, deviceId: String?): TokenResponseDto =
+        staff.staffEmailOtpLogin(email, code, deviceId)
 
-        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) {
-            auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
-            throw BadCredentialsException("Invalid email or password")
-        }
-
-        if (!passwordEncoder.matches(password, user.passwordHash)) {
-            user.failedLoginAttempts++
-            // Capture whether THIS attempt is the one that crosses the threshold —
-            // only the transition fires the email, subsequent failed attempts on
-            // an already-locked account just re-audit STAFF_LOGIN_BLOCKED above.
-            val justLocked = user.lockedUntil == null &&
-                user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts
-            if (justLocked) {
-                user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
-                auditService.log(action = "STAFF_ACCOUNT_LOCKED", actorId = user.id, entityType = "AUTH",
-                    metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "attempts" to user.failedLoginAttempts)))
-            }
-            userRepository.save(user)
-            auditService.log(action = "STAFF_LOGIN_FAILED", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "bad_password")))
-            // Best-effort lockout email AFTER save so a Postbox blip can't roll back the lock.
-            // Plan §9.4. Sent only on the transition into locked state — repeated attempts
-            // post-lockout don't spam the inbox.
-            if (justLocked) {
-                try {
-                    lifecycleEmailService.sendAccountLocked(
-                        to = normalized,
-                        locale = user.preferredLanguage.toLocale(),
-                        lockedUntil = user.lockedUntil!!,
-                        recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
-                    )
-                } catch (e: Exception) {
-                    // Pass exception object as the final Logback argument so the
-                    // stack trace goes to a structured field rather than being
-                    // string-interpolated into the message (where a render-error
-                    // message can carry recipient-email substrings).
-                    log.warn("Failed to send account-locked email for userId={}", user.id, e)
-                }
-            }
-            throw BadCredentialsException("Invalid email or password")
-        }
-
-        if (!user.role.isStaff) {
-            auditService.log(action = "STAFF_LOGIN_DENIED", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
-            throw BadCredentialsException("Invalid email or password")
-        }
-
-        user.failedLoginAttempts = 0
-        user.lockedUntil = null
-        userRepository.save(user)
-
-        meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff", "true").increment()
-        auditService.log(action = "STAFF_LOGIN", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
-
-        return generateTokens(user, deviceId, AuthProvider.EMAIL)
-    }
-
-    /**
-     * Staff login by email OTP (alternative to password).
-     * Same rules: finds across any accountContext, requires staff role, does NOT create accounts.
-     * Order: lookup → status → lockout → OTP verify → role check → success.
-     * Lockout is checked BEFORE OTP consumption to prevent wasting OTPs on locked accounts.
-     */
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
-    fun staffEmailOtpLogin(email: String, code: String, deviceId: String?): TokenResponseDto {
-        val normalized = EmailNormalizer.normalize(email)
-
-        val identity = userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.EMAIL, normalized)
-        val user = identity?.user?.id?.let { userRepository.findByIdForUpdate(it) }
-
-        if (user == null) {
-            // Consume OTP attempt to avoid leaking email existence through OTP state
-            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
-            throw BadCredentialsException("Invalid email or code")
-        }
-
-        if (user.status in BLOCKED_STATUSES) {
-            // Consume OTP attempt and match the timing of the not-found path so an attacker
-            // cannot distinguish blocked staff accounts from non-existent ones via latency.
-            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
-            auditService.log(action = "STAFF_LOGIN_BLOCKED_STATUS", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "status" to user.status.name)))
-            throw BadCredentialsException("Invalid email or code")
-        }
-
-        if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) {
-            // Consume the OTP attempt — same reason as the not-found / blocked-status
-            // paths above. Skipping consumption here lets a valid leaked code be
-            // replayed once the lockout window expires, undoing the lockout's
-            // safety purpose. Match the timing of the other paths too.
-            otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)
-            auditService.log(action = "STAFF_LOGIN_BLOCKED", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "reason" to "locked")))
-            throw BadCredentialsException("Invalid email or code")
-        }
-
-        if (!otpCodeService.verify(normalized, OtpType.EMAIL_STAFF, code)) {
-            auditService.log(action = "OTP_VERIFY_FAILED", entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized))))
-            throw BadCredentialsException("Invalid email or code")
-        }
-
-        if (!user.role.isStaff) {
-            auditService.log(action = "STAFF_LOGIN_DENIED", actorId = user.id, entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
-            throw BadCredentialsException("Invalid email or code")
-        }
-
-        user.failedLoginAttempts = 0
-        user.lockedUntil = null
-        userRepository.save(user)
-
-        meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff_otp", "true").increment()
-        auditService.log(action = "STAFF_OTP_LOGIN", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("email" to maskIdentifier(normalized), "role" to user.role.name)))
-
-        return generateTokens(user, deviceId, AuthProvider.EMAIL)
-    }
-
-    /**
-     * Set password for a staff user (called by SUPER_ADMIN via admin endpoint).
-     */
-    @Transactional
-    fun setStaffPassword(userId: UUID, rawPassword: String) {
-        val user = userRepository.findById(userId).orElseThrow { NotFoundException("Пользователь не найден") }
-
-        if (!user.role.isStaff) {
-            throw BusinessRuleException("Пароль можно установить только для сотрудников")
-        }
-
-        val length = rawPassword.length
-        if (length < staffAuthProperties.passwordMinLength || length > staffAuthProperties.passwordMaxLength) {
-            throw BusinessRuleException(
-                "Пароль должен быть от ${staffAuthProperties.passwordMinLength} до ${staffAuthProperties.passwordMaxLength} символов"
-            )
-        }
-        if (!rawPassword.any { it.isDigit() } || !rawPassword.any { it.isLetter() }) {
-            throw BusinessRuleException("Пароль должен содержать буквы и цифры")
-        }
-        if (!rawPassword.any { !it.isLetterOrDigit() }) {
-            throw BusinessRuleException("Пароль должен содержать хотя бы один спецсимвол")
-        }
-        if (rawPassword.lowercase() in COMMON_WEAK_PASSWORDS) {
-            throw BusinessRuleException("Этот пароль слишком распространён, выберите другой")
-        }
-
-        user.passwordHash = passwordEncoder.encode(rawPassword)
-        user.passwordChangedAt = Instant.now(clock)
-        user.failedLoginAttempts = 0
-        user.lockedUntil = null
-        userRepository.save(user)
-        // Audit is handled by AdminController via adminAuditService.logDangerousAction with correct actor
-
-        // Send password-changed security alert. Best-effort — a Postbox blip must not break
-        // the password-change flow (the user already saw the success in UI; missing email is
-        // a follow-up to investigate, not a transactional failure). Run after the save so a
-        // crash here doesn't leak a credential change without the row.
-        emailForUser(user.id)?.let { email ->
-            try {
-                lifecycleEmailService.sendPasswordChanged(
-                    to = email,
-                    locale = user.preferredLanguage.toLocale(),
-                    changedAt = Instant.now(clock),
-                    requesterContext = "Admin-initiated reset", // setStaffPassword path — actor is admin, not the user
-                    recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
-                )
-            } catch (e: Exception) {
-                // Audit-trail in logs only; no business-rule rollback for email send.
-                // Pass the exception as the final arg so the stack trace lands in a
-                // structured field rather than the message string (consistent with
-                // the account-locked path).
-                log.warn("Failed to send password-changed email for userId={}", user.id, e)
-            }
-        }
-    }
-
-    /**
-     * Look up the email address for [userId] via UserAuthIdentity (provider=EMAIL). Returns
-     * null when the user has no verified email identity (phone-OTP-only signups). Used by
-     * lifecycle-email sites to short-circuit cleanly when there's no address to send to.
-     */
-    internal fun emailForUser(userId: UUID?): String? {
-        if (userId == null) return null
-        return userAuthIdentityRepository.findAllByUserId(userId)
-            .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
-            ?.providerUserId
-    }
+    fun setStaffPassword(userId: UUID, rawPassword: String) =
+        staff.setStaffPassword(userId, rawPassword)
 
     private fun verifyOtpAndIssueTokens(
         identifier: String,
@@ -1037,6 +834,23 @@ class AuthService(
             auditService = auditService,
             objectMapper = objectMapper,
             meterRegistry = meterRegistry,
+        )
+    }
+
+    private val staff: StaffAuthService by lazy {
+        staffAuthService ?: StaffAuthService(
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            userRepository = userRepository,
+            otpCodeService = otpCodeService,
+            passwordEncoder = passwordEncoder,
+            staffAuthProperties = staffAuthProperties,
+            appUrlProperties = appUrlProperties,
+            lifecycleEmailService = lifecycleEmailService,
+            tokenIssuance = tokenIssuer,
+            auditService = auditService,
+            objectMapper = objectMapper,
+            meterRegistry = meterRegistry,
+            clock = clock,
         )
     }
 
