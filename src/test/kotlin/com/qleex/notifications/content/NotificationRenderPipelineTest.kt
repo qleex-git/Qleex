@@ -78,6 +78,11 @@ class NotificationRenderPipelineTest {
         assertEquals("1167746543210", model["legalEntityOgrn"])
         assertEquals("Москва, ул. Тверская, д. 1", model["legalEntityAddress"])
         assertEquals("support@qleex.com", model["supportEmail"])
+        // NOTE: privacyUrl + termsUrl are hardcoded string literals in
+        // NotificationRenderPipeline.kt (NOT sourced from LegalProperties).
+        // If a future change moves them into LegalProperties, update this
+        // assertion to read the fixture value — otherwise the test would
+        // silently keep passing against the old hardcoded values.
         assertEquals("https://qleex.com/legal/privacy", model["privacyUrl"])
         assertEquals("https://qleex.com/legal/terms", model["termsUrl"])
     }

@@ -20,13 +20,15 @@ import java.util.UUID
  * the i18n message values that should have been resolved at render time,
  * and zero residual sentinel residue.
  *
- * Complements [MjmlVsReactEmailSemanticDiffTest], which is currently in
- * "Phase 1 GATE pending" skip mode for the same 3 templates (cross-engine
- * DOM-equality is structurally unattainable; the manual cross-client GATE
- * is the truth-of-rendering). This test asserts the WEAKER claim that
- * react-email's output is a valid renderable artefact through our Spring
- * pipeline — enough to send via the real EmailDeliveryService once an
- * operator flips `app.email.engine-by-template.<name>=react_email`.
+ * Companion to the manual cross-client GATE at
+ * `docs/runbooks/email-rx-phase1-gate.md` (operator-driven inbox-render
+ * checks in 7 mail clients). MjmlVsReactEmailSemanticDiffTest used to sit
+ * alongside this file as an automated parity check, but was deleted in
+ * Phase E1 (2026-05-27) — cross-engine DOM-equality between MJML and
+ * react-email is structurally unattainable. This test asserts the WEAKER
+ * claim that react-email's output is a valid renderable artefact through
+ * our Spring pipeline — enough to send via the real EmailDeliveryService
+ * once an operator flips `app.email.engine-by-template.<name>=react_email`.
  *
  * Retires alongside Phase 4 when MJML is deleted and the steady-state
  * snapshot test takes over.

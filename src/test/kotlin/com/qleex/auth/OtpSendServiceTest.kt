@@ -10,6 +10,7 @@ import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.notifications.transport.OtpEmailService
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -18,6 +19,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -135,21 +137,40 @@ class OtpSendServiceTest {
     }
 
     @Test
-    fun `requestPhoneOtp normalises identifier in audit metadata (masked, not raw)`() {
+    fun `requestPhoneOtp audit metadata masks the identifier — raw phone never appears`() {
+        // Compliance-critical assertion: 152-ФЗ PII handling requires the
+        // audit hash-chain entry NOT carry a raw phone number. Tested via
+        // argument-captor on auditService.log(metadata=...) — the captured
+        // JSON string must not contain any digit-for-digit substring of the
+        // raw input. Regression sentinel for any future refactor that drops
+        // the IdentifierMasker.mask(normalized) call.
         val issue = OtpIssue(UUID.randomUUID(), "111111", Instant.now().plusSeconds(300))
         whenever(otpCodeService.generate(any(), eq(OtpType.PHONE))).thenReturn(issue)
         whenever(phoneCodeDeliveryService.send(any(), any(), any(), any()))
             .thenReturn(DeliveryResult(DeliveryChannel.TELEGRAM))
 
-        service.requestPhoneOtp("8 (999) 123-45-67") // unnormalised input
+        service.requestPhoneOtp("8 (999) 123-45-67")
 
-        // IdentifierMasker.mask should be applied — raw phone must never appear
-        // in audit. We can't easily assert "no raw phone" against the lambda-
-        // captured metadata without an argument captor; the indirect check is
-        // that the call succeeded + the meter+audit were both written.
-        val phoneMeter = meterRegistry.counter(
-            "otp.delivery", "type", "PHONE", "provider", "telegram",
+        val metaCaptor = argumentCaptor<String>()
+        verify(auditService).log(
+            action = eq("OTP_REQUESTED"),
+            actorId = anyOrNull(),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = metaCaptor.capture(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
         )
-        assertTrue(phoneMeter.count() >= 1.0)
+        val metadata = metaCaptor.firstValue
+        // Normalisation strips spaces/parens/dashes → +79991234567; the masker
+        // then collapses the middle digits into `***`. Either the raw input
+        // OR the unmasked normalisation appearing in audit is a regression.
+        assertFalse(metadata.contains("1234567"), "raw last-7 digits leaked to audit metadata: $metadata")
+        assertFalse(metadata.contains("9991234567"), "unmasked normalised phone leaked to audit metadata: $metadata")
+        // Sanity: the metadata must still carry SOME identifier reference
+        // (otherwise the audit row has no actor-tracing value at all).
+        assertTrue(metadata.contains("identifier"), "expected 'identifier' key in metadata JSON: $metadata")
     }
 }

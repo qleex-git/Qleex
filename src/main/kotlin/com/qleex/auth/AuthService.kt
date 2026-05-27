@@ -771,7 +771,7 @@ class AuthService(
         // combined list so click-wrap (PD_CONSENT) and browse-wrap
         // (TERMS, PRIVACY) rows persist in the same transaction.
         legalDocumentService.recordAcceptanceForDocs(
-            userId = user.id!!,
+            userId = requireNotNull(user.id) { "persisted user must have DB id at acceptance record time" },
             docs = allDocsToRecord,
             request = ctx.request,
             modesByDocId = modesByDocId,
@@ -1082,8 +1082,9 @@ class AuthService(
 
         val rawRefreshToken = generateRawToken()
         val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId)
-        if (deviceId != null && user.id != null) {
-            consentService.mergeOnLogin(deviceId, user.id!!)
+        val userId = user.id
+        if (deviceId != null && userId != null) {
+            consentService.mergeOnLogin(deviceId, userId)
         }
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
