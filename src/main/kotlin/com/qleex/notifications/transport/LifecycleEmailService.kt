@@ -66,6 +66,8 @@ class LifecycleEmailService(
     private val campaignReviewEmailHandler: CampaignReviewEmailHandler? = null,
     // Phase C2.7 — export-ready notifications (data/audit/salon).
     private val exportEmailHandler: ExportEmailHandler? = null,
+    // Phase C2.8 — admin operational digest + role-granted.
+    private val adminWorkflowEmailHandler: AdminWorkflowEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -100,6 +102,10 @@ class LifecycleEmailService(
 
     private val exports: ExportEmailHandler by lazy {
         exportEmailHandler ?: ExportEmailHandler(pipeline)
+    }
+
+    private val admin: AdminWorkflowEmailHandler by lazy {
+        adminWorkflowEmailHandler ?: AdminWorkflowEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -451,22 +457,9 @@ class LifecycleEmailService(
         reviewCount: Long,
         masterCount: Long,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "moderation-queue-pending-admin",
-            to = to,
-            locale = locale,
-            eventType = "MODERATION_QUEUE_PENDING_ADMIN",
-            extras = mapOf(
-                "portfolioCount" to portfolioCount.toString(),
-                "reviewCount" to reviewCount.toString(),
-                "masterCount" to masterCount.toString(),
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть очередь" else "Open queue"),
-            ),
-        )
-    }
+    ): DeliveryResult = admin.sendModerationQueuePending(
+        to, locale, portfolioCount, reviewCount, masterCount, ctaUrl,
+    )
 
     fun sendSecurityIncident(
         to: String,
@@ -486,22 +479,9 @@ class LifecycleEmailService(
         grantedBy: String,
         grantedAt: Instant,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "admin-role-granted-admin",
-            to = to,
-            locale = locale,
-            eventType = "ADMIN_ROLE_GRANTED_ADMIN",
-            extras = mapOf(
-                "grantedRole" to grantedRole,
-                "grantedBy" to grantedBy,
-                "grantedAt" to formatDateTime(grantedAt, locale),
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть админ-панель" else "Open admin panel"),
-            ),
-        )
-    }
+    ): DeliveryResult = admin.sendAdminRoleGranted(
+        to, locale, grantedRole, grantedBy, grantedAt, ctaUrl,
+    )
 
     // ─── Phase C+ part 4: caller-integration sweep methods ─────────────
 
