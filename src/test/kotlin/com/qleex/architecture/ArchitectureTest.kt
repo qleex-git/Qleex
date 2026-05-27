@@ -223,6 +223,36 @@ class ArchitectureTest {
             .check(importedClasses)
     }
 
+    // =====================================================================
+    // Rule N+1: Lifecycle / security email handlers MUST funnel through
+    // EmailSendPipeline (the C2.1 extraction).
+    //
+    // **Why this rule**: 7 per-domain handlers (SecurityAlert, Support,
+    // EmailManagement, Payout, CampaignReview, Export, AdminWorkflow)
+    // were extracted from LifecycleEmailService in Phase C2. Each MUST
+    // dispatch through EmailSendPipeline.send() — that's where the 8
+    // compliance headers (List-Unsubscribe, Auto-Submitted, etc.) land
+    // on the OutgoingEmail, the TRANSACTIONAL_UNTRACKED config-set is
+    // hardcoded (Invariant 1: never emit Open/Click for security mail),
+    // and the email.render.error counter fires. A future handler that
+    // calls EmailDeliveryService directly would re-implement these in
+    // an ad-hoc way and silently drop one of the invariants.
+    //
+    // Enforcement: any @Component class in notifications.transport whose
+    // simple name ends with "EmailHandler" must depend on
+    // com.qleex.notifications.transport.EmailSendPipeline.
+    // =====================================================================
+
+    @Test
+    fun `lifecycle email handlers must depend on EmailSendPipeline`() {
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
+            .that().resideInAPackage("com.qleex.notifications.transport")
+            .and().haveSimpleNameEndingWith("EmailHandler")
+            .should().dependOnClassesThat()
+            .haveFullyQualifiedName("com.qleex.notifications.transport.EmailSendPipeline")
+            .check(importedClasses)
+    }
+
     // --- Negative certification tests ---
     // Prove that rules actually catch violations, not just pass on clean code.
 
