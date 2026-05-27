@@ -1,0 +1,183 @@
+package com.qleex.auth
+
+import com.qleex.audit.AuditService
+import com.qleex.consent.ConsentService
+import com.qleex.security.JwtService
+import com.qleex.testUser
+import com.qleex.users.entity.RefreshToken
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.RefreshTokenRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.springframework.security.authentication.BadCredentialsException
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * Phase D follow-up — dedicated coverage for the C1.4 extraction.
+ *
+ * TokenIssuanceService owns the staff-blocked-providers gate that
+ * prevents OAuth/Telegram/Phone identities from minting tokens for
+ * staff roles (Stage 4 invariant). The init-block exhaustive
+ * classification check enforces defaults-secure at startup.
+ *
+ * These tests pin the gate directly — AuthService delegate tests cover
+ * the integration path; this class verifies the policy in isolation.
+ */
+@ExtendWith(MockitoExtension::class)
+class TokenIssuanceServiceTest {
+
+    @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+    @Mock lateinit var jwtService: JwtService
+    @Mock lateinit var consentService: ConsentService
+    @Mock lateinit var auditService: AuditService
+
+    private lateinit var issuer: RefreshTokenIssuer
+    private lateinit var service: TokenIssuanceService
+    private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var clock: Clock
+
+    @BeforeEach
+    fun setUp() {
+        clock = Clock.fixed(Instant.parse("2026-05-27T10:00:00Z"), ZoneId.of("UTC"))
+        meterRegistry = SimpleMeterRegistry()
+        issuer = RefreshTokenIssuer(
+            refreshTokenRepository = refreshTokenRepository,
+            clock = clock,
+            refreshTokenExpiration = 2_592_000_000L,
+        )
+        service = TokenIssuanceService(
+            issuer = issuer,
+            jwtService = jwtService,
+            consentService = consentService,
+            auditService = auditService,
+            objectMapper = ObjectMapper(),
+            meterRegistry = meterRegistry,
+        )
+    }
+
+    @Test
+    fun `STAFF_BLOCKED_PROVIDERS covers PHONE GOOGLE APPLE TELEGRAM`() {
+        val blocked = TokenIssuanceService.STAFF_BLOCKED_PROVIDERS
+        assertTrue(AuthProvider.PHONE in blocked)
+        assertTrue(AuthProvider.GOOGLE in blocked)
+        assertTrue(AuthProvider.APPLE in blocked)
+        assertTrue(AuthProvider.TELEGRAM in blocked)
+    }
+
+    @Test
+    fun `STAFF_ALLOWED_PROVIDERS covers EMAIL only`() {
+        assertEquals(setOf(AuthProvider.EMAIL), TokenIssuanceService.STAFF_ALLOWED_PROVIDERS)
+    }
+
+    @Test
+    fun `BLOCKED + ALLOWED union covers every AuthProvider enum value (defaults-secure)`() {
+        // If a future AuthProvider value lands without being classified, the
+        // init-block in the service throws on construction. This test pins
+        // the invariant outside that init-block so the failure is also
+        // visible from a sanity-check sweep.
+        val classified = TokenIssuanceService.STAFF_BLOCKED_PROVIDERS +
+            TokenIssuanceService.STAFF_ALLOWED_PROVIDERS
+        val unclassified = AuthProvider.values().toSet() - classified
+        assertTrue(unclassified.isEmpty(),
+            "new AuthProvider $unclassified must be added to BLOCKED or ALLOWED set")
+    }
+
+    @Test
+    fun `staff role + GOOGLE provider rejected — STAFF_OAUTH_LOGIN_BLOCKED audit + meter`() {
+        val staffUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.GOOGLE)
+        }
+
+        verify(auditService).log(
+            action = eq("STAFF_OAUTH_LOGIN_BLOCKED"),
+            actorId = eq(staffUser.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        // Counter contract: auth.oauth.staff_blocked{role,provider}.
+        val counter = meterRegistry.find("auth.oauth.staff_blocked")
+            .tag("role", "ADMIN")
+            .tag("provider", "GOOGLE")
+            .counter()
+        assertNotNull(counter)
+        assertEquals(1.0, counter!!.count())
+
+        verify(jwtService, never()).generateAccessToken(any(), any())
+    }
+
+    @Test
+    fun `staff role + EMAIL provider — happy path mints access + refresh + sessionId`() {
+        val staffUser = testUser(role = com.qleex.users.enums.Role.SUPPORT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(staffUser), any())).thenReturn("access-token")
+
+        val result = service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.EMAIL)
+
+        assertEquals("access-token", result.accessToken)
+        assertNotNull(result.refreshToken)
+        verify(consentService).mergeOnLogin(eq("dev"), eq(staffUser.id!!))
+    }
+
+    @Test
+    fun `client role + GOOGLE provider — happy path (NOT staff-blocked)`() {
+        // Sanity check: GOOGLE only blocked for STAFF roles, not clients.
+        val clientUser = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(clientUser), any())).thenReturn("at")
+
+        val result = service.generateTokens(clientUser, deviceId = "dev", provider = AuthProvider.GOOGLE)
+
+        assertEquals("at", result.accessToken)
+        // No staff-blocked counter emitted.
+        val counter = meterRegistry.find("auth.oauth.staff_blocked").counter()
+        assertEquals(null, counter)
+    }
+
+    @Test
+    fun `null deviceId — consent merge skipped (no anonymous link)`() {
+        val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(user), any())).thenReturn("at")
+
+        service.generateTokens(user, deviceId = null, provider = AuthProvider.EMAIL)
+
+        verify(consentService, never()).mergeOnLogin(any(), any())
+    }
+
+    @Test
+    fun `isNewUser flag propagates to TokenResponseDto`() {
+        val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(user), any())).thenReturn("at")
+
+        val newUserResult = service.generateTokens(user, "dev", AuthProvider.EMAIL, isNewUser = true)
+        val existingResult = service.generateTokens(user, "dev", AuthProvider.EMAIL, isNewUser = false)
+
+        assertEquals(true, newUserResult.isNewUser)
+        assertEquals(false, existingResult.isNewUser)
+    }
+}
