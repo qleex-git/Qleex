@@ -65,6 +65,8 @@ class NotificationContentBuilder(
     private val rescheduleContentBuilder: RescheduleContentBuilder? = null,
     // Phase C3.4 — abandoned-booking recovery.
     private val abandonedBookingContentBuilder: AbandonedBookingContentBuilder? = null,
+    // Phase C3.5 — booking-reassigned (stylist swap, same time slot).
+    private val bookingReassignedContentBuilder: BookingReassignedContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -86,6 +88,10 @@ class NotificationContentBuilder(
 
     private val abandoned: AbandonedBookingContentBuilder by lazy {
         abandonedBookingContentBuilder ?: AbandonedBookingContentBuilder(pipeline)
+    }
+
+    private val reassigned: BookingReassignedContentBuilder by lazy {
+        bookingReassignedContentBuilder ?: BookingReassignedContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -605,78 +611,9 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         ctaUrl: String,
-    ): EmailContent? {
-        // Required fields for a coherent body. Pre-PR-18 events lack these
-        // and the handler should also early-return, but defence-in-depth.
-        // PR-18 review-fix MED-2: clientId in the gate so the builder is
-        // self-defending if the handler ever loses its primary gate.
-        if (data.clientId == null || data.serviceName == null || data.masterDisplayName == null ||
-            data.masterTimezone == null || data.startsAt == null
-        ) {
-            return null
-        }
-        // Both names null = no transition to render. Shouldn't happen
-        // (publisher gates on dto.salonMasterId having changed), but a
-        // belt-and-braces null email here keeps the inbox clean if it does.
-        if (data.oldSalonMasterName == null && data.newSalonMasterName == null) {
-            return null
-        }
-
-        val isEn = locale.language == "en"
-        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrDefault(ZoneId.of("Europe/Moscow"))
-        val displayFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
-        val startsAtDisplay = displayFormatter.format(data.startsAt)
-
-        val transitionLine = when {
-            data.oldSalonMasterName != null && data.newSalonMasterName != null ->
-                "${data.oldSalonMasterName} → ${data.newSalonMasterName}"
-            data.newSalonMasterName != null ->
-                // PR-18 review-fix MED-3: rephrased to avoid the genitive case
-                // declension on the salon-master name. "Теперь у Ольга" was
-                // grammatically wrong (требует "у Ольги"). SalonMaster.displayName
-                // is a free-text field with no first/last name split, so
-                // programmatic Russian declension is not feasible — restructure
-                // to a label-form sentence that doesn't require any case at all.
-                if (isEn) "New stylist: ${data.newSalonMasterName}"
-                else "Новый мастер: ${data.newSalonMasterName}"
-            data.oldSalonMasterName != null ->
-                // PR-18 review-fix MED-3: rephrased to avoid the masculine-gender
-                // verb agreement + instrumental case on the name. "Был Марина"
-                // was doubly wrong (gender + case). Same label-form pattern.
-                if (isEn) "Previous stylist: ${data.oldSalonMasterName} — now unassigned"
-                else "Прежний мастер: ${data.oldSalonMasterName} — мастер пока не назначен"
-            // PR-18 review-fix MED-4: error() instead of "" — both-names-null
-            // is unreachable due to the guard above. If a future refactor
-            // moves the guard, a silent empty render of the transition line
-            // would ship a useless email; loud crash beats silent breakage.
-            else -> error("unreachable: both salon-master names null — should have returned null at the guard above")
-        }
-
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "masterDisplayName" to data.masterDisplayName,
-            "startsAtDisplay" to startsAtDisplay,
-            "transitionLine" to transitionLine,
-        )
-        return renderTransactional(
-            template = "booking-reassigned",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (bookingReassigned.heading / .intro({0}=masterDisplayName=salon name)).
-            heading = "",
-            intro = "",
-            cta = DeepLinkBuilder.EmailCta(
-                label = if (isEn) "Open booking" else "Открыть бронь",
-                url = ctaUrl,
-            ),
-            extras = extras,
-            // BOOKING_REASSIGNED is fired in direct response to a salon
-            // owner's action in the master UI — matches the standard
-            // user-action-triggered pattern of every other booking-family
-            // email. Default AUTO_REPLIED is correct.
-        )
-    }
+    ): EmailContent? = reassigned.buildBookingReassignedEmail(
+        data, locale, deliveryId, unsubscribeUrl, ctaUrl,
+    )
 
     private fun ruBookingsNoun(count: Int): String {
         // Standard RU plural for "запись/записи/записей". Covers the realistic
