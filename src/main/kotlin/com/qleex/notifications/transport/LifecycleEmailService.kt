@@ -64,6 +64,8 @@ class LifecycleEmailService(
     private val payoutEmailHandler: PayoutEmailHandler? = null,
     // Phase C2.6 — campaign-review approval/rejection emails.
     private val campaignReviewEmailHandler: CampaignReviewEmailHandler? = null,
+    // Phase C2.7 — export-ready notifications (data/audit/salon).
+    private val exportEmailHandler: ExportEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -94,6 +96,10 @@ class LifecycleEmailService(
 
     private val campaigns: CampaignReviewEmailHandler by lazy {
         campaignReviewEmailHandler ?: CampaignReviewEmailHandler(pipeline)
+    }
+
+    private val exports: ExportEmailHandler by lazy {
+        exportEmailHandler ?: ExportEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -242,23 +248,9 @@ class LifecycleEmailService(
         expiresAt: Instant,
         fileSize: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "data-export-ready-admin" else "data-export-ready",
-            to = to,
-            locale = locale,
-            eventType = "DATA_EXPORT_READY",
-            extras = mapOf(
-                // heading + intro live in i18n (dataExportReady.heading / .intro).
-                "downloadUrl" to downloadUrl,
-                "expiresAt" to formatDateTime(expiresAt, locale),
-                "fileSize" to fileSize,
-                "ctaUrl" to downloadUrl,
-                "ctaLabel" to (if (isRu) "Скачать архив" else "Download archive"),
-            ),
-        )
-    }
+    ): DeliveryResult = exports.sendDataExportReady(
+        to, locale, downloadUrl, expiresAt, fileSize, audience,
+    )
 
     // ── Orphan-event templates (PR-12 of email-system plan §3) ────────────────
 
@@ -437,23 +429,9 @@ class LifecycleEmailService(
         fileSize: String,
         downloadUrl: String,
         expiresAt: Instant,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "audit-export-ready-admin",
-            to = to,
-            locale = locale,
-            eventType = "AUDIT_EXPORT_READY_ADMIN",
-            extras = mapOf(
-                "dateRange" to dateRange,
-                "rowCount" to rowCount.toString(),
-                "fileSize" to fileSize,
-                "downloadUrl" to downloadUrl,
-                "expiresAt" to formatDateTime(expiresAt, locale),
-                "ctaLabel" to (if (isRu) "Скачать аудит" else "Download audit"),
-            ),
-        )
-    }
+    ): DeliveryResult = exports.sendAuditExportReady(
+        to, locale, dateRange, rowCount, fileSize, downloadUrl, expiresAt,
+    )
 
     fun sendSalonExportReady(
         to: String,
@@ -462,22 +440,9 @@ class LifecycleEmailService(
         fileSize: String,
         downloadUrl: String,
         expiresAt: Instant,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "salon-export-ready-admin",
-            to = to,
-            locale = locale,
-            eventType = "SALON_EXPORT_READY_ADMIN",
-            extras = mapOf(
-                "salonCount" to salonCount.toString(),
-                "fileSize" to fileSize,
-                "downloadUrl" to downloadUrl,
-                "expiresAt" to formatDateTime(expiresAt, locale),
-                "ctaLabel" to (if (isRu) "Скачать CSV" else "Download CSV"),
-            ),
-        )
-    }
+    ): DeliveryResult = exports.sendSalonExportReady(
+        to, locale, salonCount, fileSize, downloadUrl, expiresAt,
+    )
 
     fun sendModerationQueuePending(
         to: String,
