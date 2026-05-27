@@ -56,11 +56,8 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import tools.jackson.databind.ObjectMapper
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
-import java.util.Base64
 import java.util.UUID
 
 @Service
@@ -105,6 +102,13 @@ class AuthService(
     // is via Spring DI; tests that exercise the new flow construct AuthService
     // with explicit value.
     private val registrationPendingTokenService: RegistrationPendingTokenService? = null,
+    // Phase C1.1 — extracted token-mint primitives. Defaulted nullable so
+    // pre-extraction positional test fixtures keep compiling; production
+    // wiring is via Spring DI. When null, we fall back to a synthesised
+    // local instance constructed from the same deps already injected here,
+    // preserving exact pre-extraction behaviour for any test that didn't
+    // bother passing one in.
+    private val refreshTokenIssuer: RefreshTokenIssuer? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -1141,80 +1145,33 @@ class AuthService(
         )
     }
 
-    private val secureRandom = java.security.SecureRandom()
-
-    fun generateRawToken(): String {
-        val bytes = ByteArray(32)
-        secureRandom.nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    // Phase C1.1 — token-mint primitives moved to RefreshTokenIssuer. The
+    // synthesised fallback below preserves exact pre-extraction behaviour
+    // when a test fixture constructed AuthService without passing the new
+    // dep; production wiring always provides the Spring-managed bean.
+    private val issuer: RefreshTokenIssuer by lazy {
+        refreshTokenIssuer ?: RefreshTokenIssuer(
+            refreshTokenRepository = refreshTokenRepository,
+            clock = clock,
+            refreshTokenExpiration = refreshTokenExpiration,
+            sessionMetadataService = sessionMetadataService,
+            clientIpResolver = clientIpResolver,
+        )
     }
 
-    /**
-     * Persist a new refresh token row + return the persisted entity so the
-     * caller can read the freshly-generated `sessionId` and bake it into the
-     * paired access-token's `sid` claim. V68: every RT carries a stable
-     * sessionId — see [com.qleex.users.entity.RefreshToken].
-     *
-     * **Rotation contract** — `inheritSessionId` MUST be supplied by the
-     * refresh-rotation path (carrying forward the old RT's sessionId) so
-     * the logical session identity stays stable across rotations. Without
-     * this, an in-flight AT with the pre-rotation sid would not match any
-     * row in `/me/sessions` — and worse, calling `/me/sessions/revoke-other`
-     * with a stale sid would delete ALL of the user's RTs (since no row's
-     * sid matches the stale one), kicking them out at next AT expiry.
-     * Initial-login paths pass null → a fresh sid is minted.
-     *
-     * Also opportunistically populates `userAgentShort` + `ipPrefix` from the
-     * current request via SessionMetadataService. Best-effort: a missing
-     * service or absent request context (background callers) leaves the
-     * columns null — the row is still listable in /me/sessions, just with
-     * "Unknown device" labels.
-     */
+    fun generateRawToken(): String = issuer.generateRawToken()
+
     fun saveRefreshToken(
         user: User,
         rawToken: String,
         deviceId: String?,
         inheritSessionId: UUID? = null,
-    ): RefreshToken {
-        val saved = refreshTokenRepository.save(
-            RefreshToken(
-                user = user,
-                tokenHash = hashToken(rawToken),
-                deviceId = deviceId,
-                expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
-                sessionId = inheritSessionId ?: UUID.randomUUID(),
-            ),
-        )
-        populateSessionMetadata(saved.sessionId)
-        return saved
-    }
-
-    /**
-     * Best-effort metadata capture from the current request context. Failure
-     * to read request attributes (background thread, no servlet) is silently
-     * skipped — the row remains in the table with NULL metadata.
-     */
-    private fun populateSessionMetadata(sessionId: UUID) {
-        val service = sessionMetadataService ?: return
-        try {
-            val attrs = RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes
-            val request = attrs?.request
-            val clientIp = request?.let { clientIpResolver?.resolve(it) }
-            val userAgent = request?.getHeader("User-Agent")
-            service.recordRefresh(sessionId, userAgent, clientIp)
-        } catch (e: Exception) {
-            log.warn("populateSessionMetadata failed for sid={}: {}", sessionId, e.message)
-        }
-    }
+    ): RefreshToken = issuer.saveRefreshToken(user, rawToken, deviceId, inheritSessionId)
 
     // Delegate to the shared [IdentifierMasker] — the maskIdentifier-format
     // is load-bearing for the V25 audit hash chain. See IdentifierMasker.kt
     // for the F18 rationale + the two pinning tests.
     private fun maskIdentifier(id: String): String = IdentifierMasker.mask(id)
 
-    private fun hashToken(token: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(token.toByteArray(StandardCharsets.UTF_8))
-        return Base64.getEncoder().encodeToString(hash)
-    }
+    private fun hashToken(token: String): String = issuer.hashToken(token)
 }
