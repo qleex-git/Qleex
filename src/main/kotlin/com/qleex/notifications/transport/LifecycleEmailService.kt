@@ -68,6 +68,8 @@ class LifecycleEmailService(
     private val exportEmailHandler: ExportEmailHandler? = null,
     // Phase C2.8 — admin operational digest + role-granted.
     private val adminWorkflowEmailHandler: AdminWorkflowEmailHandler? = null,
+    // Phase C2.9 — welcome + gift-card + waitlist (final cut).
+    private val commerceLifecycleEmailHandler: CommerceLifecycleEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -108,8 +110,9 @@ class LifecycleEmailService(
         adminWorkflowEmailHandler ?: AdminWorkflowEmailHandler(pipeline)
     }
 
-    private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
-        pipeline.templateFor(base, audience)
+    private val commerce: CommerceLifecycleEmailHandler by lazy {
+        commerceLifecycleEmailHandler ?: CommerceLifecycleEmailHandler(pipeline)
+    }
 
     /**
      * [to] is the recipient email. The user's preferred [locale] drives both subject and
@@ -223,21 +226,7 @@ class LifecycleEmailService(
         userDisplayName: String,
         catalogUrl: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-welcome-admin" else "account-welcome",
-            to = to,
-            locale = locale,
-            eventType = "ACCOUNT_WELCOME",
-            extras = mapOf(
-                // heading + intro live in i18n (accountWelcome.heading / .intro).
-                "userDisplayName" to userDisplayName,
-                "ctaUrl" to catalogUrl,
-                "ctaLabel" to (if (isRu) "Найти мастера" else "Find a master"),
-            ),
-        )
-    }
+    ): DeliveryResult = commerce.sendWelcome(to, locale, userDisplayName, catalogUrl, audience)
 
     fun sendAccountDeleted(
         to: String,
@@ -281,43 +270,11 @@ class LifecycleEmailService(
         expiresAtDisplay: String,
         personalMessage: String?,
         catalogUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        // XSS-defence — escape buyer-supplied free-form text before injecting
-        // into the template's raw-render `[(${personalMessage})]`/`th:utext`
-        // slot. Same shape as PR-9 aftercare. The plain-text variant skips
-        // the <br> conversion (line breaks are native in plain text).
-        val personalMessageHtml = personalMessage?.takeIf { it.isNotBlank() }
-            ?.let { org.springframework.web.util.HtmlUtils.htmlEscape(it).replace("\n", "<br>") }
-        val personalMessagePlain = personalMessage?.takeIf { it.isNotBlank() }
-        return send(
-            template = "gift-card-activated",
-            to = to,
-            locale = locale,
-            eventType = "GIFT_CARD_ACTIVATED",
-            extras = mapOf(
-                // heading + intro live in i18n (giftCardActivated.heading / .intro).
-                "purchaserName" to purchaserName,
-                "serviceContextLine" to masterContextLine,
-                "amountDisplay" to amountDisplay,
-                "code" to code,
-                "expiresAt" to expiresAtDisplay,
-                "personalMessage" to personalMessageHtml,
-                "personalMessagePlain" to personalMessagePlain,
-                "ctaUrl" to catalogUrl,
-                "ctaLabel" to (if (isRu) "Выбрать мастера" else "Find a master"),
-                // The category-correct "you got a gift card" disclosure is auto-injected
-                // by EmailTemplateRenderer via the GIFT_CARD_RECIPIENT PurposeCategory
-                // mapping (PR-32 §7.1).
-            ),
-        )
-    }
+    ): DeliveryResult = commerce.sendGiftCardActivated(
+        to, locale, purchaserName, masterContextLine, amountDisplay, code,
+        expiresAtDisplay, personalMessage, catalogUrl,
+    )
 
-    /**
-     * Email leg for `WAITLIST_SLOT_AVAILABLE`. Time-sensitive — competes with
-     * push + Telegram notifications fired by the same handler. Targets the
-     * email-only cohort (no push consent, no Telegram link).
-     */
     fun sendWaitlistSlotAvailable(
         to: String,
         locale: Locale,
@@ -325,23 +282,9 @@ class LifecycleEmailService(
         serviceName: String,
         desiredDateDisplay: String,
         slotPickerUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "waitlist-slot-available",
-            to = to,
-            locale = locale,
-            eventType = "WAITLIST_SLOT_AVAILABLE",
-            extras = mapOf(
-                // heading + intro live in i18n (waitlistSlotAvailable.heading / .intro).
-                "masterDisplayName" to masterDisplayName,
-                "serviceName" to serviceName,
-                "desiredDate" to desiredDateDisplay,
-                "ctaUrl" to slotPickerUrl,
-                "ctaLabel" to (if (isRu) "Записаться" else "Book now"),
-            ),
-        )
-    }
+    ): DeliveryResult = commerce.sendWaitlistSlotAvailable(
+        to, locale, masterDisplayName, serviceName, desiredDateDisplay, slotPickerUrl,
+    )
 
     // ── Email management flow (PR-3 of email-system plan) ─────────────────────
 
@@ -406,17 +349,9 @@ class LifecycleEmailService(
      *    no chance to fire. `email_render_error_total{template,reason}` surfaces a
      *    broken template in Grafana before users report missing emails.
      */
-    // Phase C2.1 — pipeline + datetime moved to EmailSendPipeline.
-    private fun send(
-        template: String,
-        to: String,
-        locale: Locale,
-        eventType: String,
-        extras: Map<String, Any?>,
-    ): DeliveryResult = pipeline.send(template, to, locale, eventType, extras)
-
-    private fun formatDateTime(instant: Instant, locale: Locale): String =
-        pipeline.formatDateTime(instant, locale)
+    // Phase C2.1+C2.9 — pipeline + datetime + templateFor delegates were
+    // removed once every public method was extracted into a domain handler
+    // (final cut C2.9). The orchestrator now holds zero render plumbing.
 
     // ─── Admin-unique workflow emails (Phase C+ part 3, 2026-05-22) ─────
     // Templates + transport wired. CALLER integration follows per workflow:
