@@ -200,8 +200,7 @@ class SplitConsentRegistrationIntegrationTest : AbstractIntegrationTest() {
         val email = newEmail()
         val pendingToken = verifyOtpEmail(email).pendingRegistration!!.pendingToken
 
-        val auditCountBefore = auditRepository.findAll()
-            .count { it.action == AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED }
+        val auditCountBefore = auditRepository.countByAction(AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED)
 
         assertThrows(BusinessRuleException::class.java) {
             authService.completePendingRegistration(
@@ -223,12 +222,10 @@ class SplitConsentRegistrationIntegrationTest : AbstractIntegrationTest() {
             .atMost(Duration.ofSeconds(3))
             .pollInterval(Duration.ofMillis(50))
             .until {
-                auditRepository.findAll()
-                    .count { it.action == AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED } >=
+                auditRepository.countByAction(AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED) >=
                     auditCountBefore + 1
             }
-        val auditCountAfter = auditRepository.findAll()
-            .count { it.action == AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED }
+        val auditCountAfter = auditRepository.countByAction(AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED)
         assertEquals(auditCountBefore + 1, auditCountAfter, "Legal-gate rejection audit row must persist on rollback")
 
         // User NOT created (tx rolled back).

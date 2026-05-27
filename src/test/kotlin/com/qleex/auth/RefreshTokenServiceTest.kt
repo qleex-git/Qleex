@@ -1,0 +1,189 @@
+package com.qleex.auth
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.security.JwtService
+import com.qleex.testUser
+import com.qleex.users.entity.RefreshToken
+import com.qleex.users.repository.RefreshTokenRepository
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.springframework.security.authentication.BadCredentialsException
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+
+/**
+ * Phase D — dedicated coverage for the C1.2 extraction.
+ *
+ * AuthServiceTest exercises the high-level happy-path / device-mismatch
+ * / reuse-detection / expired paths via delegation. This class covers
+ * the edge cases AuthServiceTest doesn't:
+ *  - REFRESH_DEVICE_MISSING audit row (token was bound, request omits deviceId).
+ *  - sessionId carry-forward across rotation (V68 contract).
+ *  - access-token blocklist invocation on reuse detection.
+ *  - issuer.hashToken being called with the raw refresh token.
+ */
+@ExtendWith(MockitoExtension::class)
+class RefreshTokenServiceTest {
+
+    @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
+    @Mock lateinit var refreshTokenReuseService: RefreshTokenReuseService
+    @Mock lateinit var accessTokenBlocklistService: AccessTokenBlocklistService
+    @Mock lateinit var auditService: AuditService
+    @Mock lateinit var jwtService: JwtService
+
+    private lateinit var clock: Clock
+    private lateinit var objectMapper: ObjectMapper
+    private lateinit var issuer: RefreshTokenIssuer
+    private lateinit var service: RefreshTokenService
+
+    @BeforeEach
+    fun setUp() {
+        clock = Clock.fixed(Instant.parse("2026-05-27T10:00:00Z"), ZoneId.of("UTC"))
+        objectMapper = ObjectMapper()
+        issuer = RefreshTokenIssuer(
+            refreshTokenRepository = refreshTokenRepository,
+            clock = clock,
+            refreshTokenExpiration = 2_592_000_000L,
+        )
+        service = RefreshTokenService(
+            refreshTokenRepository = refreshTokenRepository,
+            refreshTokenReuseService = refreshTokenReuseService,
+            accessTokenBlocklistService = accessTokenBlocklistService,
+            auditService = auditService,
+            jwtService = jwtService,
+            objectMapper = objectMapper,
+            issuer = issuer,
+            clock = clock,
+        )
+    }
+
+    @Test
+    fun `device-bound token rejects request that omits deviceId — REFRESH_DEVICE_MISSING audit`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = null))
+        }
+
+        verify(refreshTokenRepository).delete(storedToken)
+        verify(auditService).log(
+            action = eq("REFRESH_DEVICE_MISSING"),
+            actorId = eq(user.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        verify(refreshTokenReuseService, never()).markAsUsed(any(), any())
+    }
+
+    @Test
+    fun `sessionId carries forward from old token to new token on rotation`() {
+        val user = testUser()
+        val originalSid = UUID.fromString("11111111-1111-1111-1111-111111111111")
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            sessionId = originalSid,
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
+
+        val savedCaptor = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(savedCaptor.capture())
+        assertEquals(originalSid, savedCaptor.firstValue.sessionId)
+    }
+
+    @Test
+    fun `reuse detection revokes all user tokens AND invalidates outstanding access tokens`() {
+        val compromisedUserId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+        whenever(refreshTokenReuseService.checkReuse(any())).thenReturn(compromisedUserId)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "replayed"))
+        }
+
+        verify(refreshTokenRepository).deleteAllByUserId(compromisedUserId)
+        // Critical: AT blocklist must fire — otherwise outstanding ATs keep working
+        // for ≤15 min after the RT theft is detected (defeats RFC 6749 §10.4).
+        verify(accessTokenBlocklistService).revokeAllBefore(compromisedUserId)
+        verify(auditService).log(
+            action = eq("REFRESH_TOKEN_REUSE_DETECTED"),
+            actorId = eq(compromisedUserId),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `non-reused unknown-hash returns generic error without touching blocklist`() {
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+        whenever(refreshTokenReuseService.checkReuse(any())).thenReturn(null)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "garbage"))
+        }
+
+        verify(accessTokenBlocklistService, never()).revokeAllBefore(any())
+        verify(refreshTokenRepository, never()).deleteAllByUserId(any())
+    }
+
+    @Test
+    fun `rotation issues a fresh refresh token different from the input`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = null,
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val result = service.refresh(RefreshRequestDto(refreshToken = "raw"))
+
+        assertNotNull(result.refreshToken)
+        assertNotEquals("raw", result.refreshToken, "rotation must mint a new RT, not echo the input")
+        assertEquals("at", result.accessToken)
+    }
+}

@@ -15,6 +15,9 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
 
     fun findByActorIdOrderByCreatedAtDesc(actorId: UUID, pageable: Pageable): Page<AuditEvent>
 
+    /** Count of audit rows for a single action — Phase B2 follow-up: tighter than findAll().count{}. */
+    fun countByAction(action: String): Long
+
     /**
      * Голова hash chain (W3.5/W3.6): последняя зафиксированная запись по (created_at DESC, id DESC).
      * Использует Spring Data method naming для совместимости с любым JPA provider'ом
