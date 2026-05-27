@@ -16,11 +16,7 @@ import com.qleex.payments.PaymentDisplayFormatter
 import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import org.springframework.web.util.HtmlUtils
-import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
@@ -67,6 +63,8 @@ class NotificationContentBuilder(
     private val abandonedBookingContentBuilder: AbandonedBookingContentBuilder? = null,
     // Phase C3.5 — booking-reassigned (stylist swap, same time slot).
     private val bookingReassignedContentBuilder: BookingReassignedContentBuilder? = null,
+    // Phase C3.6 — daily-summary morning digest (cron 07:00 master-local).
+    private val dailySummaryContentBuilder: DailySummaryContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -92,6 +90,10 @@ class NotificationContentBuilder(
 
     private val reassigned: BookingReassignedContentBuilder by lazy {
         bookingReassignedContentBuilder ?: BookingReassignedContentBuilder(pipeline)
+    }
+
+    private val dailySummary: DailySummaryContentBuilder by lazy {
+        dailySummaryContentBuilder ?: DailySummaryContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -463,99 +465,10 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         ctaUrl: String,
-        // PR-15 — `now` injected so the snapshot test can fix it. The handler
-        // passes Instant.now(clock); the production clock is the JVM clock.
-        // Without this the "first booking in N hr/min" hint would be a
-        // moving target and snapshot tests would flap on every CI run.
         now: Instant,
-    ): EmailContent? {
-        if (data.bookings.isEmpty()) return null
-        val isEn = locale.language == "en"
-        // PR-15 review-fix MED-2: log on invalid timezone so an operator sees
-        // the corrupted master profile via grep instead of silently rendering
-        // every digest in Moscow time. The DailySummaryScheduler already
-        // filters bad timezones at line 78, so this branch should be
-        // unreachable in production — the warn flags a real data bug.
-        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrElse {
-            log.warn(
-                "daily_summary: invalid timezone '{}' for master {}, falling back to Europe/Moscow",
-                data.masterTimezone,
-                data.masterId,
-            )
-            ZoneId.of("Europe/Moscow")
-        }
-        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-
-        val bookingItems: List<Map<String, Any>> = data.bookings.map { b ->
-            val time = timeFormatter.format(b.startsAt)
-            val client = b.clientName?.takeIf { it.isNotBlank() }?.let { HtmlUtils.htmlEscape(it) }
-                ?: if (isEn) "Client" else "Клиент"
-            val request = b.clientRequest?.takeIf { it.isNotBlank() }?.let { HtmlUtils.htmlEscape(it) }
-            val clientLine = if (request != null) "$client · $request" else client
-            mapOf(
-                "time" to time,
-                "bookingNumber" to HtmlUtils.htmlEscape(b.bookingNumber),
-                "serviceName" to HtmlUtils.htmlEscape(b.serviceName),
-                "clientLine" to clientLine,
-            )
-        }
-
-        // PR-15 review-fix MED-3: derive count from the iterated collection,
-        // not the DTO's bookingCount field. Defends against payload drift
-        // where bookings.size != bookingCount (e.g. test fixture bug, future
-        // partial-serialization, schema migration).
-        val count = data.bookings.size
-        val bookingCountText = if (isEn) {
-            val noun = if (count == 1) "booking" else "bookings"
-            "Today: $count $noun"
-        } else {
-            "Сегодня $count ${ruBookingsNoun(count)}"
-        }
-
-        val firstBookingHint = data.firstBookingStartsAt?.let { first ->
-            val totalMinutes = Duration.between(now, first).toMinutes()
-            // Past first booking (scheduler runs at 07:00 local; bookings
-            // before 07:00 wouldn't be in the list, but defensively suppress
-            // the hint if it would render a negative duration).
-            if (totalMinutes < 0) return@let null
-            // 2026-05-22 (per user feedback): emails are checked infrequently,
-            // so a relative-time hint ("через 1ч 30мин") goes stale by the
-            // time the recipient reads it. Show the concrete local time
-            // instead. Format mirrors the per-row time format above.
-            val concrete = timeFormatter.format(first)
-            if (isEn) "First booking at $concrete" else "Первая запись в $concrete"
-        }
-
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "bookingCountText" to bookingCountText,
-            "firstBookingHint" to firstBookingHint,
-            "bookings" to bookingItems,
-            "masterName" to data.masterName, // required by dailySummary.heading {0} arg
-        )
-
-        // heading + intro live in i18n (dailySummary.heading({0}=masterName) / .intro).
-        // The per-row bookings map is the only model branch using raw render
-        // `[(${...})]`, with ONLY those fields escaped server-side — mixing escape
-        // contexts would double-encode (e.g. `&amp;lt;` instead of `&lt;`).
-        return renderTransactional(
-            template = "daily-summary",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            heading = "",
-            intro = "",
-            cta = DeepLinkBuilder.EmailCta(
-                label = if (isEn) "Open today" else "Открыть сегодня",
-                url = ctaUrl,
-            ),
-            extras = extras,
-            // PR-16 review-fix HIGH-1 (also fixes PR-15 daily-summary which
-            // shipped with the same wrong header value): cron-fired at 07:00
-            // master-local with no live request thread. RFC 3834 §5 →
-            // auto-generated.
-            autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
-        )
-    }
+    ): EmailContent? = dailySummary.buildDailySummaryEmail(
+        data, locale, deliveryId, unsubscribeUrl, ctaUrl, now,
+    )
 
     /**
      * Abandoned-booking-recovery email — single recipient (client). Plan §3 / PR-16.
@@ -614,20 +527,6 @@ class NotificationContentBuilder(
     ): EmailContent? = reassigned.buildBookingReassignedEmail(
         data, locale, deliveryId, unsubscribeUrl, ctaUrl,
     )
-
-    private fun ruBookingsNoun(count: Int): String {
-        // Standard RU plural for "запись/записи/записей". Covers the realistic
-        // 1..50 daily-summary range — anything higher is unlikely (a single
-        // master rarely has 50 bookings/day) and would still produce a
-        // grammatically-acceptable form via the genitive plural fallback.
-        val mod100 = count % 100
-        if (mod100 in 11..14) return "записей"
-        return when (count % 10) {
-            1 -> "запись"
-            2, 3, 4 -> "записи"
-            else -> "записей"
-        }
-    }
 
     /**
      * Common path: builds the renderer model with the role-aware copy + footer-common
