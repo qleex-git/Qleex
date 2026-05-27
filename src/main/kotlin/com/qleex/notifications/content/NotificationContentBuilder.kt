@@ -58,8 +58,20 @@ class NotificationContentBuilder(
     private val icsCalendarBuilder: IcsCalendarBuilder? = null,
     private val postboxProperties: PostboxProperties? = null,
     private val clock: java.time.Clock? = null,
+    // Phase C3.1 — shared render + datetime pipeline. Defaulted nullable so
+    // existing positional test fixtures stay compatible; the synthesised
+    // lazy fallback preserves byte-for-byte behaviour.
+    private val notificationRenderPipeline: NotificationRenderPipeline? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
+
+    private val pipeline: NotificationRenderPipeline by lazy {
+        notificationRenderPipeline ?: NotificationRenderPipeline(
+            renderer = renderer,
+            legal = legal,
+            paymentsFeatureFlag = paymentsFeatureFlag,
+        )
+    }
 
     data class SmsContent(val text: String)
     enum class RecipientRole { CLIENT, MASTER }
@@ -877,6 +889,7 @@ class NotificationContentBuilder(
      * mislabelling daily-summary (PR-15) and abandoned-booking-recovery (PR-16) until this
      * fix. New scheduler-driven builders MUST opt into AUTO_GENERATED at this seam.
      */
+    // Phase C3.1 — model construction + render dispatch moved to NotificationRenderPipeline.
     private fun renderTransactional(
         template: String,
         locale: Locale,
@@ -886,57 +899,21 @@ class NotificationContentBuilder(
         intro: String,
         cta: DeepLinkBuilder.EmailCta?,
         extras: Map<String, Any?>,
-        autoSubmittedKind: EmailTemplateRenderer.AutoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_REPLIED,
-        // PR-19 — propagate attachments from caller (currently only
-        // booking-confirmed for the .ics calendar invite). Empty list is
-        // the default for everything else; PostboxRawMessageBuilder
-        // switches to multipart/mixed only when the list is non-empty.
+        autoSubmittedKind: EmailTemplateRenderer.AutoSubmittedKind =
+            EmailTemplateRenderer.AutoSubmittedKind.AUTO_REPLIED,
         attachments: List<EmailAttachment> = emptyList(),
-    ): EmailContent {
-        val model: MutableMap<String, Any?> = mutableMapOf(
-            "heading" to heading,
-            "intro" to intro,
-            "ctaUrl" to (cta?.url ?: ""),
-            "ctaLabel" to (cta?.label ?: ""),
-
-            // Booking templates branch their payment-info block on this flag. When payments
-            // are enabled the email shows "оплачено / refund-ready"; when disabled (Offline
-            // Settlement Mode v1.3.0) it shows "оплата на месте". Threaded into the model so
-            // any template can opt in via th:if without re-checking the flag in Kotlin.
-            "paymentsEnabled" to paymentsFeatureFlag.isEnabled,
-
-            // Footer (rendered by `_partials/legal_footer.mjml`)
-            "manageUrl" to unsubscribeUrl,
-            "manageLabel" to "Настроить уведомления",
-            // `reasonForReceipt` auto-injected by EmailTemplateRenderer from
-            // footer.reason.<PurposeCategory>; per-template (booking/engagement)
-            // category mapping lives in PurposeCategory.TEMPLATE_CATEGORIES.
-            // PR-32 §7.1.
-            "legalEntityName" to legal.entityName,
-            "legalEntityInn" to legal.entityInn,
-            "legalEntityOgrn" to legal.entityOgrn,
-            "legalEntityAddress" to legal.entityAddress,
-            "supportEmail" to legal.supportEmail,
-            "privacyUrl" to "https://qleex.com/legal/privacy",
-            "termsUrl" to "https://qleex.com/legal/terms",
-        )
-        extras.forEach { (k, v) -> model[k] = v }
-
-        val rendered = renderer.render(
-            EmailTemplateRenderer.RenderInput(
-                template = template,
-                locale = locale,
-                deliveryId = deliveryId,
-                unsubscribeUrl = unsubscribeUrl,
-                model = model,
-                autoSubmittedKind = autoSubmittedKind,
-            ),
-        )
-        // PR-19 — graft attachments onto the renderer output. The renderer
-        // produces just the headers/body; the builder owns the attachment
-        // policy (which template gets what attachment).
-        return if (attachments.isEmpty()) rendered else rendered.copy(attachments = attachments)
-    }
+    ): EmailContent = pipeline.renderTransactional(
+        template = template,
+        locale = locale,
+        deliveryId = deliveryId,
+        unsubscribeUrl = unsubscribeUrl,
+        heading = heading,
+        intro = intro,
+        cta = cta,
+        extras = extras,
+        autoSubmittedKind = autoSubmittedKind,
+        attachments = attachments,
+    )
 
     fun buildSms(type: DomainEventType, data: BookingNotificationData, role: RecipientRole): SmsContent? {
         val time = formatDateTime(data.startsAt, data.masterTimezone)
@@ -982,14 +959,8 @@ class NotificationContentBuilder(
         return SmsContent(text)
     }
 
-    fun formatDateTime(instant: Instant, timezone: String): String {
-        val zone = try {
-            ZoneId.of(timezone)
-        } catch (_: Exception) {
-            ZoneId.of("UTC")
-        }
-        return instant.atZone(zone).format(DATE_TIME_FORMATTER)
-    }
+    fun formatDateTime(instant: Instant, timezone: String): String =
+        pipeline.formatDateTime(instant, timezone)
 
     // Removed in PR-9 review: a homegrown `fun escapeHtml(text: String)` lived
     // here with zero callers AND missed the single-quote escape (`'` → `&#39;`).
@@ -998,7 +969,5 @@ class NotificationContentBuilder(
     // weak helpers create a trap where the next user-content sink reaches for
     // the wrong one.
 
-    companion object {
-        private val DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-    }
+    // Phase C3.1 — DATE_TIME_FORMATTER moved to NotificationRenderPipeline.
 }
