@@ -1,0 +1,120 @@
+package com.qleex.auth
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.consent.ConsentService
+import com.qleex.security.JwtService
+import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
+import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.stereotype.Service
+import tools.jackson.databind.ObjectMapper
+
+/**
+ * Phase C1.4 — extracted from AuthService.
+ *
+ * Owns the access + refresh token issuance for any successful sign-in
+ * path. Encapsulates two policies:
+ *  - **Staff provider gating** — if the user is a staff role, only
+ *    providers in [STAFF_ALLOWED_PROVIDERS] may mint tokens; any
+ *    [STAFF_BLOCKED_PROVIDERS] attempt is audited + metered and
+ *    rejected with a generic BadCredentialsException (enumeration
+ *    resistance). Stage 4 extended this from {PHONE} to {PHONE,
+ *    GOOGLE, APPLE, TELEGRAM} so attaching a Google identity to a
+ *    staff account can't convert that account into a Google-loginable
+ *    bypass of staff-OTP-only.
+ *  - **Token rotation primitives** — generateRawToken + saveRefreshToken
+ *    via RefreshTokenIssuer; consent merge-on-login if a device is
+ *    bound.
+ *
+ * Extracted independently of StaffAuthService / UserCreationService so
+ * those future cuts depend on this service (no circular dep back to
+ * AuthService).
+ */
+@Service
+class TokenIssuanceService(
+    private val issuer: RefreshTokenIssuer,
+    private val jwtService: JwtService,
+    private val consentService: ConsentService,
+    private val auditService: AuditService,
+    private val objectMapper: ObjectMapper,
+    private val meterRegistry: MeterRegistry,
+) {
+
+    companion object {
+        /**
+         * Providers whose authentication must NEVER mint tokens for staff
+         * roles. Staff sign in via the staff-only email-OTP / email+password
+         * flow on admin.* / support.* sub-sites; every other provider is
+         * client/master-only.
+         */
+        val STAFF_BLOCKED_PROVIDERS = setOf(
+            AuthProvider.PHONE,
+            AuthProvider.GOOGLE,
+            AuthProvider.APPLE,
+            AuthProvider.TELEGRAM,
+        )
+
+        /**
+         * Providers that staff ARE allowed to use for sign-in. The two sets
+         * MUST cover every value in [AuthProvider]; the init-block assertion
+         * below fails-fast at startup if a future enum addition isn't
+         * explicitly classified (defaults-secure rather than defaults-allow).
+         */
+        val STAFF_ALLOWED_PROVIDERS = setOf(
+            AuthProvider.EMAIL,
+        )
+    }
+
+    init {
+        // Exhaustive classification check — a new AuthProvider added without
+        // being explicitly assigned to either STAFF_BLOCKED_PROVIDERS or
+        // STAFF_ALLOWED_PROVIDERS would otherwise default to "allowed"
+        // (since generateTokens only checks BLOCKED). This makes the
+        // boundary defaults-secure: future additions must pick a side
+        // before the app boots.
+        val classified = STAFF_BLOCKED_PROVIDERS + STAFF_ALLOWED_PROVIDERS
+        val unclassified = AuthProvider.values().toSet() - classified
+        check(unclassified.isEmpty()) {
+            "AuthProvider values must be classified in STAFF_BLOCKED_PROVIDERS or " +
+                "STAFF_ALLOWED_PROVIDERS — unclassified: $unclassified"
+        }
+    }
+
+    fun generateTokens(
+        user: User,
+        deviceId: String?,
+        provider: AuthProvider,
+        isNewUser: Boolean = false,
+    ): TokenResponseDto {
+        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
+            auditService.log(
+                action = "STAFF_OAUTH_LOGIN_BLOCKED",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("role" to user.role.name, "provider" to provider.name),
+                ),
+            )
+            meterRegistry.counter(
+                "auth.oauth.staff_blocked",
+                "role", user.role.name,
+                "provider", provider.name,
+            ).increment()
+            throw BadCredentialsException("Authentication failed")
+        }
+
+        val rawRefreshToken = issuer.generateRawToken()
+        val savedRt = issuer.saveRefreshToken(user, rawRefreshToken, deviceId)
+        val userId = user.id
+        if (deviceId != null && userId != null) {
+            consentService.mergeOnLogin(deviceId, userId)
+        }
+        return TokenResponseDto(
+            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
+            refreshToken = rawRefreshToken,
+            isNewUser = isNewUser,
+        )
+    }
+}

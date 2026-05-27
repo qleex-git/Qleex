@@ -116,59 +116,24 @@ class AuthService(
     private val refreshTokenService: RefreshTokenService? = null,
     // Phase C1.3 — extracted OTP request path.
     private val otpSendService: OtpSendService? = null,
+    // Phase C1.4 — token issuance + staff-provider gating.
+    private val tokenIssuanceService: TokenIssuanceService? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
         val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
 
-        /**
-         * Providers whose authentication must NEVER mint tokens for staff
-         * roles. Staff sign in via the staff-only email-OTP / email+password
-         * flow on admin.* / support.* sub-sites; every other provider is
-         * client/master-only.
-         *
-         * Stage 4 extended this from {PHONE} to also include the OAuth +
-         * Telegram providers — without this extension, attaching a Google
-         * identity to a staff account (via the new /me/identities/connect
-         * surface) would convert that account into a Google-loginable bypass
-         * around the staff-OTP-only restriction.
-         */
-        val STAFF_BLOCKED_PROVIDERS = setOf(
-            AuthProvider.PHONE,
-            AuthProvider.GOOGLE,
-            AuthProvider.APPLE,
-            AuthProvider.TELEGRAM,
-        )
+        // Phase C1.4 — canonical STAFF_* sets moved to TokenIssuanceService
+        // companion (with the init-block defaults-secure assertion). Aliased
+        // here for the issueTokensForUser internal path + AuthServiceTest
+        // that already referenced them under the AuthService namespace.
+        val STAFF_BLOCKED_PROVIDERS get() = TokenIssuanceService.STAFF_BLOCKED_PROVIDERS
+        val STAFF_ALLOWED_PROVIDERS get() = TokenIssuanceService.STAFF_ALLOWED_PROVIDERS
 
-        /**
-         * Providers that staff ARE allowed to use for sign-in. The two sets
-         * MUST cover every value in [AuthProvider]; the init-block assertion
-         * below fails-fast at startup if a future enum addition isn't
-         * explicitly classified (Stage 4 review L2 — defaults-secure rather
-         * than defaults-allow).
-         */
-        val STAFF_ALLOWED_PROVIDERS = setOf(
-            AuthProvider.EMAIL,
-        )
         private val COMMON_WEAK_PASSWORDS = setOf(
             "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
             "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
         )
-    }
-
-    init {
-        // Stage 4 review L2 — exhaustive classification check. A new
-        // AuthProvider added without being explicitly assigned to either
-        // STAFF_BLOCKED_PROVIDERS or STAFF_ALLOWED_PROVIDERS would otherwise
-        // default to "allowed" (since generateTokens only checks BLOCKED).
-        // This makes the boundary defaults-secure: future additions must
-        // pick a side before the app boots.
-        val classified = STAFF_BLOCKED_PROVIDERS + STAFF_ALLOWED_PROVIDERS
-        val unclassified = AuthProvider.values().toSet() - classified
-        check(unclassified.isEmpty()) {
-            "AuthProvider values must be classified in STAFF_BLOCKED_PROVIDERS or " +
-                "STAFF_ALLOWED_PROVIDERS — unclassified: $unclassified"
-        }
     }
 
     // Phase C1.3 — OTP REQUEST path lives in OtpSendService. Same lazy
@@ -1061,41 +1026,26 @@ class AuthService(
      * IdentityManagementService.rejectIfStaff (which prevents attaching
      * the identity in the first place).
      */
+    // Phase C1.4 — token issuance + staff-provider gating moved to
+    // TokenIssuanceService. Lazy fallback synthesises an instance from the
+    // already-injected deps so positional test fixtures stay compatible.
+    private val tokenIssuer: TokenIssuanceService by lazy {
+        tokenIssuanceService ?: TokenIssuanceService(
+            issuer = issuer,
+            jwtService = jwtService,
+            consentService = consentService,
+            auditService = auditService,
+            objectMapper = objectMapper,
+            meterRegistry = meterRegistry,
+        )
+    }
+
     fun generateTokens(
         user: User,
         deviceId: String?,
         provider: AuthProvider,
         isNewUser: Boolean = false,
-    ): TokenResponseDto {
-        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
-            auditService.log(
-                action = "STAFF_OAUTH_LOGIN_BLOCKED",
-                actorId = user.id,
-                entityType = "AUTH",
-                metadata = objectMapper.writeValueAsString(
-                    mapOf("role" to user.role.name, "provider" to provider.name),
-                ),
-            )
-            meterRegistry.counter(
-                "auth.oauth.staff_blocked",
-                "role", user.role.name,
-                "provider", provider.name,
-            ).increment()
-            throw BadCredentialsException("Authentication failed")
-        }
-
-        val rawRefreshToken = generateRawToken()
-        val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId)
-        val userId = user.id
-        if (deviceId != null && userId != null) {
-            consentService.mergeOnLogin(deviceId, userId)
-        }
-        return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
-            refreshToken = rawRefreshToken,
-            isNewUser = isNewUser,
-        )
-    }
+    ): TokenResponseDto = tokenIssuer.generateTokens(user, deviceId, provider, isNewUser)
 
     // Phase C1.1 — token-mint primitives moved to RefreshTokenIssuer. The
     // synthesised fallback below preserves exact pre-extraction behaviour
