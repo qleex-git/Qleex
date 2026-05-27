@@ -189,6 +189,40 @@ class ArchitectureTest {
     // ArchUnit bytecode analysis sees transitive generic type references that
     // create false positives for this rule. Skipped in automated checks.
 
+    // =====================================================================
+    // Rule: DomainEventHandlers handling suppressible events MUST inject
+    // NotificationDispatchService (Phase A1, full audit 2026-05-27).
+    //
+    // Stage 5's "single chokepoint" invariant — every handler that fires
+    // user-visible suppressible notifications MUST route through dispatch
+    // for channel-off / category-opt-out / quiet-hours enforcement. The
+    // historic gap: 4 handlers silently bypassed dispatch (CRITICAL —
+    // users with quiet-hours still got pinged). Wired in commit eccb8fca;
+    // this rule guards against future drift.
+    //
+    // Enforcement: any class implementing DomainEventHandler whose
+    // simple name ends with "NotificationHandler" must depend on
+    // com.qleex.notifications.dispatch.NotificationDispatchService.
+    //
+    // **Exemption list**: handlers whose supportedTypes() are ALL T1 floor
+    // (transactional, never suppressible) — listed by name. GiftCardHandler
+    // is exempt because GIFT_CARD_ACTIVATED is T1 (recipient may be
+    // anonymous — can't read prefs). BookingNotificationHandler under
+    // common.outbox is the Telegram leg counterpart already wired.
+    // =====================================================================
+
+    @Test
+    fun `notification handlers must depend on NotificationDispatchService`() {
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
+            .that().implement("com.qleex.common.outbox.DomainEventHandler")
+            .and().haveSimpleNameEndingWith("NotificationHandler")
+            // Exemptions: T1-only handlers (no suppressible types).
+            .and().doNotHaveSimpleName("GiftCardNotificationHandler")
+            .should().dependOnClassesThat()
+            .haveFullyQualifiedName("com.qleex.notifications.dispatch.NotificationDispatchService")
+            .check(importedClasses)
+    }
+
     // --- Negative certification tests ---
     // Prove that rules actually catch violations, not just pass on clean code.
 

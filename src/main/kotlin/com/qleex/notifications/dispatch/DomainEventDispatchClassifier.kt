@@ -66,6 +66,11 @@ object DomainEventDispatchClassifier {
         // ── T2 — high-intent user-initiated, no quiet hours.
         "WAITLIST_SLOT_AVAILABLE" -> Classification(true, false, null)
 
+        // ── T3 — favorite milestone (master congratulations). Soft
+        // engagement event, quiet-hours applies, no category bucket
+        // (could be folded into REBOOK_REMINDERS если будет user toggle).
+        "FAVORITE_MILESTONE" -> Classification(true, true, null)
+
         // ── T1 floor — gift-card activation. Transactional confirmation
         // (recipient just received a gift / paid for one) — must reach
         // them. Special case: recipient may NOT be a registered user

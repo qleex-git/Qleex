@@ -45,6 +45,10 @@ class RebookNotificationHandler(
     // Wave 2b.5 — Telegram leg goes through per-(event, user) dedup so
     // an outbox retry doesn't re-prompt the client to rebook.
     private val telegramDedup: TelegramDeliveryDedup,
+    // Phase A1 — dispatch gate. REBOOK_REMINDER is T3 with explicit
+    // category=REBOOK_REMINDERS (most-gated event type). Defaulted-last
+    // for test fixture compat.
+    private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -80,6 +84,8 @@ class RebookNotificationHandler(
 
     private fun handleTelegram(data: RebookReminderEventData, aggregateId: UUID) {
         val chatId = data.clientChatId ?: return
+        // Phase A1 — dispatch gate (channel-off + quiet-hours + REBOOK_REMINDERS opt-out).
+        if (!shouldDispatchVia(NotificationChannel.TELEGRAM, data.clientId)) return
         // Wave 2b.5 — content build is cheap and idempotent; keeping it
         // inside the closure mirrors the email/push legs which also
         // short-circuit the content path on dedup-skip.
@@ -95,6 +101,23 @@ class RebookNotificationHandler(
 
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
                 aggregateId, NotificationChannel.PUSH, data.clientId)) return
+
+        // Phase A1 — dispatch gate.
+        if (!shouldDispatchVia(NotificationChannel.PUSH, data.clientId)) {
+            val user = userRepository.findById(data.clientId).orElse(null) ?: return
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = NotificationChannel.PUSH,
+                    eventType = DomainEventType.REBOOK_REMINDER.name,
+                    recipient = "push:${data.clientId}",
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = 3,
+                ),
+            )
+            return
+        }
 
         val enabled = preferenceService.isChannelEnabled(data.clientId, NotificationChannel.PUSH)
         val user = userRepository.findById(data.clientId).orElse(null) ?: return
@@ -148,5 +171,19 @@ class RebookNotificationHandler(
         meterRegistry.counter("notification.delivery", "channel", "PUSH",
             "eventType", DomainEventType.REBOOK_REMINDER.name,
             "status", delivery.status.name).increment()
+    }
+
+    /** Phase A1 helper — see WaitlistNotificationHandler analogue. */
+    private fun shouldDispatchVia(channel: NotificationChannel, userId: UUID): Boolean {
+        val service = notificationDispatchService ?: return true
+        val c = com.qleex.notifications.dispatch.DomainEventDispatchClassifier
+            .classify(DomainEventType.REBOOK_REMINDER.name)
+        return service.shouldDispatchPolicy(
+            userId = userId, channel = channel,
+            isSuppressible = c.isSuppressible,
+            canSuppressByQuietHours = c.canSuppressByQuietHours,
+            suppressionCategory = c.suppressionCategory,
+            typeLabel = DomainEventType.REBOOK_REMINDER.name,
+        ) == com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND
     }
 }
