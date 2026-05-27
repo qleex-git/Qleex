@@ -60,6 +60,8 @@ class LifecycleEmailService(
     private val supportWorkflowEmailHandler: SupportWorkflowEmailHandler? = null,
     // Phase C2.4 — email-management family (add/change OTP + alert + confirm + revert).
     private val emailManagementEmailHandler: EmailManagementEmailHandler? = null,
+    // Phase C2.5 — payout-domain emails.
+    private val payoutEmailHandler: PayoutEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -82,6 +84,10 @@ class LifecycleEmailService(
 
     private val emailMgmt: EmailManagementEmailHandler by lazy {
         emailManagementEmailHandler ?: EmailManagementEmailHandler(pipeline)
+    }
+
+    private val payouts: PayoutEmailHandler by lazy {
+        payoutEmailHandler ?: PayoutEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -587,20 +593,7 @@ class LifecycleEmailService(
         locale: Locale,
         verifiedAt: Instant,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "payout-settings-verified-master",
-            to = to,
-            locale = locale,
-            eventType = "PAYOUT_SETTINGS_VERIFIED_MASTER",
-            extras = mapOf(
-                "verifiedAt" to formatDateTime(verifiedAt, locale),
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть выплаты" else "Open payouts"),
-            ),
-        )
-    }
+    ): DeliveryResult = payouts.sendPayoutSettingsVerified(to, locale, verifiedAt, ctaUrl)
 
     fun sendPayoutSettingsRejected(
         to: String,
@@ -608,22 +601,9 @@ class LifecycleEmailService(
         rejectedAt: Instant,
         rejectReason: String?,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        val extras = mutableMapOf<String, Any?>(
-            "rejectedAt" to formatDateTime(rejectedAt, locale),
-            "ctaUrl" to ctaUrl,
-            "ctaLabel" to (if (isRu) "Обновить реквизиты" else "Update details"),
-        )
-        if (!rejectReason.isNullOrBlank()) extras["rejectReason"] = rejectReason
-        return send(
-            template = "payout-settings-rejected-master",
-            to = to,
-            locale = locale,
-            eventType = "PAYOUT_SETTINGS_REJECTED_MASTER",
-            extras = extras,
-        )
-    }
+    ): DeliveryResult = payouts.sendPayoutSettingsRejected(
+        to, locale, rejectedAt, rejectReason, ctaUrl,
+    )
 
     fun sendPayoutBatchComplete(
         to: String,
@@ -633,25 +613,9 @@ class LifecycleEmailService(
         failedCount: Long,
         totalAmountFormatted: String,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "payout-batch-complete-admin",
-            to = to,
-            locale = locale,
-            eventType = "PAYOUT_BATCH_COMPLETE_ADMIN",
-            extras = mapOf(
-                "hasFailures" to (failedCount > 0),
-                "allSucceeded" to (failedCount == 0L),
-                "processedCount" to processedCount.toString(),
-                "succeededCount" to succeededCount.toString(),
-                "failedCount" to failedCount.toString(),
-                "totalAmount" to totalAmountFormatted,
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Открыть цикл" else "Open batch"),
-            ),
-        )
-    }
+    ): DeliveryResult = payouts.sendPayoutBatchComplete(
+        to, locale, processedCount, succeededCount, failedCount, totalAmountFormatted, ctaUrl,
+    )
 
     // ─── Phase D: unique support workflow emails ────────────────────────
 
