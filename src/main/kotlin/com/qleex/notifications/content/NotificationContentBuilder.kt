@@ -63,6 +63,8 @@ class NotificationContentBuilder(
     private val engagementContentBuilder: EngagementContentBuilder? = null,
     // Phase C3.3 — reschedule (email + SMS).
     private val rescheduleContentBuilder: RescheduleContentBuilder? = null,
+    // Phase C3.4 — abandoned-booking recovery.
+    private val abandonedBookingContentBuilder: AbandonedBookingContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -80,6 +82,10 @@ class NotificationContentBuilder(
 
     private val reschedule: RescheduleContentBuilder by lazy {
         rescheduleContentBuilder ?: RescheduleContentBuilder(pipeline)
+    }
+
+    private val abandoned: AbandonedBookingContentBuilder by lazy {
+        abandonedBookingContentBuilder ?: AbandonedBookingContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -569,42 +575,9 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         ctaUrl: String,
-    ): EmailContent {
-        val isEn = locale.language == "en"
-        // PR-16 review-fix HIGH-2: bad-timezone WARN lives in the handler
-        // (handleAbandonedBookingRecovery) — that's the structural call that
-        // also computes the CTA `?date=` param. The builder is the display-
-        // only path; logging here would double the operator's signal per
-        // bad event. The fallback to Europe/Moscow is silent here on purpose.
-        val zone = runCatching { ZoneId.of(data.masterTimezone) }.getOrDefault(ZoneId.of("Europe/Moscow"))
-        val displayFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
-        val desiredStartDisplay = displayFormatter.format(data.desiredStart)
-
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "masterDisplayName" to data.masterName,
-            "desiredStartDisplay" to desiredStartDisplay,
-        )
-        return renderTransactional(
-            template = "abandoned-booking-recovery",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (abandonedBookingRecovery.heading / .intro({0}=serviceName, {1}=masterDisplayName)).
-            heading = "",
-            intro = "",
-            cta = DeepLinkBuilder.EmailCta(
-                label = if (isEn) "Finish booking" else "Завершить бронь",
-                url = ctaUrl,
-            ),
-            extras = extras,
-            // PR-16 review-fix HIGH-1: scheduler-fired (sent ~30 min after the
-            // user abandoned, no live request thread). RFC 3834 §5 mandates
-            // auto-generated for cron-like mail; auto-replied is reserved for
-            // direct response to a user action.
-            autoSubmittedKind = EmailTemplateRenderer.AutoSubmittedKind.AUTO_GENERATED,
-        )
-    }
+    ): EmailContent = abandoned.buildAbandonedBookingRecoveryEmail(
+        data, locale, deliveryId, unsubscribeUrl, ctaUrl,
+    )
 
     /**
      * Booking-reassigned email — single recipient (client). Plan §3 / PR-18.
