@@ -629,11 +629,15 @@ class AuthService(
         )
     }
 
-    // @Transactional mirrored here even though RefreshTokenService.refresh()
-    // also carries it: when a test fixture supplies refreshTokenService=null
-    // the lazy fallback synthesises a raw instance and Spring AOP cannot
-    // proxy through it. Belt-and-suspenders so the transactional boundary
-    // is enforced on every path.
+    // Belt-and-suspenders @Transactional. Production path (Spring DI):
+    // refreshTokenService is the @Service bean, so the inner method's
+    // @Transactional fires via CGLIB proxy and this outer annotation
+    // becomes a no-op under Propagation.REQUIRED (same exception list,
+    // same propagation — outcomes identical). Test/fallback path:
+    // refreshTokenService=null triggers the lazy fallback which
+    // synthesises a raw instance Spring AOP cannot proxy, so the
+    // inner @Transactional is silently skipped. THIS annotation is the
+    // authoritative transactional boundary for that path.
     @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun refresh(dto: RefreshRequestDto): TokenResponseDto = rotation.refresh(dto)
 

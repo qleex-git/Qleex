@@ -60,7 +60,12 @@ class RefreshTokenIssuerTest {
     @Test
     fun `generateRawToken returns different tokens on every call (entropy check)`() {
         val tokens = (1..100).map { issuer.generateRawToken() }.toSet()
-        assertEquals(100, tokens.size, "all 100 tokens must be unique — SecureRandom entropy required")
+        // Birthday-paradox: 100 draws from 2^256 space, collision probability
+        // ≈ 10⁻⁷² — well below cosmic-ray bit-flip rate. A failure here means
+        // SecureRandom is broken or a JCE provider replaced it with a
+        // deterministic stub.
+        assertEquals(100, tokens.size,
+            "SecureRandom produced a collision in 100 draws — check provider or threading")
     }
 
     @Test
