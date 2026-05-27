@@ -62,6 +62,8 @@ class LifecycleEmailService(
     private val emailManagementEmailHandler: EmailManagementEmailHandler? = null,
     // Phase C2.5 — payout-domain emails.
     private val payoutEmailHandler: PayoutEmailHandler? = null,
+    // Phase C2.6 — campaign-review approval/rejection emails.
+    private val campaignReviewEmailHandler: CampaignReviewEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -88,6 +90,10 @@ class LifecycleEmailService(
 
     private val payouts: PayoutEmailHandler by lazy {
         payoutEmailHandler ?: PayoutEmailHandler(pipeline)
+    }
+
+    private val campaigns: CampaignReviewEmailHandler by lazy {
+        campaignReviewEmailHandler ?: CampaignReviewEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -542,24 +548,9 @@ class LifecycleEmailService(
         approvedAt: Instant,
         reviewNotes: String?,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        val extras = mutableMapOf<String, Any?>(
-            "campaignTitle" to campaignTitle,
-            "approverName" to approverName,
-            "approvedAt" to formatDateTime(approvedAt, locale),
-            "ctaUrl" to ctaUrl,
-            "ctaLabel" to (if (isRu) "Открыть кампанию" else "Open campaign"),
-        )
-        if (!reviewNotes.isNullOrBlank()) extras["reviewNotes"] = reviewNotes
-        return send(
-            template = "campaign-review-approved-admin",
-            to = to,
-            locale = locale,
-            eventType = "CAMPAIGN_REVIEW_APPROVED_ADMIN",
-            extras = extras,
-        )
-    }
+    ): DeliveryResult = campaigns.sendCampaignReviewApproved(
+        to, locale, campaignTitle, approverName, approvedAt, reviewNotes, ctaUrl,
+    )
 
     fun sendCampaignReviewRejected(
         to: String,
@@ -569,24 +560,9 @@ class LifecycleEmailService(
         reviewedAt: Instant,
         reviewNotes: String?,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        val extras = mutableMapOf<String, Any?>(
-            "campaignTitle" to campaignTitle,
-            "reviewerName" to reviewerName,
-            "reviewedAt" to formatDateTime(reviewedAt, locale),
-            "ctaUrl" to ctaUrl,
-            "ctaLabel" to (if (isRu) "Доработать" else "Edit campaign"),
-        )
-        if (!reviewNotes.isNullOrBlank()) extras["reviewNotes"] = reviewNotes
-        return send(
-            template = "campaign-review-rejected-admin",
-            to = to,
-            locale = locale,
-            eventType = "CAMPAIGN_REVIEW_REJECTED_ADMIN",
-            extras = extras,
-        )
-    }
+    ): DeliveryResult = campaigns.sendCampaignReviewRejected(
+        to, locale, campaignTitle, reviewerName, reviewedAt, reviewNotes, ctaUrl,
+    )
 
     fun sendPayoutSettingsVerified(
         to: String,
