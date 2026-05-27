@@ -144,7 +144,7 @@ class EmailManagementController(
     @PostMapping("/api/v1/app/me/email/verify-add")
     fun verifyAdd(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: EmailVerifyDto,
+        @Valid @RequestBody dto: EmailAddVerifyDto,
     ): ResponseEntity<ApiResponse<EmailVerifyResponse>> {
         service.verifyAdd(user, dto.email, dto.code)
         return ResponseEntity.ok(ApiResponse.success(EmailVerifyResponse(verified = true)))
@@ -485,9 +485,6 @@ data class EmailChangeVerifyDto(
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
     val code: String,
 )
-
-@Deprecated("Use EmailAddVerifyDto or EmailChangeVerifyDto", ReplaceWith("EmailAddVerifyDto"))
-typealias EmailVerifyDto = EmailAddVerifyDto
 
 data class EmailRequestAck(val ttlSeconds: Long)
 

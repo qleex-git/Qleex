@@ -461,13 +461,6 @@ data class PhoneChangeVerifyDto(
     val code: String,
 )
 
-/**
- * Deprecated alias kept temporarily — pre-rename callers may still reference
- * this name. Removed after one release cycle.
- */
-@Deprecated("Use PhoneAddVerifyDto or PhoneChangeVerifyDto", ReplaceWith("PhoneAddVerifyDto"))
-typealias PhoneVerifyDto = PhoneAddVerifyDto
-
 data class PhoneRequestAck(val ttlSeconds: Long)
 
 data class PhoneVerifyResponse(val verified: Boolean)

@@ -18,12 +18,14 @@ import com.qleex.legal.LegalRegistrationContext
 import com.qleex.legal.enums.LegalDocumentType
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
+import org.awaitility.Awaitility
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import java.time.Duration
 
 /**
  * Full end-to-end @SpringBootTest for the two-stage registration flow.
@@ -212,12 +214,19 @@ class SplitConsentRegistrationIntegrationTest : AbstractIntegrationTest() {
             )
         }
 
-        // Allow async listener to flush.
-        Thread.sleep(500)
-
-        // Audit row survives the outer @Transactional rollback because
+        // Wait for the AFTER_COMPLETION audit listener to flush — replaces
+        // a fixed 500ms sleep with a bounded poll (Phase B2). Audit row
+        // survives the outer @Transactional rollback because
         // AuditEventWriter.handle uses AFTER_COMPLETION phase (see
         // AuditService.kt:25-33).
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(3))
+            .pollInterval(Duration.ofMillis(50))
+            .until {
+                auditRepository.findAll()
+                    .count { it.action == AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED } >=
+                    auditCountBefore + 1
+            }
         val auditCountAfter = auditRepository.findAll()
             .count { it.action == AuditActions.REGISTRATION_PENDING_LEGAL_GATE_REJECTED }
         assertEquals(auditCountBefore + 1, auditCountAfter, "Legal-gate rejection audit row must persist on rollback")
