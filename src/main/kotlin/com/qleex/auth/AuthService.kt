@@ -114,6 +114,8 @@ class AuthService(
     // deps so AuthServiceTest mocks (which never bothered passing it)
     // continue to exercise the original behaviour.
     private val refreshTokenService: RefreshTokenService? = null,
+    // Phase C1.3 — extracted OTP request path.
+    private val otpSendService: OtpSendService? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -169,24 +171,25 @@ class AuthService(
         }
     }
 
-    fun requestPhoneOtp(phone: String, channel: DeliveryChannel = DeliveryChannel.TELEGRAM): PhoneOtpResponseDto {
-        val normalized = PhoneNormalizer.normalize(phone)
-        val issue = otpCodeService.generate(normalized, OtpType.PHONE)
-        val result = phoneCodeDeliveryService.send(normalized, issue.code, channel, issue.otpId)
-        meterRegistry.counter("otp.delivery",
-            "type", "PHONE", "provider", result.channel.name.lowercase()).increment()
-        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf(
-                "type" to "PHONE",
-                "identifier" to maskIdentifier(normalized),
-                "channel" to result.channel.name,
-            )))
-        return PhoneOtpResponseDto(
-            deliveryChannel = result.channel,
-            cooldownSeconds = otpCooldownSeconds,
-            expiresInSeconds = otpTtlSeconds,
+    // Phase C1.3 — OTP REQUEST path lives in OtpSendService. Same lazy
+    // fallback pattern as the other extractions.
+    private val otpSender: OtpSendService by lazy {
+        otpSendService ?: OtpSendService(
+            otpCodeService = otpCodeService,
+            phoneCodeDeliveryService = phoneCodeDeliveryService,
+            otpEmailService = otpEmailService,
+            auditService = auditService,
+            objectMapper = objectMapper,
+            meterRegistry = meterRegistry,
+            otpCooldownSeconds = otpCooldownSeconds,
+            otpTtlSeconds = otpTtlSeconds,
         )
     }
+
+    fun requestPhoneOtp(
+        phone: String,
+        channel: DeliveryChannel = DeliveryChannel.TELEGRAM,
+    ): PhoneOtpResponseDto = otpSender.requestPhoneOtp(phone, channel)
 
     @Transactional
     fun verifyPhoneOtp(
@@ -198,25 +201,12 @@ class AuthService(
         OtpType.PHONE, AuthProvider.PHONE, context, legalContext,
     )
 
-    fun requestEmailOtp(email: String) {
-        val normalized = EmailNormalizer.normalize(email)
-        val issue = otpCodeService.generate(normalized, OtpType.EMAIL)
-        otpEmailService.sendCode(to = normalized, code = issue.code, staff = false)
-        meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
-        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL", "identifier" to maskIdentifier(normalized))))
-    }
+    fun requestEmailOtp(email: String) = otpSender.requestEmailOtp(email)
 
-    fun requestStaffEmailOtp(email: String, audience: StaffAudience = StaffAudience.ADMIN) {
-        val normalized = EmailNormalizer.normalize(email)
-        val issue = otpCodeService.generate(normalized, OtpType.EMAIL_STAFF)
-        // 2026-05-22 Phase C: `audience` picks otp-login-admin vs -support
-        // template — derived from the request's Origin/Host in AuthController.
-        otpEmailService.sendCode(to = normalized, code = issue.code, staff = true, staffAudience = audience)
-        meterRegistry.counter("otp.requests", "type", "EMAIL_STAFF").increment()
-        auditService.log(action = "OTP_REQUESTED", entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to maskIdentifier(normalized), "audience" to audience.name)))
-    }
+    fun requestStaffEmailOtp(
+        email: String,
+        audience: StaffAudience = StaffAudience.ADMIN,
+    ) = otpSender.requestStaffEmailOtp(email, audience)
 
     @Transactional
     fun verifyEmailOtp(
