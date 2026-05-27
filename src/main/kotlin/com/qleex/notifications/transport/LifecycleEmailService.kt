@@ -7,11 +7,7 @@ import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import org.springframework.stereotype.Service
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.UUID
 
 /**
  * Direct-send (synchronous, non-outbox) lifecycle / security emails. Mirrors the
@@ -52,21 +48,25 @@ class LifecycleEmailService(
         com.qleex.notifications.content.EmailEngineFlag(
             com.qleex.notifications.content.EmailEngineProperties(),
         ),
+    // Phase C2.1 — shared render-and-dispatch pipeline. Defaulted nullable
+    // so existing positional test fixtures stay compatible; production
+    // wiring is via Spring DI. When null, we synthesise an instance from
+    // already-injected deps so behaviour stays identical.
+    private val emailSendPipeline: EmailSendPipeline? = null,
 ) {
-    /**
-     * Exhaustive routing helper: pick `<base>-admin` / `<base>-support` /
-     * `<base>` from a nullable [com.qleex.auth.StaffAudience]. The `when`
-     * over `null + each enum value` is compiler-checked exhaustive — adding
-     * a future `StaffAudience.FINANCE` will fail compilation at this single
-     * site instead of silently routing through the previous `else -> base`
-     * branch (which sent admin/support emails to the client template).
-     */
+    private val pipeline: EmailSendPipeline by lazy {
+        emailSendPipeline ?: EmailSendPipeline(
+            renderer = renderer,
+            emailDeliveryService = emailDeliveryService,
+            legal = legal,
+            postboxProperties = postboxProperties,
+            meterRegistry = meterRegistry,
+            engineFlag = engineFlag,
+        )
+    }
+
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
-        when (audience) {
-            com.qleex.auth.StaffAudience.ADMIN -> "$base-admin"
-            com.qleex.auth.StaffAudience.SUPPORT -> "$base-support"
-            null -> base
-        }
+        pipeline.templateFor(base, audience)
 
     /**
      * [to] is the recipient email. The user's preferred [locale] drives both subject and
@@ -556,89 +556,17 @@ class LifecycleEmailService(
      *    no chance to fire. `email_render_error_total{template,reason}` surfaces a
      *    broken template in Grafana before users report missing emails.
      */
+    // Phase C2.1 — pipeline + datetime moved to EmailSendPipeline.
     private fun send(
         template: String,
         to: String,
         locale: Locale,
         eventType: String,
         extras: Map<String, Any?>,
-    ): DeliveryResult {
-        val deliveryId = UUID.randomUUID()
-        val unsubscribeUrl = "https://qleex.com/legal/email-types#$template"
-        val isRu = locale.language == "ru"
+    ): DeliveryResult = pipeline.send(template, to, locale, eventType, extras)
 
-        val baseModel: MutableMap<String, Any?> = mutableMapOf(
-            "manageUrl" to unsubscribeUrl,
-            "manageLabel" to (if (isRu) "Об этом письме" else "About this email"),
-            // `reasonForReceipt` is auto-injected by EmailTemplateRenderer from
-            // footer.reason.<PurposeCategory.forTemplate(template).key> — PR-32 §7.1.
-            "legalEntityName" to legal.entityName,
-            "legalEntityInn" to legal.entityInn,
-            "legalEntityOgrn" to legal.entityOgrn,
-            "legalEntityAddress" to legal.entityAddress,
-            "supportEmail" to legal.supportEmail,
-            "privacyUrl" to "https://qleex.com/legal/privacy",
-            "termsUrl" to "https://qleex.com/legal/terms",
-        )
-        baseModel.putAll(extras)
-
-        val email = try {
-            renderer.render(
-                EmailTemplateRenderer.RenderInput(
-                    template = template,
-                    locale = locale,
-                    deliveryId = deliveryId,
-                    unsubscribeUrl = unsubscribeUrl,
-                    model = baseModel,
-                ),
-            )
-        } catch (e: Exception) {
-            // ADR 0012 — extended with `engine` + `locale` tags to support per-engine
-            // failure-rate dashboards during the MJML → react-email migration soak window.
-            // Existing dashboards filtering on only `template,reason` continue to work
-            // (Micrometer / Prometheus tag-selection is additive).
-            //
-            // Cardinality guard: keep `reason = e.javaClass.simpleName` (NOT message).
-            // Total bounded cardinality = 34 templates × 2 engines × 2 locales × ~5
-            // exception classes ≈ 700 series. Switching to `e.message` would
-            // unbound the dimension and blow Prometheus.
-            meterRegistry.counter(
-                "email.render.error",
-                "template", template,
-                "reason", e.javaClass.simpleName,
-                "engine", engineFlag.resolve(template).name.lowercase(),
-                "locale", locale.toLanguageTag(),
-            ).increment()
-            throw e
-        }
-
-        return emailDeliveryService.send(
-            OutgoingEmail(
-                deliveryId = deliveryId,
-                to = to,
-                from = "${postboxProperties.defaultFromName} <${postboxProperties.defaultFromAddress}>",
-                replyTo = postboxProperties.replyToAddress,
-                subject = email.subject,
-                htmlBody = email.htmlBody,
-                plainBody = email.plainBody,
-                headers = email.headers,
-                tags = mapOf(
-                    "template" to template,
-                    "deliveryId" to deliveryId.toString(),
-                    "eventType" to eventType,
-                ),
-                configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
-            ),
-            eventType = eventType,
-        )
-    }
-
-    private fun formatDateTime(instant: Instant, locale: Locale): String {
-        val zone = ZoneId.of("Europe/Moscow")
-        val dt = LocalDateTime.ofInstant(instant, zone)
-        val pattern = if (locale.language == "en") "yyyy-MM-dd HH:mm 'MSK'" else "dd.MM.yyyy HH:mm 'МСК'"
-        return dt.format(DateTimeFormatter.ofPattern(pattern, locale))
-    }
+    private fun formatDateTime(instant: Instant, locale: Locale): String =
+        pipeline.formatDateTime(instant, locale)
 
     // ─── Admin-unique workflow emails (Phase C+ part 3, 2026-05-22) ─────
     // Templates + transport wired. CALLER integration follows per workflow:
