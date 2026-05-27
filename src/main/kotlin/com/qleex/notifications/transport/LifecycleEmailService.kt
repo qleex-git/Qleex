@@ -58,6 +58,8 @@ class LifecycleEmailService(
     private val securityAlertEmailHandler: SecurityAlertEmailHandler? = null,
     // Phase C2.3 — support-staff workflow emails (tickets + refund-failed).
     private val supportWorkflowEmailHandler: SupportWorkflowEmailHandler? = null,
+    // Phase C2.4 — email-management family (add/change OTP + alert + confirm + revert).
+    private val emailManagementEmailHandler: EmailManagementEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -76,6 +78,10 @@ class LifecycleEmailService(
 
     private val support: SupportWorkflowEmailHandler by lazy {
         supportWorkflowEmailHandler ?: SupportWorkflowEmailHandler(pipeline)
+    }
+
+    private val emailMgmt: EmailManagementEmailHandler by lazy {
+        emailManagementEmailHandler ?: EmailManagementEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -330,50 +336,20 @@ class LifecycleEmailService(
     // ── Email management flow (PR-3 of email-system plan) ─────────────────────
 
     /** OTP code email for first-time email attach. Direct-send (latency-critical). */
-    fun sendEmailAddVerify(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("email-add-verify", audience),
-            to = to,
-            locale = locale,
-            eventType = "EMAIL_ADD_VERIFY",
-            extras = mapOf(
-                // heading + intro live in i18n (emailAddVerify.heading / .intro).
-                "code" to code,
-                "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
-                "didNotRequest" to (if (isRu)
-                    "Если вы не запрашивали привязку — проигнорируйте это письмо."
-                else
-                    "If you didn't request this attachment, ignore this email."),
-            ),
-        )
-    }
+    fun sendEmailAddVerify(
+        to: String,
+        locale: Locale,
+        code: String,
+        audience: com.qleex.auth.StaffAudience? = null,
+    ): DeliveryResult = emailMgmt.sendEmailAddVerify(to, locale, code, audience)
 
-    /** OTP code email for changing the verified email to a new address. */
-    fun sendEmailChangeOtp(to: String, locale: Locale, code: String, audience: com.qleex.auth.StaffAudience? = null): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("email-change-verify", audience),
-            to = to,
-            locale = locale,
-            eventType = "EMAIL_CHANGE_VERIFY",
-            extras = mapOf(
-                // heading + intro live in i18n (emailChangeVerify.heading; template has no <Var intro>).
-                "code" to code,
-                "ttlText" to (if (isRu) "Код действует 5 минут." else "The code is valid for 5 minutes."),
-                "didNotRequest" to (if (isRu)
-                    "Если вы не запрашивали смену — проигнорируйте это письмо."
-                else
-                    "If you didn't request this change, ignore this email."),
-            ),
-        )
-    }
+    fun sendEmailChangeOtp(
+        to: String,
+        locale: Locale,
+        code: String,
+        audience: com.qleex.auth.StaffAudience? = null,
+    ): DeliveryResult = emailMgmt.sendEmailChangeOtp(to, locale, code, audience)
 
-    /**
-     * Security alert sent to OLD email when a change is confirmed. Carries the
-     * revert link. New email is masked (`n***@example.com`) per plan §9.7 — a
-     * compromise of OLD inbox must not also reveal the takeover target.
-     */
     fun sendEmailChangeAlert(
         to: String,
         locale: Locale,
@@ -381,28 +357,10 @@ class LifecycleEmailService(
         revertUrl: String,
         revertExpiresAt: Instant,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("email-change-alert", audience),
-            to = to,
-            locale = locale,
-            eventType = "EMAIL_CHANGE_ALERT",
-            extras = mapOf(
-                // heading + intro live in i18n (emailChangeAlert.heading; template has no <Var intro>).
-                "maskedNewEmail" to maskedNewEmail,
-                "revertExpiresAt" to formatDateTime(revertExpiresAt, locale),
-                "ctaUrl" to revertUrl,
-                "ctaLabel" to (if (isRu) "Отменить смену" else "Cancel the change"),
-                "revertHelp" to (if (isRu)
-                    "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
-                else
-                    "The link is single-use and valid for 24 hours. After that the email change becomes permanent."),
-            ),
-        )
-    }
+    ): DeliveryResult = emailMgmt.sendEmailChangeAlert(
+        to, locale, maskedNewEmail, revertUrl, revertExpiresAt, audience,
+    )
 
-    /** Final confirmation sent to BOTH addresses after change is committed. */
     fun sendEmailChangedConfirmed(
         to: String,
         locale: Locale,
@@ -410,43 +368,17 @@ class LifecycleEmailService(
         newEmail: String,
         changedAt: Instant,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("email-changed-confirmed", audience),
-            to = to,
-            locale = locale,
-            eventType = "EMAIL_CHANGED_CONFIRMED",
-            extras = mapOf(
-                // heading + intro live in i18n (emailChangedConfirmed.heading / .intro).
-                "oldEmail" to oldEmail,
-                "newEmail" to newEmail,
-                "changedAt" to formatDateTime(changedAt, locale),
-            ),
-        )
-    }
+    ): DeliveryResult = emailMgmt.sendEmailChangedConfirmed(
+        to, locale, oldEmail, newEmail, changedAt, audience,
+    )
 
-    /** Sent to BOTH addresses after a successful revert via the alert link. */
     fun sendEmailReverted(
         to: String,
         locale: Locale,
         restoredEmail: String,
         revertedAt: Instant,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("email-reverted", audience),
-            to = to,
-            locale = locale,
-            eventType = "EMAIL_REVERTED",
-            extras = mapOf(
-                // heading + intro live in i18n (emailReverted.heading / .intro).
-                "restoredEmail" to restoredEmail,
-                "revertedAt" to formatDateTime(revertedAt, locale),
-            ),
-        )
-    }
+    ): DeliveryResult = emailMgmt.sendEmailReverted(to, locale, restoredEmail, revertedAt, audience)
 
     /**
      * Common pipeline: render template → wrap OutgoingEmail → ship through provider. Each
