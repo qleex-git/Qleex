@@ -629,6 +629,12 @@ class AuthService(
         )
     }
 
+    // @Transactional mirrored here even though RefreshTokenService.refresh()
+    // also carries it: when a test fixture supplies refreshTokenService=null
+    // the lazy fallback synthesises a raw instance and Spring AOP cannot
+    // proxy through it. Belt-and-suspenders so the transactional boundary
+    // is enforced on every path.
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun refresh(dto: RefreshRequestDto): TokenResponseDto = rotation.refresh(dto)
 
     @Transactional

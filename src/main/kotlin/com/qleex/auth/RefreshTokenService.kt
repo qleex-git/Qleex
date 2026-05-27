@@ -102,7 +102,8 @@ class RefreshTokenService(
         }
 
         val deviceId = refreshToken.deviceId ?: dto.deviceId
-        refreshTokenReuseService.markAsUsed(tokenHash, user.id!!)
+        val userId = requireNotNull(user.id) { "refreshed user must have a DB-assigned id" }
+        refreshTokenReuseService.markAsUsed(tokenHash, userId)
         // Capture sessionId BEFORE delete — Hibernate may detach the entity.
         val inheritedSid = refreshToken.sessionId
         refreshTokenRepository.delete(refreshToken)
