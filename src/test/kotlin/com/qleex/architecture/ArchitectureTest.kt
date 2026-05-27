@@ -274,8 +274,10 @@ class ArchitectureTest {
     // Exemption: NotificationContentBuilder itself is the orchestrator
     // that synthesises the pipeline as its lazy fallback — it depends on
     // EmailTemplateRenderer directly to pass through to the pipeline ctor.
-    // BookingSmsContentBuilder is exempt (SMS path uses only the
-    // formatDateTime helper — no template render, no model shape concern).
+    //
+    // BookingSmsContentBuilder is NOT exempt: it depends on
+    // NotificationRenderPipeline (uses `pipeline.formatDateTime`) and
+    // therefore satisfies the rule naturally.
     // =====================================================================
 
     @Test
@@ -283,9 +285,8 @@ class ArchitectureTest {
         com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
             .that().resideInAPackage("com.qleex.notifications.content")
             .and().haveSimpleNameEndingWith("ContentBuilder")
-            // Orchestrator + SMS-only path exempt — see KDoc above.
+            // Orchestrator exempt — see KDoc above.
             .and().doNotHaveSimpleName("NotificationContentBuilder")
-            .and().doNotHaveSimpleName("BookingSmsContentBuilder")
             .should().dependOnClassesThat()
             .haveFullyQualifiedName("com.qleex.notifications.content.NotificationRenderPipeline")
             .check(importedClasses)

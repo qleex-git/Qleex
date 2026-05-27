@@ -9,7 +9,6 @@ import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.calendar.IcsCalendarBuilder
-import com.qleex.notifications.transport.EmailAttachment
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
@@ -308,50 +307,11 @@ class NotificationContentBuilder(
         data, locale, deliveryId, unsubscribeUrl, ctaUrl,
     )
 
-    /**
-     * Common path: builds the renderer model with the role-aware copy + footer-common
-     * values, calls the renderer, returns the result. Footer values are sourced from
-     * [LegalProperties] so empty/blank fields render a degraded but legally-acceptable
-     * footer pre-юрлицо registration.
-     *
-     * The "transactional" name distinguishes this from a future `renderMarketing` overload
-     * that would supply the prominent unsubscribe block + Postbox `broadcast` config-set.
-     *
-     * [autoSubmittedKind] threads through to the `Auto-Submitted` header per RFC 3834. PR-16
-     * review-fix HIGH-1: scheduler-fired emails (daily-summary, abandoned-booking-recovery,
-     * future rebook-reminder) MUST pass `AUTO_GENERATED`. Default `AUTO_REPLIED` is correct
-     * only for emails sent in direct response to a user action (booking confirm, OTP, etc.).
-     * Misclassifying scheduler mail as `auto-replied` risks reputation damage and downstream
-     * RFC-3834 loop-prevention rejecting the sending domain. Earlier versions of this helper
-     * had no parameter and hardcoded `AUTO_REPLIED` via the renderer default — silently
-     * mislabelling daily-summary (PR-15) and abandoned-booking-recovery (PR-16) until this
-     * fix. New scheduler-driven builders MUST opt into AUTO_GENERATED at this seam.
-     */
-    // Phase C3.1 — model construction + render dispatch moved to NotificationRenderPipeline.
-    private fun renderTransactional(
-        template: String,
-        locale: Locale,
-        deliveryId: UUID,
-        unsubscribeUrl: String,
-        heading: String,
-        intro: String,
-        cta: DeepLinkBuilder.EmailCta?,
-        extras: Map<String, Any?>,
-        autoSubmittedKind: EmailTemplateRenderer.AutoSubmittedKind =
-            EmailTemplateRenderer.AutoSubmittedKind.AUTO_REPLIED,
-        attachments: List<EmailAttachment> = emptyList(),
-    ): EmailContent = pipeline.renderTransactional(
-        template = template,
-        locale = locale,
-        deliveryId = deliveryId,
-        unsubscribeUrl = unsubscribeUrl,
-        heading = heading,
-        intro = intro,
-        cta = cta,
-        extras = extras,
-        autoSubmittedKind = autoSubmittedKind,
-        attachments = attachments,
-    )
+    // Phase C3.1 — model construction + render dispatch moved to
+    // NotificationRenderPipeline. Phase C3.8 then moved the only remaining
+    // in-file caller (`buildEmail`) to BookingEmailContentBuilder, leaving
+    // the private `renderTransactional` delegate dead. Removed in the
+    // post-final-review cleanup (no-arg orchestrator method had no callers).
 
     fun buildSms(
         type: DomainEventType,
