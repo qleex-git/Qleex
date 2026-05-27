@@ -89,7 +89,12 @@ class TicketDigestScheduler(
                     ctaUrl = ctaUrl,
                 )
             }.onFailure { ex ->
-                log.warn("ticket-digest: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ.
+                log.warn(
+                    "ticket-digest: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
         log.info(

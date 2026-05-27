@@ -68,7 +68,13 @@ class RefundFailureNotifier(
                     ctaUrl = ctaUrl,
                 )
             }.onFailure { ex ->
-                log.warn("refund-failed: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ before logging to
+                // Sentry/Loki aggregators (raw plaintext был утечкой).
+                log.warn(
+                    "refund-failed: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
     }

@@ -375,7 +375,12 @@ class SupportTicketService(
                 ctaUrl = ticketCtaUrl(ticket.id!!),
             )
         }.onFailure { ex ->
-            log.warn("ticket-assigned: send to {} failed: {}", email, ex.message)
+            // Phase A3 — mask email PII per 152-ФЗ.
+            log.warn(
+                "ticket-assigned: send to {} failed: {}",
+                com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                ex.message,
+            )
         }
     }
 
@@ -402,7 +407,12 @@ class SupportTicketService(
                     ctaUrl = ticketCtaUrl(ticket.id!!),
                 )
             }.onFailure { ex ->
-                log.warn("ticket-new-urgent: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ.
+                log.warn(
+                    "ticket-new-urgent: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
     }
@@ -438,7 +448,12 @@ class SupportTicketService(
                     ctaUrl = ticketCtaUrl(ticket.id!!),
                 )
             }.onFailure { ex ->
-                log.warn("ticket-customer-replied: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ.
+                log.warn(
+                    "ticket-customer-replied: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
     }

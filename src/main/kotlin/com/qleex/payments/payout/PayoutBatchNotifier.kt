@@ -64,7 +64,12 @@ class PayoutBatchNotifier(
                     ctaUrl = ctaUrl,
                 )
             }.onFailure { ex ->
-                log.warn("payout-batch-complete: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ before logging.
+                log.warn(
+                    "payout-batch-complete: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
     }

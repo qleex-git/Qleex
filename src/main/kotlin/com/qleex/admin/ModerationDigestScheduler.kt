@@ -80,7 +80,12 @@ class ModerationDigestScheduler(
                     ctaUrl = ctaUrl,
                 )
             }.onFailure { ex ->
-                log.warn("moderation-digest: send to {} failed: {}", email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ.
+                log.warn(
+                    "moderation-digest: send to {} failed: {}",
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
         log.info(

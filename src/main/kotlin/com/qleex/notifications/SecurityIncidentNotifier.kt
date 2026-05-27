@@ -95,7 +95,13 @@ class SecurityIncidentNotifier(
                     ctaUrl = ctaUrl,
                 )
             }.onFailure { ex ->
-                log.warn("security-incident '{}': send to {} failed: {}", incidentKey, email, ex.message)
+                // Phase A3 — mask email PII per 152-ФЗ.
+                log.warn(
+                    "security-incident '{}': send to {} failed: {}",
+                    incidentKey,
+                    com.qleex.notifications.contact.PiiMasker.maskEmail(email),
+                    ex.message,
+                )
             }
         }
         // Only mark sent AFTER at least one mail attempt was made — if no

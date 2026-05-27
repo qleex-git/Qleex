@@ -71,7 +71,9 @@ class TurnstileStartupValidator(
                     "app.security.turnstile.expected-hostnames in application-prod.yml.",
             )
         }
-        log.info("TurnstileStartupValidator: enabled=true, secretKey present (length={}), expectedHostnames={}. OK.", secret.length, properties.expectedHostnames)
+        // Phase A3 — don't log secret length; presence boolean is enough
+        // for diagnostic and removes the brute-force fingerprint hint.
+        log.info("TurnstileStartupValidator: enabled=true, secretKey=[REDACTED], expectedHostnames={}. OK.", properties.expectedHostnames)
     }
 
     companion object {
