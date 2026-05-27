@@ -61,6 +61,8 @@ class NotificationContentBuilder(
     private val notificationRenderPipeline: NotificationRenderPipeline? = null,
     // Phase C3.2 — aftercare + recurring-series builders (engagement domain).
     private val engagementContentBuilder: EngagementContentBuilder? = null,
+    // Phase C3.3 — reschedule (email + SMS).
+    private val rescheduleContentBuilder: RescheduleContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -74,6 +76,10 @@ class NotificationContentBuilder(
 
     private val engagement: EngagementContentBuilder by lazy {
         engagementContentBuilder ?: EngagementContentBuilder(pipeline)
+    }
+
+    private val reschedule: RescheduleContentBuilder by lazy {
+        rescheduleContentBuilder ?: RescheduleContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -346,41 +352,9 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
-    ): EmailContent {
-        val tz = data.masterTimezone
-        val oldTime = formatDateTime(data.oldStartsAt, tz)
-        val newTime = formatDateTime(data.newStartsAt, tz)
-
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "oldStartsAt" to oldTime,
-            "newStartsAt" to newTime,
-            "isClient" to (role == RecipientRole.CLIENT),
-            "masterDisplayName" to data.masterDisplayName,
-        )
-
-        // 2026-05-22 split: reschedule fires for BOTH recipients (client +
-        // master, per BookingEmailSmsNotificationHandler.handleReschedule).
-        // Master gets the dark-theme variant; client keeps light. The
-        // `isClient` Var still ships in both templates as a forward-compat
-        // hook in case routing logic ever changes.
-        val template = if (role == RecipientRole.CLIENT) "booking-rescheduled" else "booking-rescheduled-master"
-        return renderTransactional(
-            template = template,
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (bookingRescheduled.heading / .intro.{client,master}
-            // — client variant uses {0}=masterDisplayName arg).
-            heading = "",
-            intro = "",
-            cta = cta,
-            extras = extras,
-        )
-        // (Stale `!!` removed in PR-9 review: renderTransactional returns
-        // non-nullable EmailContent; the bang was vestigial from an earlier
-        // nullable-return signature.)
-    }
+    ): EmailContent = reschedule.buildRescheduleEmail(
+        data, role, locale, deliveryId, unsubscribeUrl, cta,
+    )
 
     /**
      * Aftercare email — single recipient (client). The master's free-form
@@ -825,14 +799,8 @@ class NotificationContentBuilder(
         return SmsContent(text)
     }
 
-    fun buildRescheduleSms(data: RescheduleEventData, role: RecipientRole): SmsContent? {
-        val newTime = formatDateTime(data.newStartsAt, data.masterTimezone)
-        val text = "Qleex: запись перенесена на $newTime. ${data.serviceName}"
-        if (text.length > 160) {
-            log.warn("SMS exceeds 160 chars ({} chars): reschedule", text.length)
-        }
-        return SmsContent(text)
-    }
+    fun buildRescheduleSms(data: RescheduleEventData, role: RecipientRole): SmsContent? =
+        reschedule.buildRescheduleSms(data, role)
 
     fun formatDateTime(instant: Instant, timezone: String): String =
         pipeline.formatDateTime(instant, timezone)
