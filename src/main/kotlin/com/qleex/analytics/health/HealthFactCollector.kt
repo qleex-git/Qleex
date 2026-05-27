@@ -28,6 +28,13 @@ class HealthFactCollector(em: EntityManager) : AnalyticsQuerySupport(em) {
         // explicitly called for an alert on mass-revoke; previously only
         // the audit row was written with no consumer.
         val sessionsRevokeBurstActors15m: Long,
+        // Phase A4 — AuditHashVerifier writes AUDIT_CHAIN_TAMPERED rows on
+        // breach detection (weekly cron). Without a consumer the row sat
+        // un-alarmed. This fact exposes "any tamper detected in last 7d"
+        // through the existing health-alert pipeline → Telegram CRITICAL.
+        // 7d matches the verifier cadence: each weekly run renews the
+        // alert until ops manually clears the row (or fixes the breach).
+        val auditChainTamperedRecent: Long,
     )
 
     fun collect(): HealthFacts {
@@ -87,6 +94,15 @@ class HealthFactCollector(em: EntityManager) : AnalyticsQuerySupport(em) {
                 ) bursts
                 """.trimIndent(),
                 now.minusSeconds(900),
+            ),
+            // Phase A4 — feed AuditHashVerifier breach signal into the
+            // alert pipeline. Verifier writes AUDIT_CHAIN_TAMPERED rows
+            // on every chain-mismatch detection (V25 hash-chain trigger
+            // assumes tamper = direct DB write bypassing the app — RLS
+            // bypass requires postgres-superuser, so any hit is critical).
+            auditChainTamperedRecent = queryLong(
+                "SELECT COUNT(*) FROM audit_events WHERE action = 'AUDIT_CHAIN_TAMPERED' AND created_at >= ?1",
+                now.minusSeconds(604800),
             ),
         )
     }

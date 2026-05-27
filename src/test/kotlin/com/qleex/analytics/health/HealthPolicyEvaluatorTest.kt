@@ -16,7 +16,10 @@ class HealthPolicyEvaluatorTest {
     private val defaultProps = HealthPolicyProperties()
     private val evaluator = HealthPolicyEvaluator(defaultProps)
 
-    private fun zeroFacts(burstActors: Long): HealthFactCollector.HealthFacts =
+    private fun zeroFacts(
+        burstActors: Long = 0,
+        auditChainTampered: Long = 0,
+    ): HealthFactCollector.HealthFacts =
         HealthFactCollector.HealthFacts(
             stuckCreatingPayments = 0,
             stuckPendingPayments = 0,
@@ -28,6 +31,7 @@ class HealthPolicyEvaluatorTest {
             pendingPayouts = 0,
             webhookBacklog = 0,
             sessionsRevokeBurstActors15m = burstActors,
+            auditChainTamperedRecent = auditChainTampered,
         )
 
     private fun burst(actors: Long): String =
@@ -61,7 +65,32 @@ class HealthPolicyEvaluatorTest {
     fun `indicator is included in overall status calculation`() {
         // With 1 burst actor and everything else zero, overall status
         // must reflect the WARNING (proves the indicator is in the list).
-        val result = evaluator.evaluate(zeroFacts(1))
+        val result = evaluator.evaluate(zeroFacts(burstActors = 1))
         assertEquals(AlertSeverity.WARNING, result.status)
+    }
+
+    // Phase A4 — audit hash-chain breach indicator (default warn==crit==1
+    // means any tamper → CRITICAL).
+
+    @Test
+    fun `audit-chain zero tampered stays HEALTHY`() {
+        val result = evaluator.evaluate(zeroFacts(auditChainTampered = 0))
+            .indicators.single { it.name == "audit_chain_tampered_7d" }
+        assertEquals(AlertSeverity.HEALTHY, result.severity)
+    }
+
+    @Test
+    fun `audit-chain one tampered row crosses to CRITICAL immediately`() {
+        // No WARNING level — direct CRITICAL for any breach.
+        val result = evaluator.evaluate(zeroFacts(auditChainTampered = 1))
+            .indicators.single { it.name == "audit_chain_tampered_7d" }
+        assertEquals(AlertSeverity.CRITICAL, result.severity)
+    }
+
+    @Test
+    fun `audit-chain breach drives overall status to CRITICAL`() {
+        // Confirms the breach indicator participates in overall rollup.
+        val result = evaluator.evaluate(zeroFacts(auditChainTampered = 1))
+        assertEquals(AlertSeverity.CRITICAL, result.status)
     }
 }

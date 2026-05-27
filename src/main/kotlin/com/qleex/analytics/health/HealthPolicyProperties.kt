@@ -34,4 +34,12 @@ data class HealthPolicyProperties(
     // signature — multiple accounts hit in the same window).
     @field:Min(0) val sessionsRevokeBurstWarning: Int = 1,
     @field:Min(0) val sessionsRevokeBurstCritical: Int = 3,
+    // Phase A4 — audit-chain breach alert. ANY tampered row in the last
+    // 7d is CRITICAL (warn==crit==1 → severity ladder jumps straight to
+    // CRITICAL because `>= critThreshold` is checked first). There is no
+    // legitimate non-tampered cause: V25's RLS blocks app-side updates,
+    // so a hit means a postgres-superuser direct DB write — security
+    // incident, page immediately.
+    @field:Min(0) val auditChainTamperedWarning: Int = 1,
+    @field:Min(0) val auditChainTamperedCritical: Int = 1,
 )

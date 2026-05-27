@@ -28,6 +28,9 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
             // Stage 2 §6 — mass-revoke anomaly. See HealthFactCollector
             // for the 15-min ≥ 5-revocations-per-actor SQL.
             indicator("sessions_revoke_burst_15m", facts.sessionsRevokeBurstActors15m, props.sessionsRevokeBurstWarning, props.sessionsRevokeBurstCritical),
+            // Phase A4 — audit hash-chain breach (AuditHashVerifier hits).
+            // warn==crit==1 means any breach is immediately CRITICAL.
+            indicator("audit_chain_tampered_7d", facts.auditChainTamperedRecent, props.auditChainTamperedWarning, props.auditChainTamperedCritical),
         )
 
         // Outbox age is a special case: only critical (no warning level)
