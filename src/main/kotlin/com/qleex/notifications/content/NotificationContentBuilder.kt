@@ -65,6 +65,8 @@ class NotificationContentBuilder(
     private val bookingReassignedContentBuilder: BookingReassignedContentBuilder? = null,
     // Phase C3.6 — daily-summary morning digest (cron 07:00 master-local).
     private val dailySummaryContentBuilder: DailySummaryContentBuilder? = null,
+    // Phase C3.7 — booking-family SMS composer.
+    private val bookingSmsContentBuilder: BookingSmsContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -94,6 +96,10 @@ class NotificationContentBuilder(
 
     private val dailySummary: DailySummaryContentBuilder by lazy {
         dailySummaryContentBuilder ?: DailySummaryContentBuilder(pipeline)
+    }
+
+    private val bookingSms: BookingSmsContentBuilder by lazy {
+        bookingSmsContentBuilder ?: BookingSmsContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -573,40 +579,11 @@ class NotificationContentBuilder(
         attachments = attachments,
     )
 
-    fun buildSms(type: DomainEventType, data: BookingNotificationData, role: RecipientRole): SmsContent? {
-        val time = formatDateTime(data.startsAt, data.masterTimezone)
-        val text = when (type) {
-            DomainEventType.BOOKING_CONFIRMED -> {
-                if (role == RecipientRole.CLIENT)
-                    "Qleex: запись подтверждена. ${data.serviceName}, $time"
-                else return null
-            }
-            DomainEventType.BOOKING_CANCELLED -> {
-                val who = when (data.cancelledBy) {
-                    CancelledBy.CLIENT -> "клиентом"
-                    CancelledBy.MASTER -> "мастером"
-                    CancelledBy.SYSTEM -> "системой"
-                    null -> ""
-                }
-                "Qleex: запись отменена $who. ${data.serviceName}, $time"
-            }
-            DomainEventType.REMINDER_24H -> {
-                // 2026-05-22: 1h reminder cadence dropped — 24h SMS now covers the
-                // reminder branch (was previously REMINDER_1H only; the 24h email-only
-                // pre-drop has now grown to include SMS too). `time` carries precise
-                // date+time in dd.MM.yyyy HH:mm format — no relative-time prefix.
-                if (role == RecipientRole.CLIENT)
-                    "Qleex: напоминание о записи $time. ${data.serviceName} у ${data.masterDisplayName}"
-                else
-                    "Qleex: напоминание о записи $time. ${data.serviceName}"
-            }
-            else -> return null
-        }
-        if (text.length > 160) {
-            log.warn("SMS exceeds 160 chars ({} chars): eventType={}", text.length, type)
-        }
-        return SmsContent(text)
-    }
+    fun buildSms(
+        type: DomainEventType,
+        data: BookingNotificationData,
+        role: RecipientRole,
+    ): SmsContent? = bookingSms.buildSms(type, data, role)
 
     fun buildRescheduleSms(data: RescheduleEventData, role: RecipientRole): SmsContent? =
         reschedule.buildRescheduleSms(data, role)
