@@ -89,8 +89,19 @@ class TokenIssuanceService(
         isNewUser: Boolean = false,
     ): TokenResponseDto {
         if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
+            // PHONE keeps its dedicated action name + counter so existing
+            // SIEM rules + Grafana panels keyed on `STAFF_PHONE_LOGIN_BLOCKED`
+            // / `auth.phone.staff_blocked` continue to fire. OAuth+Telegram
+            // share the unified action; metadata carries the specific provider.
+            // Mirrors AuthService.issueTokensForUser:293-316 (the legacy path
+            // still in-flight for OTP-verify flows).
+            val auditAction = if (provider == AuthProvider.PHONE) {
+                "STAFF_PHONE_LOGIN_BLOCKED"
+            } else {
+                "STAFF_OAUTH_LOGIN_BLOCKED"
+            }
             auditService.log(
-                action = "STAFF_OAUTH_LOGIN_BLOCKED",
+                action = auditAction,
                 actorId = user.id,
                 entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(
@@ -102,6 +113,9 @@ class TokenIssuanceService(
                 "role", user.role.name,
                 "provider", provider.name,
             ).increment()
+            if (provider == AuthProvider.PHONE) {
+                meterRegistry.counter("auth.phone.staff_blocked", "role", user.role.name).increment()
+            }
             throw BadCredentialsException("Authentication failed")
         }
 

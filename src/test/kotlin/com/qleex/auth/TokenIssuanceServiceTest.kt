@@ -100,6 +100,46 @@ class TokenIssuanceServiceTest {
     }
 
     @Test
+    fun `staff role + PHONE provider rejected — STAFF_PHONE_LOGIN_BLOCKED + legacy phone counter`() {
+        // Iter-4 review HIGH-1 regression sentinel. PHONE keeps its dedicated
+        // action name + auth.phone.staff_blocked counter so the existing SIEM
+        // rules + Grafana panels keyed on those names continue to fire. A
+        // future refactor that collapses PHONE into the generic OAuth branch
+        // would silently drop the phone-specific signal — this test catches it.
+        val staffUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.PHONE)
+        }
+
+        verify(auditService).log(
+            action = eq("STAFF_PHONE_LOGIN_BLOCKED"),
+            actorId = eq(staffUser.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        val genericCounter = meterRegistry.find("auth.oauth.staff_blocked")
+            .tag("role", "ADMIN")
+            .tag("provider", "PHONE")
+            .counter()
+        assertNotNull(genericCounter)
+        assertEquals(1.0, genericCounter!!.count())
+
+        val phoneCounter = meterRegistry.find("auth.phone.staff_blocked")
+            .tag("role", "ADMIN")
+            .counter()
+        assertNotNull(phoneCounter, "auth.phone.staff_blocked legacy counter must fire for PHONE")
+        assertEquals(1.0, phoneCounter!!.count())
+
+        verify(jwtService, never()).generateAccessToken(any(), any())
+    }
+
+    @Test
     fun `staff role + GOOGLE provider rejected — STAFF_OAUTH_LOGIN_BLOCKED audit + meter`() {
         val staffUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
 
@@ -125,6 +165,11 @@ class TokenIssuanceServiceTest {
             .counter()
         assertNotNull(counter)
         assertEquals(1.0, counter!!.count())
+
+        // PHONE-only counter must NOT fire for OAuth providers — keeps the
+        // legacy `auth.phone.staff_blocked` Grafana panel scoped to phone.
+        val phoneCounter = meterRegistry.find("auth.phone.staff_blocked").counter()
+        assertEquals(null, phoneCounter)
 
         verify(jwtService, never()).generateAccessToken(any(), any())
     }

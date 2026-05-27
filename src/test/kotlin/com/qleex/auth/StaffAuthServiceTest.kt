@@ -105,6 +105,30 @@ class StaffAuthServiceTest {
     }
 
     @Test
+    fun `staffEmailOtpLogin — SUSPENDED account consumes OTP before rejection`() {
+        // Enumeration-resistance parity check: blocked-status path must
+        // consume the OTP just like the unknown-email + locked paths.
+        // Skipping it would let a valid leaked code be replayed (and the
+        // latency difference would leak account-existence + ban-status).
+        val suspended = testUser(role = com.qleex.users.enums.Role.ADMIN, status = UserStatus.SUSPENDED)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
+            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
+                user = suspended,
+                provider = AuthProvider.EMAIL,
+                providerUserId = "banned@example.com",
+                verified = true,
+            ))
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(suspended)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffEmailOtpLogin("banned@example.com", "999999", "dev")
+        }
+
+        verify(otpCodeService).verify(eq("banned@example.com"), eq(OtpType.EMAIL_STAFF), eq("999999"))
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
     fun `staffEmailOtpLogin — locked account consumes OTP before rejection`() {
         val staff = testUser(role = com.qleex.users.enums.Role.ADMIN).apply {
             lockedUntil = Instant.now(clock).plusSeconds(600)
