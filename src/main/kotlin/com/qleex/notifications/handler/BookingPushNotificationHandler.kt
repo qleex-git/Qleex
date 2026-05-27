@@ -40,6 +40,11 @@ class BookingPushNotificationHandler(
     // Instant.now() and the static calculateNextRetry which also used
     // Instant.now() — neither deterministic.
     private val clock: Clock,
+    // Phase A1 — dispatch gate. Booking events are T1 (channel-off
+    // respected); REMINDER_24H is T2 (channel-off only); REVIEW_CREATED
+    // is T3 (channel-off + quiet-hours, no category). Defaulted-last for
+    // test fixture compatibility.
+    private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(BookingPushNotificationHandler::class.java)
@@ -104,6 +109,25 @@ class BookingPushNotificationHandler(
             return
         }
 
+        // Phase A1 — dispatch gate (channel-off + quiet-hours for T3 +
+        // category opt-out where applicable). Counter emitted via service.
+        if (!shouldDispatchVia(eventType, userId)) {
+            val user = userRepository.findById(userId).orElse(null) ?: return
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = NotificationChannel.PUSH,
+                    eventType = eventType,
+                    recipient = "push:$userId",
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = 3,
+                ),
+            )
+            meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", eventType, "status", "SKIPPED").increment()
+            return
+        }
+
         val enabled = preferenceService.isChannelEnabled(userId, NotificationChannel.PUSH)
         val user = userRepository.findById(userId).orElse(null) ?: return
 
@@ -158,6 +182,19 @@ class BookingPushNotificationHandler(
 
         deliveryRepository.save(delivery)
         meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", eventType, "status", delivery.status.name).increment()
+    }
+
+    /** Phase A1 helper — see WaitlistNotificationHandler analogue. */
+    private fun shouldDispatchVia(eventType: String, userId: UUID): Boolean {
+        val service = notificationDispatchService ?: return true
+        val c = com.qleex.notifications.dispatch.DomainEventDispatchClassifier.classify(eventType)
+        return service.shouldDispatchPolicy(
+            userId = userId, channel = NotificationChannel.PUSH,
+            isSuppressible = c.isSuppressible,
+            canSuppressByQuietHours = c.canSuppressByQuietHours,
+            suppressionCategory = c.suppressionCategory,
+            typeLabel = eventType,
+        ) == com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND
     }
 
     private fun resolveRecipients(type: DomainEventType, data: BookingNotificationData): List<Pair<UUID, RecipientRole>> = when (type) {

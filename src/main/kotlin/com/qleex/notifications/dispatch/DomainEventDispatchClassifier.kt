@@ -56,10 +56,24 @@ object DomainEventDispatchClassifier {
         "REBOOK_REMINDER" -> Classification(true, true, SuppressionCategory.REBOOK_REMINDERS)
 
         // ── T2 — real-time chat, no quiet hours.
+        // CHAT_MESSAGE (NotificationType, inbox side) + CHAT_MESSAGE_SENT
+        // (DomainEventType, outbound side) — both names appear because
+        // the inbox + dispatch surfaces evolved separately; both classify
+        // identically (real-time, channel-off applies, no category).
         "CHAT_MESSAGE" -> Classification(true, false, null)
+        "CHAT_MESSAGE_SENT" -> Classification(true, false, null)
 
         // ── T2 — high-intent user-initiated, no quiet hours.
         "WAITLIST_SLOT_AVAILABLE" -> Classification(true, false, null)
+
+        // ── T1 floor — gift-card activation. Transactional confirmation
+        // (recipient just received a gift / paid for one) — must reach
+        // them. Special case: recipient may NOT be a registered user
+        // (anonymous gift, email-only delivery), so we can't even read
+        // their preferences via userId. T1 floor is the right semantic
+        // (always-send) + avoids the "no userId" dispatch awkwardness.
+        // See GiftCardNotificationHandler.
+        "GIFT_CARD_ACTIVATED" -> Classification(false, false, null)
 
         else -> error(
             "Stage 5: unclassified event type for dispatch: $eventType. " +

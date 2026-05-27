@@ -55,6 +55,11 @@ class ChatNotificationHandler(
     // whether the inner Redis check let the send through (rate-limit
     // skip is a feature, not a bug).
     private val telegramDedup: TelegramDeliveryDedup,
+    // Phase A1 — dispatch gate. CHAT_MESSAGE_SENT is T2 (real-time, no
+    // quiet-hours, no category) — practically only channel-off matters
+    // here, but routing through dispatch emits passed/dropped counters.
+    // Defaulted-last for test fixture compatibility.
+    private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
@@ -91,6 +96,9 @@ class ChatNotificationHandler(
 
     private fun handleTelegram(data: ChatMessageEventData, aggregateId: UUID) {
         val chatId = data.recipientTelegramChatId ?: return
+        // Phase A1 — dispatch gate. TELEGRAM channel always-on today but
+        // routed through dispatch for counter emission + future flexibility.
+        if (!shouldDispatchVia(NotificationChannel.TELEGRAM, data.recipientId)) return
         // Wave 2b.5 \u2014 two-layer guard:
         //   1. Persistent dedup (outer): blocks an outbox replay of the
         //      same aggregateId once the handler has processed it.
@@ -146,6 +154,20 @@ class ChatNotificationHandler(
         val userId = data.recipientId
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(aggregateId, NotificationChannel.PUSH, userId)) return
 
+        // Phase A1 — dispatch gate. Replaces redundancy with the
+        // isChannelEnabled check below as defence-in-depth; counter emitted.
+        if (!shouldDispatchVia(NotificationChannel.PUSH, userId)) {
+            val user = userRepository.findById(userId).orElse(null) ?: return
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+                    eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId",
+                    status = DeliveryStatus.SKIPPED, maxAttempts = 3,
+                ),
+            )
+            return
+        }
+
         val enabled = preferenceService.isChannelEnabled(userId, NotificationChannel.PUSH)
         val user = userRepository.findById(userId).orElse(null) ?: return
 
@@ -188,5 +210,19 @@ class ChatNotificationHandler(
         }
         deliveryRepository.save(delivery)
         meterRegistry.counter("notification.delivery", "channel", "PUSH", "eventType", "CHAT_MESSAGE_SENT", "status", delivery.status.name).increment()
+    }
+
+    /** Phase A1 dispatch gate helper — see WaitlistNotificationHandler analogue. */
+    private fun shouldDispatchVia(channel: NotificationChannel, userId: UUID): Boolean {
+        val service = notificationDispatchService ?: return true
+        val c = com.qleex.notifications.dispatch.DomainEventDispatchClassifier
+            .classify(DomainEventType.CHAT_MESSAGE_SENT.name)
+        return service.shouldDispatchPolicy(
+            userId = userId, channel = channel,
+            isSuppressible = c.isSuppressible,
+            canSuppressByQuietHours = c.canSuppressByQuietHours,
+            suppressionCategory = c.suppressionCategory,
+            typeLabel = DomainEventType.CHAT_MESSAGE_SENT.name,
+        ) == com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND
     }
 }

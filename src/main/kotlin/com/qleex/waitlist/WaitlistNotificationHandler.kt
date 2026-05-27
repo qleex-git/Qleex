@@ -57,6 +57,12 @@ class WaitlistNotificationHandler(
     private val contactResolver: UserContactResolver? = null,
     private val lifecycleEmailService: LifecycleEmailService? = null,
     private val emailFeatureFlag: EmailFeatureFlag? = null,
+    // Phase A1 (CRITICAL) wire-in — quiet-hours + per-category opt-out
+    // gate. WAITLIST_AVAILABLE classifies as T2 (canSuppressByQuietHours=false,
+    // no category), so dispatch's main job here is enforcing channel-off
+    // per Telegram/push/email leg. Defaulted-last for test fixtures —
+    // when null, ALL legs run unchanged (preserves pre-A1 behaviour).
+    private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -92,6 +98,11 @@ class WaitlistNotificationHandler(
 
     private fun handleTelegram(data: WaitlistNotificationData, aggregateId: UUID) {
         val chatId = data.clientChatId ?: return
+        // Phase A1 (CRITICAL) — dispatch gate. TELEGRAM channel-off is a
+        // no-op today (channel always-on per FE policy) but routing through
+        // dispatch emits the dropped/passed counters + future-proofs if the
+        // policy flips.
+        if (!shouldDispatchVia(NotificationChannel.TELEGRAM, data.clientId)) return
         // Wave 2b.5 — gate on per-(event, user) Telegram dedup. The deep-link
         // build is intentionally inside the closure: it's cheap, and skipping
         // it on the no-op path matches the existing push/email legs' shape.
@@ -106,6 +117,25 @@ class WaitlistNotificationHandler(
 
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
                 aggregateId, NotificationChannel.PUSH, data.clientId)) return
+
+        // Phase A1 — dispatch gate. Replaces the channel-off check below
+        // (kept for backward metric-tag compatibility — SKIPPED row still
+        // emits the same status name).
+        if (!shouldDispatchVia(NotificationChannel.PUSH, data.clientId)) {
+            val user = userRepository.findById(data.clientId).orElse(null) ?: return
+            deliveryRepository.save(
+                NotificationDelivery(
+                    outboxEventId = aggregateId,
+                    user = user,
+                    channel = NotificationChannel.PUSH,
+                    eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
+                    recipient = "push:${data.clientId}",
+                    status = DeliveryStatus.SKIPPED,
+                    maxAttempts = 3,
+                ),
+            )
+            return
+        }
 
         val enabled = preferenceService.isChannelEnabled(data.clientId, NotificationChannel.PUSH)
         val user = userRepository.findById(data.clientId).orElse(null) ?: return
@@ -183,6 +213,11 @@ class WaitlistNotificationHandler(
             return
         }
 
+        // Phase A1 — dispatch gate for EMAIL leg. Returns early without
+        // even acquiring the dedup row if user has email channel off or
+        // (for future-T3 events) opted out via category. Counter recorded.
+        if (!shouldDispatchVia(NotificationChannel.EMAIL, data.clientId)) return
+
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
                 aggregateId, NotificationChannel.EMAIL, data.clientId)) return
 
@@ -248,6 +283,28 @@ class WaitlistNotificationHandler(
         meterRegistry.counter("notification.delivery", "channel", "EMAIL",
             "eventType", DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
             "status", delivery.status.name).increment()
+    }
+
+    /**
+     * Phase A1 helper — gate channel through `NotificationDispatchService`.
+     * Returns true if dispatch returns SEND (or service not wired —
+     * pre-A1 behaviour for test fixtures). WAITLIST_SLOT_AVAILABLE is T2
+     * (no quiet-hours, no category) so practically only channel-off
+     * matters here; but routing through dispatch ALSO emits the
+     * passed/dropped counters used by ops dashboards.
+     */
+    private fun shouldDispatchVia(channel: NotificationChannel, userId: UUID): Boolean {
+        val service = notificationDispatchService ?: return true
+        val c = com.qleex.notifications.dispatch.DomainEventDispatchClassifier
+            .classify(DomainEventType.WAITLIST_SLOT_AVAILABLE.name)
+        return service.shouldDispatchPolicy(
+            userId = userId,
+            channel = channel,
+            isSuppressible = c.isSuppressible,
+            canSuppressByQuietHours = c.canSuppressByQuietHours,
+            suppressionCategory = c.suppressionCategory,
+            typeLabel = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
+        ) == com.qleex.notifications.dispatch.NotificationDispatchService.Decision.SEND
     }
 
     companion object {
