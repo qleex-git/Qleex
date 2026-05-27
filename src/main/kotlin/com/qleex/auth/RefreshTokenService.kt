@@ -1,0 +1,121 @@
+package com.qleex.auth
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.dto.RefreshRequestDto
+import com.qleex.auth.dto.TokenResponseDto
+import com.qleex.security.JwtService
+import com.qleex.users.repository.RefreshTokenRepository
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+
+/**
+ * Phase C1.2 — extracted from AuthService 1180-LoC monolith. Owns the
+ * refresh-token rotation flow (RFC 6749 §10.4 reuse detection,
+ * device-binding enforcement, sessionId inheritance for V68 sessions).
+ *
+ * Delegates token-mint primitives to [RefreshTokenIssuer] (Phase C1.1).
+ * Does NOT own initial-login token issuance — that stays in AuthService
+ * for now (couples to user lookup + OAuth/Telegram blocking checks).
+ */
+@Service
+class RefreshTokenService(
+    private val refreshTokenRepository: RefreshTokenRepository,
+    private val refreshTokenReuseService: RefreshTokenReuseService,
+    private val accessTokenBlocklistService: AccessTokenBlocklistService,
+    private val auditService: AuditService,
+    private val jwtService: JwtService,
+    private val objectMapper: ObjectMapper,
+    private val issuer: RefreshTokenIssuer,
+    private val clock: Clock,
+) {
+
+    /**
+     * Rotate a refresh token. Returns a new access + refresh pair carrying
+     * the original session's `sid` (V68 — logical session identity stable
+     * across rotations).
+     *
+     * Failure modes (all throw [BadCredentialsException], generic message):
+     * - Token hash not found → check Redis for replay; if it's a known-used
+     *   token, revoke ALL of the user's RTs + invalidate outstanding ATs
+     *   (treats reuse as compromise per RFC 6749 §10.4).
+     * - Token expired → delete and reject.
+     * - Token was bound to a device but request omits it → reject (prevents
+     *   theft bypass).
+     * - Token was bound to device X but request presents device Y → reject.
+     */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun refresh(dto: RefreshRequestDto): TokenResponseDto {
+        val tokenHash = issuer.hashToken(dto.refreshToken)
+        val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
+
+        // Refresh token reuse detection (RFC 6749 §10.4): if a token hash was previously
+        // marked as "used" in Redis, this is a replay of a rotated token — likely stolen.
+        // Revoke all refresh tokens AND invalidate outstanding access tokens (via per-user
+        // not-before cutoff in Redis) to force immediate re-authentication on all devices.
+        if (refreshToken == null) {
+            val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
+            if (compromisedUserId != null) {
+                refreshTokenRepository.deleteAllByUserId(compromisedUserId)
+                accessTokenBlocklistService.revokeAllBefore(compromisedUserId)
+                auditService.log(
+                    action = "REFRESH_TOKEN_REUSE_DETECTED",
+                    actorId = compromisedUserId,
+                    entityType = "AUTH",
+                )
+            }
+            throw BadCredentialsException("Invalid refresh token")
+        }
+
+        if (refreshToken.expiresAt.isBefore(Instant.now(clock))) {
+            refreshTokenRepository.delete(refreshToken)
+            throw BadCredentialsException("Refresh token expired")
+        }
+
+        val user = refreshToken.user
+
+        // Device binding: when the token was originally bound to a device, enforce it.
+        // (a) Legacy tokens without deviceId remain refreshable (backwards compat).
+        // (b) If token was bound but request omits deviceId — reject (prevents theft bypass).
+        // (c) If token was bound and request presents a different deviceId — reject.
+        if (refreshToken.deviceId != null) {
+            if (dto.deviceId == null) {
+                refreshTokenRepository.delete(refreshToken)
+                auditService.log(action = "REFRESH_DEVICE_MISSING", actorId = user.id, entityType = "AUTH")
+                throw BadCredentialsException("Device binding required")
+            }
+            if (refreshToken.deviceId != dto.deviceId) {
+                refreshTokenRepository.delete(refreshToken)
+                auditService.log(
+                    action = "REFRESH_DEVICE_MISMATCH",
+                    actorId = user.id,
+                    entityType = "AUTH",
+                    metadata = objectMapper.writeValueAsString(
+                        mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId),
+                    ),
+                )
+                throw BadCredentialsException("Device mismatch")
+            }
+        }
+
+        val deviceId = refreshToken.deviceId ?: dto.deviceId
+        refreshTokenReuseService.markAsUsed(tokenHash, user.id!!)
+        // Capture sessionId BEFORE delete — Hibernate may detach the entity.
+        val inheritedSid = refreshToken.sessionId
+        refreshTokenRepository.delete(refreshToken)
+
+        val rawRefreshToken = issuer.generateRawToken()
+        // Carry sessionId forward — logical session identity must be stable
+        // across rotations so `isCurrent` + `revoke-other` work correctly
+        // (see saveRefreshToken KDoc).
+        val savedRt = issuer.saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid)
+
+        return TokenResponseDto(
+            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
+            refreshToken = rawRefreshToken,
+        )
+    }
+}

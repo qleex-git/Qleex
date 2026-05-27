@@ -109,6 +109,11 @@ class AuthService(
     // preserving exact pre-extraction behaviour for any test that didn't
     // bother passing one in.
     private val refreshTokenIssuer: RefreshTokenIssuer? = null,
+    // Phase C1.2 — extracted refresh-rotation flow. Same nullable-defaulted
+    // pattern; when null, we synthesise an instance from already-injected
+    // deps so AuthServiceTest mocks (which never bothered passing it)
+    // continue to exercise the original behaviour.
+    private val refreshTokenService: RefreshTokenService? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -618,77 +623,23 @@ class AuthService(
         }
     }
 
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
-    fun refresh(dto: RefreshRequestDto): TokenResponseDto {
-        val tokenHash = hashToken(dto.refreshToken)
-        val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
-
-        // Refresh token reuse detection (RFC 6749 §10.4): if a token hash was previously
-        // marked as "used" in Redis, this is a replay of a rotated token — likely stolen.
-        // Revoke all refresh tokens AND invalidate outstanding access tokens (via per-user
-        // not-before cutoff in Redis) to force immediate re-authentication on all devices.
-        if (refreshToken == null) {
-            val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
-            if (compromisedUserId != null) {
-                refreshTokenRepository.deleteAllByUserId(compromisedUserId)
-                accessTokenBlocklistService.revokeAllBefore(compromisedUserId)
-                auditService.log(
-                    action = "REFRESH_TOKEN_REUSE_DETECTED",
-                    actorId = compromisedUserId,
-                    entityType = "AUTH",
-                )
-            }
-            throw BadCredentialsException("Invalid refresh token")
-        }
-
-        if (refreshToken.expiresAt.isBefore(Instant.now(clock))) {
-            refreshTokenRepository.delete(refreshToken)
-            throw BadCredentialsException("Refresh token expired")
-        }
-
-        val user = refreshToken.user
-
-        // Device binding: when the token was originally bound to a device, enforce it.
-        // (a) Legacy tokens without deviceId remain refreshable (backwards compat).
-        // (b) If token was bound but request omits deviceId — reject (prevents theft bypass).
-        // (c) If token was bound and request presents a different deviceId — reject.
-        if (refreshToken.deviceId != null) {
-            if (dto.deviceId == null) {
-                refreshTokenRepository.delete(refreshToken)
-                auditService.log(action = "REFRESH_DEVICE_MISSING", actorId = user.id, entityType = "AUTH")
-                throw BadCredentialsException("Device binding required")
-            }
-            if (refreshToken.deviceId != dto.deviceId) {
-                refreshTokenRepository.delete(refreshToken)
-                auditService.log(
-                    action = "REFRESH_DEVICE_MISMATCH",
-                    actorId = user.id,
-                    entityType = "AUTH",
-                    metadata = objectMapper.writeValueAsString(
-                        mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId)
-                    ),
-                )
-                throw BadCredentialsException("Device mismatch")
-            }
-        }
-
-        val deviceId = refreshToken.deviceId ?: dto.deviceId
-        refreshTokenReuseService.markAsUsed(tokenHash, user.id!!)
-        // Capture sessionId BEFORE delete — Hibernate may detach the entity.
-        val inheritedSid = refreshToken.sessionId
-        refreshTokenRepository.delete(refreshToken)
-
-        val rawRefreshToken = generateRawToken()
-        // Carry sessionId forward — logical session identity must be stable
-        // across rotations so `isCurrent` + `revoke-other` work correctly
-        // (see saveRefreshToken KDoc).
-        val savedRt = saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid)
-
-        return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
-            refreshToken = rawRefreshToken,
+    // Phase C1.2 — refresh-rotation flow lives in RefreshTokenService. The
+    // synthesised fallback keeps AuthServiceTest fixtures working with
+    // their existing positional constructor without changes.
+    private val rotation: RefreshTokenService by lazy {
+        refreshTokenService ?: RefreshTokenService(
+            refreshTokenRepository = refreshTokenRepository,
+            refreshTokenReuseService = refreshTokenReuseService,
+            accessTokenBlocklistService = accessTokenBlocklistService,
+            auditService = auditService,
+            jwtService = jwtService,
+            objectMapper = objectMapper,
+            issuer = issuer,
+            clock = clock,
         )
     }
+
+    fun refresh(dto: RefreshRequestDto): TokenResponseDto = rotation.refresh(dto)
 
     @Transactional
     fun findOrCreateUser(
