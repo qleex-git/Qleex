@@ -253,6 +253,44 @@ class ArchitectureTest {
             .check(importedClasses)
     }
 
+    // =====================================================================
+    // Rule N+2: Booking-domain content builders MUST funnel through
+    // NotificationRenderPipeline (the C3.1 extraction).
+    //
+    // **Why this rule**: 7 per-domain builders were extracted from
+    // NotificationContentBuilder in Phase C3.2–C3.8 (Engagement /
+    // Reschedule / AbandonedBooking / BookingReassigned / DailySummary /
+    // BookingSms / BookingEmail). Each MUST call NotificationRenderPipeline
+    // to construct the canonical model (legal footer + paymentsEnabled
+    // flag + extras merge) and dispatch the render. A builder that calls
+    // EmailTemplateRenderer directly would re-implement the model shape
+    // and silently miss the paymentsEnabled flag — breaking the Offline
+    // Settlement Mode branching that booking templates rely on (#ca920bb).
+    //
+    // Enforcement: any @Component in com.qleex.notifications.content
+    // whose simple name ends with "ContentBuilder" must depend on
+    // NotificationRenderPipeline.
+    //
+    // Exemption: NotificationContentBuilder itself is the orchestrator
+    // that synthesises the pipeline as its lazy fallback — it depends on
+    // EmailTemplateRenderer directly to pass through to the pipeline ctor.
+    // BookingSmsContentBuilder is exempt (SMS path uses only the
+    // formatDateTime helper — no template render, no model shape concern).
+    // =====================================================================
+
+    @Test
+    fun `booking content builders must depend on NotificationRenderPipeline`() {
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
+            .that().resideInAPackage("com.qleex.notifications.content")
+            .and().haveSimpleNameEndingWith("ContentBuilder")
+            // Orchestrator + SMS-only path exempt — see KDoc above.
+            .and().doNotHaveSimpleName("NotificationContentBuilder")
+            .and().doNotHaveSimpleName("BookingSmsContentBuilder")
+            .should().dependOnClassesThat()
+            .haveFullyQualifiedName("com.qleex.notifications.content.NotificationRenderPipeline")
+            .check(importedClasses)
+    }
+
     // --- Negative certification tests ---
     // Prove that rules actually catch violations, not just pass on clean code.
 
