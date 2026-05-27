@@ -2,7 +2,6 @@ package com.qleex.notifications.content
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.dto.RecurringSeriesEventData
-import com.qleex.bookings.recurring.enums.SeriesCancellationReason
 import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
@@ -18,12 +17,10 @@ import com.qleex.payments.PaymentsFeatureFlag
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
-import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
 
@@ -62,6 +59,8 @@ class NotificationContentBuilder(
     // existing positional test fixtures stay compatible; the synthesised
     // lazy fallback preserves byte-for-byte behaviour.
     private val notificationRenderPipeline: NotificationRenderPipeline? = null,
+    // Phase C3.2 — aftercare + recurring-series builders (engagement domain).
+    private val engagementContentBuilder: EngagementContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -71,6 +70,10 @@ class NotificationContentBuilder(
             legal = legal,
             paymentsFeatureFlag = paymentsFeatureFlag,
         )
+    }
+
+    private val engagement: EngagementContentBuilder by lazy {
+        engagementContentBuilder ?: EngagementContentBuilder(pipeline)
     }
 
     data class SmsContent(val text: String)
@@ -396,33 +399,7 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
-    ): EmailContent {
-        // Defence against XSS via master-authored aftercare text — escape HTML
-        // entities first, then promote `\n` to `<br>` so paragraph breaks survive
-        // the escape. The template uses Thymeleaf raw-render `[(${...})]` for
-        // formatted output; without sanitisation, a `<script>` in the master's
-        // text would execute in the recipient's mail client.
-        val instructionsHtml = HtmlUtils.htmlEscape(data.aftercareContent)
-            .replace("\n", "<br>")
-
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "masterDisplayName" to data.masterName,
-            "instructionsHtml" to instructionsHtml,
-        )
-
-        return renderTransactional(
-            template = "aftercare-instructions",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (aftercareInstructions.heading / .intro({0}=masterName)).
-            heading = "",
-            intro = "",
-            cta = cta,
-            extras = extras,
-        )
-    }
+    ): EmailContent = engagement.buildAftercareEmail(data, locale, deliveryId, unsubscribeUrl, cta)
 
     /**
      * Recurring-series-created email — single recipient (client). Plan §3 / PR-14.
@@ -437,27 +414,9 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
-    ): EmailContent {
-        val isEn = locale.language == "en"
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "masterDisplayName" to data.masterDisplayName,
-            "intervalLabel" to formatIntervalLabel(data.intervalWeeks, locale),
-            "dayOfWeekLabel" to formatDayOfWeekLabel(data.dayOfWeek, locale),
-            "preferredTime" to data.preferredTime,
-        )
-        return renderTransactional(
-            template = "recurring-series-created",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (recurringSeriesCreated.heading / .intro({0}=masterDisplayName)).
-            heading = "",
-            intro = "",
-            cta = cta,
-            extras = extras,
-        )
-    }
+    ): EmailContent = engagement.buildRecurringSeriesCreatedEmail(
+        data, locale, deliveryId, unsubscribeUrl, cta,
+    )
 
     /**
      * Recurring-series-cancelled email — single recipient (client). Plan §3 / PR-14.
@@ -476,93 +435,9 @@ class NotificationContentBuilder(
         deliveryId: UUID,
         unsubscribeUrl: String,
         cta: DeepLinkBuilder.EmailCta? = null,
-    ): EmailContent? {
-        val reason = data.cancellationReason ?: return null
-        val reasonText = formatCancellationReason(reason, data, locale) ?: return null
-
-        val isEn = locale.language == "en"
-        val extras: MutableMap<String, Any?> = mutableMapOf(
-            "serviceName" to data.serviceName,
-            "masterDisplayName" to data.masterDisplayName,
-            "reasonText" to reasonText,
-        )
-        return renderTransactional(
-            template = "recurring-series-cancelled",
-            locale = locale,
-            deliveryId = deliveryId,
-            unsubscribeUrl = unsubscribeUrl,
-            // heading + intro live in i18n (recurringSeriesCancelled.heading / .intro).
-            heading = "",
-            intro = "",
-            cta = cta,
-            extras = extras,
-        )
-    }
-
-    private fun formatIntervalLabel(intervalWeeks: Int, locale: Locale): String {
-        if (locale.language == "en") {
-            return if (intervalWeeks == 1) "Weekly" else "Every $intervalWeeks weeks"
-        }
-        // RU plural — domain max is 4 (RecurringBookingService:70 enforces
-        // intervalWeeks in 1..4). The 5+ genitive branch is unreachable
-        // today but kept for safety in case the domain constraint is ever
-        // relaxed without updating this method. PR-14 review-fix MED-2:
-        // earlier "1..12" comment was inaccurate.
-        val noun = when {
-            intervalWeeks == 1 -> "неделя"
-            intervalWeeks in 2..4 -> "недели"
-            else -> "недель"
-        }
-        return if (intervalWeeks == 1) "Каждую неделю" else "Каждые $intervalWeeks $noun"
-    }
-
-    private fun formatDayOfWeekLabel(dayOfWeekRaw: String, locale: Locale): String {
-        val dow = runCatching { DayOfWeek.valueOf(dayOfWeekRaw.uppercase()) }.getOrNull()
-            ?: return dayOfWeekRaw
-        return dow.getDisplayName(TextStyle.FULL_STANDALONE, locale)
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
-    }
-
-    private fun formatCancellationReason(
-        reason: SeriesCancellationReason,
-        data: RecurringSeriesEventData,
-        locale: Locale,
-    ): String? {
-        // PR-14 review-fix HIGH-1 — share the suppression policy with the TG
-        // channel (NotificationService.notifyRecurringSeriesCancelled) via
-        // SeriesCancellationReason.SUPPRESSED_REASONS. The set is the single
-        // source of truth: adding a new "no notification" reason lands in one
-        // place and both channels honour it; adding a new "should notify"
-        // reason requires copy branches in both consumers explicitly.
-        if (reason in SeriesCancellationReason.SUPPRESSED_REASONS) return null
-        val isEn = locale.language == "en"
-        return when (reason) {
-            SeriesCancellationReason.MASTER_REQUEST ->
-                if (isEn) "${data.masterDisplayName} cancelled the series."
-                else "Мастер ${data.masterDisplayName} отменил вашу регулярную запись."
-            SeriesCancellationReason.MASTER_INACTIVE ->
-                if (isEn) "${data.masterDisplayName} paused work — the series is on hold."
-                else "Мастер ${data.masterDisplayName} приостановил работу."
-            SeriesCancellationReason.SERVICE_INACTIVE ->
-                if (isEn) "The service \"${data.serviceName}\" is no longer offered."
-                else "Услуга «${data.serviceName}» больше недоступна."
-            SeriesCancellationReason.NO_SHOW_POLICY ->
-                if (isEn) "The series was cancelled due to repeated no-shows."
-                else "Серия отменена из-за частых неявок."
-            SeriesCancellationReason.UNGENERATABLE ->
-                if (isEn) "The master's schedule changed and we could not keep generating bookings."
-                else "Не удалось создать записи — расписание мастера изменилось."
-            // PR-14 review-fix MED-1: the SUPPRESSED set check above
-            // guarantees we only reach here for reasons NOT in the explicit
-            // when-branches. That is a developer error (new enum value with
-            // no copy branch). Surface it via WARN log rather than silently
-            // dropping the email.
-            else -> {
-                log.warn("formatCancellationReason: unhandled reason={}, skipping email render", reason)
-                null
-            }
-        }
-    }
+    ): EmailContent? = engagement.buildRecurringSeriesCancelledEmail(
+        data, locale, deliveryId, unsubscribeUrl, cta,
+    )
 
     /**
      * Daily-summary email — single recipient (master). Plan §3 / PR-15.
