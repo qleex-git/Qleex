@@ -53,6 +53,9 @@ class LifecycleEmailService(
     // wiring is via Spring DI. When null, we synthesise an instance from
     // already-injected deps so behaviour stays identical.
     private val emailSendPipeline: EmailSendPipeline? = null,
+    // Phase C2.2 — security alert family extracted to SecurityAlertEmailHandler.
+    // Same lazy-fallback pattern.
+    private val securityAlertEmailHandler: SecurityAlertEmailHandler? = null,
 ) {
     private val pipeline: EmailSendPipeline by lazy {
         emailSendPipeline ?: EmailSendPipeline(
@@ -63,6 +66,10 @@ class LifecycleEmailService(
             meterRegistry = meterRegistry,
             engineFlag = engineFlag,
         )
+    }
+
+    private val security: SecurityAlertEmailHandler by lazy {
+        securityAlertEmailHandler ?: SecurityAlertEmailHandler(pipeline)
     }
 
     private fun templateFor(base: String, audience: com.qleex.auth.StaffAudience?): String =
@@ -80,25 +87,10 @@ class LifecycleEmailService(
         changedAt: Instant,
         requesterContext: String,
         recoveryUrl: String,
-        // 2026-05-22 Phase C+: routes admin recipients to the admin variant
-        // (LayoutAdminV2, utility-tone copy). Default null = client/master.
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("password-changed", audience),
-            to = to,
-            locale = locale,
-            eventType = "PASSWORD_CHANGED",
-            extras = mapOf(
-                // heading + intro live in i18n (passwordChanged.heading; template has no <Var intro>).
-                "changedAt" to formatDateTime(changedAt, locale),
-                "requesterContext" to requesterContext,
-                "ctaUrl" to recoveryUrl,
-                "ctaLabel" to (if (isRu) "Это был не я" else "This wasn't me"),
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendPasswordChanged(
+        to, locale, changedAt, requesterContext, recoveryUrl, audience,
+    )
 
     /**
      * Security alert fired the moment a staff account hits the failed-login
@@ -117,21 +109,7 @@ class LifecycleEmailService(
         lockedUntil: Instant,
         recoveryUrl: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("account-locked", audience),
-            to = to,
-            locale = locale,
-            eventType = "ACCOUNT_LOCKED",
-            extras = mapOf(
-                // heading + intro live in i18n (accountLocked.heading / .intro).
-                "lockedUntil" to formatDateTime(lockedUntil, locale),
-                "ctaUrl" to recoveryUrl,
-                "ctaLabel" to (if (isRu) "Сбросить пароль" else "Reset password"),
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendAccountLocked(to, locale, lockedUntil, recoveryUrl, audience)
 
     /**
      * §9.5: an `unfamiliar-location` variant joins the original
@@ -153,40 +131,9 @@ class LifecycleEmailService(
         reason: com.qleex.notifications.email.SignInAlertReason =
             com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        // heading lives in i18n (newDeviceLogin.heading.{newDevice,unfamiliarLocation}).
-        // The template branches via <Show when="isUnfamiliarLocation">. The intro Var
-        // was previously set but never displayed (template has no <Var intro> slot —
-        // the device-table conveys the message). isUnfamiliarLocation flag drives the
-        // heading variant.
-        // LOW-1: NEW_DEVICE keeps the original "это был не я" reject CTA;
-        // UNFAMILIAR_LOCATION uses a softer "review security" wording so
-        // the higher false-positive rate doesn't burn user trust on real-
-        // but-noisy events (VPN egress hops, mobile-carrier rotation,
-        // travel). Both routes still land on /profile/security.
-        val ctaLabel = when (reason) {
-            com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE ->
-                if (isRu) "Это был не я" else "This wasn't me"
-            com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION ->
-                if (isRu) "Проверить безопасность" else "Review security"
-        }
-        return send(
-            template = templateFor("new-device-login", audience),
-            to = to,
-            locale = locale,
-            eventType = "NEW_DEVICE_LOGIN",
-            extras = mapOf(
-                "isUnfamiliarLocation" to
-                    (reason == com.qleex.notifications.email.SignInAlertReason.UNFAMILIAR_LOCATION),
-                "deviceLabel" to deviceLabel,
-                "locationLabel" to locationLabel,
-                "signInAt" to formatDateTime(signInAt, locale),
-                "ctaUrl" to recoveryUrl,
-                "ctaLabel" to ctaLabel,
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendNewDeviceLogin(
+        to, locale, deviceLabel, locationLabel, signInAt, recoveryUrl, reason, audience,
+    )
 
     /**
      * Stage 4 — alert email when a new OAuth/Telegram identity is connected
@@ -209,23 +156,9 @@ class LifecycleEmailService(
         connectedAt: Instant,
         recoveryUrl: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("new-device-login", audience),
-            to = to,
-            locale = locale,
-            eventType = "IDENTITY_CONNECTED",
-            extras = mapOf(
-                "isUnfamiliarLocation" to false,
-                "deviceLabel" to if (isRu) "Новый способ входа: $providerLabel" else "New sign-in method: $providerLabel",
-                "locationLabel" to "",
-                "signInAt" to formatDateTime(connectedAt, locale),
-                "ctaUrl" to recoveryUrl,
-                "ctaLabel" to if (isRu) "Это был не я" else "This wasn't me",
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendIdentityConnected(
+        to, locale, providerLabel, connectedAt, recoveryUrl, audience,
+    )
 
     /**
      * Stage 4 review S-H2 — alert email when an identity is DISCONNECTED
@@ -244,23 +177,9 @@ class LifecycleEmailService(
         disconnectedAt: Instant,
         recoveryUrl: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = templateFor("new-device-login", audience),
-            to = to,
-            locale = locale,
-            eventType = "IDENTITY_DISCONNECTED",
-            extras = mapOf(
-                "isUnfamiliarLocation" to false,
-                "deviceLabel" to if (isRu) "Отключён способ входа: $providerLabel" else "Sign-in method removed: $providerLabel",
-                "locationLabel" to "",
-                "signInAt" to formatDateTime(disconnectedAt, locale),
-                "ctaUrl" to recoveryUrl,
-                "ctaLabel" to if (isRu) "Это был не я" else "This wasn't me",
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendIdentityDisconnected(
+        to, locale, providerLabel, disconnectedAt, recoveryUrl, audience,
+    )
 
     fun sendWelcome(
         to: String,
@@ -290,24 +209,7 @@ class LifecycleEmailService(
         requestedAt: Instant,
         deletedAt: Instant,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = if (audience == com.qleex.auth.StaffAudience.ADMIN) "account-deletion-confirmed-admin" else "account-deletion-confirmed",
-            to = to,
-            locale = locale,
-            eventType = "ACCOUNT_DELETED",
-            extras = mapOf(
-                // heading + intro live in i18n (accountDeletionConfirmed.heading / .intro).
-                "requestedAt" to formatDateTime(requestedAt, locale),
-                "deletedAt" to formatDateTime(deletedAt, locale),
-                "recoveryWindowText" to (if (isRu)
-                    "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
-                else
-                    "Account recovery is no longer possible. If you wish to return, you'll need to create a new account."),
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendAccountDeleted(to, locale, requestedAt, deletedAt, audience)
 
     fun sendDataExportReady(
         to: String,
@@ -658,22 +560,9 @@ class LifecycleEmailService(
         severity: String,
         detectedAt: Instant,
         ctaUrl: String,
-    ): DeliveryResult {
-        val isRu = locale.language == "ru"
-        return send(
-            template = "security-incident-admin",
-            to = to,
-            locale = locale,
-            eventType = "SECURITY_INCIDENT_ADMIN",
-            extras = mapOf(
-                "incidentType" to incidentType,
-                "severity" to severity,
-                "detectedAt" to formatDateTime(detectedAt, locale),
-                "ctaUrl" to ctaUrl,
-                "ctaLabel" to (if (isRu) "Посмотреть инцидент" else "Review incident"),
-            ),
-        )
-    }
+    ): DeliveryResult = security.sendSecurityIncident(
+        to, locale, incidentType, severity, detectedAt, ctaUrl,
+    )
 
     fun sendAdminRoleGranted(
         to: String,
