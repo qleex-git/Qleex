@@ -107,6 +107,13 @@ class RefreshTokenService(
         // Capture sessionId BEFORE delete — Hibernate may detach the entity.
         val inheritedSid = refreshToken.sessionId
         refreshTokenRepository.delete(refreshToken)
+        // Force the DELETE to flush BEFORE the INSERT below. Hibernate's default
+        // action order within a transaction is INSERT → DELETE, so without this
+        // flush the new RT row (carrying the same `session_id` per the V68
+        // carry-forward contract) would hit `refresh_tokens_session_id_unique`
+        // and the whole rotation transaction would roll back with a 500 — every
+        // refresh after login fails, page reload logs the user out.
+        refreshTokenRepository.flush()
 
         val rawRefreshToken = issuer.generateRawToken()
         // Carry sessionId forward — logical session identity must be stable

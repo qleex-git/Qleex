@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.InOrder
+import org.mockito.Mockito.inOrder
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
@@ -165,6 +167,36 @@ class RefreshTokenServiceTest {
 
         verify(accessTokenBlocklistService, never()).revokeAllBefore(any())
         verify(refreshTokenRepository, never()).deleteAllByUserId(any())
+    }
+
+    @Test
+    fun `rotation flushes the DELETE of the old row BEFORE inserting the new one`() {
+        // Regression: V68 added a UNIQUE constraint on refresh_tokens.session_id.
+        // Hibernate's default action order within a transaction is INSERT → DELETE,
+        // so the new RT row (carrying the same session_id by V68 carry-forward)
+        // would hit `refresh_tokens_session_id_unique` and roll the whole rotation
+        // transaction back with a 500 — every refresh after login failed, F5 logged
+        // the user out. An explicit `flush()` between delete and save forces the
+        // DELETE to land first.
+        val user = testUser()
+        val originalSid = UUID.fromString("22222222-2222-2222-2222-222222222222")
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            sessionId = originalSid,
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
+
+        val inOrder: InOrder = inOrder(refreshTokenRepository)
+        inOrder.verify(refreshTokenRepository).delete(storedToken)
+        inOrder.verify(refreshTokenRepository).flush()
+        inOrder.verify(refreshTokenRepository).save(any<RefreshToken>())
     }
 
     @Test
