@@ -329,8 +329,11 @@ class RegistrationService(
 
         // (1.5) Server-authoritative age check (2026-05-24, second-iteration
         //       slim consent UX). Mandatory DOB field on /complete — UX always
-        //       collects it. Fail-closed both on missing AND under-18. Computed
-        //       against `clock` (server time), NEVER trusting the client clock.
+        //       collects it. Under-18 fails closed HERE with the dedicated
+        //       counter + AGE_DECLARATION_MISMATCH audit; a null DOB instead
+        //       falls through to assertAcceptanceComplete which throws the
+        //       generic BUSINESS_RULE "укажите дату рождения". Computed against
+        //       `clock` (server time), NEVER trusting the client clock.
         //
         //       The 124-ФЗ / СанПиН basis means an under-18 user must not even
         //       reach the gate; we throw EARLY here with a dedicated audit

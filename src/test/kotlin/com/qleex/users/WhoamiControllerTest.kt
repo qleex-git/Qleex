@@ -147,13 +147,16 @@ class WhoamiControllerTest {
 
     @Test
     fun `PUT me rejects a sub-18 birthDate via LegalGateService`() {
-        val almost18 = java.time.LocalDate.now().minusYears(18).plusDays(1)
+        // Clearly-minor (15y) so this stays deterministic regardless of JVM
+        // timezone / run date — the exact 18th-birthday boundary is pinned
+        // separately in LegalGateServiceTest with a fixed Clock.
+        val minor = java.time.LocalDate.now().minusYears(15)
 
         mockMvc.perform(
             put("/api/v1/app/me")
                 .with(mockUser(Role.CLIENT))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"Алиса","birthDate":"$almost18"}""")
+                .content("""{"name":"Алиса","birthDate":"$minor"}""")
         )
             .andExpect(status().isConflict)
 

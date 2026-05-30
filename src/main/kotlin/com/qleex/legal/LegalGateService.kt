@@ -47,7 +47,10 @@ class LegalGateService(
     // Injected ClockConfig bean in prod; tests pass a fixed Clock to pin the
     // 18th-birthday boundary deterministically (it is legally load-bearing —
     // 152-ФЗ / 124-ФЗ — so the cutover day must be testable, not wall-clock).
-    private val clock: Clock = Clock.systemUTC(),
+    // Default mirrors ClockConfig.clock() (systemDefaultZone) AND the original
+    // pre-injection LocalDate.now() — both are zone-of-the-JVM, so the day
+    // boundary is unchanged on a non-UTC host.
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) {
     /**
      * Validate the acceptance set + age for a brand-new user.
