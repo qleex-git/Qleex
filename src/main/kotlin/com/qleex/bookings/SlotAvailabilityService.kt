@@ -62,7 +62,9 @@ class SlotAvailabilityService(
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
 
-        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, master.id!!, variantId = variantId)
+        // master was loaded by findById(masterId), so master.id == masterId — use
+        // the lookup key directly instead of a force-unwrap on the entity.
+        val bundle = serviceBundleResolver.resolveForSlots(serviceIds, masterId, variantId = variantId)
 
         val zone = resolveZone(master.timezone)
         val ctx = buildDayContext(master, zone, date, bundle.totalDurationSeconds)

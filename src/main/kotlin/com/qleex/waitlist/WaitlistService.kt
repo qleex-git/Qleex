@@ -55,19 +55,23 @@ class WaitlistService(
         if (!service.isActive) throw BusinessRuleException("Услуга неактивна")
         if (service.master.id != master.id) throw BusinessRuleException("Услуга не принадлежит этому мастеру")
 
+        val userId = requireNotNull(user.id) { "authenticated user lacks id" }
+        val masterId = requireNotNull(master.id) { "persisted master lacks id" }
+        val serviceId = requireNotNull(service.id) { "persisted service lacks id" }
+
         if (repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(
-                user.id!!, master.id!!, service.id!!, dto.desiredDate)) {
+                userId, masterId, serviceId, dto.desiredDate)) {
             throw BusinessRuleException("Вы уже в очереди ожидания на эту услугу и дату")
         }
 
         val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
-        val clientCount = repository.countByClientIdAndStatusIn(user.id!!, activeStatuses)
+        val clientCount = repository.countByClientIdAndStatusIn(userId, activeStatuses)
         if (clientCount >= properties.maxEntriesPerClient) {
             throw BusinessRuleException("Максимум ${properties.maxEntriesPerClient} записей в очереди ожидания")
         }
 
         val masterServiceDateCount = repository.countByMasterIdAndServiceIdAndDesiredDateAndStatusIn(
-            master.id!!, service.id!!, dto.desiredDate, activeStatuses)
+            masterId, serviceId, dto.desiredDate, activeStatuses)
         if (masterServiceDateCount >= properties.maxEntriesPerMasterServiceDate) {
             throw BusinessRuleException("Очередь заполнена для этой услуги и даты")
         }
@@ -114,7 +118,8 @@ class WaitlistService(
     @Transactional(readOnly = true)
     fun getMyWaitlist(user: User): List<WaitlistEntryDto> {
         val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
-        return repository.findAllByClientIdAndStatusInOrderByDesiredDateAsc(user.id!!, activeStatuses)
+        val userId = requireNotNull(user.id) { "authenticated user lacks id" }
+        return repository.findAllByClientIdAndStatusInOrderByDesiredDateAsc(userId, activeStatuses)
             .map { WaitlistEntryDto.from(it) }
     }
 
