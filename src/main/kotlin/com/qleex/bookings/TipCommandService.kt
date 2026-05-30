@@ -57,10 +57,10 @@ class TipCommandService(
         val maxTip: Long = minOf(TIP_MAX_RUBLES.toLong(), bookingPriceRubles)
         if (amount < TIP_MIN_RUBLES)
             throw BusinessRuleException("Минимальные чаевые — $TIP_MIN_RUBLES₽")
-        if (amount.toLong() > maxTip)
+        if (amount > maxTip)
             throw BusinessRuleException("Максимальные чаевые — $maxTip₽")
 
-        val amountKopecks = amount.toLong() * 100L
+        val amountKopecks = amount * 100L
         val tipOptions = TipOptions(
             savedPaymentMethodId = dto.savedPaymentMethodId,
             deviceId = dto.deviceId,
@@ -79,7 +79,7 @@ class TipCommandService(
             paymentId = result.paymentId,
             confirmationUrl = result.confirmationUrl,
             status = PaymentStatus.PENDING,
-            amountRubles = amount.toLong(),
+            amountRubles = amount,
         )
     }
 }

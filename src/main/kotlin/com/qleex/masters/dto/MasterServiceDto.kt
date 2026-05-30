@@ -8,7 +8,8 @@ import java.util.UUID
 data class MasterServiceDto(
     val id: UUID,
     val title: String,
-    val price: Int,
+    /** Price in rubles. API convention: money is exposed in rubles, stored in kopecks (Long). */
+    val price: Long,
     val durationMinutes: Int,
     @get:JsonProperty("active") val isActive: Boolean,
     val category: ServiceCategory? = null,
@@ -23,7 +24,7 @@ data class MasterServiceDto(
         fun from(s: MasterService, variants: List<ServiceVariantDto> = emptyList(), hasIntakeForm: Boolean = false) = MasterServiceDto(
             id = s.id!!,
             title = s.name,
-            price = (s.priceKopecks / 100).toInt(),
+            price = s.priceKopecks / 100,
             durationMinutes = s.durationMinutes,
             isActive = s.isActive,
             category = s.category,

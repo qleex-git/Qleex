@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size
 
 data class CreateMasterServiceDto(
     @field:NotBlank @field:Size(max = 200) val title: String,
-    @field:Min(0) val price: Int,
+    @field:Min(0) val price: Long,
     @field:Positive @field:Max(1440) val durationMinutes: Int,
     val category: ServiceCategory? = null,
     @field:Size(max = 500) val description: String? = null,

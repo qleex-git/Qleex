@@ -11,13 +11,14 @@ import java.util.UUID
 data class ServiceVariantDto(
     val id: UUID,
     val name: String,
-    val price: Int,
+    /** Price in rubles. API convention: money is exposed in rubles, stored in kopecks (Long). */
+    val price: Long,
     val durationMinutes: Int,
     val sortOrder: Int,
 ) {
     companion object {
         fun from(v: ServiceVariant) = ServiceVariantDto(
-            id = v.id!!, name = v.name, price = (v.priceKopecks / 100).toInt(),
+            id = v.id!!, name = v.name, price = v.priceKopecks / 100,
             durationMinutes = v.durationMinutes, sortOrder = v.sortOrder,
         )
     }
@@ -25,6 +26,6 @@ data class ServiceVariantDto(
 
 data class CreateServiceVariantDto(
     @field:NotBlank @field:Size(max = 100) val name: String,
-    @field:Min(1) val price: Int,
+    @field:Min(1) val price: Long,
     @field:Positive @field:Max(480) val durationMinutes: Int,
 )

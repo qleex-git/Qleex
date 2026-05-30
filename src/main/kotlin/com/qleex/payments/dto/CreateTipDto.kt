@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size
 data class CreateTipDto(
     @field:Min(1)
     @field:Max(10_000)
-    val amountRubles: Int? = null,
+    val amountRubles: Long? = null,
     val savedPaymentMethodId: java.util.UUID? = null,
     @field:Size(max = 128)
     val deviceId: String? = null,
