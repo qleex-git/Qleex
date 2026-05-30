@@ -75,6 +75,11 @@ class SecurityConfigNonE2ETest {
 
     @MockitoBean lateinit var uiStateService: com.qleex.users.UiStateService
 
+    // WhoamiController gained a LegalGateService dep (audit M1 — clock-aware
+    // 18+ check on profile birthDate update). These tests only exercise the
+    // security filter chain, so a mock is sufficient.
+    @MockitoBean lateinit var legalGateService: com.qleex.legal.LegalGateService
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))
