@@ -8,10 +8,10 @@ import java.time.LocalDate
 
 /**
  * Profile update payload. `gender` and `birthDate` are demographics added in V39 — both
- * optional. `birthDate` is post-registration-editable: validation in `WhoamiController.updateMe`
- * enforces ≥14 years to absorb obvious typos. The legally-binding 18+ self-declaration is the
- * `users.age_declared_at` field which is IMMUTABLE post-set (set at registration via
- * `LegalGateService.assertAcceptanceComplete`).
+ * optional. `birthDate` is post-registration-editable: `WhoamiController.updateMe` delegates
+ * to `LegalGateService.assertAdult`, which enforces the same 18+ floor used at registration.
+ * The legally-binding 18+ self-declaration is the `users.age_declared_at` field which is
+ * IMMUTABLE post-set (set at registration via `LegalGateService.assertAcceptanceComplete`).
  */
 data class UpdateUserDto(
     @field:NotBlank
@@ -29,7 +29,7 @@ data class UpdateUserDto(
 
     /**
      * Self-declared date of birth. `null` leaves untouched. Validated server-side as
-     * ≥14 years before today (typo guard — the binding 18+ declaration lives elsewhere).
+     * ≥18 years before today (via `LegalGateService.assertAdult`) and not in the future.
      */
     val birthDate: LocalDate? = null,
 )

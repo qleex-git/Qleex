@@ -5,6 +5,7 @@ import com.qleex.legal.entity.LegalDocument
 import com.qleex.legal.enums.LegalDocumentType
 import com.qleex.legal.repository.LegalDocumentRepository
 import org.springframework.stereotype.Service
+import java.time.Clock
 import java.time.LocalDate
 import java.time.Period
 import java.util.UUID
@@ -43,6 +44,10 @@ import java.util.UUID
 @Service
 class LegalGateService(
     private val documentRepository: LegalDocumentRepository,
+    // Injected ClockConfig bean in prod; tests pass a fixed Clock to pin the
+    // 18th-birthday boundary deterministically (it is legally load-bearing —
+    // 152-ФЗ / 124-ФЗ — so the cutover day must be testable, not wall-clock).
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     /**
      * Validate the acceptance set + age for a brand-new user.
@@ -68,15 +73,7 @@ class LegalGateService(
         if (birthDate == null) {
             throw BusinessRuleException("Укажите дату рождения для регистрации")
         }
-
-        val today = LocalDate.now()
-        if (birthDate.isAfter(today)) {
-            throw BusinessRuleException("Дата рождения не может быть в будущем")
-        }
-        val years = Period.between(birthDate, today).years
-        if (years < MINIMUM_REGISTRATION_AGE) {
-            throw BusinessRuleException("Сервис доступен с $MINIMUM_REGISTRATION_AGE лет")
-        }
+        assertAdult(birthDate)
 
         if (acceptedDocumentIds.isEmpty()) {
             throw BusinessRuleException(
@@ -118,6 +115,27 @@ class LegalGateService(
         }
 
         return resolved
+    }
+
+    /**
+     * Assert that [birthDate] implies the user is at least
+     * [MINIMUM_REGISTRATION_AGE] years old per the injected [clock], and is
+     * not in the future. Shared by registration ([assertAcceptanceComplete])
+     * and post-registration profile edits (`WhoamiController.updateMe`) so the
+     * 18+ floor — and its clock source — lives in exactly one place.
+     *
+     * Throws [BusinessRuleException] (future date / sub-18); returns normally
+     * for an adult.
+     */
+    fun assertAdult(birthDate: LocalDate) {
+        val today = LocalDate.now(clock)
+        if (birthDate.isAfter(today)) {
+            throw BusinessRuleException("Дата рождения не может быть в будущем")
+        }
+        val years = Period.between(birthDate, today).years
+        if (years < MINIMUM_REGISTRATION_AGE) {
+            throw BusinessRuleException("Сервис доступен с $MINIMUM_REGISTRATION_AGE лет")
+        }
     }
 
     companion object {

@@ -206,6 +206,8 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 ### База данных
 
 Миграции Flyway в `src/main/resources/db/migration/`, формат `V{n}__{описание}.sql`.
+Актуальная схема — **V1–V73** (на 2026-05-30); таблица ниже перечисляет только
+фундамент V1–V8. Полный список — `ls src/main/resources/db/migration/`.
 
 | Миграция | Содержимое |
 |---|---|
@@ -217,6 +219,16 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 | `V6__user_name.sql` | `users.name` |
 | `V7__cancellation_policy.sql` | cancellation policy, late cancellation tracking |
 | `V8__auth_otp_and_telegram_login.sql` | `otp_codes`, `telegram_login_sessions` |
+
+Ключевые вехи после V8 (не исчерпывающе): V19–V21 расширили все денежные
+`*_kopecks` до `BIGINT`; **V24 удалила таблицу `subscriptions`** (premium-tier
+вырезан 2026-04-27 — единый uniform tier); V25–V32 — audit hash-chain +
+outbox dead-letter + lookup-индексы; V39/V40/V65/V66 — legal-acceptances +
+демография + click-/browse-wrap; V51–V56 — email-кампании (§11.5); V61 убрала
+reminder-1h; V67 — `users.ui_state` JSONB; V68 — refresh-token sessions;
+V71/V72 — `user_notification_settings` (quiet-hours) + tz length-CHECK; V73 —
+19 недостающих FK-индексов. При изменении схемы — **только новая** миграция
+`V74+`, существующие иммутабельны.
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 

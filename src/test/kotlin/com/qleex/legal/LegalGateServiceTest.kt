@@ -13,8 +13,10 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -229,5 +231,40 @@ class LegalGateServiceTest {
             )
         }
         assertEquals(true, ex.message?.contains("18"))
+    }
+
+    // ── assertAdult — deterministic boundary against a fixed clock ──────
+    // "Today" pinned to 2026-05-30 so the 18th-birthday cutover is exact and
+    // independent of wall-clock (the boundary is legally load-bearing).
+
+    private val fixedToday = LocalDate.of(2026, 5, 30)
+
+    private fun gateAt(today: LocalDate): LegalGateService {
+        val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+        return LegalGateService(documentRepository, clock)
+    }
+
+    @Test
+    fun `assertAdult accepts birthDate exactly 18 years before fixed today`() {
+        // 2008-05-30 → turns 18 exactly on 2026-05-30.
+        gateAt(fixedToday).assertAdult(fixedToday.minusYears(18))
+    }
+
+    @Test
+    fun `assertAdult rejects birthDate one day short of 18 against fixed today`() {
+        // 2008-05-31 → turns 18 on 2026-05-31, one day after pinned today.
+        val almost18 = fixedToday.minusYears(18).plusDays(1)
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            gateAt(fixedToday).assertAdult(almost18)
+        }
+        assertEquals(true, ex.message?.contains("18"))
+    }
+
+    @Test
+    fun `assertAdult rejects a future birthDate against fixed today`() {
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            gateAt(fixedToday).assertAdult(fixedToday.plusDays(1))
+        }
+        assertEquals(true, ex.message?.contains("будущ"))
     }
 }

@@ -4,6 +4,8 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.analytics.dto.ClientSelfStatsDto
 import com.qleex.analytics.query.ClientSelfStatsQueries
 import com.qleex.audit.AuditService
+import com.qleex.legal.LegalGateService
+import com.qleex.legal.repository.LegalDocumentRepository
 import com.qleex.mockUser
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
@@ -39,7 +41,14 @@ import java.util.Optional
 @AutoConfigureMockMvc(addFilters = false)
 // Import real UiStateValidator + UiStateService so the @Patch endpoint
 // exercises the actual allowlist + merge SQL via mocked UserRepository.
-@Import(TestSecurityArgumentResolver::class, UiStateValidator::class, UiStateService::class)
+// Real LegalGateService too so the birthDate 18+ floor runs for real (the
+// age path never touches the repository, so the mocked one is inert).
+@Import(
+    TestSecurityArgumentResolver::class,
+    UiStateValidator::class,
+    UiStateService::class,
+    LegalGateService::class,
+)
 class WhoamiControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -51,6 +60,10 @@ class WhoamiControllerTest {
     @MockitoBean lateinit var accountDeletionService: AccountDeletionService
 
     @MockitoBean lateinit var clientSelfStatsQueries: ClientSelfStatsQueries
+
+    // Inert: real LegalGateService is imported, but the age-only path
+    // (assertAdult) never queries documents.
+    @MockitoBean lateinit var legalDocumentRepository: LegalDocumentRepository
 
     @MockitoBean lateinit var auditService: AuditService
 
@@ -113,6 +126,38 @@ class WhoamiControllerTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.name").value("Алиса"))
+    }
+
+    @Test
+    fun `PUT me accepts an adult birthDate`() {
+        val saved = testUser(name = "Алиса")
+        whenever(userRepository.save(any<User>())).thenReturn(saved)
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+        val adult = java.time.LocalDate.now().minusYears(25)
+
+        mockMvc.perform(
+            put("/api/v1/app/me")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"Алиса","birthDate":"$adult"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+    }
+
+    @Test
+    fun `PUT me rejects a sub-18 birthDate via LegalGateService`() {
+        val almost18 = java.time.LocalDate.now().minusYears(18).plusDays(1)
+
+        mockMvc.perform(
+            put("/api/v1/app/me")
+                .with(mockUser(Role.CLIENT))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"Алиса","birthDate":"$almost18"}""")
+        )
+            .andExpect(status().isConflict)
+
+        verify(userRepository, never()).save(any<User>())
     }
 
     @Test

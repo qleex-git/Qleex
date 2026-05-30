@@ -3,6 +3,7 @@ package com.qleex.users
 import com.qleex.analytics.dto.ClientSelfStatsDto
 import com.qleex.analytics.query.ClientSelfStatsQueries
 import com.qleex.common.response.ApiResponse
+import com.qleex.legal.LegalGateService
 import com.qleex.users.dto.UpdateUserDto
 import com.qleex.users.dto.UserDto
 import com.qleex.users.entity.User
@@ -28,6 +29,7 @@ class WhoamiController(
     private val accountDeletionService: AccountDeletionService,
     private val clientSelfStatsQueries: ClientSelfStatsQueries,
     private val uiStateService: UiStateService,
+    private val legalGateService: LegalGateService,
 ) {
 
     @GetMapping("/me")
@@ -51,16 +53,9 @@ class WhoamiController(
         // burden-of-proof violation).
         dto.gender?.let { user.gender = it }
         dto.birthDate?.let { newBirthDate ->
-            val today = java.time.LocalDate.now()
-            if (newBirthDate.isAfter(today)) {
-                throw com.qleex.common.exception.BusinessRuleException("Дата рождения не может быть в будущем")
-            }
-            val years = java.time.Period.between(newBirthDate, today).years
-            if (years < MIN_REGISTRATION_AGE_YEARS) {
-                throw com.qleex.common.exception.BusinessRuleException(
-                    "Сервис доступен с $MIN_REGISTRATION_AGE_YEARS лет",
-                )
-            }
+            // Same 18+ floor + clock source as registration — delegated to
+            // LegalGateService so the boundary lives in one clock-aware place.
+            legalGateService.assertAdult(newBirthDate)
             user.birthDate = newBirthDate
         }
         val saved = userRepository.save(user)
@@ -113,13 +108,5 @@ class WhoamiController(
             .orElseThrow { IllegalStateException("user $userId vanished post-merge") }
         val identities = userAuthIdentityRepository.findAllByUserId(userId)
         return ResponseEntity.ok(ApiResponse.success(UserDto.from(saved, identities)))
-    }
-
-    private companion object {
-        // Profile-edit floor — must mirror LegalGateService.MINIMUM_REGISTRATION_AGE.
-        // Allowing a sub-18 birth date here would contradict the signed
-        // AGE_DECLARATION (users.ageDeclaredAt) and undermine 152-ФЗ ст.9
-        // burden-of-proof evidence.
-        const val MIN_REGISTRATION_AGE_YEARS = 18
     }
 }
