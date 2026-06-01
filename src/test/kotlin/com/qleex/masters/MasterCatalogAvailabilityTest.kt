@@ -252,6 +252,30 @@ class MasterCatalogAvailabilityTest {
     }
 
     @Test
+    fun `suggestedNextDate is null when the next free slot is not after the requested date`() {
+        val p1 = profile(masterId1, user1)
+        stubSearch(projectionOf(masterId1))
+        whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any()))
+            .thenReturn(listOf(svc(UUID.randomUUID(), p1)))
+        // Monday-only schedule → no slots on the requested Friday.
+        whenever(scheduleRepository.findAllByMasterIdIn(any()))
+            .thenReturn(listOf(schedule(p1)))
+        // Next slot (2026-03-18) is BEFORE the requested date (2026-03-20) → not a
+        // forward suggestion, so the escape hatch must stay empty.
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any()))
+            .thenReturn(mapOf(masterId1 to Instant.parse("2026-03-18T10:00:00Z")))
+
+        val friday = LocalDate.of(2026, 3, 20)
+        val result = service.listMastersByAvailability(
+            MasterCatalogFilters(sort = MasterSort.DEFAULT, availableDate = friday),
+            page = 0, size = 20,
+        )
+
+        assertEquals(0, result.total)
+        assertEquals(null, result.suggestedNextDate)
+    }
+
+    @Test
     fun `flag off returns the plain catalog wrapped as one page (no slot data)`() {
         service = buildService(enabled = false)
         val p1 = profile(masterId1, user1)

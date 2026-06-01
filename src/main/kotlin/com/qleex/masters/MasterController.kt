@@ -148,6 +148,12 @@ class MasterController(
         @RequestParam(required = false, defaultValue = "0") page: Int,
         @RequestParam(required = false, defaultValue = "20") size: Int,
     ): ResponseEntity<ApiResponse<MasterCatalogPage>> {
+        // Bound the date to [today, +90d] — matches the frontend calendar horizon
+        // and the per-master availability range; rejects past-date cache pollution.
+        val today = LocalDate.now(clock)
+        if (availableDate.isBefore(today) || availableDate.isAfter(today.plusDays(90))) {
+            throw BusinessRuleException("availableDate must be within the next 90 days")
+        }
         val filters = MasterCatalogFilters.from(
             city = city, salonId = salonId, q = q, sort = sort, category = category,
             priceMin = priceMin, priceMax = priceMax, minRating = minRating,

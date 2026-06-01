@@ -103,6 +103,10 @@ class MasterCatalogService(
     @Cacheable(
         "masters-availability",
         key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|p' + #page + '|s' + #size",
+        // Never cache a degraded (Stage-2 timed-out) result — a transient blip
+        // would otherwise pin the unfiltered fallback under this key for the
+        // whole 30s TTL.
+        unless = "#result.degraded",
     )
     fun listMastersByAvailability(
         filters: MasterCatalogFilters,
@@ -160,6 +164,10 @@ class MasterCatalogService(
                 instant.atZone(zone).toLocalDate()
             }
             .minOrNull()
+            // The escape hatch must point FORWARD — findNextSlotBatch scans from
+            // wall-clock today, so without this a future `availableDate` could
+            // surface an earlier date than the one the user already picked.
+            ?.takeIf { it.isAfter(availableDate) }
 
         // ── Stage 2: real slot computation over candidates (timeout-guarded) ──
         val probes = candidates.mapNotNull { proj ->
@@ -178,11 +186,15 @@ class MasterCatalogService(
 
         val slotsByMaster = computeDaySlotsWithTimeout(probes, availableDate)
         if (slotsByMaster == null) {
-            // Degraded: Stage-2 timed out / failed → unfiltered list, flagged.
+            // Degraded: Stage-2 timed out / failed. Reuse the already-fetched
+            // Stage-1 candidates (masters working that day) rather than firing a
+            // fresh listMasters query — that would (a) self-invoke past the cache
+            // proxy and (b) hammer a DB that just timed us out. No slot data.
             meterRegistry.counter("masters.availability.degraded").increment()
-            val items = listMasters(filters)
+            val pageProjections = candidates.drop(page * size).take(size)
+            val items = buildSummaries(pageProjections, precomputedNextSlots = candidateNextSlots)
             recordLatency(startNanos)
-            return MasterCatalogPage(items, items.size, 0, items.size, truncated, degraded = true, suggestedNextDate = suggestedNextDate)
+            return MasterCatalogPage(items, candidates.size, page, size, truncated, degraded = true, suggestedNextDate = suggestedNextDate)
         }
 
         // ── Window intersection (master tz) + survivor capture ──
@@ -245,19 +257,25 @@ class MasterCatalogService(
         date: LocalDate,
     ): Map<UUID, List<SlotDto>>? {
         if (probes.isEmpty()) return emptyMap()
+        // Bound the public discovery page's latency even if the DB is slow:
+        // run Stage-2 on the common pool and abandon it past the budget. Probes
+        // carry only primitives/ZoneId, and the batch service opens its own
+        // read-only queries, so it is safe off the request thread.
+        val future = CompletableFuture.supplyAsync { batchSlotAvailabilityService.computeDaySlots(probes, date) }
         return try {
-            // Bound the public discovery page's latency even if the DB is slow:
-            // run Stage-2 on the common pool and abandon it past the budget.
-            // Probes carry only primitives/ZoneId, and the batch service opens
-            // its own read-only queries, so it is safe off the request thread.
-            CompletableFuture
-                .supplyAsync { batchSlotAvailabilityService.computeDaySlots(probes, date) }
-                .get(availabilityFlag.stageTwoTimeoutMs, TimeUnit.MILLISECONDS)
+            future.get(availabilityFlag.stageTwoTimeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
+            // Stop the completion machinery from re-running callbacks (won't
+            // interrupt a blocked JDBC call, but frees the FJ slot sooner).
+            future.cancel(true)
             log.warn("availability Stage-2 timed out after {}ms for {} candidates", availabilityFlag.stageTwoTimeoutMs, probes.size)
             null
-        } catch (e: Exception) {
-            log.error("availability Stage-2 failed", e)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt() // restore the flag for cooperative shutdown
+            log.warn("availability Stage-2 interrupted")
+            null
+        } catch (e: java.util.concurrent.ExecutionException) {
+            log.error("availability Stage-2 failed", e.cause ?: e) // unwrap the real cause
             null
         }
     }
@@ -280,11 +298,15 @@ class MasterCatalogService(
         val useAvailability = availabilityDate != null || filters.availableToday
         val targetDate = availabilityDate ?: filters.today
         val targetDow = targetDate?.dayOfWeek?.name
+        // The native ORDER BY has no slot column; EARLIEST_AVAILABLE is re-ranked
+        // in memory after Stage 2, so for candidate selection it behaves as DEFAULT.
+        // Normalise explicitly (don't rely on the SQL CASE silently falling through).
+        val sqlSort = if (filters.sort == MasterSort.EARLIEST_AVAILABLE) MasterSort.DEFAULT.name else filters.sort.name
         return masterProfileRepository.searchMasters(
             query = escapedQuery,
             city = filters.city,
             salonId = filters.salonId,
-            sort = filters.sort.name,
+            sort = sqlSort,
             category = filters.category?.name,
             priceMinKopecks = filters.priceMinKopecks,
             priceMaxKopecks = filters.priceMaxKopecks,
