@@ -68,6 +68,8 @@ class AccountDeletionServiceTest {
 
     @Mock lateinit var otpCodeRepository: com.qleex.auth.otp.OtpCodeRepository
 
+    @Mock lateinit var magicLinkTokenRepository: com.qleex.auth.magiclink.MagicLinkTokenRepository
+
     private lateinit var service: AccountDeletionService
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -93,6 +95,7 @@ class AccountDeletionServiceTest {
             suspiciousActivitySignals,
             emailFrequencyCap,
             otpCodeRepository,
+            magicLinkTokenRepository,
             // Stage 5 — notification-pref repos for finalize purge.
             org.mockito.kotlin.mock(), // NotificationPreferenceRepository
             org.mockito.kotlin.mock(), // UserNotificationSettingsRepository
@@ -277,6 +280,9 @@ class AccountDeletionServiceTest {
         // No phone/email identities in this test — otpCodeRepository should
         // be called only when there's something to purge.
         verify(otpCodeRepository, never()).deleteByIdentifierIn(any())
+        // V74 magic-link tokens share the same identifier-keyed purge path — no
+        // phone/email identity here, so no purge fires either.
+        verify(magicLinkTokenRepository, never()).deleteByIdentifierIn(any())
         assertNull(user.name)
         assertNull(user.telegramClientChatId)
         assertNull(user.telegramMasterChatId)

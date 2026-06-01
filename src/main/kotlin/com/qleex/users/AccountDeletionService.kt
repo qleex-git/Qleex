@@ -52,6 +52,7 @@ class AccountDeletionService(
     private val suspiciousActivitySignals: SuspiciousActivitySignals,
     private val emailFrequencyCap: EmailFrequencyCap,
     private val otpCodeRepository: OtpCodeRepository,
+    private val magicLinkTokenRepository: com.qleex.auth.magiclink.MagicLinkTokenRepository,
     // Stage 5 — three notification-preference tables to purge on
     // finalize (152-ФЗ ст. 21 §1). CASCADE FK fires for
     // user_notification_preferences + user_notification_settings (V71),
@@ -245,6 +246,10 @@ class AccountDeletionService(
         // the user never had a phone/email identity (e.g. Telegram-only).
         if (otpIdentifiers.isNotEmpty()) {
             otpCodeRepository.deleteByIdentifierIn(otpIdentifiers)
+            // V74 magic_link_tokens are keyed by email string (no user_id FK), so
+            // they don't CASCADE on the soft-delete either. Same ст.21 §1 immediate-
+            // erasure obligation as otp_codes — the 10-min cleanup sweep is too slow.
+            magicLinkTokenRepository.deleteByIdentifierIn(otpIdentifiers)
         }
 
         // F77 (152-ФЗ biometric data): clear avatar reference AND remove the

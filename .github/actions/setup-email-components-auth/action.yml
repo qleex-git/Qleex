@@ -74,40 +74,34 @@ runs:
         # `url.insteadOf` rewrite is scoped to this single repo URL — we
         # do NOT broadcast the token onto the whole github.com host.
         #
-        # Use `git config --global`, NOT `--local`. A --local rewrite (workspace
-        # .git/config) does NOT reach the git subprocess npm spawns for a git
-        # dependency: npm resolves the GitHub dep via hosted-git-info, which emits
-        # an `ssh://git@github.com/...` URL regardless of the `git+https` spec, and
-        # runs `git ls-remote`/`clone` from npm's own cache dir — not the consumer
-        # workspace. With --local the rewrite was silently skipped and CI failed
-        # with `ssh://git@github.com: Permission denied (publickey)`.
-        #
-        # So: rewrite at --global scope, and cover the https + ssh + scp forms
-        # (hosted-git-info may emit any). The rewrite stays scoped to the single
-        # email-components repo URL — the token (Contents:read on one private
-        # brand-asset repo) is never broadcast to the whole host, and the CI
-        # runner is ephemeral so the ~/.gitconfig footprint is transient.
+        # Write the token-bearing rewrite to a dedicated git config FILE in the
+        # ephemeral runner temp dir, then point git's "global" config at it via
+        # GIT_CONFIG_GLOBAL (exported to later steps). Why a file + GIT_CONFIG_GLOBAL
+        # rather than `git config --local`, `--global` to ~/.gitconfig, or
+        # GIT_CONFIG_* env keys:
+        #   - hosted-git-info makes npm emit an `ssh://git@github.com/...` URL for
+        #     the GitHub dep regardless of the `git+https` spec, and npm's `git
+        #     clone` runs from its own cache dir — a --local (workspace) rewrite is
+        #     never seen, so CI failed with `Permission denied (publickey)`.
+        #   - GIT_CONFIG_GLOBAL is honoured UNCONDITIONALLY by every git process
+        #     regardless of HOME, so npm's spawned git picks it up.
+        #   - The token lives ONLY in this file (ephemeral, runner-scoped), NEVER in
+        #     $GITHUB_ENV. The earlier GIT_CONFIG_KEY_* form embedded the token in
+        #     env-var KEY names, which the ::add-mask:: log redactor does not reliably
+        #     cover (audit-2026-06-01 security fix).
+        #   - Scoped to the single email-components repo URL; covers https + ssh +
+        #     scp forms (hosted-git-info may emit any). git's url.<base>.insteadOf
+        #     rewrites a matching URL prefix to <base> (the token-bearing URL).
         TOKEN_URL="https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components"
-        git config --global --add "url.${TOKEN_URL}.insteadOf" "https://github.com/qleex-git/email-components"
-        git config --global --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
-        git config --global --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
-
-        # Belt-and-suspenders: the git that the gradle-node-plugin's `npm install`
-        # spawns to clone the dep did NOT honour the --global rewrite above (its
-        # process resolves a different HOME/config path), so it still hit ssh and
-        # failed `Permission denied (publickey)`. Re-express the SAME rewrite as
-        # GIT_CONFIG_* env vars — git reads these UNCONDITIONALLY, independent of
-        # HOME or any config file, and every later step (incl. the gradle daemon's
-        # npm→git) inherits them via $GITHUB_ENV. Same single-URL scope, same token.
+        GIT_CFG="${RUNNER_TEMP:-/tmp}/email-components.gitconfig"
         {
-          echo "GIT_CONFIG_COUNT=3"
-          echo "GIT_CONFIG_KEY_0=url.${TOKEN_URL}.insteadOf"
-          echo "GIT_CONFIG_VALUE_0=https://github.com/qleex-git/email-components"
-          echo "GIT_CONFIG_KEY_1=url.${TOKEN_URL}.insteadOf"
-          echo "GIT_CONFIG_VALUE_1=ssh://git@github.com/qleex-git/email-components"
-          echo "GIT_CONFIG_KEY_2=url.${TOKEN_URL}.insteadOf"
-          echo "GIT_CONFIG_VALUE_2=git@github.com:qleex-git/email-components"
-        } >> "$GITHUB_ENV"
+          echo "[url \"${TOKEN_URL}\"]"
+          echo "  insteadOf = https://github.com/qleex-git/email-components"
+          echo "  insteadOf = ssh://git@github.com/qleex-git/email-components"
+          echo "  insteadOf = git@github.com:qleex-git/email-components"
+        } > "$GIT_CFG"
+        chmod 600 "$GIT_CFG"
+        echo "GIT_CONFIG_GLOBAL=$GIT_CFG" >> "$GITHUB_ENV"
 
     - name: Sanity-check git resolution (no network call)
       shell: bash
