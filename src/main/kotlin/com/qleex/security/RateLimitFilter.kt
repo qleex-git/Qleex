@@ -299,6 +299,11 @@ class RateLimitFilter(
         // /app/events in "default" because authenticated users have
         // user-level rate-limits via the auth flow.
         path == "/api/v1/public/events" && method == "POST" -> "analytics"
+        // Slot-accurate availability catalog. Public + expensive (Stage-2
+        // computes real slots for up to the candidate cap), so a tighter per-IP
+        // cap than the 100/min default blunts it as a DoS vector. The plain
+        // /public/masters list stays in "default".
+        path == "/api/v1/public/masters/availability" -> "masters_availability"
         else -> "default"
     }
 
@@ -377,6 +382,10 @@ class RateLimitFilter(
         // itself is cheap (Redis lookup OR Nginx-header parse, no DB), so the
         // ceiling is set by abuse-tolerance not by load.
         "geo_detect" -> CategoryLimit(30, Duration.ofMinutes(1))
+        // Availability catalog: 30/min/IP. Covers a user actively changing
+        // date/time/filters (each a fresh request) plus a couple of tabs, while
+        // capping the expensive Stage-2 path well below the 100/min default.
+        "masters_availability" -> CategoryLimit(30, Duration.ofMinutes(1))
         "campaign_preview" -> CategoryLimit(30, Duration.ofMinutes(1))
         "campaign_schedule" -> CategoryLimit(5, Duration.ofHours(1))
         // B15 — 5/hr per (IP, token-hash-prefix). Real human clicks the email

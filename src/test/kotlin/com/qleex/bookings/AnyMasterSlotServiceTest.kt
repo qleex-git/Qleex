@@ -115,12 +115,18 @@ class AnyMasterSlotServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = AnyMasterSlotService(
-            masterProfileRepository, masterServiceRepository,
+        // The batch slot mechanics were extracted into BatchSlotAvailabilityService.
+        // Wiring a REAL one over the same mocked repos keeps this test a faithful
+        // before/after snapshot guard for the /any-master output.
+        val batchService = BatchSlotAvailabilityService(
             masterScheduleRepository, masterScheduleExceptionRepository,
             timeBlockRepository, bookingRepository,
-            serviceVariantRepository, reviewRepository,
             slotEngine, fixedClock,
+        )
+        service = AnyMasterSlotService(
+            masterProfileRepository, masterServiceRepository,
+            serviceVariantRepository, reviewRepository,
+            slotEngine, batchService,
         )
     }
 

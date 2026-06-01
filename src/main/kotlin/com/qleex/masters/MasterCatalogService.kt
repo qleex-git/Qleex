@@ -1,25 +1,39 @@
 package com.qleex.masters
 
+import com.qleex.bookings.BatchSlotAvailabilityService
+import com.qleex.bookings.MasterSlotProbe
 import com.qleex.bookings.NextSlotService
+import com.qleex.bookings.SlotEngine
+import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.NotFoundException
 import com.qleex.location.LandmarkService
 import com.qleex.location.MasterPrivacyProjection
 import com.qleex.masters.dto.MasterCatalogFilters
+import com.qleex.masters.dto.MasterCatalogPage
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterSearchProjection
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.ServiceVariantRepository
 import com.qleex.users.enums.UserStatus
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Public, read-only master catalog: search, listing, profile by ID/slug.
@@ -36,8 +50,14 @@ class MasterCatalogService(
     private val slugHistoryRepository: MasterSlugHistoryRepository,
     private val masterProfileService: MasterProfileService,
     private val landmarkService: LandmarkService,
+    private val batchSlotAvailabilityService: BatchSlotAvailabilityService,
+    private val slotEngine: SlotEngine,
+    private val availabilityFlag: MasterAvailabilityFeatureFlag,
+    private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     companion object {
         const val SEARCH_MAX_RESULTS: Int = 200
     }
@@ -53,36 +73,214 @@ class MasterCatalogService(
      * address is not — Airbnb pattern).
      *
      * Cache is keyed by filters only (not viewer) because the *anonymous*
-     * projection is identical for every non-owner. Owners rarely open the
-     * public catalog to find themselves; if they do, they see their own
-     * unmasked row because `viewerIsOwnerOfRow = user.id == row.userId`
-     * short-circuits the cached masking decision in the DTO builder —
-     * the cache stores the raw [MasterSearchProjection]-derived data and
-     * the per-row `viewerIsOwner` check runs outside the cache boundary.
-     *
-     * Note: the cache intentionally stores the *masked* DTO today, so
-     * owners calling `/api/v1/public/masters` see the anonymous view of
-     * themselves. Owners reviewing their own catalog presence should use
-     * the authenticated surfaces. Moving to per-viewer cache keys would
-     * blow out Redis; treat this as a deliberate trade-off.
+     * projection is identical for every non-owner.
      */
     @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
         limit: Int = SEARCH_MAX_RESULTS,
     ): List<MasterProfileSummaryDto> {
+        val projections = searchProjections(filters, limit, offset = 0)
+        return buildSummaries(projections)
+    }
+
+    /**
+     * Slot-accurate availability catalog (Fresha-style "free on date X, in the
+     * evening"). Two stages:
+     *   1. Cheap SQL pre-filter (reuses the date-parameterised `availableToday`
+     *      clause with `today = availableDate`) — bounds candidates to the cap.
+     *   2. Real free-slot computation over candidates via the batch slot engine,
+     *      keeping only masters with ≥1 slot intersecting the selected windows.
+     *
+     * Behind [MasterAvailabilityFeatureFlag]: when OFF this silently returns the
+     * plain catalog list wrapped as a single page (no slot data) so the public
+     * endpoint never errors. On Stage-2 timeout/failure it degrades the same way
+     * with `degraded = true`.
+     *
+     * `page`/`size` are 0-based; pagination is in-memory over the capped,
+     * slot-verified survivor set.
+     */
+    @Cacheable(
+        "masters-availability",
+        key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|p' + #page + '|s' + #size",
+    )
+    fun listMastersByAvailability(
+        filters: MasterCatalogFilters,
+        page: Int,
+        size: Int,
+    ): MasterCatalogPage {
+        // Counts cache MISSES only (the @Cacheable short-circuits hits); paired
+        // with a request counter at the controller this yields the hit rate.
+        meterRegistry.counter("masters.availability.compute").increment()
+
+        val availableDate = filters.availableDate
+        if (!availabilityFlag.isEnabled || availableDate == null) {
+            // Flag off (or no date): behave like the plain catalog, wrapped.
+            val items = listMasters(filters)
+            return MasterCatalogPage(items, items.size, 0, items.size, truncated = false, degraded = false)
+        }
+
+        val startNanos = System.nanoTime()
+        val cap = availabilityFlag.candidateCap
+
+        // ── Stage 1: cheap candidate pre-filter (works that day) ──
+        val candidates = searchProjections(
+            filters = filters,
+            limit = cap,
+            offset = 0,
+            availabilityDate = availableDate,
+        )
+        val truncated = candidates.size >= cap
+        if (candidates.isEmpty()) {
+            recordLatency(startNanos)
+            return MasterCatalogPage(emptyList(), 0, page, size, truncated = false, degraded = false)
+        }
+        meterRegistry.counter("masters.availability.candidates").increment(candidates.size.toDouble())
+
+        // Services for candidates (category-scoped probe duration).
+        val candidateIds = candidates.map { it.getId() }
+        val servicesByMaster = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(candidateIds)
+            .let { svcs -> filters.category?.let { c -> svcs.filter { it.category == c } } ?: svcs }
+            .groupBy { it.master.id!! }
+
+        // ── "Next available date" — derived from ALL candidates (pre-window),
+        //    so the escape hatch works even when 0 survive the window filter. ──
+        val candidateNextSlots = nextSlotService.findNextSlotBatch(
+            masterIds = candidateIds,
+            servicesByMaster = servicesByMaster,
+            timezones = candidates.associate { it.getId() to it.getTimezone() },
+            vacations = candidates.associate { it.getId() to (it.getVacationStart() to it.getVacationEnd()) },
+            buffers = candidates.associate { it.getId() to it.getBufferMinutes() },
+        )
+        val suggestedNextDate = candidateNextSlots.entries
+            .mapNotNull { (mid, instant) ->
+                if (instant == null) return@mapNotNull null
+                val zone = candidates.firstOrNull { it.getId() == mid }?.getTimezone()
+                    ?.let { slotEngine.resolveZoneSafe(it) } ?: return@mapNotNull null
+                instant.atZone(zone).toLocalDate()
+            }
+            .minOrNull()
+
+        // ── Stage 2: real slot computation over candidates (timeout-guarded) ──
+        val probes = candidates.mapNotNull { proj ->
+            val mid = proj.getId()
+            val zone = slotEngine.resolveZoneSafe(proj.getTimezone()) ?: return@mapNotNull null
+            val shortest = servicesByMaster[mid]?.minByOrNull { it.durationMinutes } ?: return@mapNotNull null
+            MasterSlotProbe(
+                masterId = mid,
+                zone = zone,
+                durationSeconds = shortest.durationMinutes * 60L,
+                bufferSeconds = proj.getBufferMinutes() * 60L,
+                vacationStart = proj.getVacationStart(),
+                vacationEnd = proj.getVacationEnd(),
+            )
+        }
+
+        val slotsByMaster = computeDaySlotsWithTimeout(probes, availableDate)
+        if (slotsByMaster == null) {
+            // Degraded: Stage-2 timed out / failed → unfiltered list, flagged.
+            meterRegistry.counter("masters.availability.degraded").increment()
+            val items = listMasters(filters)
+            recordLatency(startNanos)
+            return MasterCatalogPage(items, items.size, 0, items.size, truncated, degraded = true, suggestedNextDate = suggestedNextDate)
+        }
+
+        // ── Window intersection (master tz) + survivor capture ──
+        data class Survivor(val projection: MasterSearchProjection, val earliest: Instant, val preview: List<Instant>)
+        val previewN = availabilityFlag.slotPreviewCount
+        val survivors = candidates.mapNotNull { proj ->
+            val mid = proj.getId()
+            val slots = slotsByMaster[mid] ?: return@mapNotNull null
+            if (slots.isEmpty()) return@mapNotNull null
+            val zone = slotEngine.resolveZoneSafe(proj.getTimezone()) ?: return@mapNotNull null
+            val inWindow = if (filters.timesOfDay.isEmpty()) {
+                slots
+            } else {
+                slots.filter { s ->
+                    val lt = s.startsAt.atZone(zone).toLocalTime()
+                    filters.timesOfDay.any { it.contains(lt) }
+                }
+            }
+            if (inWindow.isEmpty()) {
+                null
+            } else {
+                Survivor(proj, inWindow.first().startsAt, inWindow.take(previewN).map { it.startsAt })
+            }
+        }
+
+        // ── Rank ──
+        val ranked = if (filters.sort == MasterSort.EARLIEST_AVAILABLE) {
+            survivors.sortedWith(
+                compareBy<Survivor> { it.earliest }
+                    .thenByDescending { it.projection.getAvgRating() }
+                    .thenBy { it.projection.getId() },
+            )
+        } else {
+            survivors // preserve deterministic Stage-1 order
+        }
+
+        val total = ranked.size
+        val pageItems = ranked.drop(page * size).take(size)
+
+        val earliestByMaster = pageItems.associate { it.projection.getId() to it.earliest }
+        val previewByMaster = pageItems.associate { it.projection.getId() to it.preview }
+        val dtos = buildSummaries(
+            projections = pageItems.map { it.projection },
+            precomputedNextSlots = candidateNextSlots,
+            earliestByMaster = earliestByMaster,
+            previewByMaster = previewByMaster,
+        )
+
+        recordLatency(startNanos)
+        return MasterCatalogPage(dtos, total, page, size, truncated, degraded = false, suggestedNextDate = suggestedNextDate)
+    }
+
+    private fun recordLatency(startNanos: Long) {
+        meterRegistry.timer("masters.availability.latency")
+            .record(Duration.ofNanos(System.nanoTime() - startNanos))
+    }
+
+    private fun computeDaySlotsWithTimeout(
+        probes: List<MasterSlotProbe>,
+        date: LocalDate,
+    ): Map<UUID, List<SlotDto>>? {
+        if (probes.isEmpty()) return emptyMap()
+        return try {
+            // Bound the public discovery page's latency even if the DB is slow:
+            // run Stage-2 on the common pool and abandon it past the budget.
+            // Probes carry only primitives/ZoneId, and the batch service opens
+            // its own read-only queries, so it is safe off the request thread.
+            CompletableFuture
+                .supplyAsync { batchSlotAvailabilityService.computeDaySlots(probes, date) }
+                .get(availabilityFlag.stageTwoTimeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            log.warn("availability Stage-2 timed out after {}ms for {} candidates", availabilityFlag.stageTwoTimeoutMs, probes.size)
+            null
+        } catch (e: Exception) {
+            log.error("availability Stage-2 failed", e)
+            null
+        }
+    }
+
+    /** Run the native search, optionally as the availability pre-filter (date-driven). */
+    private fun searchProjections(
+        filters: MasterCatalogFilters,
+        limit: Int,
+        offset: Int,
+        availabilityDate: LocalDate? = null,
+    ): List<MasterSearchProjection> {
         val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
-        // Escape ILIKE wildcards so a user query of "%" or "_" does not become a
-        // SQL-level wildcard causing full-table scans or overly broad matches.
-        // Escape char is `!` (matches repository's ESCAPE '!' clauses). Backslash
-        // was the conventional pick but breaks ktlint's Kotlin parser on the
-        // triple-quoted @Query SQL — `!` is semantically identical and rare in
-        // master display names. Order matters: escape `!` FIRST to avoid
-        // double-escaping a user's literal `!`.
+        // Escape ILIKE wildcards (escape char `!`, matches the repository's ESCAPE '!').
         val escapedQuery = filters.q?.let { q ->
             q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         }
-        val projections = masterProfileRepository.searchMasters(
+        // Availability mode reuses the date-parameterised "availableToday" clause
+        // by passing the requested date as `today` — masters who WORK that day.
+        // Exact free-slot + time-window checks happen in Stage 2.
+        val useAvailability = availabilityDate != null || filters.availableToday
+        val targetDate = availabilityDate ?: filters.today
+        val targetDow = targetDate?.dayOfWeek?.name
+        return masterProfileRepository.searchMasters(
             query = escapedQuery,
             city = filters.city,
             salonId = filters.salonId,
@@ -91,9 +289,9 @@ class MasterCatalogService(
             priceMinKopecks = filters.priceMinKopecks,
             priceMaxKopecks = filters.priceMaxKopecks,
             minRating = filters.minRating,
-            availableToday = filters.availableToday,
-            today = filters.today,
-            todayDow = filters.todayDow,
+            availableToday = useAvailability,
+            today = targetDate,
+            todayDow = targetDow,
             lat = filters.latitude,
             lng = filters.longitude,
             radiusMeters = radiusMeters,
@@ -102,15 +300,27 @@ class MasterCatalogService(
             bboxMaxLat = filters.bbox?.maxLat,
             bboxMaxLng = filters.bbox?.maxLng,
             limit = limit,
+            offset = offset,
         )
+    }
 
+    /**
+     * Enrich search projections into summary DTOs: services + variants + intake
+     * flags + next-slot + (availability-mode) earliest slot / slot preview.
+     * Shared by the plain listing and the availability page so privacy/landmark
+     * handling lives in one place.
+     */
+    private fun buildSummaries(
+        projections: List<MasterSearchProjection>,
+        precomputedNextSlots: Map<UUID, Instant?>? = null,
+        earliestByMaster: Map<UUID, Instant> = emptyMap(),
+        previewByMaster: Map<UUID, List<Instant>> = emptyMap(),
+    ): List<MasterProfileSummaryDto> {
         val masterIds = projections.map { it.getId() }
-        val serviceEntitiesByMaster = if (masterIds.isNotEmpty()) {
-            masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
-                .groupBy { it.master.id!! }
-        } else {
-            emptyMap()
-        }
+        if (masterIds.isEmpty()) return emptyList()
+
+        val serviceEntitiesByMaster = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
+            .groupBy { it.master.id!! }
 
         val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
         val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
@@ -138,47 +348,36 @@ class MasterCatalogService(
                     }
             }
 
-        // Batch next-slot enrichment
-        val nextSlots = if (masterIds.isNotEmpty()) {
-            nextSlotService.findNextSlotBatch(
-                masterIds = masterIds,
-                servicesByMaster = serviceEntitiesByMaster,
-                timezones = projections.associate { it.getId() to it.getTimezone() },
-                vacations = projections.associate {
-                    it.getId() to (it.getVacationStart() to it.getVacationEnd())
-                },
-                buffers = projections.associate { it.getId() to it.getBufferMinutes() },
-            )
-        } else {
-            emptyMap()
-        }
+        // Batch next-slot enrichment (next free slot within ~14d), reused for the
+        // per-card "next available" hint. Skip if caller already computed it.
+        val nextSlots = precomputedNextSlots ?: nextSlotService.findNextSlotBatch(
+            masterIds = masterIds,
+            servicesByMaster = serviceEntitiesByMaster,
+            timezones = projections.associate { it.getId() to it.getTimezone() },
+            vacations = projections.associate { it.getId() to (it.getVacationStart() to it.getVacationEnd()) },
+            buffers = projections.associate { it.getId() to it.getBufferMinutes() },
+        )
 
         val today = LocalDate.now(clock)
         return projections.map { projection ->
+            val id = projection.getId()
             MasterProfileSummaryDto.from(
                 projection,
-                serviceDtosByMaster[projection.getId()] ?: emptyList(),
+                serviceDtosByMaster[id] ?: emptyList(),
                 today,
-                nextSlotAt = nextSlots[projection.getId()],
+                nextSlotAt = nextSlots[id],
                 distanceKm = MasterProfileSummaryDto.metersToKm(projection.getDistanceMeters()),
-                // Public catalog is cached per-filters, not per-viewer, so
-                // every row is masked as if the caller is anonymous. Owner
-                // discovery of their own row goes through authenticated
-                // surfaces (`/api/v1/app/masters/me`).
                 viewerIsOwnerOfRow = false,
                 landmarkFromServer = projection.getLandmark(),
+                earliestSlotAt = earliestByMaster[id],
+                availableSlotsPreview = previewByMaster[id] ?: emptyList(),
             )
         }
     }
 
     /**
-     * Public master profile.
-     *
-     * Privacy: apply [MasterPrivacyProjection] so GENERALIZED individuals
-     * ship a grid-snapped pin + landmark + null address. The cache is
-     * keyed by masterId alone — the masked view is the same for all
-     * anonymous viewers, and authenticated owners read their exact
-     * profile via `/api/v1/app/masters/me`, which bypasses this method.
+     * Public master profile. Privacy: apply [MasterPrivacyProjection] so
+     * GENERALIZED individuals ship a grid-snapped pin + landmark + null address.
      */
     @Cacheable("master-profile", key = "#masterId")
     fun getMasterProfile(masterId: UUID): MasterProfileDto {
@@ -187,7 +386,7 @@ class MasterCatalogService(
         if (!isMasterPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
         val locationOverride = MasterPrivacyProjection.maskedProjection(
             profile = profile,
-            viewerUserId = null, // cached public surface = always anonymous
+            viewerUserId = null,
             landmarkFallback = { lat, lng -> landmarkService.describeByLandmark(lat, lng) },
         )
         return masterProfileService.buildProfileDto(
@@ -232,10 +431,5 @@ class MasterCatalogService(
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
         profile.isActive &&
             profile.user.status == UserStatus.ACTIVE &&
-            // V41 — masters who haven't completed signup wizard (no declared
-            // tax status) are hidden from public catalog. Clients must not
-            // be able to book a master whose НПД/ИП/ООО status is unknown
-            // because ЗоЗПП ст.10 requires pre-purchase disclosure of the
-            // service-provider's identity and tax status.
             profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET
 }

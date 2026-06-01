@@ -85,6 +85,10 @@ class MasterCatalogPrivacyTest {
             slugHistoryRepository = slugHistoryRepository,
             masterProfileService = masterProfileService,
             landmarkService = landmarkService,
+            batchSlotAvailabilityService = org.mockito.Mockito.mock(com.qleex.bookings.BatchSlotAvailabilityService::class.java),
+            slotEngine = org.mockito.Mockito.mock(com.qleex.bookings.SlotEngine::class.java),
+            availabilityFlag = com.qleex.masters.MasterAvailabilityFeatureFlag(com.qleex.masters.MasterAvailabilityProperties()),
+            meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
             clock = clock,
         )
     }

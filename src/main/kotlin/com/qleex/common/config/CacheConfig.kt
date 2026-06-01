@@ -55,6 +55,10 @@ class CacheConfig(
             .withCacheConfiguration("masters-list", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("master-profile", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("any-master-slots", defaultConfig.entryTtl(Duration.ofSeconds(60)))
+            // Slot-accurate availability catalog. Shorter TTL than the plain
+            // catalog because a single booking can invalidate a free slot — 30s
+            // bounds staleness while still absorbing repeated identical filters.
+            .withCacheConfiguration("masters-availability", defaultConfig.entryTtl(Duration.ofSeconds(30)))
             .withCacheConfiguration("master-profile-slug", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("consent-mode", defaultConfig.entryTtl(Duration.ofMinutes(5)))
             .withCacheConfiguration("landmark-lookup", defaultConfig.entryTtl(Duration.ofHours(24)))

@@ -183,7 +183,12 @@ class MasterProfileServiceTest {
         catalogService = MasterCatalogService(
             masterProfileRepository, masterServiceRepository, serviceVariantRepository,
             nextSlotService, intakeFormRepository, slugHistoryRepository,
-            service, landmarkService, fixedClock,
+            service, landmarkService,
+            mock<com.qleex.bookings.BatchSlotAvailabilityService>(),
+            mock<com.qleex.bookings.SlotEngine>(),
+            com.qleex.masters.MasterAvailabilityFeatureFlag(com.qleex.masters.MasterAvailabilityProperties()),
+            io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+            fixedClock,
         )
         serviceCrudService = MasterServiceCrudService(
             masterServiceRepository, serviceVariantRepository, masterPortfolioPhotoRepository,

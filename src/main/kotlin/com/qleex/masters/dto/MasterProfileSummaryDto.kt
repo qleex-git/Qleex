@@ -1,5 +1,6 @@
 package com.qleex.masters.dto
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
@@ -26,6 +27,12 @@ data class MasterProfileSummaryDto(
     val onVacation: Boolean = false,
     val favoritesCount: Int = 0,
     val nextSlotAt: Instant? = null,
+    // Availability-mode only (GET /public/masters/availability). Omitted from
+    // JSON when absent so the plain catalog list stays byte-identical.
+    /** First free slot on the requested date within the selected time-of-day windows. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val earliestSlotAt: Instant? = null,
+    /** First N bookable slot start-times on the requested date (for card chips). */
+    @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val availableSlotsPreview: List<Instant> = emptyList(),
     val timezone: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
@@ -93,6 +100,8 @@ data class MasterProfileSummaryDto(
             distanceKm: Double? = null,
             viewerIsOwnerOfRow: Boolean = false,
             landmarkFromServer: String? = null,
+            earliestSlotAt: Instant? = null,
+            availableSlotsPreview: List<Instant> = emptyList(),
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
@@ -125,6 +134,8 @@ data class MasterProfileSummaryDto(
                 onVacation = vacationNow,
                 favoritesCount = favCount,
                 nextSlotAt = nextSlotAt,
+                earliestSlotAt = earliestSlotAt,
+                availableSlotsPreview = availableSlotsPreview,
                 timezone = projection.getTimezone(),
                 latitude = if (shouldMask) lat?.let(com.qleex.location.MasterPrivacyProjection::snap) else lat,
                 longitude = if (shouldMask) lng?.let(com.qleex.location.MasterPrivacyProjection::snap) else lng,

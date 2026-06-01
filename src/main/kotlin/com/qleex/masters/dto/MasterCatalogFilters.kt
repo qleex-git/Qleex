@@ -3,8 +3,10 @@ package com.qleex.masters.dto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
+import com.qleex.masters.enums.TimeOfDay
 import java.time.Clock
 import java.time.LocalDate
+import java.util.EnumSet
 import java.util.UUID
 
 data class MasterCatalogFilters(
@@ -27,6 +29,11 @@ data class MasterCatalogFilters(
     val longitude: Double? = null,
     val radiusKm: Int? = null,
     val bbox: BoundingBox? = null,
+    // Slot-accurate availability filter (GET /public/masters/availability).
+    // When [availableDate] is set the catalog returns only masters with a real
+    // free slot on that date, optionally narrowed to [timesOfDay] windows.
+    val availableDate: LocalDate? = null,
+    val timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
 ) {
     companion object {
         fun from(
@@ -44,6 +51,8 @@ data class MasterCatalogFilters(
             longitude: Double? = null,
             radiusKm: Int? = null,
             bbox: BoundingBox? = null,
+            availableDate: LocalDate? = null,
+            timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -64,8 +73,14 @@ data class MasterCatalogFilters(
             if (radiusKm != null && (radiusKm < 1 || radiusKm > 100))
                 throw BusinessRuleException("radiusKm must be between 1 and 100")
 
-            // DISTANCE sort without coordinates → fallback to DEFAULT
-            val effectiveSort = if (sort == MasterSort.DISTANCE && latitude == null) MasterSort.DEFAULT else sort
+            // DISTANCE sort without coordinates → fallback to DEFAULT.
+            // EARLIEST_AVAILABLE without a date → fallback to DEFAULT (the slot
+            // ranking is meaningless with no target date).
+            val effectiveSort = when {
+                sort == MasterSort.DISTANCE && latitude == null -> MasterSort.DEFAULT
+                sort == MasterSort.EARLIEST_AVAILABLE && availableDate == null -> MasterSort.DEFAULT
+                else -> sort
+            }
 
             val isAvailableToday = availableToday == true
             val today = if (isAvailableToday) LocalDate.now(clock) else null
@@ -90,6 +105,8 @@ data class MasterCatalogFilters(
                 longitude = longitude,
                 radiusKm = radiusKm,
                 bbox = bbox,
+                availableDate = availableDate,
+                timesOfDay = timesOfDay,
             )
         }
     }

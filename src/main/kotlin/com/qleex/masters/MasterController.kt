@@ -21,6 +21,7 @@ import com.qleex.masters.dto.DayAvailabilityDto
 import com.qleex.masters.dto.DeclareTaxStatusDto
 import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterCatalogFilters
+import com.qleex.masters.dto.MasterCatalogPage
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterScheduleDto
@@ -39,6 +40,7 @@ import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.dto.UpsertScheduleDto
 import com.qleex.masters.enums.MasterSort
 import com.qleex.masters.enums.ServiceCategory
+import com.qleex.masters.enums.TimeOfDay
 import com.qleex.payments.PaymentQueryService
 import com.qleex.payments.dto.EarningsDto
 import com.qleex.payments.dto.RevenueByDayDto
@@ -117,6 +119,50 @@ class MasterController(
             bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
         )
         return ResponseEntity.ok(ApiResponse.success(masterCatalogService.listMasters(filters)))
+    }
+
+    /**
+     * Slot-accurate availability catalog: masters with a real free slot on
+     * [availableDate], optionally within [timesOfDay] windows (csv, e.g.
+     * `morning,evening`). Paginated via [page]/[size]. Returns a
+     * [MasterCatalogPage] (distinct from the plain `/masters` list). Behind the
+     * `masters-availability` feature flag server-side — disabled → returns the
+     * plain catalog wrapped as one page.
+     */
+    @GetMapping("/api/v1/public/masters/availability")
+    fun listMastersByAvailability(
+        @RequestParam(required = false) city: String?,
+        @RequestParam(required = false) salonId: UUID?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false, defaultValue = "DEFAULT") sort: MasterSort,
+        @RequestParam(required = false) category: ServiceCategory?,
+        @RequestParam(required = false) priceMin: Int?,
+        @RequestParam(required = false) priceMax: Int?,
+        @RequestParam(required = false) minRating: Double?,
+        @RequestParam(required = false) latitude: Double?,
+        @RequestParam(required = false) longitude: Double?,
+        @RequestParam(required = false) radiusKm: Int?,
+        @RequestParam(required = false) bbox: String?,
+        @RequestParam availableDate: LocalDate,
+        @RequestParam(required = false) timesOfDay: String?,
+        @RequestParam(required = false, defaultValue = "0") page: Int,
+        @RequestParam(required = false, defaultValue = "20") size: Int,
+    ): ResponseEntity<ApiResponse<MasterCatalogPage>> {
+        val filters = MasterCatalogFilters.from(
+            city = city, salonId = salonId, q = q, sort = sort, category = category,
+            priceMin = priceMin, priceMax = priceMax, minRating = minRating,
+            availableToday = null, clock = clock,
+            latitude = latitude, longitude = longitude, radiusKm = radiusKm,
+            bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
+            availableDate = availableDate,
+            timesOfDay = TimeOfDay.parseCsv(timesOfDay),
+        )
+        val result = masterCatalogService.listMastersByAvailability(
+            filters,
+            page = page.coerceAtLeast(0),
+            size = size.coerceIn(1, 50),
+        )
+        return ResponseEntity.ok(ApiResponse.success(result))
     }
 
     @GetMapping("/api/v1/public/masters/{masterId}")

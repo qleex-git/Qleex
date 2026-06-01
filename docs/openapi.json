@@ -3352,6 +3352,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseMasterCatalogPage": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MasterCatalogPage"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseMasterDashboardDto": {
         "properties": {
           "data": {
@@ -8941,6 +8970,47 @@
         ],
         "type": "object"
       },
+      "MasterCatalogPage": {
+        "properties": {
+          "degraded": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MasterProfileSummaryDto"
+            },
+            "type": "array"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "suggestedNextDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "degraded",
+          "items",
+          "page",
+          "size",
+          "total",
+          "truncated"
+        ],
+        "type": "object"
+      },
       "MasterClientDto": {
         "properties": {
           "alert": {
@@ -9376,6 +9446,13 @@
       },
       "MasterProfileSummaryDto": {
         "properties": {
+          "availableSlotsPreview": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "avatarUrl": {
             "type": "string"
           },
@@ -9412,6 +9489,10 @@
           "distanceKm": {
             "format": "double",
             "type": "number"
+          },
+          "earliestSlotAt": {
+            "format": "date-time",
+            "type": "string"
           },
           "favoritesCount": {
             "format": "int32",
@@ -25011,7 +25092,8 @@
                 "RATING",
                 "POPULAR",
                 "NEWEST",
-                "DISTANCE"
+                "DISTANCE",
+                "EARLIEST_AVAILABLE"
               ],
               "type": "string"
             }
@@ -25111,6 +25193,187 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListMasterProfileSummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "master-controller"
+        ]
+      }
+    },
+    "/api/v1/public/masters/availability": {
+      "get": {
+        "operationId": "listMastersByAvailability",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "salonId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "DEFAULT",
+              "enum": [
+                "DEFAULT",
+                "RATING",
+                "POPULAR",
+                "NEWEST",
+                "DISTANCE",
+                "EARLIEST_AVAILABLE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "enum": [
+                "HAIR",
+                "NAILS",
+                "MAKEUP",
+                "BROWS_LASHES",
+                "MASSAGE",
+                "SKINCARE",
+                "HAIR_REMOVAL",
+                "OTHER"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priceMin",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priceMax",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minRating",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radiusKm",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "availableDate",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timesOfDay",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMasterCatalogPage"
                 }
               }
             },
