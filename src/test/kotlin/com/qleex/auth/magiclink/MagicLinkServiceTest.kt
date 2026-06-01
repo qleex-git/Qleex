@@ -133,4 +133,33 @@ class MagicLinkServiceTest {
         val result = service.consume("raw", null, null)
         assertFalse(result.deviceMismatch)
     }
+
+    // ---- purgeStale ----
+
+    @Test
+    fun `purgeStale cutoff is the rate-limit window when it is the larger retention`() {
+        whenever(repository.deleteCreatedBefore(any())).doReturn(3)
+        service.purgeStale()
+        val captor = argumentCaptor<Instant>()
+        verify(repository).deleteCreatedBefore(captor.capture())
+        // default props: window 600s > cooldown 60s → retain the window
+        assertEquals(now.minusSeconds(600), captor.firstValue)
+    }
+
+    @Test
+    fun `purgeStale never erodes the cooldown when cooldown is mis-configured larger than the window`() {
+        // Operator sets a 30-min cooldown inside a 10-min window. A window-only cutoff
+        // would purge rows still inside the cooldown, letting a user bypass it; the
+        // maxOf guard retains by the longer of the two.
+        val svc = MagicLinkService(
+            repository,
+            MagicLinkProperties(enabled = true, requestLimitWindowSeconds = 600, cooldownSeconds = 1800),
+            clock,
+        )
+        whenever(repository.deleteCreatedBefore(any())).doReturn(0)
+        svc.purgeStale()
+        val captor = argumentCaptor<Instant>()
+        verify(repository).deleteCreatedBefore(captor.capture())
+        assertEquals(now.minusSeconds(1800), captor.firstValue)
+    }
 }

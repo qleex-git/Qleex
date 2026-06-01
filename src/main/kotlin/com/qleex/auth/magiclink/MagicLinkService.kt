@@ -118,13 +118,17 @@ class MagicLinkService(
 
     /**
      * Cleanup sweep — caller (scheduler) runs this regardless of the feature flag.
-     * Deletes rows older than the rate-limit window so cooldown + rate-limit memory
-     * is never eroded by cleanup; expired-but-recent rows linger harmlessly (consume
-     * rejects them). Keeps the email identifier (PII) retention to ~the window.
+     * Deletes rows older than BOTH the rate-limit window and the cooldown so neither
+     * gate's memory is ever eroded by cleanup (the cooldown gate reads the latest row
+     * via findFirstByIdentifierOrderByCreatedAtDesc — purging it early would let a
+     * user bypass the cooldown). maxOf guards the case where an operator sets
+     * cooldownSeconds > requestLimitWindowSeconds. Expired-but-recent rows linger
+     * harmlessly (consume rejects them). Keeps email-identifier (PII) retention tight.
      */
     @Transactional
     fun purgeStale(): Int {
-        val cutoff = Instant.now(clock).minusSeconds(properties.requestLimitWindowSeconds)
+        val retain = maxOf(properties.requestLimitWindowSeconds, properties.cooldownSeconds)
+        val cutoff = Instant.now(clock).minusSeconds(retain)
         return repository.deleteCreatedBefore(cutoff)
     }
 

@@ -216,6 +216,24 @@ class RateLimitFilterTest {
     }
 
     @Test
+    fun `magic-link request shares the strict otp bucket, not the auth catch-all`() {
+        // Magic-link request is an OTP-class credential-issue endpoint → 5/min, NOT the
+        // 20/min /auth catch-all. 5 succeed, the 6th is blocked at the otp limit.
+        repeat(5) {
+            val req = MockHttpServletRequest("POST", "/api/v1/auth/email/magic-link/request")
+            req.remoteAddr = "10.0.0.7"
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Request ${it + 1} should succeed")
+        }
+        val req = MockHttpServletRequest("POST", "/api/v1/auth/email/magic-link/request")
+        req.remoteAddr = "10.0.0.7"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status, "6th magic-link request should hit the 5/min otp limit")
+    }
+
+    @Test
     fun `metrics counter incremented on block`() {
         val registry = SimpleMeterRegistry()
         val testFilter = RateLimitFilter(

@@ -441,7 +441,8 @@ app:
     # Passwordless magic-link sign-in (CLIENT/MASTER only; staff stay OTP-only).
     # Default OFF — roll out per-env; mirrored to clients via /api/v1/public/config
     # (magicLinkEnabled). Single-use, short-TTL, rate-limited; email-OTP remains the
-    # always-available cross-device / scanner fallback. Runbook: TBD.
+    # always-available cross-device / scanner fallback.
+    # Runbook: docs/runbooks/magic-link-toggle.md
     magic-link:
       enabled: ${MAGIC_LINK_ENABLED:false}
       ttl-seconds: ${MAGIC_LINK_TTL_SECONDS:600}

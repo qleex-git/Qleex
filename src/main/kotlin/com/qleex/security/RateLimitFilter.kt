@@ -175,6 +175,12 @@ class RateLimitFilter(
     fun resolveCategory(path: String, method: String): String = when {
         path.startsWith("/api/v1/auth/phone/request") ||
             path.startsWith("/api/v1/auth/email/request") ||
+            // Magic-link request issues a single-use credential to an email — an
+            // OTP-class endpoint. Its path does NOT start with `/auth/email/request`,
+            // so without this it would fall into the `auth` catch-all (20/min) instead
+            // of matching its sibling email-OTP-request limit (5/min). The `/verify`
+            // counterpart is already covered by the `verify` category below.
+            path.startsWith("/api/v1/auth/email/magic-link/request") ||
             path.startsWith("/api/v1/auth/telegram/intent") -> "otp"
         path.startsWith("/api/v1/auth/staff/") -> "staff_login"
         // /me/email/change-confirm and /me/phone/change-confirm don't contain
