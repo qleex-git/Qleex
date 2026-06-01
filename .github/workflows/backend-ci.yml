@@ -63,16 +63,18 @@ jobs:
 
       - name: DEBUG email-components auth resolution (temporary)
         shell: bash
+        env:
+          EC_TOKEN: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
         run: |
           echo "HOME=$HOME"
-          echo "--- GIT_CONFIG_* in shell env ---"
-          env | grep -iE '^GIT_CONFIG' | sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' || echo "(none)"
-          echo "--- global insteadOf as this shell sees it ---"
-          git config --global --get-regexp 'insteadof' 2>/dev/null | sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' || echo "(none)"
-          echo "--- ls-remote SSH form (should rewrite -> https+token) ---"
+          echo "token present: $([ -n "$EC_TOKEN" ] && echo yes || echo NO) | length: ${#EC_TOKEN}"
+          echo "--- explicit token-URL ls-remote (decides token validity) ---"
+          if git ls-remote "https://x-access-token:${EC_TOKEN}@github.com/qleex-git/email-components.git" >/dev/null 2>&1; then
+            echo "EXPLICIT-TOKEN OK (token is valid + has access)"; else echo "EXPLICIT-TOKEN FAILED (token bad/expired/no access)"; fi
+          echo "--- ls-remote SSH form (relies on rewrite) ---"
           if git ls-remote ssh://git@github.com/qleex-git/email-components.git >/dev/null 2>&1; then
-            echo "SSH-form OK (rewrite applied)"; else echo "SSH-form FAILED"; fi
-          echo "--- ls-remote HTTPS form ---"
+            echo "SSH-form OK"; else echo "SSH-form FAILED"; fi
+          echo "--- ls-remote HTTPS form (relies on rewrite) ---"
           if git ls-remote https://github.com/qleex-git/email-components.git >/dev/null 2>&1; then
             echo "HTTPS-form OK"; else echo "HTTPS-form FAILED"; fi
           true
