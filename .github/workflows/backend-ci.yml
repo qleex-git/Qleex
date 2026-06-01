@@ -61,24 +61,6 @@ jobs:
         with:
           token: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
 
-      - name: DEBUG email-components auth resolution (temporary)
-        shell: bash
-        env:
-          EC_TOKEN: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
-        run: |
-          echo "HOME=$HOME"
-          echo "token present: $([ -n "$EC_TOKEN" ] && echo yes || echo NO) | length: ${#EC_TOKEN}"
-          echo "--- explicit token-URL ls-remote (decides token validity) ---"
-          if git ls-remote "https://x-access-token:${EC_TOKEN}@github.com/qleex-git/email-components.git" >/dev/null 2>&1; then
-            echo "EXPLICIT-TOKEN OK (token is valid + has access)"; else echo "EXPLICIT-TOKEN FAILED (token bad/expired/no access)"; fi
-          echo "--- ls-remote SSH form (relies on rewrite) ---"
-          if git ls-remote ssh://git@github.com/qleex-git/email-components.git >/dev/null 2>&1; then
-            echo "SSH-form OK"; else echo "SSH-form FAILED"; fi
-          echo "--- ls-remote HTTPS form (relies on rewrite) ---"
-          if git ls-remote https://github.com/qleex-git/email-components.git >/dev/null 2>&1; then
-            echo "HTTPS-form OK"; else echo "HTTPS-form FAILED"; fi
-          true
-
       - name: Guard against old/wrong domain references
         run: |
           FOUND=0
