@@ -19,7 +19,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.util.Locale
-import java.util.UUID
 
 /**
  * Phase D — dedicated coverage for the C2.1 extraction.

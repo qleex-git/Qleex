@@ -1,13 +1,11 @@
 package com.qleex.users
 
-import com.qleex.users.entity.RefreshToken
 import com.qleex.users.repository.RefreshTokenRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.util.UUID
 
 /**
@@ -112,7 +110,9 @@ internal object IpPrefix {
         val head = if (parts[0].isEmpty()) emptyList() else parts[0].split(":")
         val tail = if (parts.size == 2) {
             if (parts[1].isEmpty()) emptyList() else parts[1].split(":")
-        } else emptyList()
+        } else {
+            emptyList()
+        }
         // No `::` and not exactly 8 parts → invalid uncompressed form.
         if (parts.size == 1 && head.size != 8) return null
         // Validate every hextet.

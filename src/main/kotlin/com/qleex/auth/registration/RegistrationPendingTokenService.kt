@@ -1,17 +1,17 @@
 package com.qleex.auth.registration
 
-import com.qleex.auth.AccountContext
 import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ErrorCode
 import com.qleex.users.enums.AuthProvider
 import io.micrometer.core.instrument.MeterRegistry
-import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom

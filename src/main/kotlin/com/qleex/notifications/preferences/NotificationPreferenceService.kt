@@ -74,7 +74,9 @@ class NotificationPreferenceService(
                 val tz = s.quietHoursTz
                 if (start != null && end != null && tz != null) {
                     QuietHoursDto(start = start.format(HH_MM), end = end.format(HH_MM), timezone = tz)
-                } else null
+                } else {
+                    null
+                }
             }
 
         return NotificationPreferencesDto(

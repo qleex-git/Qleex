@@ -19,8 +19,8 @@ import com.qleex.notifications.transport.postbox.PostboxProperties
 import com.qleex.notifications.unsubscribe.UnsubscribeTokenService
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq

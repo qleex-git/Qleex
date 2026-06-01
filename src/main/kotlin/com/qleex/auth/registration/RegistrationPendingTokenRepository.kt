@@ -1,6 +1,5 @@
 package com.qleex.auth.registration
 
-import com.qleex.auth.AccountContext
 import com.qleex.users.enums.AuthProvider
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
@@ -110,5 +109,4 @@ interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPending
         nativeQuery = true,
     )
     fun deleteConsumedBefore(@Param("cutoff") cutoff: Instant): Int
-
 }

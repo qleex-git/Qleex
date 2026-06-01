@@ -137,7 +137,6 @@ class NotificationContentBuilder(
         type, data, role, locale, deliveryId, unsubscribeUrl, cta, recipientEmail,
     )
 
-
     fun buildRescheduleEmail(
         data: RescheduleEventData,
         role: RecipientRole,

@@ -40,7 +40,7 @@ class EmailManagementEmailHandler(private val pipeline: EmailSendPipeline) {
                         "Если вы не запрашивали привязку — проигнорируйте это письмо."
                     else
                         "If you didn't request this attachment, ignore this email."
-                    ),
+                ),
             ),
         )
     }
@@ -66,7 +66,7 @@ class EmailManagementEmailHandler(private val pipeline: EmailSendPipeline) {
                         "Если вы не запрашивали смену — проигнорируйте это письмо."
                     else
                         "If you didn't request this change, ignore this email."
-                    ),
+                ),
             ),
         )
     }
@@ -100,7 +100,7 @@ class EmailManagementEmailHandler(private val pipeline: EmailSendPipeline) {
                         "Ссылка одноразовая и действует 24 часа. После этого срока email останется новым."
                     else
                         "The link is single-use and valid for 24 hours. After that the email change becomes permanent."
-                    ),
+                ),
             ),
         )
     }

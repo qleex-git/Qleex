@@ -15,9 +15,9 @@ import com.qleex.notifications.email.SuspiciousActivitySignals
 import com.qleex.notifications.repository.NotificationPreferenceRepository
 import com.qleex.notifications.repository.UserNotificationSettingsRepository
 import com.qleex.notifications.transport.LifecycleEmailService
-import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.payments.DeviceTrustService
 import com.qleex.payments.SavedPaymentMethodService
+import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider

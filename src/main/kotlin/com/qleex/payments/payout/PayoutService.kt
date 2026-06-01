@@ -7,9 +7,6 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.payments.entity.MasterPayoutSettings
-import com.qleex.users.enums.AuthProvider
-import com.qleex.users.repository.UserAuthIdentityRepository
-import com.qleex.users.repository.UserRepository
 import com.qleex.payments.enums.PayoutMethod
 import com.qleex.payments.payout.dto.PayoutDto
 import com.qleex.payments.payout.dto.PayoutSettingsDto
@@ -22,6 +19,9 @@ import com.qleex.payments.payout.enums.VerificationStatus
 import com.qleex.payments.payout.repository.MasterPayoutSettingsRepository
 import com.qleex.payments.payout.repository.PayoutRepository
 import com.qleex.payments.repository.PaymentRepository
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page

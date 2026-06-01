@@ -26,9 +26,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.util.Base64
-import java.util.UUID
 
 /**
  * Stage 4 of plan `snazzy-swinging-river.md` — connected-accounts surface.

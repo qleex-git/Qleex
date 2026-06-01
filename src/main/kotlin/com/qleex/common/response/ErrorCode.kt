@@ -76,10 +76,10 @@ enum class ErrorCode {
     IDENTITY_LAST_REMAINING,       // disconnect would leave 0 verified identities
     IDENTITY_NOT_FOUND,            // disconnect for provider not connected
     IDENTITY_MANAGEMENT_DISABLED,  // app.identity.management.enabled=false
-    IDENTITY_USE_DEDICATED_SURFACE,// disconnect EMAIL/PHONE via identities — use change-flow
+    IDENTITY_USE_DEDICATED_SURFACE, // disconnect EMAIL/PHONE via identities — use change-flow
     IDENTITY_NONCE_INVALID,        // connect nonce missing / mismatched / consumed
     IDENTITY_STAFF_BLOCKED,        // staff cannot attach OAuth / TG identities
-    IDENTITY_TELEGRAM_LINK_PENDING,// rapid re-issue inside TTL (idempotent reuse path)
+    IDENTITY_TELEGRAM_LINK_PENDING, // rapid re-issue inside TTL (idempotent reuse path)
 
     // Two-stage registration (split-consent flow, app.auth.split-consent.enabled).
     REGISTRATION_PENDING_INVALID,  // /complete: token unknown or already consumed

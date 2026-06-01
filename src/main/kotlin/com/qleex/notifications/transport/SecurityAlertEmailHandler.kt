@@ -213,7 +213,7 @@ class SecurityAlertEmailHandler(private val pipeline: EmailSendPipeline) {
                         "Восстановление аккаунта больше невозможно. Если вы захотите вернуться — потребуется создать новый."
                     else
                         "Account recovery is no longer possible. If you wish to return, you'll need to create a new account."
-                    ),
+                ),
             ),
         )
     }
