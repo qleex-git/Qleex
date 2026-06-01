@@ -102,27 +102,123 @@ magic-link).
    curl -s https://api.qleex.com/api/v1/public/config \
      | jq .data.featureFlags.magicLinkEnabled            # → true
 
-   # Request endpoint reachable (always 200 — unified send, no enumeration):
+   # Verify endpoint is LIVE (not 404) + fails closed on a bogus token. No Turnstile
+   # on verify, so this works with a raw curl:
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     -X POST https://api.qleex.com/api/v1/auth/email/magic-link/verify \
+     -H 'Content-Type: application/json' -H 'Host: qleex.com' \
+     -d '{"token":"bogus"}'                              # → 401
+
+   # Request endpoint: unified always-send, but PROD has Turnstile ON, so a raw curl
+   # (no X-Turnstile-Token) is rejected at the CAPTCHA check → 409. That 409 still
+   # proves the flag is ON (a 404 would mean OFF). Locally (Turnstile off) it's 200.
    curl -s -o /dev/null -w '%{http_code}\n' \
      -X POST https://api.qleex.com/api/v1/auth/email/magic-link/request \
      -H 'Content-Type: application/json' \
-     -H 'Host: qleex.com' \
-     -d '{"email":"smoke@example.com"}'                  # → 200 (or 400 if CAPTCHA on)
+     -H 'Origin: https://master.qleex.com' \
+     -d '{"email":"smoke@example.com"}'                  # → 409 prod (flag ON); 200 local
 
-   # Staff host stays 404 even with the flag ON:
+   # Staff host stays 404 even with the flag ON (gate runs before Turnstile):
    curl -s -o /dev/null -w '%{http_code}\n' \
      -X POST https://api.qleex.com/api/v1/auth/email/magic-link/request \
      -H 'Content-Type: application/json' \
      -H 'Host: admin.qleex.com' \
      -d '{"email":"smoke@example.com"}'                  # → 404
    ```
-4. Frontend: set `NEXT_PUBLIC_MAGIC_LINK_ENABLED=true` in the deploy env, trigger a
-   **rebuild** (build-time flag — an env flip alone does nothing on a running build).
+4. Frontend: set the `NEXT_PUBLIC_MAGIC_LINK_ENABLED` repo secret to `true` and
+   **rebuild the image** — it's a build-time flag baked at `npm run build`. It is
+   wired as a build-arg in `qleex-web/.github/workflows/deploy-frontend.yml` →
+   `Dockerfile` (ARG + ENV). An env flip on a running container does nothing.
 5. Smoke test on `/auth` (client) and `/master/auth`: the "Войти по ссылке на email"
    button appears in email mode → request → check inbox (or MockEmailProvider in
    non-prod) → click link → land on `/auth/magic` → "Подтвердить вход" → signed in.
    Confirm the link uses a `#token=` **fragment** (not `?token=`).
 6. Confirm `/auth/magic` is NOT reachable with the button on admin/support hosts.
+
+---
+
+## Production enablement — exact sequence (operator, from Windows git-bash)
+
+Cloud ops run from the Windows machine (the Mac has no `yc`/tofu state). `<vm-user>`
+below is the `VM_USER` deploy secret — `ubuntu` on the current Ubuntu 24.04 host
+(`51.250.92.56`). Requires `gh` authenticated against `qleex-git`.
+
+### Phase 0 — Rotate `EMAIL_COMPONENTS_TOKEN` (unblocks ALL builds)
+
+Backend + frontend CI are red until this is rotated (the `magic-link-login` template
+ships in the private `@qleex/email-components` dep). Create a fine-grained PAT in the
+GitHub UI (repo access = `qleex-git/email-components` only, **Contents: Read-only**,
+1-yr expiry), then:
+
+> ⚠️ These handle a **secret**. Use the interactive form (value hidden as you paste);
+> do NOT echo the token or paste it anywhere it could be logged.
+
+```bash
+gh secret set EMAIL_COMPONENTS_TOKEN -R qleex-git/Qleex       # paste PAT at hidden prompt
+gh secret set EMAIL_COMPONENTS_TOKEN -R qleex-git/qleex-web   # same PAT, both repos
+```
+
+### Phase 1 — Set the frontend flag secret (BEFORE the FE image builds)
+
+```bash
+gh secret set NEXT_PUBLIC_MAGIC_LINK_ENABLED -R qleex-git/qleex-web --body true
+```
+(`true` is not a secret. The backend flag is set on the VM in Phase 3, not as a secret.)
+
+### Phase 2 — Build + deploy both images (magic-link code + FE flag baked in)
+
+```bash
+# Re-run CI green now that the token is valid:
+gh run rerun -R qleex-git/Qleex     $(gh run list -R qleex-git/Qleex     --workflow "Backend CI"  -L1 --json databaseId -q '.[0].databaseId')
+gh run rerun -R qleex-git/qleex-web $(gh run list -R qleex-git/qleex-web --workflow "Frontend CI" -L1 --json databaseId -q '.[0].databaseId')
+
+# After both are green, deploy (deploys also auto-fire on CI success via workflow_run;
+# dispatch explicitly to be deterministic). FE rebuild bakes the flag into the bundle:
+gh workflow run deploy.yml          -R qleex-git/Qleex
+gh workflow run deploy-frontend.yml -R qleex-git/qleex-web
+```
+The backend code deploys **dark** here — endpoints stay 404 until Phase 3 flips the flag.
+The FE image already has the flag ON, but the button stays hidden until the backend flips.
+
+### Phase 3 — Flip the backend flag on the VM (`env_file: .env.prod`)
+
+```bash
+ssh ubuntu@51.250.92.56
+cd /opt/qleex
+cp .env.prod ".env.prod.bak.$(date +%s)"                       # backup for rollback
+./deploy/scripts/update-env.sh .env.prod MAGIC_LINK_ENABLED true
+grep '^MAGIC_LINK_ENABLED=' .env.prod                          # → MAGIC_LINK_ENABLED=true
+docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend
+./deploy/scripts/wait-health.sh "http://127.0.0.1:8080/actuator/health" 90
+exit
+```
+
+### Phase 4 — Smoke test
+
+Run the curl block in the Enable procedure above (config → `true`, verify-bogus → 401,
+request → 409 under Turnstile, admin-host → 404). Then the **definitive happy-path in a
+browser** (the request needs a real Turnstile token): on `qleex.com` and
+`master.qleex.com`, open auth → "Войти по ссылке на email" → solve CAPTCHA → open the
+emailed `#token=` link → "Подтвердить вход" → signed in (client → home, master →
+`/dashboard`).
+
+### Phase 5 — Rollback
+
+```bash
+# Backend kill-switch (instant, no rebuild) — endpoints 404 immediately:
+ssh ubuntu@51.250.92.56 'cd /opt/qleex && ./deploy/scripts/update-env.sh .env.prod MAGIC_LINK_ENABLED false && docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend'
+# Frontend (hide the button):
+gh secret set NEXT_PUBLIC_MAGIC_LINK_ENABLED -R qleex-git/qleex-web --body false
+gh workflow run deploy-frontend.yml -R qleex-git/qleex-web
+```
+Backend-off alone is the fast kill-switch — the FE button degrades gracefully when the
+endpoints 404.
+
+### Pre-flip confirmations
+
+- Prod Turnstile is configured (`TURNSTILE_ENABLED=true` + `TURNSTILE_SECRET_KEY`) —
+  the request path depends on it.
+- `EMAIL_COMPONENTS_TOKEN` rotated (Phase 0) so both images actually build.
 
 ---
 
@@ -192,10 +288,11 @@ magic-link).
 - **YAML wiring:** `Qleex/src/main/resources/application.yml` (`app.auth.magic-link.*`)
 - **PII erasure on account deletion:** `Qleex/src/main/kotlin/com/qleex/users/AccountDeletionService.kt` (purges `magic_link_tokens` by identifier)
 - **Frontend flag:** `qleex-web/src/lib/features.ts` (`isMagicLinkEnabled`)
+- **Frontend flag build plumbing:** `qleex-web/.github/workflows/deploy-frontend.yml` (build-arg from the `NEXT_PUBLIC_MAGIC_LINK_ENABLED` secret) + `qleex-web/Dockerfile` (ARG + ENV)
 - **Frontend landing:** `qleex-web/src/app/auth/magic/page.tsx` + `layout.tsx` (fragment-token, explicit-confirm, `Referrer-Policy: no-referrer`, noindex)
 - **Frontend client surface:** `qleex-web/src/hooks/useAuthFlow.ts` (`goToMagicLink` / `submitMagicLink` / `verifyMagicLinkToken`) + `src/components/auth/steps/AuthMagicLinkStep.tsx` / `AuthMagicLinkSentStep.tsx`
 - **Frontend master surface:** `qleex-web/src/features/auth/MasterAuthPage.tsx` (bespoke `magic-link` / `magic-link-sent` steps)
-- **Backend tests:** `Qleex/src/test/kotlin/com/qleex/auth/magiclink/MagicLinkServiceTest.kt` + `integration/MagicLinkAuthIntegrationTest.kt` (5/5 Testcontainers)
+- **Backend tests:** `Qleex/src/test/kotlin/com/qleex/auth/magiclink/MagicLinkServiceTest.kt` + `integration/MagicLinkAuthIntegrationTest.kt` (5/5 Testcontainers) + `integration/MagicLinkHttpSmokeTest.kt` (6/6 full-context HTTP smoke, flag ON)
 - **Frontend tests:** `qleex-web/src/app/auth/magic/__tests__/page.test.tsx`
 
 ---
