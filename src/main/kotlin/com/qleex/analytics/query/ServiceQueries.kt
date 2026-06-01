@@ -34,7 +34,9 @@ class ServiceQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
                 name = row[0] as String,
                 totalBookings = (row[1] as Number).toLong(),
                 completedBookings = (row[2] as Number).toLong(),
-                avgPrice = (row[3] as? Number)?.toInt() ?: 0,
+                // avgPrice widened Int→Long (money invariant); .toLong() truncates
+                // identically to the prior .toInt() for non-negative money → rounding unchanged.
+                avgPrice = (row[3] as? Number)?.toLong() ?: 0L,
                 avgDurationMinutes = (row[4] as? Number)?.toInt() ?: 0,
             )
         }
@@ -47,7 +49,7 @@ class ServiceQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             WHERE b.created_at >= ?1 AND b.created_at < ?2
             """.trimIndent(),
             period.fromInstant, period.toInstant,
-        )?.toInt() ?: 0
+        )?.toLong() ?: 0L
 
         val avgDuration = queryDoubleOrNull(
             """

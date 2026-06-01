@@ -42,8 +42,8 @@ class GiftCardService(
             GiftCard(
                 code = code,
                 purchaser = user,
-                amountKopecks = dto.amount.toLong() * 100L,
-                balanceKopecks = dto.amount.toLong() * 100L,
+                amountKopecks = dto.amount * 100L,
+                balanceKopecks = dto.amount * 100L,
                 status = GiftCardStatus.ACTIVE,
                 recipientEmail = dto.recipientEmail,
                 recipientPhone = dto.recipientPhone,

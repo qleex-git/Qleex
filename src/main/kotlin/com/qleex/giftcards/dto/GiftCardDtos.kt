@@ -8,12 +8,11 @@ import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
-// M1 — money fields → Long. Project invariant ("money is Long, never Int") was
-// breached here: amountKopecks/balanceKopecks are Long in the entity (V21),
-// but the API DTO downcast via `.toInt()`. Currently safe only because
-// PurchaseGiftCardDto.amount has @Max(50_000) — but the moment that cap is
-// relaxed (corporate gift certificates, multi-card bundles) the downcast
-// silently wraps. Removing the trap proactively.
+// M1 — money fields → Long. Project invariant ("money is Long, never Int") and
+// codegen type-uniformity: amountKopecks/balanceKopecks are Long in the entity
+// (V21), GiftCardDto output is Long, and the PurchaseGiftCardDto.amount input is
+// now Long too so the generated mobile client models all money as one type.
+// @Max(50_000) still bounds the purchase amount; the type just no longer narrows.
 data class GiftCardDto(
     val id: UUID,
     val code: String,
@@ -45,7 +44,7 @@ data class GiftCardDto(
 }
 
 data class PurchaseGiftCardDto(
-    @field:Min(1000) @field:Max(50000) val amount: Int,
+    @field:Min(1000) @field:Max(50000) val amount: Long,
     val recipientEmail: String? = null,
     val recipientPhone: String? = null,
     @field:Size(max = 100) val recipientName: String? = null,
