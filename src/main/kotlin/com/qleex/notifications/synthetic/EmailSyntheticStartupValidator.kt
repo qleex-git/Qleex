@@ -79,7 +79,7 @@ class EmailSyntheticStartupValidator(
         // Match-list is conservative — only the obvious public-mail giants where
         // a user-vs-monitoring collision is realistic. A miss here is recoverable
         // (validator just doesn't catch it); a false positive blocks legitimate
-        // engineering choice. Engineering-owned domains (qleex.com, qleex.ru)
+        // engineering choice. Engineering-owned domains (e.g. qleex.com)
         // are explicitly allowed.
         private val PUBLIC_MAIL_DOMAINS = setOf(
             "gmail.com",

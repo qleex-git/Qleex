@@ -94,7 +94,7 @@ class EmailSyntheticStartupValidatorTest {
 
     @Test
     fun `enabled with engineering-owned domain — silent OK`() {
-        val validDomains = listOf("qleex.com", "qleex.ru", "qleex.app", "internal.qleex.com")
+        val validDomains = listOf("qleex.com", "internal.qleex.com", "mail.qleex.com", "noreply.qleex.com")
         validDomains.forEach { domain ->
             assertDoesNotThrow {
                 build(
