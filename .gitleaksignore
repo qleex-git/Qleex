@@ -1,0 +1,13 @@
+# gitleaks false-positive suppressions (fingerprint = commit:file:rule:line).
+# Precise per-finding ignores — a NEW secret in any of these files is still caught.
+# All four are confirmed non-production fixtures/examples (verified 2026-06-01):
+#
+#  - preview-render-thymeleaf.mjs: fake magic-link tokens in email-preview render
+#    fixtures (never reach a real auth flow).
+#  - email-campaigns-content-review.md: example JSON in an operator runbook.
+#  - application-e2e.yml: e2e-profile fixture key, self-documented "NOT a real
+#    secret — never used to sign anything that escapes a test JVM".
+f686990d57f5bf19c6974ba117cd51651a3c3933:scripts/preview-render-thymeleaf.mjs:generic-api-key:73
+16c1ee174689bf89d5d0d044f9dd8e84ad4ebae3:scripts/preview-render-thymeleaf.mjs:generic-api-key:146
+91a343734b05b593e4fefe7808af5ad48002b585:docs/runbooks/email-campaigns-content-review.md:generic-api-key:228
+ed33ff84f291a81486837dfc650e8df878db07d6:src/main/resources/application-e2e.yml:generic-api-key:60
