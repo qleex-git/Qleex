@@ -17,18 +17,27 @@ interface MagicLinkTokenRepository : JpaRepository<MagicLinkToken, UUID> {
      * `consumedAt IS NULL` and wins. Mirrors OtpCodeService's
      * findLatestUnverifiedForUpdate pattern.
      */
+    // ORDER BY + LIMIT 1: the unique index makes >1 row impossible in normal
+    // operation, but if a dirty/duplicate row ever existed (rollback, test state)
+    // a bare query would throw NonUniqueResultException → 500 (a state-disclosure
+    // deviation from the uniform 401). LIMIT 1 degrades gracefully. Mirrors
+    // OtpCodeRepository.findLatestUnverifiedForUpdate.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT t FROM MagicLinkToken t WHERE t.tokenHash = :tokenHash")
+    @Query("SELECT t FROM MagicLinkToken t WHERE t.tokenHash = :tokenHash ORDER BY t.createdAt DESC LIMIT 1")
     fun findByTokenHashForUpdate(@Param("tokenHash") tokenHash: String): MagicLinkToken?
 
     fun countByIdentifierAndCreatedAtAfter(identifier: String, since: Instant): Long
 
     fun findFirstByIdentifierOrderByCreatedAtDesc(identifier: String): MagicLinkToken?
 
-    /** Cleanup sweep — removes expired rows regardless of consumed state. */
-    @Modifying
-    @Query("DELETE FROM MagicLinkToken t WHERE t.expiresAt < :cutoff")
-    fun deleteByExpiresAtBefore(@Param("cutoff") cutoff: Instant): Int
+    /**
+     * Cleanup sweep — by created_at so it never deletes a row still inside the
+     * rate-limit / cooldown window (those are keyed on created_at). Expired rows
+     * within the window stay, but are harmless: consume() rejects on expiry.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM MagicLinkToken t WHERE t.createdAt < :cutoff")
+    fun deleteCreatedBefore(@Param("cutoff") cutoff: Instant): Int
 
     /** Immediate erasure on account deletion (152-ФЗ ст. 21) — by identifier. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)

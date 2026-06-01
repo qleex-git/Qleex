@@ -29,5 +29,8 @@ CREATE TABLE magic_link_tokens (
 CREATE UNIQUE INDEX ux_magic_link_tokens_token_hash ON magic_link_tokens (token_hash);
 -- Per-identifier rate-limit / cooldown window scan.
 CREATE INDEX idx_magic_link_tokens_identifier_created ON magic_link_tokens (identifier, created_at);
--- Cleanup scheduler sweep.
-CREATE INDEX idx_magic_link_tokens_expires_at ON magic_link_tokens (expires_at);
+-- Cleanup scheduler sweep — by created_at (NOT expires_at) so the sweep never
+-- removes a row still inside the rate-limit / cooldown window. The (identifier,
+-- created_at) index above can't serve a created_at-only predicate (leading col
+-- is identifier), so a standalone created_at index backs the cleanup DELETE.
+CREATE INDEX idx_magic_link_tokens_created_at ON magic_link_tokens (created_at);

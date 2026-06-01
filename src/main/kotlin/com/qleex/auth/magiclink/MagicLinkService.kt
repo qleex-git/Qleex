@@ -101,10 +101,13 @@ class MagicLinkService(
         token.consumedAt = now
         repository.save(token)
 
+        // Both sides must be present to call it a mismatch — a missing consume-time
+        // IP/UA (proxy stripped it, background fetch) is "no information", NOT a
+        // mismatch, so we don't spam new-device alerts on every such verify.
         val ua = requestUserAgentShort?.take(MAX_UA_LENGTH)
         val mismatch =
-            (token.requestIpPrefix != null && token.requestIpPrefix != requestIpPrefix) ||
-                (token.requestUserAgentShort != null && token.requestUserAgentShort != ua)
+            (token.requestIpPrefix != null && requestIpPrefix != null && token.requestIpPrefix != requestIpPrefix) ||
+                (token.requestUserAgentShort != null && ua != null && token.requestUserAgentShort != ua)
 
         return ConsumedToken(
             identifier = token.identifier,
@@ -113,9 +116,17 @@ class MagicLinkService(
         )
     }
 
-    /** Cleanup sweep — caller (scheduler) runs this regardless of the feature flag. */
+    /**
+     * Cleanup sweep — caller (scheduler) runs this regardless of the feature flag.
+     * Deletes rows older than the rate-limit window so cooldown + rate-limit memory
+     * is never eroded by cleanup; expired-but-recent rows linger harmlessly (consume
+     * rejects them). Keeps the email identifier (PII) retention to ~the window.
+     */
     @Transactional
-    fun deleteExpired(): Int = repository.deleteByExpiresAtBefore(Instant.now(clock))
+    fun purgeStale(): Int {
+        val cutoff = Instant.now(clock).minusSeconds(properties.requestLimitWindowSeconds)
+        return repository.deleteCreatedBefore(cutoff)
+    }
 
     // Single generic failure for unknown/expired/used → uniform 401, no state disclosure.
     private fun genericFailure() = BadCredentialsException("Ссылка устарела или недействительна")

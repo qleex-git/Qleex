@@ -126,4 +126,11 @@ class MagicLinkServiceTest {
         val result = service.consume("raw", "95.1.2.0/24", "ua")
         assertTrue(result.deviceMismatch)
     }
+
+    @Test
+    fun `consume does NOT flag mismatch when the consume request has no IP (no info, not a mismatch)`() {
+        whenever(repository.findByTokenHashForUpdate(any())).doReturn(storedToken(ip = "95.1.2.0/24", ua = "ua"))
+        val result = service.consume("raw", null, null)
+        assertFalse(result.deviceMismatch)
+    }
 }
