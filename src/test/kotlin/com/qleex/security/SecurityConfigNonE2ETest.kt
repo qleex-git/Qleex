@@ -111,6 +111,20 @@ class SecurityConfigNonE2ETest {
     }
 
     @Test
+    fun `public config endpoint is reachable without auth`() {
+        // /api/v1/public/** is permitAll; GET /api/v1/public/config must pass the
+        // real security filter chain unauthenticated. The controller isn't in this
+        // @WebMvcTest slice, so routing yields 404 — but 404 (not 401/403) proves
+        // security PERMITTED the request. Same assertion style as the .well-known test.
+        val result = mockMvc.perform(get("/api/v1/public/config")).andReturn()
+        val httpStatus = result.response.status
+        assertTrue(
+            httpStatus != 401 && httpStatus != 403,
+            "Expected /api/v1/public/config to be permitted without auth; got HTTP $httpStatus",
+        )
+    }
+
+    @Test
     fun `api test reset returns 403 for authenticated user outside e2e profile`() {
         // Simulate authenticated user via valid JWT; denyAll() → accessDeniedHandler → 403
         val userId = UUID.randomUUID()

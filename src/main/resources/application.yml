@@ -679,6 +679,32 @@ app:
       instance-id: ${HOSTNAME:default}
       url: ${UNLEASH_URL:}
       token: ${UNLEASH_TOKEN:}
+    # Mobile per-feature kill-switches surfaced at GET /api/v1/public/config and
+    # read via FeatureFlagService.isEnabled("mobile.<x>.enabled", default). These
+    # explicit entries match the in-code safe defaults (money/auth fail-closed, UI
+    # fail-open) and exist for operator discoverability; flip at runtime under the
+    # unleash provider, or via env var on the env provider (needs redeploy).
+    mobile:
+      booking:
+        enabled: ${MOBILE_BOOKING_ENABLED:true}
+      chat:
+        enabled: ${MOBILE_CHAT_ENABLED:true}
+      gift-cards:
+        enabled: ${MOBILE_GIFT_CARDS_ENABLED:true}
+      payments:
+        enabled: ${MOBILE_PAYMENTS_ENABLED:false}
+
+  # Mobile/web client bootstrap (GET /api/v1/public/config). min-app-version is
+  # semver MAJOR.MINOR.PATCH; the client compares its own build and shows a soft
+  # upgrade prompt or a hard block. 1.0.0 defaults = no gating until floors are set.
+  client-config:
+    min-app-version:
+      soft:
+        ios: ${MOBILE_MIN_IOS_SOFT:1.0.0}
+        android: ${MOBILE_MIN_ANDROID_SOFT:1.0.0}
+      hard:
+        ios: ${MOBILE_MIN_IOS_HARD:1.0.0}
+        android: ${MOBILE_MIN_ANDROID_HARD:1.0.0}
 
 # Chaos Monkey-lite. Staging only (bean is @Profile("staging") gated);
 # behind feature flag chaos.injector.enabled (default false). Numbers

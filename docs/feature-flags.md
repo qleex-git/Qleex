@@ -95,6 +95,10 @@ update this table.
 | Flag                       | Default | Owner          | Notes |
 |----------------------------|---------|----------------|-------|
 | `chaos.injector.enabled`   | false   | infra          | Staging-only; bean is `@Profile("staging")`. |
+| `mobile.booking.enabled`    | true    | mobile         | Mobile kill-switch (GET /api/v1/public/config): client booking flow. Fail-open. |
+| `mobile.chat.enabled`       | true    | mobile         | Mobile kill-switch: in-app chat. Fail-open. |
+| `mobile.gift-cards.enabled` | true    | mobile         | Mobile kill-switch: gift cards. Fail-open. |
+| `mobile.payments.enabled`   | false   | mobile         | Mobile kill-switch: payments UI. Fail-closed (money). |
 
 (Migration of `payments.enabled`, `turnstile.enabled`, `oauth.google.enabled`,
 `oauth.apple.enabled`, `payouts.enabled`, `push.web.enabled` to this
