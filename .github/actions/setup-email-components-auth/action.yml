@@ -74,28 +74,23 @@ runs:
         # `url.insteadOf` rewrite is scoped to this single repo URL — we
         # do NOT broadcast the token onto the whole github.com host.
         #
-        # Use `git config --local` (writes to <workspace>/.git/config from
-        # the actions/checkout step that ran before this composite action)
-        # NOT `git config --global`. Rationale:
-        #   - Postinstall scripts run by `npm ci` in subsequent steps
-        #     execute as the runner user with read access to ~/. A global
-        #     config writes the token to ~/.gitconfig where any malicious
-        #     transitive dep can `cat` it. The token has Contents:read on
-        #     one private repo (brand assets) so the blast radius is
-        #     limited, but minimising the credential's filesystem footprint
-        #     is free defense-in-depth.
-        #   - npm's spawned `git clone <url>` resolves config in the
-        #     order system → global → cwd's .git/config. The cwd at
-        #     npm-invoke time is the consumer workspace (the repo
-        #     actions/checkout just populated), so cwd/.git/config gets
-        #     read and the url.insteadOf rewrite applies. If this fails
-        #     in CI on first run (npm install 404 on @qleex/email-components),
-        #     revert to `git config --global` here as a fallback — the
-        #     theoretical exfiltration risk is bounded by Contents:read
-        #     on one private brand-asset repo.
-        git config --local \
-          "url.https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.insteadOf" \
-          "https://github.com/qleex-git/email-components"
+        # Use `git config --global`, NOT `--local`. A --local rewrite (workspace
+        # .git/config) does NOT reach the git subprocess npm spawns for a git
+        # dependency: npm resolves the GitHub dep via hosted-git-info, which emits
+        # an `ssh://git@github.com/...` URL regardless of the `git+https` spec, and
+        # runs `git ls-remote`/`clone` from npm's own cache dir — not the consumer
+        # workspace. With --local the rewrite was silently skipped and CI failed
+        # with `ssh://git@github.com: Permission denied (publickey)`.
+        #
+        # So: rewrite at --global scope, and cover the https + ssh + scp forms
+        # (hosted-git-info may emit any). The rewrite stays scoped to the single
+        # email-components repo URL — the token (Contents:read on one private
+        # brand-asset repo) is never broadcast to the whole host, and the CI
+        # runner is ephemeral so the ~/.gitconfig footprint is transient.
+        TOKEN_URL="https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components"
+        git config --global --add "url.${TOKEN_URL}.insteadOf" "https://github.com/qleex-git/email-components"
+        git config --global --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
+        git config --global --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
 
     - name: Sanity-check git resolution (no network call)
       shell: bash
@@ -105,5 +100,5 @@ runs:
         # token from any subsequent log line; the explicit `sed` here is
         # belt-and-suspenders for older runner versions that may not honour
         # masks added via composite-action inputs reliably.
-        git config --local --get-regexp '^url\..*\.insteadOf$' | \
+        git config --global --get-regexp '^url\..*\.insteadOf$' | \
           sed -E 's|https://x-access-token:[^@]+@|https://x-access-token:***@|g'
