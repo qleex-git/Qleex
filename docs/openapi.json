@@ -5718,7 +5718,7 @@
             "type": "integer"
           },
           "priceOverride": {
-            "format": "int32",
+            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
@@ -7162,7 +7162,7 @@
             "type": "string"
           },
           "priceRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "salonMasterName": {
@@ -7677,7 +7677,7 @@
             "type": "integer"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
@@ -7739,7 +7739,7 @@
             "type": "string"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "minimum": 1,
             "type": "integer"
           },
@@ -8950,7 +8950,7 @@
             "type": "string"
           },
           "avgSpendRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "avgVisitIntervalDays": {
@@ -9032,7 +9032,7 @@
             "type": "array"
           },
           "totalSpendRubles": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "totalVisits": {
@@ -12548,7 +12548,7 @@
             "type": "string"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "sortOrder": {
@@ -13008,11 +13008,11 @@
             "type": "string"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "pricePerSession": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "serviceId": {
@@ -14505,7 +14505,7 @@
             "type": "integer"
           },
           "price": {
-            "format": "int32",
+            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },

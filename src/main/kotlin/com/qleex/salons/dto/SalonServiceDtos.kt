@@ -10,7 +10,7 @@ import java.util.UUID
 data class SalonServiceDto(
     val id: UUID,
     val title: String,
-    val price: Int,
+    val price: Long,
     val durationMinutes: Int,
     val category: ServiceCategory?,
     val description: String?,
@@ -23,7 +23,7 @@ data class SalonServiceDto(
         fun from(s: SalonService) = SalonServiceDto(
             id = s.id!!,
             title = s.name,
-            price = (s.priceKopecks / 100).toInt(),
+            price = s.priceKopecks / 100,
             durationMinutes = s.durationMinutes,
             category = s.category,
             description = s.description,
@@ -37,7 +37,7 @@ data class SalonServiceDto(
 
 data class CreateSalonServiceDto(
     @field:NotBlank @field:Size(max = 200) val title: String,
-    @field:Min(0) val price: Int,
+    @field:Min(0) val price: Long,
     @field:Min(5) val durationMinutes: Int = 60,
     val category: ServiceCategory? = null,
     @field:Size(max = 1000) val description: String? = null,
@@ -47,7 +47,7 @@ data class CreateSalonServiceDto(
 
 data class UpdateSalonServiceDto(
     @field:Size(max = 200) val title: String? = null,
-    @field:Min(0) val price: Int? = null,
+    @field:Min(0) val price: Long? = null,
     @field:Min(5) val durationMinutes: Int? = null,
     val category: ServiceCategory? = null,
     @field:Size(max = 1000) val description: String? = null,
@@ -58,6 +58,6 @@ data class UpdateSalonServiceDto(
 
 data class AssignSalonServiceDto(
     val salonServiceId: UUID,
-    @field:Min(0) val priceOverride: Int? = null,
+    @field:Min(0) val priceOverride: Long? = null,
     @field:Min(5) val durationOverride: Int? = null,
 )

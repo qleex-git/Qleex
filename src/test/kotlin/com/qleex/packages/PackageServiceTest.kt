@@ -130,7 +130,7 @@ class PackageServiceTest {
         val svc = testMasterService(profile)
         val dto = CreateServicePackageDto(
             serviceId = serviceId, name = "5 Sessions",
-            sessionsTotal = 5, price = 6000, validDays = 90,
+            sessionsTotal = 5, price = 6000L, validDays = 90,
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
@@ -147,8 +147,8 @@ class PackageServiceTest {
         assertEquals(packageId, result.id)
         assertEquals("5 Sessions", result.name)
         assertEquals(5, result.sessionsTotal)
-        assertEquals(6000, result.price)
-        assertEquals(1200, result.pricePerSession)
+        assertEquals(6000L, result.price)
+        assertEquals(1200L, result.pricePerSession)
         assertEquals(90, result.validDays)
         assertTrue(result.active)
     }
@@ -160,7 +160,7 @@ class PackageServiceTest {
         val svc = testMasterService(profile)
         val dto = CreateServicePackageDto(
             serviceId = serviceId, name = "Package",
-            sessionsTotal = 5, price = 6000, validDays = 90,
+            sessionsTotal = 5, price = 6000L, validDays = 90,
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
@@ -178,7 +178,7 @@ class PackageServiceTest {
         val profile = testMasterProfile()
         val dto = CreateServicePackageDto(
             serviceId = serviceId, name = "Package",
-            sessionsTotal = 5, price = 6000, validDays = 90,
+            sessionsTotal = 5, price = 6000L, validDays = 90,
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
@@ -197,7 +197,7 @@ class PackageServiceTest {
         val pkg = testServicePackage(profile, svc)
         val dto = CreateServicePackageDto(
             serviceId = serviceId, name = "10 Sessions",
-            sessionsTotal = 10, price = 10000, validDays = 180,
+            sessionsTotal = 10, price = 10000L, validDays = 180,
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
@@ -208,7 +208,7 @@ class PackageServiceTest {
 
         assertEquals("10 Sessions", result.name)
         assertEquals(10, result.sessionsTotal)
-        assertEquals(10000, result.price)
+        assertEquals(10000L, result.price)
         assertEquals(180, result.validDays)
     }
 

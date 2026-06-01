@@ -18,8 +18,8 @@ data class ServicePackageDto(
     val name: String,
     val description: String?,
     val sessionsTotal: Int,
-    val price: Int,
-    val pricePerSession: Int,
+    val price: Long,
+    val pricePerSession: Long,
     val validDays: Int,
     val active: Boolean,
 ) {
@@ -31,8 +31,8 @@ data class ServicePackageDto(
             name = sp.name,
             description = sp.description,
             sessionsTotal = sp.sessionsTotal,
-            price = (sp.priceKopecks / 100).toInt(),
-            pricePerSession = (sp.priceKopecks / 100 / sp.sessionsTotal).toInt(),
+            price = sp.priceKopecks / 100,
+            pricePerSession = sp.priceKopecks / 100 / sp.sessionsTotal,
             validDays = sp.validDays,
             active = sp.isActive,
         )
@@ -70,6 +70,6 @@ data class CreateServicePackageDto(
     @field:NotBlank @field:Size(max = 100) val name: String,
     @field:Size(max = 500) val description: String? = null,
     @field:Min(2) @field:Max(50) val sessionsTotal: Int,
-    @field:Min(1) val price: Int,
+    @field:Min(1) val price: Long,
     @field:Min(7) @field:Max(365) val validDays: Int,
 )

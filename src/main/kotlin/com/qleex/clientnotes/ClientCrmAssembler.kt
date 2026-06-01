@@ -28,8 +28,8 @@ data class ClientCrmSummary(
     val segment: ClientSegment,
     val riskLevel: ClientRiskLevel,
     val totalVisits: Int,
-    val totalSpendRubles: Int,
-    val avgSpendRubles: Int,
+    val totalSpendRubles: Long,
+    val avgSpendRubles: Long,
     val avgVisitIntervalDays: Int?,
     val predictedNextVisit: LocalDate?,
     val overdueByDays: Int?,
@@ -82,8 +82,8 @@ class ClientCrmAssembler(
 
             val totalVisits = proj.getTotalVisits().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val totalSpendKopecks = proj.getTotalSpendKopecks()
-            val totalSpendRubles = (totalSpendKopecks / 100).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0
+            val totalSpendRubles = totalSpendKopecks / 100
+            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0L
             val avgInterval = computeInterval(dates)
             val predicted = computePrediction(proj.getLastVisitAt(), avgInterval)
             val overdueByDays = computeOverdue(predicted, now)
@@ -150,8 +150,8 @@ class ClientCrmAssembler(
 
             val totalVisits = proj.getTotalVisits().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val totalSpendKopecks = proj.getTotalSpendKopecks()
-            val totalSpendRubles = (totalSpendKopecks / 100).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0
+            val totalSpendRubles = totalSpendKopecks / 100
+            val avgSpendRubles = if (totalVisits > 0) totalSpendRubles / totalVisits else 0L
             val avgInterval = computeInterval(dates)
             val predicted = computePrediction(proj.getLastVisitAt(), avgInterval)
             val overdueByDays = computeOverdue(predicted, now)
@@ -221,7 +221,7 @@ class ClientCrmAssembler(
     fun computeSmartLabels(
         internalRating: Int?,
         totalVisits: Int,
-        totalSpendRubles: Int,
+        totalSpendRubles: Long,
         riskLevel: ClientRiskLevel,
         segment: ClientSegment,
         birthday: LocalDate?,
@@ -232,7 +232,7 @@ class ClientCrmAssembler(
         if (riskLevel == ClientRiskLevel.HIGH) labels += "AT_RISK"
         if (birthday != null && isBirthdaySoon(birthday, now)) labels += "BIRTHDAY_SOON"
         if (totalVisits <= 1 && segment != ClientSegment.LAPSED) labels += "NEW"
-        if (totalSpendRubles >= 10000) labels += "HIGH_SPENDER"
+        if (totalSpendRubles >= 10_000L) labels += "HIGH_SPENDER"
         return labels
     }
 

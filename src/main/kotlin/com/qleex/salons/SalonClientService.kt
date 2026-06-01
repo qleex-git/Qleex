@@ -169,7 +169,7 @@ class SalonClientService(
                     startsAt = b.startsAt,
                     endsAt = b.endsAt,
                     serviceTitle = b.service.name,
-                    priceRubles = (b.servicePriceSnapshotKopecks / 100).toInt(),
+                    priceRubles = b.servicePriceSnapshotKopecks / 100,
                     status = b.status.name,
                     masterNote = b.masterNote,
                     salonMasterName = b.salonMaster?.displayName,

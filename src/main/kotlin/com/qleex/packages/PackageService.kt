@@ -49,7 +49,7 @@ class PackageService(
                 name = dto.name.trim(),
                 description = dto.description?.trim()?.ifBlank { null },
                 sessionsTotal = dto.sessionsTotal,
-                priceKopecks = dto.price.toLong() * 100L,
+                priceKopecks = dto.price * 100L,
                 validDays = dto.validDays,
             ),
         )
@@ -64,7 +64,7 @@ class PackageService(
         pkg.name = dto.name.trim()
         pkg.description = dto.description?.trim()?.ifBlank { null }
         pkg.sessionsTotal = dto.sessionsTotal
-        pkg.priceKopecks = dto.price.toLong() * 100L
+        pkg.priceKopecks = dto.price * 100L
         pkg.validDays = dto.validDays
         return ServicePackageDto.from(servicePackageRepository.save(pkg))
     }

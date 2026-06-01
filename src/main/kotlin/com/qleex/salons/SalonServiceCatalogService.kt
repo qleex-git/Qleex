@@ -49,7 +49,7 @@ class SalonServiceCatalogService(
             SalonService(
                 salon = salon,
                 name = dto.title.trim(),
-                priceKopecks = dto.price.toLong() * 100L,
+                priceKopecks = dto.price * 100L,
                 durationMinutes = dto.durationMinutes,
                 category = dto.category,
                 description = dto.description?.trim(),
@@ -65,7 +65,7 @@ class SalonServiceCatalogService(
     fun updateService(owner: User, serviceId: UUID, dto: UpdateSalonServiceDto): SalonServiceDto {
         val service = getOwnedService(owner, serviceId)
         dto.title?.let { service.name = it.trim() }
-        dto.price?.let { service.priceKopecks = it.toLong() * 100L }
+        dto.price?.let { service.priceKopecks = it * 100L }
         dto.durationMinutes?.let { service.durationMinutes = it }
         dto.category?.let { service.category = it }
         dto.description?.let { service.description = it.trim() }

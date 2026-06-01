@@ -87,8 +87,8 @@ class ClientListServiceTest {
         segment: ClientSegment = ClientSegment.RETURNING,
         riskLevel: ClientRiskLevel = ClientRiskLevel.LOW,
         totalVisits: Int = 5,
-        totalSpendRubles: Int = 5000,
-        avgSpendRubles: Int = 1000,
+        totalSpendRubles: Long = 5000L,
+        avgSpendRubles: Long = 1000L,
         avgIntervalDays: Int? = 28,
         overdue: Int? = null,
         predictedNextVisit: LocalDate? = null,
@@ -134,7 +134,7 @@ class ClientListServiceTest {
         assertEquals(1, result.content.size)
         assertEquals("Anna", result.content[0].name)
         assertEquals(ClientSegment.LOYAL, result.content[0].segment)
-        assertEquals(5000, result.content[0].totalSpendRubles)
+        assertEquals(5000L, result.content[0].totalSpendRubles)
     }
 
     @Test
@@ -195,13 +195,13 @@ class ClientListServiceTest {
         val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
         whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, totalSpendRubles = 5000),
-            clientId2 to mockSummary(clientId2, totalSpendRubles = 9000),
+            clientId1 to mockSummary(clientId1, totalSpendRubles = 5000L),
+            clientId2 to mockSummary(clientId2, totalSpendRubles = 9000L),
         ))
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 20)
-        assertEquals(9000, result.content[0].totalSpendRubles)
-        assertEquals(5000, result.content[1].totalSpendRubles)
+        assertEquals(9000L, result.content[0].totalSpendRubles)
+        assertEquals(5000L, result.content[1].totalSpendRubles)
     }
 
     @Test
