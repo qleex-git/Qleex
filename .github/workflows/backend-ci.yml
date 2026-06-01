@@ -61,6 +61,22 @@ jobs:
         with:
           token: ${{ secrets.EMAIL_COMPONENTS_TOKEN }}
 
+      - name: DEBUG email-components auth resolution (temporary)
+        shell: bash
+        run: |
+          echo "HOME=$HOME"
+          echo "--- GIT_CONFIG_* in shell env ---"
+          env | grep -iE '^GIT_CONFIG' | sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' || echo "(none)"
+          echo "--- global insteadOf as this shell sees it ---"
+          git config --global --get-regexp 'insteadof' 2>/dev/null | sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' || echo "(none)"
+          echo "--- ls-remote SSH form (should rewrite -> https+token) ---"
+          if git ls-remote ssh://git@github.com/qleex-git/email-components.git >/dev/null 2>&1; then
+            echo "SSH-form OK (rewrite applied)"; else echo "SSH-form FAILED"; fi
+          echo "--- ls-remote HTTPS form ---"
+          if git ls-remote https://github.com/qleex-git/email-components.git >/dev/null 2>&1; then
+            echo "HTTPS-form OK"; else echo "HTTPS-form FAILED"; fi
+          true
+
       - name: Guard against old/wrong domain references
         run: |
           FOUND=0
