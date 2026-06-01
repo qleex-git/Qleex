@@ -50,6 +50,7 @@ class AuthController(
     private val turnstileService: TurnstileService,
     private val clientIpResolver: com.qleex.security.ClientIpResolver,
     private val phoneAuthFlag: PhoneAuthFeatureFlag,
+    private val magicLinkFlag: com.qleex.auth.magiclink.MagicLinkFeatureFlag,
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
@@ -160,6 +161,46 @@ class AuthController(
         val context = resolveContext(contextHeader, request)
         val tokens = authService.verifyEmailOtp(dto, context, buildLegalContext(dto.registrationData, request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
+    }
+
+    @PostMapping("/email/magic-link/request")
+    fun requestMagicLink(
+        @Valid @RequestBody dto: com.qleex.auth.dto.MagicLinkRequestDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        @RequestHeader("X-Registration-Context", required = false) contextHeader: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        // 404 if disabled OR an admin/support sub-site (magic-link is CLIENT/MASTER only).
+        magicLinkFlag.require(request.getHeader("Host"))
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.MAGIC_LINK_REQUEST)) {
+            throw BusinessRuleException("Проверка CAPTCHA не пройдена")
+        }
+        val context = resolveContext(contextHeader, request)
+        authService.requestMagicLink(
+            email = dto.email,
+            context = context,
+            requestIpPrefix = com.qleex.users.IpPrefix.compute(clientIpResolver.resolve(request)),
+            userAgent = request.getHeader("User-Agent"),
+            locale = java.util.Locale.forLanguageTag(resolveAcceptLanguage(request)),
+        )
+        // Always 200 — unified sign-in/sign-up, no account-existence enumeration.
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Magic link sent"))
+    }
+
+    @PostMapping("/email/magic-link/verify")
+    fun verifyMagicLink(
+        @Valid @RequestBody dto: com.qleex.auth.dto.MagicLinkVerifyDto,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.auth.dto.AuthVerifyResponseDto>> {
+        magicLinkFlag.require(request.getHeader("Host"))
+        val response = authService.verifyMagicLink(
+            rawToken = dto.token,
+            deviceId = dto.deviceId,
+            requestIpPrefix = com.qleex.users.IpPrefix.compute(clientIpResolver.resolve(request)),
+            userAgent = request.getHeader("User-Agent"),
+            legalContext = buildLegalContext(dto.registrationData, request),
+        )
+        return ResponseEntity.ok(ApiResponse.success(response))
     }
 
     /**

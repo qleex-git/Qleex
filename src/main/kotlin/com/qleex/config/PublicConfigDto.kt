@@ -25,6 +25,7 @@ data class FeatureFlagsDto(
     val phoneManagementEnabled: Boolean,
     val identityManagementEnabled: Boolean,
     val emailManagementEnabled: Boolean,
+    val magicLinkEnabled: Boolean,
 )
 
 /**

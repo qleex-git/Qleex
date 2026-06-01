@@ -28,4 +28,8 @@ object TurnstileActions {
     // adding Turnstile there would be friction without security gain.
     const val EMAIL_ADD_REQUEST = "email_add_request"
     const val EMAIL_CHANGE_REQUEST = "email_change_request"
+
+    // Magic-link sign-in. Distinct action so a token minted for the email-OTP
+    // form can't be replayed against the magic-link form (action-binding).
+    const val MAGIC_LINK_REQUEST = "magic_link_request"
 }

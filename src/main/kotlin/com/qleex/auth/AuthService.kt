@@ -113,6 +113,10 @@ class AuthService(
     // contract; when null we synthesise an instance from already-injected deps
     // so positional test fixtures keep exercising the original behaviour.
     private val registrationService: RegistrationService? = null,
+    // Magic-link passwordless sign-in. Nullable-defaulted per the established
+    // positional-test-fixture contract; production wiring is via Spring DI.
+    private val magicLinkService: com.qleex.auth.magiclink.MagicLinkService? = null,
+    private val magicLinkEmailService: com.qleex.notifications.transport.MagicLinkEmailService? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -174,6 +178,125 @@ class AuthService(
         EmailNormalizer.normalize(dto.email), dto.code, dto.deviceId,
         OtpType.EMAIL, AuthProvider.EMAIL, context, legalContext,
     )
+
+    /**
+     * Issue a magic-link to [email] and send it. Always sends for any valid email
+     * (unified sign-in/sign-up; the account is created on verify) — constant
+     * behaviour, so there is no account-existence enumeration channel. Cooldown /
+     * rate-limit may throw (per-identifier; reveals nothing about existence).
+     * The link target is the trusted-Host-derived client/master base + a URL
+     * **fragment** token (`#token=`) so the credential never reaches server logs
+     * or the Referer header.
+     */
+    fun requestMagicLink(
+        email: String,
+        context: AccountContext,
+        requestIpPrefix: String?,
+        userAgent: String?,
+        locale: java.util.Locale,
+    ) {
+        val svc = magicLinkService ?: error("MagicLinkService not wired")
+        val emailSvc = magicLinkEmailService ?: error("MagicLinkEmailService not wired")
+        val normalized = EmailNormalizer.normalize(email)
+        val issued = svc.issue(normalized, context, requestIpPrefix, userAgent)
+        val base = if (context == AccountContext.MASTER) {
+            appUrlProperties.masterUrl("/auth/magic")
+        } else {
+            appUrlProperties.clientUrl("/auth/magic")
+        }
+        emailSvc.sendMagicLink(to = normalized, loginUrl = "$base#token=${issued.rawToken}", locale = locale)
+        auditService.log(
+            action = "MAGIC_LINK_REQUESTED",
+            entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("identifier" to maskIdentifier(normalized))),
+        )
+        meterRegistry.counter("auth.magic_link.requested").increment()
+    }
+
+    /**
+     * Consume a magic-link token and issue tokens. The token's stored
+     * `account_context` is AUTHORITATIVE (the client cannot influence it). Staff
+     * are hard-blocked here explicitly — EMAIL is staff-allowed for OTP so the
+     * provider-based gate in [issueTokensForUser] does NOT cover this path. New
+     * users with no legal-consent bundle get `registration_pending` (same
+     * two-stage flow as OTP). All consume failures surface as a generic 401.
+     */
+    @Transactional
+    fun verifyMagicLink(
+        rawToken: String,
+        deviceId: String?,
+        requestIpPrefix: String?,
+        userAgent: String?,
+        legalContext: LegalRegistrationContext? = null,
+    ): AuthVerifyResponseDto {
+        val svc = magicLinkService ?: error("MagicLinkService not wired")
+        // Audit + counter on failure so brute-force / scanner consumption is visible
+        // to SIEM (the AuditEventWriter listener fires AFTER_COMPLETION, so the row
+        // persists even though rethrowing rolls this @Transactional back). consume()
+        // itself is REQUIRES_NEW, so single-use is preserved regardless of rollback.
+        val consumed = try {
+            svc.consume(rawToken, requestIpPrefix, userAgent)
+        } catch (e: org.springframework.security.authentication.BadCredentialsException) {
+            auditService.log(
+                action = "MAGIC_LINK_VERIFY_FAILED",
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(emptyMap<String, String>()),
+            )
+            meterRegistry.counter("auth.magic_link.verify_failed").increment()
+            throw e
+        }
+        val identifier = EmailNormalizer.normalize(consumed.identifier)
+
+        val response = when (
+            val outcome = findOrCreateUserOrPending(AuthProvider.EMAIL, identifier, consumed.accountContext, legalContext)
+        ) {
+            is RegistrationOutcome.Existing -> {
+                rejectStaffMagicLink(outcome.user)
+                issueTokensForUser(outcome.user, deviceId, otpType = null, provider = AuthProvider.EMAIL, isNewUser = false, emitOtpVerifiedAudit = false)
+            }
+            // A brand-new user is created with role = context.toRole() (CLIENT/MASTER),
+            // never staff, so no staff check is needed on this branch.
+            is RegistrationOutcome.NewCreated ->
+                issueTokensForUser(outcome.user, deviceId, otpType = null, provider = AuthProvider.EMAIL, isNewUser = true, emitOtpVerifiedAudit = false)
+            is RegistrationOutcome.NewPending ->
+                AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
+        }
+
+        auditService.log(
+            action = "MAGIC_LINK_VERIFIED",
+            entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(
+                mapOf("identifier" to maskIdentifier(identifier), "deviceMismatch" to consumed.deviceMismatch),
+            ),
+        )
+        meterRegistry.counter("auth.magic_link.verified").increment()
+        if (consumed.deviceMismatch) {
+            // Soft signal: the link was opened from a different IP-prefix/UA than it
+            // was requested from. Never blocks (links are often opened in a separate
+            // mail-app browser); the count feeds the abuse dashboard. issueTokensForUser
+            // already sends the count-based new-device email separately.
+            auditService.log(
+                action = "MAGIC_LINK_DEVICE_MISMATCH",
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("identifier" to maskIdentifier(identifier))),
+            )
+            meterRegistry.counter("auth.magic_link.device_mismatch").increment()
+        }
+        return response
+    }
+
+    private fun rejectStaffMagicLink(user: User) {
+        if (user.role.isStaff) {
+            auditService.log(
+                action = "MAGIC_LINK_STAFF_BLOCKED",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("role" to user.role.name)),
+            )
+            meterRegistry.counter("auth.magic_link.staff_blocked", "role", user.role.name).increment()
+            throw BadCredentialsException("Authentication failed")
+        }
+    }
 
     // Phase C1.5 — staff login + OTP + password-set moved to StaffAuthService.
     // emailForUser helper moved with it (private to StaffAuthService — only

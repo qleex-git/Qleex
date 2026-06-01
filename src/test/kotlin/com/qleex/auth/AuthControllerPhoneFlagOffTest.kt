@@ -55,6 +55,8 @@ class AuthControllerPhoneFlagOffTest {
     class TestBeans {
         @Bean fun meterRegistry(): MeterRegistry = SimpleMeterRegistry()
         @Bean fun phoneAuthFlag(): PhoneAuthFeatureFlag = PhoneAuthFeatureFlag(PhoneAuthProperties(enabled = false))
+        @Bean fun magicLinkFlag(): com.qleex.auth.magiclink.MagicLinkFeatureFlag =
+            com.qleex.auth.magiclink.MagicLinkFeatureFlag(com.qleex.auth.magiclink.MagicLinkProperties(enabled = false))
     }
 
     @Autowired lateinit var mockMvc: MockMvc

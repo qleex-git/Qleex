@@ -438,6 +438,16 @@ app:
     # Enable/disable runbook: docs/runbooks/phone-auth-toggle.md.
     phone:
       enabled: ${PHONE_AUTH_ENABLED:true}
+    # Passwordless magic-link sign-in (CLIENT/MASTER only; staff stay OTP-only).
+    # Default OFF — roll out per-env; mirrored to clients via /api/v1/public/config
+    # (magicLinkEnabled). Single-use, short-TTL, rate-limited; email-OTP remains the
+    # always-available cross-device / scanner fallback. Runbook: TBD.
+    magic-link:
+      enabled: ${MAGIC_LINK_ENABLED:false}
+      ttl-seconds: ${MAGIC_LINK_TTL_SECONDS:600}
+      request-limit: ${MAGIC_LINK_REQUEST_LIMIT:5}
+      request-limit-window-seconds: ${MAGIC_LINK_REQUEST_WINDOW_SECONDS:600}
+      cooldown-seconds: ${MAGIC_LINK_COOLDOWN_SECONDS:60}
     # Two-stage registration (verify-OTP → consent → account) is now the
     # default + only flow. Legacy `findOrCreateUserWithLegalGate` strict path
     # remains as a delegate target when the client bundles `registrationData`

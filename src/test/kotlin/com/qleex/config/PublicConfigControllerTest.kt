@@ -40,6 +40,7 @@ class PublicConfigControllerTest {
         phoneManagementProperties = PhoneManagementProperties(enabled = false),
         identityManagementProperties = IdentityManagementProperties(enabled = false),
         emailManagementProperties = EmailManagementProperties(enabled = false),
+        magicLinkProperties = com.qleex.auth.magiclink.MagicLinkProperties(enabled = true),
         featureFlags = failOpenFlags,
         clientConfig = ClientConfigProperties(
             minAppVersion = ClientConfigProperties.MinAppVersion(
@@ -61,6 +62,7 @@ class PublicConfigControllerTest {
             .andExpect(jsonPath("$.data.featureFlags.phoneAuthEnabled").value(true))
             .andExpect(jsonPath("$.data.featureFlags.telegramMiniAppEnabled").value(true))
             .andExpect(jsonPath("$.data.featureFlags.turnstileEnabled").value(false))
+            .andExpect(jsonPath("$.data.featureFlags.magicLinkEnabled").value(true))
             .andExpect(jsonPath("$.data.minSupportedAppVersion.soft.ios").value("1.2.0"))
             .andExpect(jsonPath("$.data.minSupportedAppVersion.soft.android").value("1.3.0"))
             .andExpect(jsonPath("$.data.minSupportedAppVersion.hard.ios").value("1.0.0"))
