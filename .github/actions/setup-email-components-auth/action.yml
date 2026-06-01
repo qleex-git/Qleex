@@ -92,6 +92,23 @@ runs:
         git config --global --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
         git config --global --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
 
+        # Belt-and-suspenders: the git that the gradle-node-plugin's `npm install`
+        # spawns to clone the dep did NOT honour the --global rewrite above (its
+        # process resolves a different HOME/config path), so it still hit ssh and
+        # failed `Permission denied (publickey)`. Re-express the SAME rewrite as
+        # GIT_CONFIG_* env vars — git reads these UNCONDITIONALLY, independent of
+        # HOME or any config file, and every later step (incl. the gradle daemon's
+        # npm→git) inherits them via $GITHUB_ENV. Same single-URL scope, same token.
+        {
+          echo "GIT_CONFIG_COUNT=3"
+          echo "GIT_CONFIG_KEY_0=url.${TOKEN_URL}.insteadOf"
+          echo "GIT_CONFIG_VALUE_0=https://github.com/qleex-git/email-components"
+          echo "GIT_CONFIG_KEY_1=url.${TOKEN_URL}.insteadOf"
+          echo "GIT_CONFIG_VALUE_1=ssh://git@github.com/qleex-git/email-components"
+          echo "GIT_CONFIG_KEY_2=url.${TOKEN_URL}.insteadOf"
+          echo "GIT_CONFIG_VALUE_2=git@github.com:qleex-git/email-components"
+        } >> "$GITHUB_ENV"
+
     - name: Sanity-check git resolution (no network call)
       shell: bash
       run: |
