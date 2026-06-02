@@ -466,6 +466,10 @@
           "featured": {
             "type": "boolean"
           },
+          "feePromotionEndsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -911,10 +915,68 @@
         ],
         "type": "object"
       },
+      "ApiResponseAudiencePreviewDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AudiencePreviewDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseAuditPageDto": {
         "properties": {
           "data": {
             "$ref": "#/components/schemas/AuditPageDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseAuthVerifyResponseDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AuthVerifyResponseDto"
           },
           "details": {
             "additionalProperties": {
@@ -1201,6 +1263,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseCityDetectionResultDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CityDetectionResultDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseClientInsightsDto": {
         "properties": {
           "data": {
@@ -1404,6 +1495,93 @@
         ],
         "type": "object"
       },
+      "ApiResponseEmailCampaignDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailCampaignDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseEmailDeliveryArchiveDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailDeliveryArchiveDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseEmailDeliveryDiffDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmailDeliveryDiffDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseEventQualityDto": {
         "properties": {
           "data": {
@@ -1437,6 +1615,93 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/FeaturedMasterDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseFeeStatusDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FeeStatusDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseFnsBindIntentResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FnsBindIntentResponse"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseFnsPartnerStatusDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FnsPartnerStatusDto"
           },
           "details": {
             "additionalProperties": {
@@ -2052,6 +2317,70 @@
         ],
         "type": "object"
       },
+      "ApiResponseListEmailCampaignDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EmailCampaignDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListEmailSuppressionAdminDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EmailSuppressionAdminDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseListFavoriteMasterCardDto": {
         "properties": {
           "data": {
@@ -2153,6 +2482,38 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/IntakeFormDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListLegalDocumentDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/LegalDocumentDto"
             },
             "type": "array"
           },
@@ -2917,6 +3278,38 @@
         ],
         "type": "object"
       },
+      "ApiResponseListSessionDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SessionDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseListSlotDto": {
         "properties": {
           "data": {
@@ -3082,6 +3475,38 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/TrustedDeviceDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListUserLegalAcceptanceDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/UserLegalAcceptanceDto"
             },
             "type": "array"
           },
@@ -4104,6 +4529,35 @@
         ],
         "type": "object"
       },
+      "ApiResponsePublicConfigDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicConfigDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponsePushEndpointInfoDto": {
         "properties": {
           "data": {
@@ -4137,6 +4591,35 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/RealtimeDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseReauthResponseDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReauthResponseDto"
           },
           "details": {
             "additionalProperties": {
@@ -4311,6 +4794,35 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ReviewSummaryDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseRevokeOtherResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RevokeOtherResponse"
           },
           "details": {
             "additionalProperties": {
@@ -4800,6 +5312,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseSendFromTemplateResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SendFromTemplateResponse"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseServiceAnalyticsDto": {
         "properties": {
           "data": {
@@ -4891,6 +5432,50 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SetCategoryResultDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseSetLegalDocumentType": {
+        "properties": {
+          "data": {
+            "items": {
+              "enum": [
+                "TERMS",
+                "PRIVACY",
+                "PD_CONSENT",
+                "COOKIE_POLICY",
+                "MASTER_TERMS",
+                "REFUND_POLICY",
+                "AGE_DECLARATION",
+                "RANKING_POLICY",
+                "DISPUTE_PROCEDURE"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
           },
           "details": {
             "additionalProperties": {
@@ -5770,6 +6355,34 @@
         },
         "type": "object"
       },
+      "AudiencePreviewDto": {
+        "properties": {
+          "audienceSize": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cap": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "capWarning": {
+            "type": "boolean"
+          },
+          "sampleMaskedEmails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "audienceSize",
+          "cap",
+          "capWarning",
+          "sampleMaskedEmails"
+        ],
+        "type": "object"
+      },
       "AuditEventDto": {
         "properties": {
           "action": {
@@ -5839,6 +6452,35 @@
           "page",
           "size",
           "totalElements"
+        ],
+        "type": "object"
+      },
+      "AuthVerifyResponseDto": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "newUser": {
+            "type": "boolean"
+          },
+          "next": {
+            "type": "string"
+          },
+          "pendingRegistration": {
+            "$ref": "#/components/schemas/PendingRegistrationDto"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "tokenType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
         ],
         "type": "object"
       },
@@ -6619,6 +7261,19 @@
         ],
         "type": "object"
       },
+      "CampaignTransitionRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "CancelBookingDto": {
         "properties": {
           "reason": {
@@ -6674,6 +7329,23 @@
           "defined",
           "missingPropRate",
           "observed"
+        ],
+        "type": "object"
+      },
+      "ChangeFeePromotionDto": {
+        "properties": {
+          "feePromotionEndsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -6890,6 +7562,46 @@
           "chatWritable",
           "threadId",
           "unreadCount"
+        ],
+        "type": "object"
+      },
+      "CityDetectionResultDto": {
+        "properties": {
+          "cityId": {
+            "type": "string"
+          },
+          "confidence": {
+            "enum": [
+              "HIGH",
+              "LOW"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "GEOIP",
+              "CACHE",
+              "FALLBACK"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cityId",
+          "confidence",
+          "name",
+          "slug",
+          "source",
+          "timezone"
         ],
         "type": "object"
       },
@@ -7382,6 +8094,39 @@
           "desiredStart",
           "masterId",
           "serviceId"
+        ],
+        "type": "object"
+      },
+      "CreateEmailCampaignRequest": {
+        "properties": {
+          "audienceFilter": {
+            "type": "string"
+          },
+          "bodyHtml": {
+            "maxLength": 1000000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "audienceFilter",
+          "bodyHtml",
+          "subject",
+          "title"
         ],
         "type": "object"
       },
@@ -8059,6 +8804,30 @@
         ],
         "type": "object"
       },
+      "DeclareTaxStatusDto": {
+        "properties": {
+          "inn": {
+            "maxLength": 12,
+            "minLength": 10,
+            "pattern": "^\\d{10}|\\d{12}$",
+            "type": "string"
+          },
+          "taxStatus": {
+            "enum": [
+              "NOT_SET",
+              "NPD",
+              "IP",
+              "OOO"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "inn",
+          "taxStatus"
+        ],
+        "type": "object"
+      },
       "EarningsDto": {
         "properties": {
           "avgCheckRubles": {
@@ -8106,6 +8875,277 @@
         ],
         "type": "object"
       },
+      "EmailCampaignDto": {
+        "properties": {
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "audienceFilter": {
+            "type": "string"
+          },
+          "audienceSize": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "bodyHtml": {
+            "type": "string"
+          },
+          "bounceCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "complaintCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdByEmail": {
+            "type": "string"
+          },
+          "createdByRole": {
+            "type": "string"
+          },
+          "deliveredCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reviewNotes": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "SCHEDULED",
+              "RUNNING",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELLED",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audienceFilter",
+          "audienceSize",
+          "bodyHtml",
+          "bounceCount",
+          "complaintCount",
+          "createdAt",
+          "createdByEmail",
+          "createdByRole",
+          "deliveredCount",
+          "id",
+          "status",
+          "subject",
+          "title",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "EmailDeliveryArchiveDto": {
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "TELEGRAM",
+              "EMAIL",
+              "SMS",
+              "PUSH"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "failedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failureClass": {
+            "enum": [
+              "TRANSIENT",
+              "PERMANENT",
+              "INVALID_RECIPIENT",
+              "RATE_LIMITED"
+            ],
+            "type": "string"
+          },
+          "htmlBody": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxAttempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nextRetryAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "outboxEventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "plainBody": {
+            "type": "string"
+          },
+          "providerMessageId": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED",
+              "SKIPPED"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "textBody": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts",
+          "channel",
+          "createdAt",
+          "eventType",
+          "id",
+          "maxAttempts",
+          "recipient",
+          "status"
+        ],
+        "type": "object"
+      },
+      "EmailDeliveryDiffDto": {
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/EmailDeliveryArchiveDto"
+          },
+          "right": {
+            "$ref": "#/components/schemas/EmailDeliveryArchiveDto"
+          }
+        },
+        "required": [
+          "left",
+          "right"
+        ],
+        "type": "object"
+      },
+      "EmailMigrationStatusDto": {
+        "properties": {
+          "adr": {
+            "type": "string"
+          },
+          "defaultEngine": {
+            "type": "string"
+          },
+          "engineByTemplate": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "migrationDoc": {
+            "type": "string"
+          },
+          "phase4Blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "phase4ReadinessFromFlag": {
+            "type": "boolean"
+          },
+          "templatesOnMjml": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "templatesOnReactEmail": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "templatesTotal": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "adr",
+          "defaultEngine",
+          "engineByTemplate",
+          "migrationDoc",
+          "phase4Blockers",
+          "phase4ReadinessFromFlag",
+          "templatesOnMjml",
+          "templatesOnReactEmail",
+          "templatesTotal"
+        ],
+        "type": "object"
+      },
       "EmailOtpRequestDto": {
         "properties": {
           "email": {
@@ -8132,11 +9172,43 @@
             "format": "email",
             "minLength": 1,
             "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
           }
         },
         "required": [
           "code",
           "email"
+        ],
+        "type": "object"
+      },
+      "EmailSuppressionAdminDto": {
+        "properties": {
+          "bounceSubtype": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sourceMessageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "email",
+          "reason"
         ],
         "type": "object"
       },
@@ -8292,6 +9364,45 @@
         ],
         "type": "object"
       },
+      "FeatureFlagsDto": {
+        "properties": {
+          "emailManagementEnabled": {
+            "type": "boolean"
+          },
+          "identityManagementEnabled": {
+            "type": "boolean"
+          },
+          "magicLinkEnabled": {
+            "type": "boolean"
+          },
+          "paymentsEnabled": {
+            "type": "boolean"
+          },
+          "phoneAuthEnabled": {
+            "type": "boolean"
+          },
+          "phoneManagementEnabled": {
+            "type": "boolean"
+          },
+          "telegramMiniAppEnabled": {
+            "type": "boolean"
+          },
+          "turnstileEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "emailManagementEnabled",
+          "identityManagementEnabled",
+          "magicLinkEnabled",
+          "paymentsEnabled",
+          "phoneAuthEnabled",
+          "phoneManagementEnabled",
+          "telegramMiniAppEnabled",
+          "turnstileEnabled"
+        ],
+        "type": "object"
+      },
       "FeaturedMasterDto": {
         "properties": {
           "isFeatured": {
@@ -8305,6 +9416,123 @@
         "required": [
           "isFeatured",
           "masterId"
+        ],
+        "type": "object"
+      },
+      "FeeStatusDto": {
+        "properties": {
+          "daysRemaining": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "effectivePercent": {
+            "type": "number"
+          },
+          "feePromotionEndsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "platformFeePercent": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "effectivePercent",
+          "platformFeePercent"
+        ],
+        "type": "object"
+      },
+      "FnsBindIntentResponse": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instructions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "partnerInn": {
+            "type": "string"
+          },
+          "partnerName": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "requestedPermissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "NOT_BOUND",
+              "PENDING",
+              "BOUND",
+              "REVOKED",
+              "FAILED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "instructions",
+          "partnerInn",
+          "partnerName",
+          "ready",
+          "requestedPermissions",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FnsPartnerStatusDto": {
+        "properties": {
+          "bindIntentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "boundAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "grantedPermissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lastVerifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "partnerCertConfigured": {
+            "type": "boolean"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "NOT_BOUND",
+              "PENDING",
+              "BOUND",
+              "REVOKED",
+              "FAILED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantedPermissions",
+          "partnerCertConfigured",
+          "status"
         ],
         "type": "object"
       },
@@ -8605,16 +9833,16 @@
               "AUTO_NO_SHOW",
               "AUTO_COMPLETED",
               "REMINDER_24H",
+              "WAITLIST_AVAILABLE",
+              "CHAT_MESSAGE",
               "REMINDER_1H",
-              "REVIEW_CREATED",
-              "REVIEW_REPLY",
               "TICKET_REPLY_ADDED",
               "TICKET_RESOLVED",
               "TICKET_REOPENED",
+              "REVIEW_CREATED",
+              "REVIEW_REPLY",
               "TIP_RECEIVED",
-              "CHAT_MESSAGE",
-              "REBOOK_REMINDER",
-              "WAITLIST_AVAILABLE"
+              "REBOOK_REMINDER"
             ],
             "type": "string"
           }
@@ -8742,6 +9970,78 @@
           "id",
           "questions",
           "submittedAt"
+        ],
+        "type": "object"
+      },
+      "KillSwitchesDto": {
+        "properties": {
+          "booking": {
+            "type": "boolean"
+          },
+          "chat": {
+            "type": "boolean"
+          },
+          "giftCards": {
+            "type": "boolean"
+          },
+          "payments": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "booking",
+          "chat",
+          "giftCards",
+          "payments"
+        ],
+        "type": "object"
+      },
+      "LegalDocumentDto": {
+        "properties": {
+          "contentHash": {
+            "type": "string"
+          },
+          "contentUrl": {
+            "type": "string"
+          },
+          "effectiveAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "TERMS",
+              "PRIVACY",
+              "PD_CONSENT",
+              "COOKIE_POLICY",
+              "MASTER_TERMS",
+              "REFUND_POLICY",
+              "AGE_DECLARATION",
+              "RANKING_POLICY",
+              "DISPUTE_PROCEDURE"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contentHash",
+          "contentUrl",
+          "effectiveAt",
+          "id",
+          "locale",
+          "type",
+          "version"
         ],
         "type": "object"
       },
@@ -8910,6 +10210,57 @@
           "precisionLevel",
           "score",
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "LogSecretRotationDto": {
+        "properties": {
+          "kind": {
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "MagicLinkRequestDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "MagicLinkVerifyDto": {
+        "properties": {
+          "deviceId": {
+            "maxLength": 256,
+            "minLength": 0,
+            "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -9330,6 +10681,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "innMasked": {
+            "type": "string"
+          },
+          "innVerified": {
+            "type": "boolean"
+          },
           "landmark": {
             "type": "string"
           },
@@ -9400,6 +10757,13 @@
           "socialTiktok": {
             "type": "string"
           },
+          "taxStatus": {
+            "type": "string"
+          },
+          "taxStatusDeclaredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "timezone": {
             "type": "string"
           },
@@ -9429,6 +10793,8 @@
           "displayName",
           "favoritesCount",
           "id",
+          "innMasked",
+          "innVerified",
           "maxAdvanceDays",
           "minAdvanceMinutes",
           "onVacation",
@@ -9439,6 +10805,7 @@
           "reviewCount",
           "schedule",
           "services",
+          "taxStatus",
           "timezone",
           "userId"
         ],
@@ -9561,6 +10928,7 @@
           }
         },
         "required": [
+          "availableSlotsPreview",
           "badges",
           "city",
           "displayName",
@@ -9849,6 +11217,21 @@
         ],
         "type": "object"
       },
+      "MinAppVersionDto": {
+        "properties": {
+          "hard": {
+            "$ref": "#/components/schemas/PlatformVersionsDto"
+          },
+          "soft": {
+            "$ref": "#/components/schemas/PlatformVersionsDto"
+          }
+        },
+        "required": [
+          "hard",
+          "soft"
+        ],
+        "type": "object"
+      },
       "ModeratePortfolioDto": {
         "properties": {
           "reason": {
@@ -9858,6 +11241,7 @@
           },
           "status": {
             "enum": [
+              "PENDING",
               "APPROVED",
               "REJECTED"
             ],
@@ -9953,11 +11337,20 @@
       },
       "NotificationPreferencesDto": {
         "properties": {
+          "categories": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
           "email": {
             "$ref": "#/components/schemas/ChannelPreferenceDto"
           },
           "push": {
             "$ref": "#/components/schemas/ChannelPreferenceDto"
+          },
+          "quietHours": {
+            "$ref": "#/components/schemas/QuietHoursDto"
           },
           "rebookReminders": {
             "type": "boolean"
@@ -9970,6 +11363,7 @@
           }
         },
         "required": [
+          "categories",
           "email",
           "push",
           "rebookReminders",
@@ -10008,6 +11402,9 @@
           "idToken": {
             "minLength": 1,
             "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
           }
         },
         "required": [
@@ -10605,6 +12002,22 @@
         ],
         "type": "object"
       },
+      "PendingRegistrationDto": {
+        "properties": {
+          "expiresInSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresInSeconds",
+          "pendingToken"
+        ],
+        "type": "object"
+      },
       "PerMasterAnalyticsDto": {
         "properties": {
           "avgRating": {
@@ -10768,11 +12181,29 @@
           "phone": {
             "minLength": 1,
             "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
           }
         },
         "required": [
           "code",
           "phone"
+        ],
+        "type": "object"
+      },
+      "PlatformVersionsDto": {
+        "properties": {
+          "android": {
+            "type": "string"
+          },
+          "ios": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "android",
+          "ios"
         ],
         "type": "object"
       },
@@ -10904,10 +12335,29 @@
         ],
         "type": "object"
       },
+      "PublicConfigDto": {
+        "properties": {
+          "featureFlags": {
+            "$ref": "#/components/schemas/FeatureFlagsDto"
+          },
+          "killSwitches": {
+            "$ref": "#/components/schemas/KillSwitchesDto"
+          },
+          "minSupportedAppVersion": {
+            "$ref": "#/components/schemas/MinAppVersionDto"
+          }
+        },
+        "required": [
+          "featureFlags",
+          "killSwitches",
+          "minSupportedAppVersion"
+        ],
+        "type": "object"
+      },
       "PurchaseGiftCardDto": {
         "properties": {
           "amount": {
-            "format": "int32",
+            "format": "int64",
             "maximum": 50000,
             "minimum": 1000,
             "type": "integer"
@@ -11020,6 +12470,25 @@
         ],
         "type": "object"
       },
+      "QuietHoursDto": {
+        "properties": {
+          "end": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "start",
+          "timezone"
+        ],
+        "type": "object"
+      },
       "RatingCount": {
         "properties": {
           "count": {
@@ -11081,6 +12550,39 @@
         ],
         "type": "object"
       },
+      "ReauthRequestDto": {
+        "properties": {
+          "channel": {
+            "enum": [
+              "PHONE",
+              "EMAIL"
+            ],
+            "type": "string"
+          },
+          "otp": {
+            "minLength": 1,
+            "pattern": "\\d{6}",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "otp"
+        ],
+        "type": "object"
+      },
+      "ReauthResponseDto": {
+        "properties": {
+          "stepUpExpiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepUpExpiresAt"
+        ],
+        "type": "object"
+      },
       "ReceiptLineDto": {
         "properties": {
           "amount": {
@@ -11098,6 +12600,23 @@
           "amount",
           "label",
           "type"
+        ],
+        "type": "object"
+      },
+      "RecordAcceptancesRequest": {
+        "properties": {
+          "documentIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 0,
+            "type": "array"
+          }
+        },
+        "required": [
+          "documentIds"
         ],
         "type": "object"
       },
@@ -11282,6 +12801,59 @@
         "required": [
           "endpoint"
         ],
+        "type": "object"
+      },
+      "RegistrationCompleteDto": {
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "marketingOptIn": {
+            "type": "boolean"
+          },
+          "pendingToken": {
+            "maxLength": 128,
+            "minLength": 32,
+            "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
+          }
+        },
+        "required": [
+          "marketingOptIn",
+          "pendingToken",
+          "registrationData"
+        ],
+        "type": "object"
+      },
+      "RegistrationDataDto": {
+        "properties": {
+          "acceptances": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 0,
+            "type": "array"
+          },
+          "ageDeclared": {
+            "type": "boolean"
+          },
+          "birthDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "NOT_SPECIFIED",
+              "MALE",
+              "FEMALE"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "RejectPayoutSettingsDto": {
@@ -11700,6 +13272,18 @@
           "distribution",
           "totalCount",
           "withTextCount"
+        ],
+        "type": "object"
+      },
+      "RevokeOtherResponse": {
+        "properties": {
+          "revokedCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revokedCount"
         ],
         "type": "object"
       },
@@ -12804,6 +14388,24 @@
         ],
         "type": "object"
       },
+      "ScheduleCampaignRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "scheduledAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "scheduledAt"
+        ],
+        "type": "object"
+      },
       "ScheduleExceptionDto": {
         "properties": {
           "date": {
@@ -12961,6 +14563,57 @@
         ],
         "type": "object"
       },
+      "SendFromTemplateRequest": {
+        "properties": {
+          "locale": {
+            "pattern": "^[a-zA-Z]{2,3}(-[A-Za-z0-9]{1,8})*$",
+            "type": "string"
+          },
+          "model": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          },
+          "recipientUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "templateId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]{1,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "recipientUserId",
+          "templateId"
+        ],
+        "type": "object"
+      },
+      "SendFromTemplateResponse": {
+        "properties": {
+          "deliveryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deliveryId",
+          "status"
+        ],
+        "type": "object"
+      },
       "SendTeamMessageDto": {
         "properties": {
           "bookingRefId": {
@@ -12988,7 +14641,7 @@
             "type": "integer"
           },
           "avgPrice": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "meta": {
@@ -13132,7 +14785,7 @@
             "type": "integer"
           },
           "avgPrice": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "completedBookings": {
@@ -13184,6 +14837,42 @@
           "name",
           "price",
           "sortOrder"
+        ],
+        "type": "object"
+      },
+      "SessionDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ipPrefix": {
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sessionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "userAgent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "isCurrent",
+          "sessionId"
         ],
         "type": "object"
       },
@@ -13327,6 +15016,32 @@
           "affectedBookingsCount",
           "cancelledBookingIds",
           "profile"
+        ],
+        "type": "object"
+      },
+      "SimulateEventRequest": {
+        "properties": {
+          "eventType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "providerMessageId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "eventType",
+          "providerMessageId"
         ],
         "type": "object"
       },
@@ -13868,6 +15583,9 @@
           "initData": {
             "minLength": 1,
             "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
           }
         },
         "required": [
@@ -13903,6 +15621,9 @@
           },
           "deviceId": {
             "type": "string"
+          },
+          "registrationData": {
+            "$ref": "#/components/schemas/RegistrationDataDto"
           },
           "sessionToken": {
             "minLength": 1,
@@ -14376,13 +16097,48 @@
         },
         "type": "object"
       },
+      "UpdateEmailCampaignRequest": {
+        "properties": {
+          "audienceFilter": {
+            "type": "string"
+          },
+          "bodyHtml": {
+            "maxLength": 1000000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateNotificationPreferencesDto": {
         "properties": {
+          "categories": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "clearQuietHours": {
+            "type": "boolean"
+          },
           "email": {
             "type": "boolean"
           },
           "push": {
             "type": "boolean"
+          },
+          "quietHours": {
+            "$ref": "#/components/schemas/QuietHoursDto"
           },
           "rebookReminders": {
             "type": "boolean"
@@ -14651,6 +16407,18 @@
           "avatarUrl": {
             "maxLength": 2048,
             "minLength": 0,
+            "type": "string"
+          },
+          "birthDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "NOT_SPECIFIED",
+              "MALE",
+              "FEMALE"
+            ],
             "type": "string"
           },
           "name": {
@@ -15022,7 +16790,15 @@
           "accountContext": {
             "type": "string"
           },
+          "ageDeclaredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "avatarUrl": {
+            "type": "string"
+          },
+          "birthDate": {
+            "format": "date",
             "type": "string"
           },
           "createdAt": {
@@ -15034,6 +16810,14 @@
             "type": "string"
           },
           "email": {
+            "type": "string"
+          },
+          "gender": {
+            "enum": [
+              "NOT_SPECIFIED",
+              "MALE",
+              "FEMALE"
+            ],
             "type": "string"
           },
           "id": {
@@ -15074,14 +16858,66 @@
           "telegramMasterChatId": {
             "format": "int64",
             "type": "integer"
+          },
+          "uiState": {
+            "additionalProperties": {},
+            "type": "object"
           }
         },
         "required": [
           "accountContext",
           "createdAt",
+          "gender",
           "id",
           "role",
-          "status"
+          "status",
+          "uiState"
+        ],
+        "type": "object"
+      },
+      "UserLegalAcceptanceDto": {
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "documentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "documentType": {
+            "enum": [
+              "TERMS",
+              "PRIVACY",
+              "PD_CONSENT",
+              "COOKIE_POLICY",
+              "MASTER_TERMS",
+              "REFUND_POLICY",
+              "AGE_DECLARATION",
+              "RANKING_POLICY",
+              "DISPUTE_PROCEDURE"
+            ],
+            "type": "string"
+          },
+          "documentVersion": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "withdrawnAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "documentId",
+          "documentType",
+          "documentVersion",
+          "id"
         ],
         "type": "object"
       },
@@ -16200,6 +18036,36 @@
         ]
       }
     },
+    "/api/v1/admin/audit/secret-rotated": {
+      "post": {
+        "operationId": "logSecretRotated",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogSecretRotationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin-controller"
+        ]
+      }
+    },
     "/api/v1/admin/bookings": {
       "get": {
         "operationId": "listBookings_1",
@@ -16489,9 +18355,828 @@
         ]
       }
     },
+    "/api/v1/admin/email-campaigns": {
+      "get": {
+        "operationId": "list_4",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DRAFT",
+                "SCHEDULED",
+                "RUNNING",
+                "PAUSED",
+                "COMPLETED",
+                "CANCELLED",
+                "FAILED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create_6",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEmailCampaignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}": {
+      "delete": {
+        "operationId": "delete_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      },
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "update_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEmailCampaignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/approve": {
+      "post": {
+        "operationId": "approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/cancel": {
+      "post": {
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/pause": {
+      "post": {
+        "operationId": "pause",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/preview": {
+      "post": {
+        "operationId": "preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAudiencePreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/reject": {
+      "post": {
+        "operationId": "reject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/resume": {
+      "post": {
+        "operationId": "resume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-campaigns/{id}/schedule": {
+      "post": {
+        "operationId": "schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCampaignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailCampaignDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-campaign-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-deliveries/diff": {
+      "get": {
+        "operationId": "diff",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "left",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "right",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailDeliveryDiffDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-delivery-archive-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-deliveries/send-from-template": {
+      "post": {
+        "operationId": "sendFromTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendFromTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSendFromTemplateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-ad-hoc-send-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-deliveries/{id}": {
+      "get": {
+        "operationId": "get_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEmailDeliveryArchiveDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-delivery-archive-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-deliveries/{id}/preview.html": {
+      "get": {
+        "operationId": "previewHtml",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-delivery-archive-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-migration-status": {
+      "get": {
+        "operationId": "status_1",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailMigrationStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-migration-status-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-preview": {
+      "get": {
+        "operationId": "index",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-preview-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-preview/{template}": {
+      "get": {
+        "operationId": "renderHtml",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "ru",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "default": "client",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paymentsEnabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-preview-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-preview/{template}/text": {
+      "get": {
+        "operationId": "renderText",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "ru",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "default": "client",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paymentsEnabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-preview-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-suppressions": {
+      "get": {
+        "operationId": "list_10",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListEmailSuppressionAdminDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-suppression-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/email-suppressions/{email}": {
+      "delete": {
+        "operationId": "reactivate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "email",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "email-suppression-admin-controller"
+        ]
+      }
+    },
     "/api/v1/admin/location-quality": {
       "get": {
-        "operationId": "list_7",
+        "operationId": "list_9",
         "parameters": [
           {
             "in": "query",
@@ -17036,6 +19721,7 @@
             "required": false,
             "schema": {
               "enum": [
+                "PENDING",
                 "APPROVED",
                 "REJECTED"
               ],
@@ -17118,6 +19804,36 @@
         },
         "tags": [
           "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/postbox/simulate-event": {
+      "post": {
+        "operationId": "simulate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "postbox-simulate-controller"
         ]
       }
     },
@@ -17894,6 +20610,47 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAdminUserDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/fee-promotion": {
+      "patch": {
+        "operationId": "changeFeePromotion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFeePromotionDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -19618,6 +22375,85 @@
         ]
       }
     },
+    "/api/v1/app/legal/acceptances": {
+      "get": {
+        "operationId": "myAcceptances",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListUserLegalAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "legal-controller"
+        ]
+      },
+      "post": {
+        "operationId": "recordAcceptances",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordAcceptancesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListUserLegalAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "legal-controller"
+        ]
+      }
+    },
+    "/api/v1/app/legal/required": {
+      "get": {
+        "operationId": "requiredReacceptance",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "ru",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSetLegalDocumentType"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "legal-controller"
+        ]
+      }
+    },
     "/api/v1/app/masters/me": {
       "delete": {
         "operationId": "requestProfileDeletion",
@@ -20223,7 +23059,7 @@
     },
     "/api/v1/app/masters/me/clients/{clientId}/photos": {
       "get": {
-        "operationId": "list_6",
+        "operationId": "list_8",
         "parameters": [
           {
             "in": "path",
@@ -20304,7 +23140,7 @@
     },
     "/api/v1/app/masters/me/clients/{clientId}/photos/{photoId}": {
       "delete": {
-        "operationId": "delete_4",
+        "operationId": "delete_5",
         "parameters": [
           {
             "in": "path",
@@ -20544,6 +23380,86 @@
         },
         "tags": [
           "master-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/fee-status": {
+      "get": {
+        "operationId": "getMyFeeStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFeeStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "master-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/fns/bind": {
+      "delete": {
+        "operationId": "cancelBind",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFnsPartnerStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "fns-npd-partner-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/fns/bind/intent": {
+      "post": {
+        "operationId": "startBindIntent",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFnsBindIntentResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "fns-npd-partner-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/fns/status": {
+      "get": {
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFnsPartnerStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "fns-npd-partner-controller"
         ]
       }
     },
@@ -21726,6 +24642,36 @@
         ]
       }
     },
+    "/api/v1/app/masters/me/tax-status": {
+      "post": {
+        "operationId": "declareTaxStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareTaxStatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMasterProfileDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "master-controller"
+        ]
+      }
+    },
     "/api/v1/app/masters/me/time-blocks": {
       "get": {
         "operationId": "list_1",
@@ -21796,7 +24742,7 @@
     },
     "/api/v1/app/masters/me/time-blocks/{id}": {
       "delete": {
-        "operationId": "delete_3",
+        "operationId": "delete_4",
         "parameters": [
           {
             "in": "path",
@@ -22087,6 +25033,36 @@
         ]
       }
     },
+    "/api/v1/app/me/auth/reauth": {
+      "post": {
+        "operationId": "reauth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReauthResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "reauth-controller"
+        ]
+      }
+    },
     "/api/v1/app/me/data-export": {
       "post": {
         "operationId": "exportData",
@@ -22128,6 +25104,77 @@
         ]
       }
     },
+    "/api/v1/app/me/sessions": {
+      "get": {
+        "operationId": "list_7",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListSessionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sessions-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/sessions/revoke-other": {
+      "post": {
+        "operationId": "revokeOther",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRevokeOtherResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sessions-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/sessions/{id}": {
+      "delete": {
+        "operationId": "revokeOne",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sessions-controller"
+        ]
+      }
+    },
     "/api/v1/app/me/stats": {
       "get": {
         "operationId": "getMyStats",
@@ -22148,9 +25195,40 @@
         ]
       }
     },
+    "/api/v1/app/me/ui-state": {
+      "patch": {
+        "operationId": "patchUiState",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUserDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "whoami-controller"
+        ]
+      }
+    },
     "/api/v1/app/notifications": {
       "get": {
-        "operationId": "list_5",
+        "operationId": "list_6",
         "parameters": [
           {
             "in": "query",
@@ -22573,7 +25651,7 @@
     },
     "/api/v1/app/recurring-bookings": {
       "get": {
-        "operationId": "list_4",
+        "operationId": "list_5",
         "responses": {
           "200": {
             "content": {
@@ -24462,7 +27540,85 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/email/magic-link/request": {
+      "post": {
+        "operationId": "requestMagicLink",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnstile-Token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Registration-Context",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MagicLinkRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/email/magic-link/verify": {
+      "post": {
+        "operationId": "verifyMagicLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MagicLinkVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24542,7 +27698,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24582,7 +27738,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24662,7 +27818,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24693,6 +27849,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/registration/complete": {
+      "post": {
+        "operationId": "completeRegistration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationCompleteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24852,7 +28038,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24912,7 +28098,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseAuthVerifyResponseDto"
                 }
               }
             },
@@ -24941,6 +28127,46 @@
         },
         "tags": [
           "master-controller"
+        ]
+      }
+    },
+    "/api/v1/public/cities/detect": {
+      "get": {
+        "operationId": "detect",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCityDetectionResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "city-detection-controller"
+        ]
+      }
+    },
+    "/api/v1/public/config": {
+      "get": {
+        "operationId": "config",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicConfigDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "public-config-controller"
         ]
       }
     },
@@ -25049,6 +28275,37 @@
         },
         "tags": [
           "analytics-event-controller"
+        ]
+      }
+    },
+    "/api/v1/public/legal/documents": {
+      "get": {
+        "operationId": "listCurrentDocuments",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "ru",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListLegalDocumentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "legal-controller"
         ]
       }
     },
@@ -25820,6 +29077,73 @@
         },
         "tags": [
           "master-controller"
+        ]
+      }
+    },
+    "/api/v1/public/notifications/unsubscribe": {
+      "get": {
+        "operationId": "renderConfirmation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "unsubscribe-controller"
+        ]
+      },
+      "post": {
+        "operationId": "handlePost",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "mailbox-one-click",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "unsubscribe-controller"
         ]
       }
     },
@@ -26923,6 +30247,40 @@
         },
         "tags": [
           "support-controller"
+        ]
+      }
+    },
+    "/api/v1/webhooks/postbox-bridge": {
+      "post": {
+        "operationId": "handle",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Postbox-Signature",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "postbox-webhook-controller"
         ]
       }
     },
