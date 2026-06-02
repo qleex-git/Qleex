@@ -444,7 +444,7 @@ app:
     # always-available cross-device / scanner fallback.
     # Runbook: docs/runbooks/magic-link-toggle.md
     magic-link:
-      enabled: ${MAGIC_LINK_ENABLED:false}
+      enabled: ${MAGIC_LINK_ENABLED:true}  # default ON 2026-06-02 (product decision); set MAGIC_LINK_ENABLED=false to kill-switch per-env
       ttl-seconds: ${MAGIC_LINK_TTL_SECONDS:600}
       request-limit: ${MAGIC_LINK_REQUEST_LIMIT:5}
       request-limit-window-seconds: ${MAGIC_LINK_REQUEST_WINDOW_SECONDS:600}

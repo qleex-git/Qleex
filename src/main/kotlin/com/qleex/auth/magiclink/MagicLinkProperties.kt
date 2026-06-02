@@ -7,14 +7,15 @@ import org.springframework.validation.annotation.Validated
 /**
  * `app.auth.magic-link.*` — passwordless email magic-link sign-in.
  *
- * Default OFF — rolled out per-env. Magic-link is CLIENT/MASTER only (staff stay
- * OTP-only); email-OTP remains the always-available cross-device fallback.
+ * Default ON since 2026-06-02 (product decision) — set MAGIC_LINK_ENABLED=false to
+ * kill-switch per-env. Magic-link is CLIENT/MASTER only (staff stay OTP-only);
+ * email-OTP remains the always-available cross-device fallback.
  */
 @Validated
 @ConfigurationProperties(prefix = "app.auth.magic-link")
 data class MagicLinkProperties(
     /** Master switch. False → request/verify endpoints return 404 (controller gate). */
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
 
     /** Link lifetime. 10 min — short enough to bound a leaked/forwarded link, long
      *  enough for a human to fetch it from a noisy inbox. */

@@ -1,7 +1,11 @@
 # Magic-Link Sign-In Toggle Runbook
 
 **Owner:** backend (auth module) + frontend (auth surfaces)
-**Default state:** OFF (both layers)
+**Default state:** **Backend ON by default since 2026-06-02** (`app.auth.magic-link.enabled`
+defaults `true`; set `MAGIC_LINK_ENABLED=false` to kill-switch per-env). Frontend is
+build-time via the `NEXT_PUBLIC_MAGIC_LINK_ENABLED` secret (set `true` in qleex-web) — so
+on a deployed build the feature is live end-to-end **without any VM/manual flag step**.
+The `isMagicLinkEnabled()` JS default stays `false` (drives only un-built/local contexts).
 **Removal trigger:** keep the flag — magic-link is a permanent alternative sign-in
 method. The flag stays as a kill-switch; remove it only if the feature is retired
 entirely (it won't be in normal operation).
