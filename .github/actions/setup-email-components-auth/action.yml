@@ -119,43 +119,21 @@ runs:
         sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
         sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
 
-        # --- DIAGNOSTIC (temporary; remove once CI is green) ---------------------
-        # Disambiguate "bad token" vs "rewrite not delivering token to git".
-        # (a) Direct: does the SECRET token, used inline, reach the repo at all?
-        #     This bypasses the url.insteadOf rewrite entirely.
-        echo "DIAG token-fingerprint: len=${#EMAIL_COMPONENTS_TOKEN} sha8=$(printf '%s' "$EMAIL_COMPONENTS_TOKEN" | sha256sum | cut -c1-8) prefix=${EMAIL_COMPONENTS_TOKEN:0:4}"
-        if git ls-remote "https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
-          echo "DIAG token-direct (x-access-token): OK"
-        else
-          echo "DIAG token-direct (x-access-token): FAIL"
-        fi
-        # Alternate auth forms — classic PATs conventionally go as username or as password:x-oauth-basic
-        if git ls-remote "https://${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
-          echo "DIAG token-direct (bare-username): OK"
-        else
-          echo "DIAG token-direct (bare-username): FAIL"
-        fi
-        if git ls-remote "https://${EMAIL_COMPONENTS_TOKEN}:x-oauth-basic@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
-          echo "DIAG token-direct (oauth-basic): OK"
-        else
-          echo "DIAG token-direct (oauth-basic): FAIL"
-        fi
-        # Does the checkout-injected GITHUB_TOKEN extraheader override our PAT?
-        echo "DIAG extraheader local=$(git config --local  --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no) global=$(git config --global --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no) system=$(sudo git config --system --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no)"
-        if git -c 'http.https://github.com/.extraheader=' ls-remote "https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
-          echo "DIAG token-direct (extraheader-cleared): OK"
-        else
-          echo "DIAG token-direct (extraheader-cleared): FAIL"
-        fi
-        # Raw HTTPS API reach from the runner (no git) — isolates network/identity from git transport
-        echo "DIAG api-reach: $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${EMAIL_COMPONENTS_TOKEN}" https://api.github.com/repos/qleex-git/email-components)"
-        # (b) Resolve: what URL does the ssh→https rewrite actually produce here?
-        #     GIT_TRACE prints the transport URL; token value is masked.
-        GIT_TRACE=1 git ls-remote ssh://git@github.com/qleex-git/email-components.git HEAD >/tmp/diag.txt 2>&1 || true
-        echo "DIAG resolve (masked):"
-        sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' /tmp/diag.txt \
-          | grep -iE "trace:.*ls-remote|https://|ssh://|not found|fatal" | head -6 || true
-        rm -f /tmp/diag.txt
+        # Belt #3 — neutralise the GITHUB_TOKEN extraheader that actions/checkout
+        # persists into the repo-LOCAL git config (`http.https://github.com/.extraheader`,
+        # a base64 of the repo-scoped GITHUB_TOKEN). It is matched host-wide for
+        # github.com and OVERRIDES the token embedded in our url.insteadOf rewrite —
+        # so every git request to email-components authenticated as the GITHUB_TOKEN
+        # (which has NO access to a different org repo) → 404 "Repository not found".
+        # Empirically confirmed: clearing it makes `git ls-remote <pat-url>` succeed
+        # while it failed with the header present (api-reach was 200 throughout —
+        # proving token + network + access were never the problem). The repo is
+        # already checked out by the time this runs, and backend CI does no further
+        # authenticated git network ops on the host repo, so removing it is safe.
+        # Unset in every scope it might live in; ignore "key not present" (exit 5).
+        git config --local  --unset-all 'http.https://github.com/.extraheader' 2>/dev/null || true
+        git config --global --unset-all 'http.https://github.com/.extraheader' 2>/dev/null || true
+        sudo git config --system --unset-all 'http.https://github.com/.extraheader' 2>/dev/null || true
 
     - name: Sanity-check git resolution (no network call)
       shell: bash
