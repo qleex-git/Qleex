@@ -66,7 +66,16 @@ gh secret list -R qleex-git/Qleex     | grep EMAIL_COMPONENTS_TOKEN
 gh secret list -R qleex-git/qleex-web | grep EMAIL_COMPONENTS_TOKEN
 ```
 
-See `docs/runbooks/email-components-upgrade.md §CI authentication`.
+> **`npmInstall` red with "Repository not found"? DO NOT rotate the token first.**
+> A classic `ghp_` PAT with `repo` scope is correct and works. The 2026-06-02
+> incident proved the token was never the cause: a host-wide
+> `http.https://github.com/.extraheader` (the repo-scoped `GITHUB_TOKEN` that
+> `actions/checkout` persists) was overriding the PAT → 404. The composite action
+> now strips that extraheader. Diagnostic if it ever recurs: a raw
+> `curl -H "Authorization: Bearer <PAT>" https://api.github.com/repos/qleex-git/email-components`
+> returning **200** while `git ls-remote https://…@github.com/…` returns 404 is the
+> signature — it's the extraheader, not the token. See
+> `docs/runbooks/email-components-upgrade.md §CI authentication`.
 
 ### 2. Email deliverability (magic-link is load-bearing once ON)
 
@@ -147,12 +156,21 @@ Cloud ops run from the Windows machine (the Mac has no `yc`/tofu state). `<vm-us
 below is the `VM_USER` deploy secret — `ubuntu` on the current Ubuntu 24.04 host
 (`51.250.92.56`). Requires `gh` authenticated against `qleex-git`.
 
-### Phase 0 — Rotate `EMAIL_COMPONENTS_TOKEN` (unblocks ALL builds)
+### Phase 0 — Confirm `EMAIL_COMPONENTS_TOKEN` is set (only rotate if actually expired)
 
-Backend + frontend CI are red until this is rotated (the `magic-link-login` template
-ships in the private `@qleex/email-components` dep). Create a fine-grained PAT in the
-GitHub UI (repo access = `qleex-git/email-components` only, **Contents: Read-only**,
-1-yr expiry), then:
+The `magic-link-login` template ships in the private `@qleex/email-components` dep,
+so a missing/expired token reds CI at `npmInstall`. **As of 2026-06-02 the secret
+holds a valid classic `ghp_` PAT (`repo` scope) in both repos and CI is green** —
+you most likely do NOT need to touch it. Only rotate if the PAT has actually expired
+(check expiry in GitHub settings). A classic `ghp_` with `repo` scope OR a
+fine-grained PAT (repo access = `qleex-git/email-components`, Contents: Read-only)
+both work.
+
+> Do NOT rotate the token to "fix" a `Repository not found` error — that was the
+> 2026-06-02 red herring (root cause was the checkout extraheader, since fixed in
+> the composite action). See the diagnostic note under Pre-flip checklist §1.
+
+If a rotation is genuinely needed:
 
 > ⚠️ These handle a **secret**. Use the interactive form (value hidden as you paste);
 > do NOT echo the token or paste it anywhere it could be logged.
