@@ -119,6 +119,23 @@ runs:
         sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
         sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
 
+        # --- DIAGNOSTIC (temporary; remove once CI is green) ---------------------
+        # Disambiguate "bad token" vs "rewrite not delivering token to git".
+        # (a) Direct: does the SECRET token, used inline, reach the repo at all?
+        #     This bypasses the url.insteadOf rewrite entirely.
+        if git ls-remote "https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
+          echo "DIAG token-direct: OK — the secret token CAN reach email-components in CI"
+        else
+          echo "DIAG token-direct: FAIL — the secret token is REJECTED in CI (token is the problem, not the pipeline)"
+        fi
+        # (b) Resolve: what URL does the ssh→https rewrite actually produce here?
+        #     GIT_TRACE prints the transport URL; token value is masked.
+        GIT_TRACE=1 git ls-remote ssh://git@github.com/qleex-git/email-components.git HEAD >/tmp/diag.txt 2>&1 || true
+        echo "DIAG resolve (masked):"
+        sed -E 's|x-access-token:[^@]+@|x-access-token:***@|g' /tmp/diag.txt \
+          | grep -iE "trace:.*ls-remote|https://|ssh://|not found|fatal" | head -6 || true
+        rm -f /tmp/diag.txt
+
     - name: Sanity-check git resolution (no network call)
       shell: bash
       run: |
