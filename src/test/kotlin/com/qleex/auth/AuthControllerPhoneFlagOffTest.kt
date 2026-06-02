@@ -28,6 +28,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -45,6 +46,12 @@ import tools.jackson.databind.ObjectMapper
 // The flag-on path is covered by AuthControllerTest.
 @WebMvcTest(AuthController::class)
 @AutoConfigureMockMvc(addFilters = false)
+// A non-blank pepper is required for hashForAudit() to emit ipHash/uaHash
+// rather than null — the `writes audit event with hashed metadata` test
+// asserts those fields are present. Prod/staging configure it for real
+// (validated via OtpCodeService bean wiring); this slice test has no such
+// validator, so any non-blank value exercises the HMAC path.
+@TestPropertySource(properties = ["app.auth.otp.pepper=test-audit-pepper-0123456789abcdef"])
 @Import(
     AuthControllerPhoneFlagOffTest.TestBeans::class,
     com.qleex.common.exception.GlobalExceptionHandler::class,
