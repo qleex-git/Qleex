@@ -411,6 +411,12 @@ jobs:
           JWT_SECRET: Y2ktdGVzdC1zZWNyZXQta2V5LW1pbmltdW0tMzItY2hhcmFjdGVycy1sb25n # gitleaks:allow — CI-only base64 of "ci-test-secret-key-minimum-32-characters-long"
           SPRINGDOC_API_DOCS_ENABLED: "true"
           SPRINGDOC_SWAGGER_UI_ENABLED: "true"
+          # The sypexGeoDatabase bean eagerly loads /etc/sypexgeo/SxGeoCity.dat at
+          # init and throws if absent (matchIfMissing=true). The .dat ships only on
+          # the prod VM via install-sypexgeo.sh; application-local.yml disables it
+          # for dev but is gitignored, so CI must disable it explicitly or bootRun
+          # aborts with BeanCreationException before springdoc can serve /v3/api-docs.
+          APP_GEO_SYPEXGEO_ENABLED: "false"
           # F91 footgun: StorageProperties.corsOrigins is @NotBlank with default
           # "" — application-local.yml normally sets this to "*", but that file
           # is gitignored, so in CI we have to set it explicitly or bootRun
