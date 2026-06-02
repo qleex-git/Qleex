@@ -103,6 +103,22 @@ runs:
         chmod 600 "$GIT_CFG"
         echo "GIT_CONFIG_GLOBAL=$GIT_CFG" >> "$GITHUB_ENV"
 
+        # Belt #2 — also write to the SYSTEM git config (/etc/gitconfig). The
+        # gradle node-plugin spawns npm (and npm's `git` subprocess) via the gradle
+        # daemon, whose environment is captured at daemon start — BEFORE this step
+        # runs — so that git does NOT inherit the GIT_CONFIG_GLOBAL exported above
+        # and falls back to system + ~/.gitconfig only. Result: npm's `git
+        # ls-remote ssh://git@github.com/...` was rewritten to BARE https (by the
+        # runner's host-level rule) with no token → 404 "Repository not found".
+        # The system config is read UNCONDITIONALLY by every git process regardless
+        # of HOME/env/daemon, and this repo-scoped rule wins over any host-level
+        # ssh→https rewrite by git's longest-prefix match. Runner sudo is
+        # passwordless; /etc/gitconfig stays world-readable (644) so the runner
+        # user's git can read it. Ephemeral runner — token footprint is transient.
+        sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "https://github.com/qleex-git/email-components"
+        sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "ssh://git@github.com/qleex-git/email-components"
+        sudo git config --system --add "url.${TOKEN_URL}.insteadOf" "git@github.com:qleex-git/email-components"
+
     - name: Sanity-check git resolution (no network call)
       shell: bash
       run: |
@@ -111,5 +127,8 @@ runs:
         # token from any subsequent log line; the explicit `sed` here is
         # belt-and-suspenders for older runner versions that may not honour
         # masks added via composite-action inputs reliably.
-        git config --global --get-regexp '^url\..*\.insteadOf$' | \
+        { git config --global --get-regexp '^url\..*\.insteadOf$' || true; } | \
+          sed -E 's|https://x-access-token:[^@]+@|https://x-access-token:***@|g'
+        echo "--- system scope (read by gradle-daemon-spawned npm git) ---"
+        { git config --system --get-regexp '^url\..*\.insteadOf$' || true; } | \
           sed -E 's|https://x-access-token:[^@]+@|https://x-access-token:***@|g'
