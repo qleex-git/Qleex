@@ -140,6 +140,13 @@ runs:
         else
           echo "DIAG token-direct (oauth-basic): FAIL"
         fi
+        # Does the checkout-injected GITHUB_TOKEN extraheader override our PAT?
+        echo "DIAG extraheader local=$(git config --local  --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no) global=$(git config --global --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no) system=$(sudo git config --system --get-all 'http.https://github.com/.extraheader' >/dev/null 2>&1 && echo yes || echo no)"
+        if git -c 'http.https://github.com/.extraheader=' ls-remote "https://x-access-token:${EMAIL_COMPONENTS_TOKEN}@github.com/qleex-git/email-components.git" HEAD >/dev/null 2>&1; then
+          echo "DIAG token-direct (extraheader-cleared): OK"
+        else
+          echo "DIAG token-direct (extraheader-cleared): FAIL"
+        fi
         # Raw HTTPS API reach from the runner (no git) — isolates network/identity from git transport
         echo "DIAG api-reach: $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${EMAIL_COMPONENTS_TOKEN}" https://api.github.com/repos/qleex-git/email-components)"
         # (b) Resolve: what URL does the ssh→https rewrite actually produce here?
