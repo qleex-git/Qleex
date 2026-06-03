@@ -51,6 +51,25 @@ bash deploy/scripts/publish-dns-cloudflare.sh    # email + host records (reads C
 Ensure A records exist for: `qleex.com`, `master.qleex.com`, `admin.qleex.com`,
 `support.qleex.com` (the old prod was missing the staff subdomains).
 
+### 2.5. Managed-PostgreSQL extensions + DB/user — BLOCKING, do BEFORE bootstrap
+Prod DB is **Yandex Managed PostgreSQL** (external — there is no postgres service in
+`docker-compose.prod.yml`). Flyway runs automatically on backend startup
+(`baseline-on-migrate=false` → applies the full chain / squashed baseline to a fresh,
+empty DB; no manual `flyway migrate` step). **But V1/V25 do `CREATE EXTENSION
+btree_gist, pg_trgm, postgis, pgcrypto`, which on Managed PG can only be enabled at
+the CLUSTER level — the app user cannot create them.** If they aren't pre-enabled,
+Flyway V1 fails and the backend won't start.
+
+So, before Step 3, ensure on the managed cluster:
+- the `qleex` database + app user exist (usually provisioned by `tofu apply`);
+- the four extensions are enabled — verify your tofu has the `extension` blocks on the
+  `yandex_mdb_postgresql_cluster`, OR enable via console / `yc managed-postgresql cluster
+  update <id> --extensions btree_gist,pg_trgm,postgis,pgcrypto` (exact CLI per current yc).
+
+If the DB was wiped / the cluster recreated, RE-enable the extensions before the first
+backend boot. (After a squash, the fresh empty DB just gets the new baseline via Flyway
+— nothing else to do, given the extensions are present.)
+
 ### 3. Bootstrap the stack (Track A9/A10)
 ```bash
 ssh -i ~/.ssh/qleex_prod ubuntu@<NEW_IP>
