@@ -10,7 +10,12 @@ RUN chmod +x gradlew \
     && ./gradlew dependencies --no-daemon -Dorg.gradle.java.home=$JAVA_HOME || true
 
 COPY src src
-RUN ./gradlew bootJar --no-daemon -Dorg.gradle.java.home=$JAVA_HOME -x test
+# -x compileEmailTemplates: the MJML/react-email NodeTask needs scripts/ +
+# package.json + the private @qleex/email-components package (none copied into
+# this builder). Its output (templates/email-rx/*.html) is committed under
+# src/main/resources and arrives via `COPY src src`, so the image uses the
+# committed HTML — no Node build needed here. (Recompile happens in dev/CI.)
+RUN ./gradlew bootJar --no-daemon -Dorg.gradle.java.home=$JAVA_HOME -x test -x compileEmailTemplates
 
 # ── Runtime stage ─────────────────────────────────────────────────────
 # Pinned digest (verified 2026-04-28 от docker hub library/eclipse-temurin).
