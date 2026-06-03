@@ -43,4 +43,9 @@ interface MagicLinkTokenRepository : JpaRepository<MagicLinkToken, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM MagicLinkToken t WHERE t.identifier IN :identifiers")
     fun deleteByIdentifierIn(@Param("identifiers") identifiers: Collection<String>): Int
+
+    /** Cancel a just-issued token whose email failed to send (frees cooldown/quota). */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM MagicLinkToken t WHERE t.tokenHash = :tokenHash")
+    fun deleteByTokenHash(@Param("tokenHash") tokenHash: String): Int
 }

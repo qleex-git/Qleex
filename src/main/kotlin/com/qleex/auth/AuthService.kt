@@ -204,7 +204,18 @@ class AuthService(
         } else {
             appUrlProperties.clientUrl("/auth/magic")
         }
-        emailSvc.sendMagicLink(to = normalized, loginUrl = "$base#token=${issued.rawToken}", locale = locale)
+        try {
+            emailSvc.sendMagicLink(to = normalized, loginUrl = "$base#token=${issued.rawToken}", locale = locale)
+        } catch (e: Exception) {
+            // issue() committed in REQUIRES_NEW; if the email never went out, cancel the
+            // orphan token so it doesn't burn the per-identifier cooldown / request-window
+            // quota for a link the user never received. Best-effort — the 10-min cleanup
+            // sweep is the backstop. Rethrow so the caller still sees a failure (500).
+            runCatching { svc.deleteByRawToken(issued.rawToken) }
+            meterRegistry.counter("auth.magic_link.send_failed").increment()
+            log.warn("Magic-link email send failed for {} — token cancelled: {}", maskIdentifier(normalized), e.message)
+            throw e
+        }
         auditService.log(
             action = "MAGIC_LINK_REQUESTED",
             entityType = "AUTH",
@@ -247,9 +258,8 @@ class AuthService(
         }
         val identifier = EmailNormalizer.normalize(consumed.identifier)
 
-        val response = when (
-            val outcome = findOrCreateUserOrPending(AuthProvider.EMAIL, identifier, consumed.accountContext, legalContext)
-        ) {
+        val outcome = findOrCreateUserOrPending(AuthProvider.EMAIL, identifier, consumed.accountContext, legalContext)
+        val response = when (outcome) {
             is RegistrationOutcome.Existing -> {
                 rejectStaffMagicLink(outcome.user)
                 issueTokensForUser(outcome.user, deviceId, otpType = null, provider = AuthProvider.EMAIL, isNewUser = false, emitOtpVerifiedAudit = false)
@@ -262,11 +272,22 @@ class AuthService(
                 AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
         }
 
+        // `outcome` distinguishes a real login from a consumed-but-not-logged-in
+        // pending registration — without it MAGIC_LINK_VERIFIED reads as a login
+        // for the NewPending branch (mirrors OTP_VERIFIED's outcome metadata).
         auditService.log(
             action = "MAGIC_LINK_VERIFIED",
             entityType = "AUTH",
             metadata = objectMapper.writeValueAsString(
-                mapOf("identifier" to maskIdentifier(identifier), "deviceMismatch" to consumed.deviceMismatch),
+                mapOf(
+                    "identifier" to maskIdentifier(identifier),
+                    "deviceMismatch" to consumed.deviceMismatch,
+                    "outcome" to when (outcome) {
+                        is RegistrationOutcome.Existing -> "LOGIN"
+                        is RegistrationOutcome.NewCreated -> "REGISTERED"
+                        is RegistrationOutcome.NewPending -> "REGISTRATION_PENDING"
+                    },
+                ),
             ),
         )
         meterRegistry.counter("auth.magic_link.verified").increment()

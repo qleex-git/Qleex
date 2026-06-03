@@ -132,6 +132,15 @@ class MagicLinkService(
         return repository.deleteCreatedBefore(cutoff)
     }
 
+    /**
+     * Cancel a token that was just issued (committed under REQUIRES_NEW) but whose
+     * email failed to send — so the dead token doesn't burn the per-identifier
+     * cooldown / request-window quota for a link the user never received. Called
+     * cross-bean from AuthService, so this @Transactional is honoured by the proxy.
+     */
+    @Transactional
+    fun deleteByRawToken(rawToken: String): Int = repository.deleteByTokenHash(hash(rawToken))
+
     // Single generic failure for unknown/expired/used → uniform 401, no state disclosure.
     private fun genericFailure() = BadCredentialsException("Ссылка устарела или недействительна")
 

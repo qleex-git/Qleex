@@ -73,9 +73,6 @@ class TelegramLoginService(
             return
         }
 
-        session.telegramUserId = telegramUserId
-        session.telegramChatId = chatId
-
         val botClient = botClientFor(session.botContext)
         if (!botClient.isConfigured) {
             log.warn("Bot not configured for context={}, cannot send OTP", session.botContext)
@@ -85,6 +82,12 @@ class TelegramLoginService(
         val issue = otpCodeService.generate(sessionToken, OtpType.TELEGRAM_LOGIN)
         botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: ${issue.code}\n\nВведите этот код на сайте.")
 
+        // Mutate the managed entity only AFTER the OTP is sent — assigning before
+        // the isConfigured early-return would still be flushed by Hibernate
+        // dirty-checking (method is @Transactional), leaving a PENDING session with
+        // telegram_user_id/chat_id (PII) persisted but no code delivered.
+        session.telegramUserId = telegramUserId
+        session.telegramChatId = chatId
         session.status = TelegramLoginStatus.CODE_SENT
         telegramLoginSessionRepository.save(session)
     }
@@ -126,6 +129,14 @@ class TelegramLoginService(
         }
 
         if (!otpCodeService.verify(dto.sessionToken, OtpType.TELEGRAM_LOGIN, dto.code)) {
+            // Emit the same brute-force signal as the other OTP paths
+            // (AuthService.verifyOtpAndIssueTokens) so SIEM alerts on
+            // OTP_VERIFY_FAILED cover the Telegram deep-link flow too.
+            auditService.log(
+                action = "OTP_VERIFY_FAILED",
+                entityType = "AUTH",
+                metadata = """{"type":"TELEGRAM_LOGIN"}""",
+            )
             throw BadCredentialsException("Invalid OTP code")
         }
 
