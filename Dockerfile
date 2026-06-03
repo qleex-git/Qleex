@@ -23,10 +23,15 @@ RUN ./gradlew bootJar --no-daemon -Dorg.gradle.java.home=$JAVA_HOME -x test -x c
 FROM eclipse-temurin:23-jre-alpine@sha256:88593498863c64b43be16e8357a3c70ea475fc20a93bf1e07f4609213a357c87
 WORKDIR /app
 
+# Patch base-image OS packages — clears Trivy HIGH/CRITICAL on alpine packages
+# (gnupg, gnutls, …) that have fixes in the alpine 3.21 repo. Keeps the pinned
+# base digest; pulls security patches at build time.
+RUN apk --no-cache upgrade
+
 # OpenTelemetry javaagent (opt-in: OTEL_JAVAAGENT_ENABLED=true + OTEL_EXPORTER_OTLP_ENDPOINT).
 # Pinned к конкретной версии — supply-chain hardening (предотвращает silent updates).
 # Bump через Renovate / dependabot (W4); версия должна совпадать с docs/observability.md.
-ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
+ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.26.1/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
 
 COPY --from=builder /app/build/libs/app.jar app.jar
 

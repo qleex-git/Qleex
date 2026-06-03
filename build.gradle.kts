@@ -1,5 +1,5 @@
 plugins {
-    id("org.springframework.boot") version "4.0.3"
+    id("org.springframework.boot") version "4.0.6"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.owasp.dependencycheck") version "12.1.1"
     id("com.github.jk1.dependency-license-report") version "2.9"
@@ -13,6 +13,15 @@ plugins {
 
 group = "com.qleex"
 version = "1.5.0" // x-release-please-version
+
+// CVE remediation (Trivy HIGH/CRITICAL, 2026-06): override Spring-Boot-managed
+// transitive versions to their patched releases. Remove an entry once the Boot
+// BOM pins that version or newer. Verified against the image Trivy scan.
+extra["netty.version"] = "4.2.13.Final"
+extra["tomcat.version"] = "11.0.22"
+extra["thymeleaf.version"] = "3.1.5.RELEASE"
+extra["postgresql.version"] = "42.7.11"
+extra["jackson-bom.version"] = "3.1.1"
 
 repositories {
     mavenCentral()
