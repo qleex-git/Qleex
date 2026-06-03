@@ -9,7 +9,6 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -65,7 +64,11 @@ class WaitlistScheduler(
         }
     }
 
-    @Transactional
+    // NOTE: no @Transactional here — these are invoked from
+    // processExpiryAndProgression() within the SAME bean, so a proxy-based
+    // @Transactional would be bypassed (self-invocation) and silently do
+    // nothing. The transaction is provided by the @Transactional @Modifying
+    // methods on WaitlistEntryRepository (a proxied bean), which IS applied.
     fun expireActiveEntries(now: Instant): Int =
         repository.expireActiveEntries(now)
 
@@ -75,7 +78,6 @@ class WaitlistScheduler(
             Pair(row[0] as UUID, row[1] as LocalDate)
         }
 
-    @Transactional
     fun expireOfferedEntries(now: Instant): Int =
         repository.expireOfferedEntries(now)
 }

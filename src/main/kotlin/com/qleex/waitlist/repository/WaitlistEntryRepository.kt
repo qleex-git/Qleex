@@ -5,6 +5,7 @@ import com.qleex.waitlist.enums.WaitlistEntryStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -38,10 +39,18 @@ interface WaitlistEntryRepository : JpaRepository<WaitlistEntry, UUID> {
         statuses: Collection<WaitlistEntryStatus>,
     ): WaitlistEntry?
 
+    // @Transactional on the repository method (proxied bean) is required: the
+    // only caller is WaitlistScheduler, whose own @Transactional wrappers are
+    // defeated by self-invocation (same-bean call bypasses the AOP proxy), so
+    // without it the @Modifying UPDATE runs with no active transaction and
+    // throws TransactionRequiredException — the waitlist-lifecycle job failed
+    // every run. The repository proxy applies this reliably regardless of caller.
+    @Transactional
     @Modifying
     @Query("UPDATE WaitlistEntry e SET e.status = 'EXPIRED' WHERE e.status = 'ACTIVE' AND e.expiresAt < :now")
     fun expireActiveEntries(now: Instant): Int
 
+    @Transactional
     @Modifying
     @Query("UPDATE WaitlistEntry e SET e.status = 'EXPIRED' WHERE e.status = 'OFFERED' AND e.offerExpiresAt < :now")
     fun expireOfferedEntries(now: Instant): Int
