@@ -51,6 +51,48 @@ services:
         max-file: "5"
     networks:
       - qleex
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── TEMP: on-VM PostgreSQL (single-machine prod, until a managed cluster) ────────
+  # Phase 1 (now): DB runs here on the VM. Credentials reuse the app's
+  # DATABASE_USERNAME/DATABASE_PASSWORD (.env.prod, interpolated by `docker compose
+  # --env-file`), so POSTGRES_USER == the app user and is the container superuser →
+  # V1/V25 `CREATE EXTENSION btree_gist/pg_trgm/postgis/pgcrypto` just work, no
+  # cluster-level enable needed. DATABASE_URL in Lockbox must be
+  # `jdbc:postgresql://postgres:5432/qleex`. Not published to the host — backend
+  # reaches it over the `qleex` network only.
+  #
+  # Phase 2 (later → Yandex Managed PostgreSQL), do ALL of these together:
+  #   1. delete this `postgres` service block;
+  #   2. delete the `postgres-data` volume entry below;
+  #   3. delete `depends_on: postgres` from the backend service above;
+  #   4. set DATABASE_URL (Lockbox) to the managed cluster host;
+  #   5. enable the 4 extensions on the cluster (go-live.md Step 2.5).
+  postgres:
+    image: postgis/postgis:18-3.6
+    container_name: qleex-postgres
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: qleex
+      POSTGRES_USER: ${DATABASE_USERNAME:?DATABASE_USERNAME required}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD required}
+      TZ: Europe/Moscow
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d qleex"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    networks:
+      - qleex
 
   frontend:
     image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE is required}
@@ -259,6 +301,7 @@ services:
       - qleex
 
 volumes:
+  postgres-data:   # TEMP — remove when DB moves to managed PostgreSQL (see postgres service note)
   backend-logs:
   prometheus-data:
   grafana-data:
