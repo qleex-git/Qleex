@@ -54,6 +54,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
 
   # ── TEMP: on-VM PostgreSQL (single-machine prod, until a managed cluster) ────────
   # Phase 1 (now): DB runs here on the VM. Credentials reuse the app's
@@ -88,6 +90,34 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    networks:
+      - qleex
+
+  # ── TEMP: on-VM Redis (single-machine prod) — remove with postgres on Phase 2 ────
+  # Plain Redis on the internal `qleex` network (NOT host-exposed). Backend connects
+  # with REDIS_SSL_ENABLED=false + REDIS_HOST=redis + the app's REDIS_PASSWORD.
+  # AOF on for rate-limit/session durability across restarts. Phase 2 (managed Redis):
+  # delete this service + the redis-data volume + backend `depends_on: redis`, and set
+  # REDIS_HOST/PORT/REDIS_SSL_ENABLED/REDIS_PASSWORD to the managed cluster.
+  redis:
+    image: redis:7-alpine
+    container_name: qleex-redis
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     logging:
       driver: json-file
       options: {max-size: "20m", max-file: "5"}
@@ -302,6 +332,7 @@ services:
 
 volumes:
   postgres-data:   # TEMP — remove when DB moves to managed PostgreSQL (see postgres service note)
+  redis-data:      # TEMP — remove when Redis moves to managed (see redis service note)
   backend-logs:
   prometheus-data:
   grafana-data:

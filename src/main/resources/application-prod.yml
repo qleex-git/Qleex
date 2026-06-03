@@ -24,7 +24,10 @@ spring:
   data:
     redis:
       ssl:
-        enabled: true         # Yandex Managed Redis требует TLS
+        # Managed Redis (Phase 2) requires TLS → default true. The single-VM
+        # container Redis (Phase 1) serves plain on the internal docker network
+        # (not host-exposed) → set REDIS_SSL_ENABLED=false in .env.prod/Lockbox.
+        enabled: ${REDIS_SSL_ENABLED:true}
 
 management:
   endpoints:

@@ -104,54 +104,12 @@ module "cold_backup_bucket" {
   enforce_signed_writes     = false
 }
 
-# ── DNS zone (qleex.com — primary) ───────────────────────────────────
-# We host the zone in Yandex Cloud DNS so Terraform manages all records
-# (apex, master/admin/support/api/www, MX, SPF/DKIM/DMARC). Registrar
-# (REG.RU / Cloudflare / etc) needs to point its NS records to the YC
-# nameservers — see output `dns_zone_nameservers` for the values.
-module "dns_zone" {
-  source = "../../modules/dns"
-
-  zone_name   = var.domain
-  folder_id   = var.folder_id
-  create_zone = true
-  labels      = local.labels
-
-  a_records = {
-    "@"       = { ttl = 300, values = [module.vm.external_ip] }
-    "www"     = { ttl = 300, values = [module.vm.external_ip] }
-    "api"     = { ttl = 300, values = [module.vm.external_ip] }
-    "master"  = { ttl = 300, values = [module.vm.external_ip] }
-    "admin"   = { ttl = 300, values = [module.vm.external_ip] }
-    "support" = { ttl = 300, values = [module.vm.external_ip] }
-  }
-
-  # MX/SPF/DKIM/DMARC records added in a follow-up apply once the
-  # SMTP provider (Yandex Mail for Domain) is set up — they need the
-  # DKIM selector value from Yandex 360 admin. See
-  # docs/ops-checklists/yandex-mail-smtp.md and
-  # docs/dns-records-template.txt.
-}
-
-# ── DNS zone (qleex.ru — redirect-only) ──────────────────────────────
-# Legacy / typosquat-protection domain. Points the same A records at
-# the VM but Nginx returns 301 → https://qleex.com on every request.
-# We still issue a TLS cert for qleex.ru / www.qleex.ru so the redirect
-# works for HTTPS visitors too — handled in deploy/nginx/qleex.conf.hardened.
-# Registrar must delegate NS to YC for this zone, same as qleex.com.
-module "dns_zone_ru" {
-  source = "../../modules/dns"
-
-  zone_name   = var.ru_domain
-  folder_id   = var.folder_id
-  create_zone = true
-  labels      = local.labels
-
-  a_records = {
-    "@"   = { ttl = 300, values = [module.vm.external_ip] }
-    "www" = { ttl = 300, values = [module.vm.external_ip] }
-  }
-}
+# ── DNS ──────────────────────────────────────────────────────────────
+# DNS is handled by Cloudflare (qleex.com is delegated to Cloudflare
+# nameservers), NOT Yandex Cloud DNS. The A records for the apex +
+# master/admin/support subdomains are published by
+# deploy/scripts/publish-dns-cloudflare.sh after the VM IP is known.
+# (The YC dns_zone / dns_zone_ru modules were removed 2026-06-03.)
 
 # ── VM ───────────────────────────────────────────────────────────────
 # Single-VM mode: backend, frontend, Postgres, Redis, Nginx, monitoring
@@ -204,7 +162,7 @@ module "vm" {
 
 # ── Outputs ──────────────────────────────────────────────────────────
 output "vm_external_ip" {
-  description = "VM's public IP — point DNS A records here (Terraform already does this for qleex.com via dns_zone module)."
+  description = "VM's public IP — point Cloudflare A records here via deploy/scripts/publish-dns-cloudflare.sh."
   value       = module.vm.external_ip
 }
 
@@ -231,9 +189,4 @@ output "app_env_secret_id" {
 output "app_env_secret_name" {
   description = "Lockbox secret name."
   value       = module.app_env.secret_name
-}
-
-output "dns_zone_nameservers" {
-  description = "Set these as NS records at BOTH domain registrars (qleex.com + qleex.ru) to delegate DNS to Yandex Cloud DNS. YC zones share the same nameservers."
-  value       = module.dns_zone.name_servers
 }
