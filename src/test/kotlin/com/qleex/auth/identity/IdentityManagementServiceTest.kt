@@ -57,8 +57,8 @@ class IdentityManagementServiceTest {
     private val googleOAuthService: GoogleOAuthService = mock()
     private val appleOAuthService: AppleOAuthService = mock()
     private val oAuthProperties = OAuthProperties(
-        google = OAuthProperties.ProviderProperties(enabled = true, clientId = "client-id"),
-        apple = OAuthProperties.ProviderProperties(enabled = true, clientId = "apple-id"),
+        google = OAuthProperties.ProviderProperties(enabled = true, clientId = "client-id", jwksUri = "https://example.test/google/jwks"),
+        apple = OAuthProperties.ProviderProperties(enabled = true, clientId = "apple-id", jwksUri = "https://example.test/apple/jwks"),
     )
     private val managementProperties = IdentityManagementProperties(
         enabled = true,

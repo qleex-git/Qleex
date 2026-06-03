@@ -148,6 +148,10 @@ class RegistrationService(
         context: AccountContext = AccountContext.CLIENT,
         legalContext: LegalRegistrationContext?,
     ): Pair<User, Boolean> {
+        // Self-invocation: findOrCreateUser's @Transactional is bypassed here (same-bean
+        // call, no proxy hop) — it runs in THIS method's transaction. Correct only while
+        // findOrCreateUser stays Propagation.REQUIRED. Do NOT switch it to REQUIRES_NEW/
+        // MANDATORY without routing through the proxy (or splitting into a separate bean).
         val (user, isNewUser) = findOrCreateUser(provider, providerUserId, context)
         if (!isNewUser) return Pair(user, false)
 
@@ -289,6 +293,8 @@ class RegistrationService(
             // (test fixtures that construct AuthService positionally with
             // defaulted-null). In production, the service is always wired by
             // Spring DI.
+            // Self-invocation: callee @Transactional bypassed (same-bean) — runs in this
+            // method's tx. Safe only while findOrCreateUserWithLegalGate stays REQUIRED.
             val (user, _) = findOrCreateUserWithLegalGate(provider, providerUserId, context, legalContext)
             RegistrationOutcome.NewCreated(user)
         }
@@ -383,6 +389,8 @@ class RegistrationService(
             // servlet context.
             request = request,
         )
+        // Self-invocation: callee @Transactional bypassed (same-bean) — runs in this
+        // method's tx. Safe only while findOrCreateUserWithLegalGate stays REQUIRED.
         val (user, _) = try {
             findOrCreateUserWithLegalGate(
                 validated.provider, validated.providerUserId, validated.accountContext, legalCtx,

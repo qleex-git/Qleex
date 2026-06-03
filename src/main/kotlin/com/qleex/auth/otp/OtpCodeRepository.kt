@@ -38,7 +38,7 @@ interface OtpCodeRepository : JpaRepository<OtpCode, UUID> {
      * Удаляет OTP-коды, созданные ранее [cutoff]. Возвращает количество удалённых строк.
      * Используется RetentionScheduler — 152-ФЗ: PII (телефон/email) не должны храниться дольше необходимого.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM OtpCode o WHERE o.createdAt < :cutoff")
     fun deleteCreatedBefore(@Param("cutoff") cutoff: Instant): Int
 

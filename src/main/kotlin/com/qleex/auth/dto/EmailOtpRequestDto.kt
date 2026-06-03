@@ -5,8 +5,9 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
 data class EmailOtpRequestDto(
+    // RFC 5321 cap — @Email has no length bound; stop unbounded input before DB work.
     @field:NotBlank
     @field:Email
-    @field:Size(max = 254) // RFC 5321 cap — @Email has no length bound; stop unbounded input before DB work
+    @field:Size(max = 254)
     val email: String,
 )

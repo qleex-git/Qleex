@@ -45,6 +45,11 @@ class OtpCodeService(
         testPhoneRegex = Regex(testPhonePattern)
         testEmailRegex = Regex(testEmailPattern)
 
+        // Fail fast on misconfig: generateRandomCode() does Math.pow(10, codeLength).toInt(),
+        // which silently overflows to Int.MAX_VALUE at codeLength >= 10 and then makes
+        // secureRandom.nextInt(bound<=0) throw at first use. Bound it at boot instead.
+        require(codeLength in 4..8) { "app.auth.otp.code-length=$codeLength is out of the supported [4,8] range" }
+
         if (fixedCode.isNotBlank()) {
             val profiles = environment.activeProfiles.toSet()
             if ("e2e" !in profiles && "test" !in profiles && "local" !in profiles) {

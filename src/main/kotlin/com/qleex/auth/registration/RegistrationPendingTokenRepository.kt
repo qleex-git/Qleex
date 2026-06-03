@@ -1,7 +1,9 @@
 package com.qleex.auth.registration
 
 import com.qleex.users.enums.AuthProvider
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -10,14 +12,22 @@ import java.util.UUID
 
 interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPendingToken, UUID> {
 
-    fun findByTokenHash(tokenHash: String): RegistrationPendingToken?
+    /**
+     * PESSIMISTIC_WRITE so concurrent `/complete` calls for the same token serialise
+     * at the row level — making the consumed/expired pre-checks meaningful rather than
+     * relying solely on the markConsumed compare-and-set. Mirrors
+     * MagicLinkTokenRepository.findByTokenHashForUpdate. Caller is @Transactional.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM RegistrationPendingToken t WHERE t.tokenHash = :tokenHash")
+    fun findByTokenHashForUpdate(@Param("tokenHash") tokenHash: String): RegistrationPendingToken?
 
     /**
      * Compare-and-set consume: atomically marks a row as consumed iff it is
      * still unconsumed. Returns the number of rows affected — caller treats
      * `0` as "already consumed OR concurrently consumed by another thread".
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         "UPDATE RegistrationPendingToken t SET t.consumedAt = :now " +
             "WHERE t.id = :id AND t.consumedAt IS NULL"
@@ -32,7 +42,7 @@ interface RegistrationPendingTokenRepository : JpaRepository<RegistrationPending
      *
      * Returns count of rows affected — used by the service for audit metadata.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         "UPDATE RegistrationPendingToken t SET t.consumedAt = :now " +
             "WHERE t.provider = :provider AND t.providerUserId = :providerUserId AND t.consumedAt IS NULL"

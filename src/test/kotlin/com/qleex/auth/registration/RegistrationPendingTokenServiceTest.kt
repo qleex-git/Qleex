@@ -121,7 +121,7 @@ class RegistrationPendingTokenServiceTest {
         verify(repository).save(savedRowCaptor.capture())
         val savedRow = savedRowCaptor.firstValue.also { setIdReflective(it, UUID.randomUUID()) }
 
-        whenever(repository.findByTokenHash(any())).thenReturn(savedRow)
+        whenever(repository.findByTokenHashForUpdate(any())).thenReturn(savedRow)
         whenever(repository.markConsumed(eq(savedRow.id!!), any())).thenReturn(1)
 
         val validated = service.consume(rawToken)
@@ -133,7 +133,7 @@ class RegistrationPendingTokenServiceTest {
 
     @Test
     fun `consume throws REGISTRATION_PENDING_INVALID when token unknown`() {
-        whenever(repository.findByTokenHash(any())).thenReturn(null)
+        whenever(repository.findByTokenHashForUpdate(any())).thenReturn(null)
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             service.consume("nonexistent")
@@ -153,7 +153,7 @@ class RegistrationPendingTokenServiceTest {
             consumedAt = now.minusSeconds(10), // already consumed 10s ago
             createdAt = now.minusSeconds(60),
         )
-        whenever(repository.findByTokenHash(any())).thenReturn(row)
+        whenever(repository.findByTokenHashForUpdate(any())).thenReturn(row)
 
         val ex = assertThrows(BusinessRuleException::class.java) { service.consume("any") }
         assertEquals(ErrorCode.REGISTRATION_PENDING_INVALID, ex.errorCode)
@@ -173,7 +173,7 @@ class RegistrationPendingTokenServiceTest {
             consumedAt = null,
             createdAt = now.minusSeconds(601),
         )
-        whenever(repository.findByTokenHash(any())).thenReturn(row)
+        whenever(repository.findByTokenHashForUpdate(any())).thenReturn(row)
 
         val ex = assertThrows(BusinessRuleException::class.java) { service.consume("any") }
         assertEquals(ErrorCode.REGISTRATION_PENDING_EXPIRED, ex.errorCode)
@@ -193,7 +193,7 @@ class RegistrationPendingTokenServiceTest {
             createdAt = now.minusSeconds(60),
         ).also { setIdReflective(it, rowId) }
 
-        whenever(repository.findByTokenHash(any())).thenReturn(row)
+        whenever(repository.findByTokenHashForUpdate(any())).thenReturn(row)
         // Race: another thread consumed between our read and our UPDATE.
         whenever(repository.markConsumed(eq(rowId), any())).thenReturn(0)
 

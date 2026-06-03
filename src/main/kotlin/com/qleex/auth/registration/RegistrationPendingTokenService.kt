@@ -152,7 +152,7 @@ class RegistrationPendingTokenService(
         val now = Instant.now(clock)
         val tokenHash = sha256Hex(rawToken)
 
-        val row = repository.findByTokenHash(tokenHash)
+        val row = repository.findByTokenHashForUpdate(tokenHash)
         if (row == null) {
             meterRegistry.counter("auth.registration.pending.invalid", "reason", "unknown").increment()
             throw BusinessRuleException(
@@ -179,7 +179,7 @@ class RegistrationPendingTokenService(
 
         // Compare-and-set: another thread may consume concurrently; rowsAffected=0
         // means we lost the race and the request must be treated as a replay.
-        val rowsAffected = repository.markConsumed(row.id!!, now)
+        val rowsAffected = repository.markConsumed(requireNotNull(row.id) { "persisted pending token must have a DB id" }, now)
         if (rowsAffected == 0) {
             meterRegistry.counter("auth.registration.pending.invalid", "reason", "race_lost").increment()
             throw BusinessRuleException(

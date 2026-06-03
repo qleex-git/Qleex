@@ -9,6 +9,8 @@ import com.qleex.users.enums.AuthProvider
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 
 /**
@@ -82,6 +84,11 @@ class TokenIssuanceService(
         }
     }
 
+    // Persists a refresh token (issuer.saveRefreshToken) + optional consent merge,
+    // so it MUST run in a transaction. All current callers are @Transactional, but
+    // make the requirement explicit so a future non-transactional caller can't let
+    // the RT save auto-commit detached from the parent operation.
+    @Transactional(propagation = Propagation.REQUIRED)
     fun generateTokens(
         user: User,
         deviceId: String?,
