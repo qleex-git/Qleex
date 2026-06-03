@@ -9150,7 +9150,8 @@
         "properties": {
           "email": {
             "format": "email",
-            "minLength": 1,
+            "maxLength": 254,
+            "minLength": 0,
             "type": "string"
           }
         },
@@ -10234,7 +10235,8 @@
         "properties": {
           "email": {
             "format": "email",
-            "minLength": 1,
+            "maxLength": 254,
+            "minLength": 0,
             "type": "string"
           }
         },
