@@ -334,6 +334,10 @@ class RecurringBookingService(
         }
     }
 
+    // Writes series state + saves; make the transaction requirement explicit so it
+    // can't silently split commits if ever called from a non-transactional context.
+    // All current callers are @Transactional → REQUIRED inherits their tx.
+    @Transactional
     fun cancelSeries(
         series: RecurringBooking,
         cancelledBy: SeriesCancelledBy,

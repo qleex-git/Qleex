@@ -26,7 +26,7 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
      * Удаляет refresh-токены с истёкшим [expiresAt] раньше [now].
      * Запускается DataRetentionScheduler — expired RT нельзя восстановить, хранить нет смысла.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RefreshToken rt WHERE rt.expiresAt < :now")
     fun deleteExpiredBefore(@Param("now") now: Instant): Int
 
@@ -37,7 +37,7 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     fun findAllByUserIdOrderByLastUsedAtDesc(userId: UUID): List<RefreshToken>
 
     /** Bulk-revoke every RT for [userId] EXCEPT the one identified by [keepSessionId]. */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.sessionId <> :keepSessionId")
     fun deleteByUserIdExceptSession(@Param("userId") userId: UUID, @Param("keepSessionId") keepSessionId: UUID): Int
 }

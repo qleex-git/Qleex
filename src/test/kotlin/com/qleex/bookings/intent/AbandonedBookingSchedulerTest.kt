@@ -175,7 +175,7 @@ class AbandonedBookingSchedulerTest {
         val staleActive = testIntent(createdAt = now.minus(Duration.ofHours(25)))
         val staleNotified = testIntent(status = BookingIntentStatus.NOTIFIED, createdAt = now.minus(Duration.ofHours(25)))
         setId(staleNotified, UUID.fromString("00000000-0000-0000-0000-000000000031"))
-        whenever(intentRepository.findStaleOpen(any(), any())).thenReturn(listOf(staleActive, staleNotified))
+        whenever(intentRepository.findStaleOpen(any(), any(), any())).thenReturn(listOf(staleActive, staleNotified))
 
         scheduler.cleanupStale()
 

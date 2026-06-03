@@ -124,7 +124,8 @@ class AbandonedBookingScheduler(
         ) {
             val cutoff = Instant.now(clock).minus(Duration.ofHours(24))
             val stale = intentRepository.findStaleOpen(
-                listOf(BookingIntentStatus.ACTIVE, BookingIntentStatus.NOTIFIED), cutoff
+                listOf(BookingIntentStatus.ACTIVE, BookingIntentStatus.NOTIFIED), cutoff,
+                PageRequest.of(0, 200),
             )
             if (stale.isNotEmpty()) {
                 intentService.expireBatch(stale)

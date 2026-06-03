@@ -39,10 +39,12 @@ interface BookingIntentRepository : JpaRepository<BookingIntent, UUID> {
     @Query("""
         SELECT i FROM BookingIntent i
         WHERE i.status IN :statuses AND i.createdAt < :cutoff
+        ORDER BY i.createdAt ASC
     """)
     fun findStaleOpen(
         @Param("statuses") statuses: List<BookingIntentStatus>,
         @Param("cutoff") cutoff: Instant,
+        pageable: org.springframework.data.domain.Pageable,
     ): List<BookingIntent>
 
     @Query("""
