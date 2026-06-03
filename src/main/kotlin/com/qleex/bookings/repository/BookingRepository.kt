@@ -86,6 +86,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         @Param("cancelledStatus") cancelledStatus: BookingStatus,
     ): List<Booking>
 
+    // B5 — eager-load the ToOne associations that ReminderScheduler.enrichWithCrm reads
+    // via booking.toNotificationData(). The scheduler runs outside any @Transactional
+    // (ScheduledJobExecutor) with open-in-view=false, so without this the entities are
+    // detached and every 24h reminder fails with LazyInitializationException (silently
+    // swallowed as "Missing CRM data, skipping"). Mirrors findByStatusAndEndsAtBefore.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE b.status IN :statuses

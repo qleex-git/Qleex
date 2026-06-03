@@ -50,6 +50,7 @@ class RecurringBookingService(
     private val outboxService: OutboxService,
     private val auditService: AuditService,
     private val paymentFlowProperties: PaymentFlowProperties,
+    private val occurrenceWriter: RecurringOccurrenceWriter,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -266,37 +267,35 @@ class RecurringBookingService(
         // Recurring bookings follow the per-service autoConfirm flag (same rule as ad-hoc bookings).
         val autoConfirm = series.service.autoConfirm
 
-        val booking = try {
-            bookingRepository.save(
-                Booking(
-                    client = series.client,
-                    master = series.master,
-                    service = series.service,
-                    startsAt = startsAt,
-                    endsAt = endsAt,
-                    status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
-                    paymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
-                    servicePriceSnapshotKopecks = series.service.priceKopecks,
-                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
-                    recurringBooking = series,
-                )
-            )
-        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
-            log.warn("Recurring booking GIST overlap for series {} on {}: {}", series.id, date, e.message)
-            return skipAndAdvance(series)
-        }
-
-        // Add single service line item for consistency with multi-service model
-        booking.serviceItems.add(
+        // Build the occurrence + its (cascade=ALL) service line, then persist via a
+        // REQUIRES_NEW writer that saveAndFlush-es so the GIST exclusion fires + is
+        // caught there without poisoning this series-advancement transaction. Null = a
+        // concurrent overlap won the race → skip & advance (next tick retries the date).
+        val newBooking = Booking(
+            client = series.client,
+            master = series.master,
+            service = series.service,
+            startsAt = startsAt,
+            endsAt = endsAt,
+            status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+            paymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
+            servicePriceSnapshotKopecks = series.service.priceKopecks,
+            depositPercentSnapshot = paymentFlowProperties.depositPercent,
+            recurringBooking = series,
+        )
+        newBooking.serviceItems.add(
             BookingServiceItem(
-                booking = booking, service = series.service,
+                booking = newBooking, service = series.service,
                 serviceName = series.service.name,
                 priceKopecks = series.service.priceKopecks,
                 durationMinutes = series.service.durationMinutes,
                 sortOrder = 0,
             )
         )
-        bookingRepository.save(booking)
+        val booking = occurrenceWriter.trySaveOccurrence(newBooking) ?: run {
+            log.warn("Recurring booking GIST overlap for series {} on {} — skipping", series.id, date)
+            return skipAndAdvance(series)
+        }
 
         outboxService.publish(
             DomainEvent.BookingCreated(booking.id!!, booking.toNotificationData())

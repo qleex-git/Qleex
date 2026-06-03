@@ -31,7 +31,6 @@ import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
-import org.springframework.dao.DataIntegrityViolationException
 import java.time.*
 import java.util.*
 
@@ -51,6 +50,8 @@ class RecurringBookingServiceTest {
     @Mock lateinit var outboxService: OutboxService
 
     @Mock lateinit var auditService: AuditService
+
+    @Mock lateinit var occurrenceWriter: RecurringOccurrenceWriter
 
     private lateinit var service: RecurringBookingService
 
@@ -108,6 +109,7 @@ class RecurringBookingServiceTest {
             outboxService,
             auditService,
             PaymentFlowProperties(),
+            occurrenceWriter,
             fixedClock,
         )
         lenient().whenever(recurringBookingRepository.save(any<RecurringBooking>())).thenAnswer {
@@ -116,6 +118,14 @@ class RecurringBookingServiceTest {
             r
         }
         lenient().whenever(bookingRepository.save(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            if (b.id == null) TestIdHelper.setId(b, UUID.randomUUID())
+            b
+        }
+        // Happy path: the REQUIRES_NEW occurrence writer persists + returns the booking
+        // (mirrors the old bookingRepository.save behaviour). Overlap tests override this
+        // per-test to return null.
+        lenient().whenever(occurrenceWriter.trySaveOccurrence(any())).thenAnswer {
             val b = it.arguments[0] as Booking
             if (b.id == null) TestIdHelper.setId(b, UUID.randomUUID())
             b
@@ -274,7 +284,7 @@ class RecurringBookingServiceTest {
         assertEquals(0, series.consecutiveSkips)
         assertEquals(date, series.lastGeneratedDate)
         assertEquals(RecurrencePolicy.advanceDate(date, 2), series.nextOccurrenceDate)
-        verify(bookingRepository, times(2)).save(any<Booking>())
+        verify(occurrenceWriter).trySaveOccurrence(any())
         verify(outboxService).publish(any())
     }
 
@@ -293,7 +303,7 @@ class RecurringBookingServiceTest {
         service.generateSingleOccurrence(series)
 
         val bookingCaptor = argumentCaptor<Booking>()
-        verify(bookingRepository, times(2)).save(bookingCaptor.capture())
+        verify(occurrenceWriter).trySaveOccurrence(bookingCaptor.capture())
         assertNotNull(bookingCaptor.firstValue.recurringBooking)
         assertEquals(seriesId, bookingCaptor.firstValue.recurringBooking!!.id)
     }
@@ -456,7 +466,7 @@ class RecurringBookingServiceTest {
         service.generateSingleOccurrence(series)
 
         val bookingCaptor = argumentCaptor<Booking>()
-        verify(bookingRepository, times(2)).save(bookingCaptor.capture())
+        verify(occurrenceWriter).trySaveOccurrence(bookingCaptor.capture())
         assertEquals(BookingStatus.CONFIRMED, bookingCaptor.firstValue.status)
     }
 
@@ -496,7 +506,7 @@ class RecurringBookingServiceTest {
 
         // Skip March 2 (vacation) → consecutiveSkips=1, then created March 16 → reset to 0
         assertEquals(0, series.consecutiveSkips)
-        verify(bookingRepository, times(2)).save(any<Booking>())
+        verify(occurrenceWriter).trySaveOccurrence(any())
     }
 
     // --- GIST catch-path certification (PW-11: partial — unit catch-path only, not DB integration) ---
@@ -525,10 +535,12 @@ class RecurringBookingServiceTest {
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
-        whenever(bookingRepository.save(any<Booking>()))
-            .thenThrow(DataIntegrityViolationException("GIST exclude constraint violation"))
+        // GIST overlap is now caught inside the REQUIRES_NEW occurrence writer, which
+        // returns null (it does NOT propagate DataIntegrityViolationException to the
+        // series-advancement transaction — that was the bug being fixed).
+        whenever(occurrenceWriter.trySaveOccurrence(any())).thenReturn(null)
 
-        // Should NOT throw — catches DataIntegrityViolationException and skips
+        // Should NOT throw — null result → skipAndAdvance
         service.generateSingleOccurrence(series)
 
         // Series should advance to next occurrence (skipAndAdvance)

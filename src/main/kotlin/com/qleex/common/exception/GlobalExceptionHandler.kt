@@ -79,10 +79,16 @@ class GlobalExceptionHandler {
             .body(ApiResponse.error("Required parameter '${ex.parameterName}' is missing", ErrorCode.VALIDATION_ERROR))
 
     @ExceptionHandler(IllegalArgumentException::class)
-    fun handleIllegalArgument(ex: IllegalArgumentException): ResponseEntity<ApiResponse<Nothing>> =
-        ResponseEntity
+    fun handleIllegalArgument(ex: IllegalArgumentException): ResponseEntity<ApiResponse<Nothing>> {
+        // Do NOT echo ex.message to the client — IllegalArgumentException is thrown by
+        // require(...) guards across the codebase (JWT/config parsing, service-layer
+        // assertions) and its message can carry internal state (user IDs, config). Log
+        // it server-side, return a static message.
+        log.warn("IllegalArgumentException → 400: {}", ex.message)
+        return ResponseEntity
             .status(HttpStatus.BAD_REQUEST)
-            .body(ApiResponse.error(ex.message ?: "Bad request", ErrorCode.VALIDATION_ERROR))
+            .body(ApiResponse.error("Bad request", ErrorCode.VALIDATION_ERROR))
+    }
 
     @ExceptionHandler(NotFoundException::class)
     fun handleNotFound(ex: NotFoundException): ResponseEntity<ApiResponse<Nothing>> =
