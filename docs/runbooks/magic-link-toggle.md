@@ -154,7 +154,7 @@ magic-link).
 
 Cloud ops run from the Windows machine (the Mac has no `yc`/tofu state). `<vm-user>`
 below is the `VM_USER` deploy secret — `ubuntu` on the current Ubuntu 24.04 host
-(`51.250.92.56`). Requires `gh` authenticated against `qleex-git`.
+(`111.88.244.183`). Requires `gh` authenticated against `qleex-git`.
 
 ### Phase 0 — Confirm `EMAIL_COMPONENTS_TOKEN` is set (only rotate if actually expired)
 
@@ -205,7 +205,7 @@ The FE image already has the flag ON, but the button stays hidden until the back
 ### Phase 3 — Flip the backend flag on the VM (`env_file: .env.prod`)
 
 ```bash
-ssh ubuntu@51.250.92.56
+ssh ubuntu@111.88.244.183
 cd /opt/qleex
 cp .env.prod ".env.prod.bak.$(date +%s)"                       # backup for rollback
 ./deploy/scripts/update-env.sh .env.prod MAGIC_LINK_ENABLED true
@@ -228,7 +228,7 @@ emailed `#token=` link → "Подтвердить вход" → signed in (clie
 
 ```bash
 # Backend kill-switch (instant, no rebuild) — endpoints 404 immediately:
-ssh ubuntu@51.250.92.56 'cd /opt/qleex && ./deploy/scripts/update-env.sh .env.prod MAGIC_LINK_ENABLED false && docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend'
+ssh ubuntu@111.88.244.183 'cd /opt/qleex && ./deploy/scripts/update-env.sh .env.prod MAGIC_LINK_ENABLED false && docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend'
 # Frontend (hide the button):
 gh secret set NEXT_PUBLIC_MAGIC_LINK_ENABLED -R qleex-git/qleex-web --body false
 gh workflow run deploy-frontend.yml -R qleex-git/qleex-web

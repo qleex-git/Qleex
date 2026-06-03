@@ -48,8 +48,11 @@ Record the new external IP → `<NEW_IP>`.
 ```bash
 bash deploy/scripts/publish-dns-cloudflare.sh    # email + host records (reads CF token from .secrets/prod/)
 ```
-Ensure A records exist for: `qleex.com`, `master.qleex.com`, `admin.qleex.com`,
-`support.qleex.com` (the old prod was missing the staff subdomains).
+Ensure A records exist for ALL SIX: `qleex.com`, `www.qleex.com`,
+`api.qleex.com`, `master.qleex.com`, `admin.qleex.com`, `support.qleex.com` —
+`cert-bootstrap.sh` issues a Let's Encrypt cert for each, so a missing record
+fails that cert. `api.qleex.com` is the backend host (`NEXT_PUBLIC_API_URL`);
+`www` redirects to the apex.
 
 ### 2.5. Database — migrations are automatic; one config item
 

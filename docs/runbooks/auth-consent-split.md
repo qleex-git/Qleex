@@ -49,7 +49,7 @@ yc lockbox payload add-entry --secret-name qleex-prod-app-env \
   --key APP_AUTH_SPLIT_CONSENT_ENABLED --value true
 
 # SSH to prod VM and force-recreate the backend container.
-ssh ubuntu@51.250.92.56 \
+ssh ubuntu@111.88.244.183 \
   'sudo /opt/qleex/deploy/scripts/fetch-secrets.sh --env prod && \
    sudo docker compose -f /opt/qleex/docker-compose.prod.yml up -d --force-recreate backend'
 ```

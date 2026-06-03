@@ -11,7 +11,7 @@ the Mac-side `mac-dev → master` FF-merge on 2026-05-19.
 **Authority for this document**: created from a Mac code-only session on
 2026-05-20 after the merge. Mac is intentionally code-only per `CLAUDE.md`
 TEMP section; all cloud operations (`tofu apply`, `yc lockbox`, SSH to
-prod VM `51.250.92.56`) happen from Windows where `yc` CLI is
+prod VM `111.88.244.183`) happen from Windows where `yc` CLI is
 pre-authenticated and the tofu state backend is wired.
 
 ## How to use this brief
