@@ -70,17 +70,24 @@ class TelegramUpdatePollerTest {
         val handler: TelegramUpdateHandler = mock()
         whenever(botClient.isConfigured).thenReturn(true)
 
-        val latch = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
         whenever(botClient.getUpdates(any(), any())).thenAnswer {
-            latch.countDown()
+            // Signal the first poll thread is running, then BLOCK so it stays registered
+            // in activePollers while we attempt the duplicate start. The old version
+            // self-interrupted immediately, so the thread could exit (which deregisters
+            // the name, see activePollers.remove on poller exit) BEFORE the second
+            // startPolling — racing the dedup check and intermittently failing CI.
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
             Thread.currentThread().interrupt()
             TelegramUpdatesResponse(ok = false)
         }
 
         TelegramUpdatePoller.startPolling("test-duplicate", botClient, handler)
-        latch.await(5, TimeUnit.SECONDS)
+        assertTrue(started.await(5, TimeUnit.SECONDS), "first poll thread should start")
 
-        // Second call should skip (name already registered)
+        // Second call should skip (name already registered by the still-running first thread)
         val botClient2: TelegramBotClient = mock()
         val handler2: TelegramUpdateHandler = mock()
         whenever(botClient2.isConfigured).thenReturn(true)
@@ -88,6 +95,8 @@ class TelegramUpdatePollerTest {
         TelegramUpdatePoller.startPolling("test-duplicate", botClient2, handler2)
 
         verify(botClient2, never()).getUpdates(any(), any())
+
+        release.countDown() // let the first thread finish + deregister for clean teardown
     }
 
     @Test
