@@ -85,6 +85,7 @@ class RefreshTokenServiceTest {
             tokenHash = "hash",
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
 
@@ -117,6 +118,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             sessionId = originalSid,
+            createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
@@ -186,6 +188,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             sessionId = originalSid,
+            createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
@@ -207,6 +210,7 @@ class RefreshTokenServiceTest {
             tokenHash = "hash",
             deviceId = null,
             expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")

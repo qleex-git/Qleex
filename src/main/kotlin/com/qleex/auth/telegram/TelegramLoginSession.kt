@@ -35,8 +35,9 @@ class TelegramLoginSession(
     @Column(name = "expires_at", nullable = false)
     val expiresAt: Instant,
 
+    // No Instant.now() default — callers pass a Clock-derived value (testable).
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant,
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

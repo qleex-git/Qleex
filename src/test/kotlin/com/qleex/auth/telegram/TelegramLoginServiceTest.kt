@@ -85,6 +85,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.PENDING,
             botContext = BotContext.CLIENT,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         )
 
         whenever(
@@ -112,6 +113,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.CODE_SENT,
             botContext = BotContext.CLIENT,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         ).apply {
             telegramUserId = 12345L
             telegramChatId = 99999L
@@ -140,6 +142,7 @@ class TelegramLoginServiceTest {
             sessionToken = "test-session-token",
             status = TelegramLoginStatus.CODE_SENT,
             expiresAt = Instant.now().minusSeconds(60),
+            createdAt = Instant.now(),
         )
 
         whenever(telegramLoginSessionRepository.findBySessionToken("test-session-token")).thenReturn(session)
@@ -157,6 +160,7 @@ class TelegramLoginServiceTest {
             sessionToken = "test-session-token",
             status = TelegramLoginStatus.PENDING,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         )
 
         whenever(telegramLoginSessionRepository.findBySessionToken("test-session-token")).thenReturn(session)
@@ -177,6 +181,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.CODE_SENT,
             botContext = BotContext.MASTER,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         ).apply {
             telegramUserId = 12345L
             telegramChatId = 99999L
@@ -263,6 +268,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.PENDING,
             botContext = BotContext.MASTER,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         )
 
         whenever(
@@ -288,6 +294,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.CODE_SENT,
             botContext = BotContext.MASTER,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         ).apply {
             telegramUserId = 12345L
             telegramChatId = 88888L
@@ -317,6 +324,7 @@ class TelegramLoginServiceTest {
             status = TelegramLoginStatus.CODE_SENT,
             botContext = BotContext.CLIENT,
             expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
         ).apply {
             telegramUserId = 12345L
             telegramChatId = 77777L

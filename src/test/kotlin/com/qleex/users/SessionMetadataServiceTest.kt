@@ -40,6 +40,7 @@ class SessionMetadataServiceTest {
             lastUsedAt = lastUsedAt,
             userAgentShort = ua,
             ipPrefix = ip,
+            createdAt = Instant.now(),
         )
 
     @Test

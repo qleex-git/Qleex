@@ -37,8 +37,10 @@ class MagicLinkToken(
     @Column(name = "consumed_at")
     var consumedAt: Instant? = null,
 
+    // No Instant.now() default — callers must pass a Clock-derived value (testable,
+    // no wall-clock footgun). See RegistrationPendingToken for the same convention.
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant,
 
     @Column(name = "request_ip_prefix")
     val requestIpPrefix: String? = null,

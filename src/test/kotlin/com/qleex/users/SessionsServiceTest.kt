@@ -46,6 +46,7 @@ class SessionsServiceTest {
             deviceId = null,
             expiresAt = Instant.parse("2026-06-25T10:00:00Z"),
             sessionId = sessionId,
+            createdAt = Instant.now(),
         )
         val idField = RefreshToken::class.java.getDeclaredField("id")
         idField.isAccessible = true

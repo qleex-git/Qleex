@@ -62,6 +62,7 @@ class SessionsControllerTest {
             lastUsedAt = Instant.parse("2026-05-25T10:00:00Z"),
             userAgentShort = "Mozilla/5.0 Test",
             ipPrefix = "95.123.45.0/24",
+            createdAt = Instant.now(),
         )
         val idField = RefreshToken::class.java.getDeclaredField("id")
         idField.isAccessible = true

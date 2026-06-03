@@ -56,8 +56,9 @@ class RefreshToken(
     @Column(name = "ip_prefix", length = 48)
     var ipPrefix: String? = null,
 
+    // No Instant.now() default — callers pass a Clock-derived value (testable).
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant,
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

@@ -53,6 +53,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -75,6 +76,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -98,6 +100,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -134,6 +137,7 @@ class OtpCodeServiceTest {
             attempts = 0,
             maxAttempts = 5,
             expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         )
 
         whenever(
@@ -156,6 +160,7 @@ class OtpCodeServiceTest {
             type = OtpType.PHONE,
             codeHash = "some-hash",
             expiresAt = Instant.now().minusSeconds(60),
+            createdAt = Instant.now(),
         )
 
         whenever(
@@ -179,6 +184,7 @@ class OtpCodeServiceTest {
             attempts = 5,
             maxAttempts = 5,
             expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         )
 
         whenever(
@@ -254,6 +260,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -291,6 +298,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79990000001", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -325,6 +333,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "test+e2e@qleex.local", type = OtpType.EMAIL, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true
@@ -359,6 +368,7 @@ class OtpCodeServiceTest {
         val savedOtp = OtpCode(
             identifier = "+79991234567", type = OtpType.PHONE, codeHash = "hash",
             maxAttempts = 5, expiresAt = Instant.now().plusSeconds(300),
+            createdAt = Instant.now(),
         ).apply {
             val idField = OtpCode::class.java.getDeclaredField("id")
             idField.isAccessible = true

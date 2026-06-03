@@ -53,6 +53,7 @@ class TelegramLoginService(
             status = TelegramLoginStatus.PENDING,
             botContext = botCtx,
             expiresAt = Instant.now(clock).plusSeconds(sessionTtlSeconds),
+            createdAt = Instant.now(clock),
         )
         telegramLoginSessionRepository.save(session)
         auditService.log(action = "TELEGRAM_LOGIN_INTENT_CREATED", entityType = "AUTH")

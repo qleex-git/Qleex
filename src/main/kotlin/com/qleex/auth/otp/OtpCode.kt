@@ -36,8 +36,9 @@ class OtpCode(
     @Column(name = "verified_at")
     var verifiedAt: Instant? = null,
 
+    // No Instant.now() default — callers pass a Clock-derived value (testable).
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    val createdAt: Instant,
 
     @Column(name = "fallback_sent", nullable = false)
     var fallbackSent: Boolean = false,

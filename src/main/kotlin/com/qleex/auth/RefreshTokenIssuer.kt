@@ -93,6 +93,7 @@ class RefreshTokenIssuer(
                 deviceId = deviceId,
                 expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
                 sessionId = inheritSessionId ?: UUID.randomUUID(),
+                createdAt = Instant.now(clock),
             ),
         )
         populateSessionMetadata(saved.sessionId)

@@ -489,6 +489,7 @@ class AuthServiceTest {
             tokenHash = "some-hash",
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
+            createdAt = Instant.now(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
@@ -519,6 +520,7 @@ class AuthServiceTest {
             user = user,
             tokenHash = "hash",
             expiresAt = Instant.now().minusSeconds(3600),
+            createdAt = Instant.now(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(expiredToken)
@@ -537,6 +539,7 @@ class AuthServiceTest {
             tokenHash = "some-hash",
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
+            createdAt = Instant.now(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
@@ -568,6 +571,7 @@ class AuthServiceTest {
             tokenHash = "some-hash",
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
+            createdAt = Instant.now(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
