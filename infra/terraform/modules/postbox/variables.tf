@@ -36,7 +36,7 @@ variable "labels" {
 }
 
 variable "logging_retention_days" {
-  description = "YDS stream retention in days. Postbox emits events that the bridge processes within seconds, but a longer retention covers incident replays."
+  description = "YDS stream retention in days. Postbox emits events that the bridge processes within seconds; 1 day is a generous replay buffer. NOTE: YDB serverless topics only allow retention ≤24h with zero reserved storage (free); anything 25h–168h forces a paid 50GB–1TB storage reservation. So keep this at 1 — do NOT raise it without also setting a (paid) storage reservation."
   type        = number
-  default     = 14
+  default     = 1
 }
