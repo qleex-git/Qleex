@@ -91,7 +91,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     // (ScheduledJobExecutor) with open-in-view=false, so without this the entities are
     // detached and every 24h reminder fails with LazyInitializationException (silently
     // swallowed as "Missing CRM data, skipping"). Mirrors findByStatusAndEndsAtBefore.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE b.status IN :statuses
@@ -121,7 +121,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     // The ToMany serviceItems uses @Fetch(SUBSELECT) on the entity, so a
     // single subselect fetches all items for the page in one query.
     // Combined: 2 queries per scheduler tick instead of 1+4N.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = :status AND b.endsAt < :cutoff ORDER BY b.endsAt ASC")
     fun findByStatusAndEndsAtBefore(
         @Param("status") status: BookingStatus,
@@ -419,7 +419,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     // --- Lifecycle scheduler ---
 
     // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.startsAt < :cutoff AND b.arrivedReminderSentAt IS NULL ORDER BY b.startsAt ASC")
     fun findConfirmedNeedingArrivalReminder(
         @Param("cutoff") cutoff: Instant,
@@ -427,7 +427,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): List<Booking>
 
     // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.completeReminderSentAt IS NULL ORDER BY b.endsAt ASC")
     fun findArrivedNeedingCompleteReminder(
         @Param("cutoff") cutoff: Instant,
@@ -435,7 +435,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): List<Booking>
 
     // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CLIENT_ARRIVED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
     fun findArrivedForAutoComplete(
         @Param("cutoff") cutoff: Instant,
@@ -443,7 +443,7 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): List<Booking>
 
     // B5 — see findByStatusAndEndsAtBefore comment for the @EntityGraph rationale.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("SELECT b FROM Booking b WHERE b.status = 'CONFIRMED' AND b.endsAt < :cutoff AND b.autoCompletedAt IS NULL ORDER BY b.endsAt ASC")
     fun findConfirmedForAutoComplete(
         @Param("cutoff") cutoff: Instant,
