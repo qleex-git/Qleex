@@ -2,25 +2,25 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## TEMP — Infra ops run from Windows, not Mac (added 2026-05-17)
+## Infra ops now run from Mac (consolidated 2026-06-03)
 
-Cloud ops (`tofu apply`, `yc lockbox`, SSH to prod VM 51.250.92.56) are done
-from the Windows machine where `yc` CLI is already authenticated and the
-tofu state is set up. The Mac is for code only.
+All cloud ops (`tofu apply`, `yc`, SSH to the prod VM, Postbox/Cloudflare,
+go-live scripts) are done from THIS Mac. The earlier Windows-only constraint
+is retired.
 
-Do NOT propose `yc init` on Mac or try to run `tofu apply` from here — they
-will fail (no yc auth, no S3 backend creds, no staging tfvars yet). Prep
-the commands for Kirill to run from Windows git-bash instead.
+One-time Mac setup gaps (verify before the first `tofu apply` / go-live):
+- `yc` is installed (`/Users/kirill/yandex-cloud/bin/yc`) but the profile is
+  empty → run `yc init` to authenticate.
+- `tofu` v1.12.0 + `~/.config/opentofu/tofurc` (Yandex mirror) are ready, but
+  the tofu config (`.tf`), S3 backend creds, and `prod.tfvars` are NOT yet on
+  this Mac — bring them over before `tofu apply`.
+- No AWS CLI → `brew install awscli` (needed by `provision-postbox.sh`).
+- No SSH keypair → `ssh-keygen` + register the pubkey with the VM.
 
-State on Mac (informational, in case of future consolidation): tofu 1.12.0
-+ bash 5.3 + `~/.config/opentofu/tofurc` with Yandex network mirror already
-installed. yc binary is at `/Users/kirill/yandex-cloud/bin/yc` but the
-profile is empty.
-
-**Remove this section when:** Kirill has consolidated ops onto Mac (will say
-explicitly "переношу ops на mac" or similar), OR when the §11.5 email-
-campaigns flag-on roll-out is fully complete (Phase G done). Whichever
-comes first.
+See the go-live sequence: the launch toolkit is `deploy/scripts/*`
+(`bootstrap-vm.sh`, `cert-bootstrap.sh`, `provision-postbox.sh`,
+`publish-dns-cloudflare.sh`, `check-email-dns.sh`, `seed-admin.sh`,
+`smoke-test.sh`, `install-backup-cold.sh`).
 
 ## Email templating — shared package (added 2026-05-18, ADR 0012 Phase 5)
 
