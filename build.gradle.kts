@@ -296,3 +296,10 @@ tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
 tasks.named("processResources") {
     dependsOn("compileEmailTemplates")
 }
+
+// Stable, version-independent boot-jar name so the Dockerfile COPY survives
+// release-please version bumps (the runtime stage previously hardcoded
+// qleex-0.0.1-SNAPSHOT.jar, which broke once version → 1.5.0).
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    archiveFileName.set("app.jar")
+}

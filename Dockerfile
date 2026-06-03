@@ -28,7 +28,7 @@ WORKDIR /app
 # Bump через Renovate / dependabot (W4); версия должна совпадать с docs/observability.md.
 ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
 
-COPY --from=builder /app/build/libs/qleex-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=builder /app/build/libs/app.jar app.jar
 
 # ── Non-root user ─────────────────────────────────────────────────────
 # Запуск под dedicated user/group qleex (uid/gid 1001) — defence-in-depth:
