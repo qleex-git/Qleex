@@ -70,16 +70,8 @@ class ReAuthService(
     }
 
     /**
-     * Strong gate: requires both [requireRecentAuth] AND a fresh-OTP marker for
-     * [userId]. The marker is consumed atomically — second invocation in the same
-     * 5-minute window fails. Use for email-change, password-change, payout-account
-     * mutation, 2FA disable.
-     *
-     * @throws ReAuthFailure(STALE_AUTH or MISSING_OTP_MARKER) on either failure.
-     */
-    /**
      * Convenience overload that extracts the bearer token from the request — lets gate sites
-     * call `reAuthService.requireStepUp(request, actorId)` without each re-implementing
+     * call `reAuthService.requireStepUpFromRequest(request, actorId)` without each re-implementing
      * Authorization-header parsing. Throws [ReAuthFailure] (STALE_AUTH) when the header is
      * missing/blank, matching the uniform 401 contract.
      */
@@ -99,6 +91,18 @@ class ReAuthService(
         return token
     }
 
+    /**
+     * Strong gate: requires both [requireRecentAuth] AND a fresh-OTP marker for
+     * [userId]. The marker is consumed atomically — second invocation in the same
+     * 5-minute window fails. Use for email-change, password-change, payout-account
+     * mutation, 2FA disable.
+     *
+     * NOTE: the marker is consumed (GETDEL) before the caller's mutation runs; the gated
+     * controller methods are not transactional, so an infra error in the mutation does NOT
+     * restore the marker — the user must re-step-up. Accepted trade-off (no Redis-in-tx rollback).
+     *
+     * @throws ReAuthFailure(STALE_AUTH or MISSING_OTP_MARKER) on either failure.
+     */
     fun requireStepUp(
         accessToken: String,
         userId: UUID,

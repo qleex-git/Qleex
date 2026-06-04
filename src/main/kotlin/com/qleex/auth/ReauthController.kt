@@ -138,6 +138,7 @@ class ReauthController(
      */
     @PostMapping("/api/v1/app/me/auth/reauth/webauthn/options")
     fun reauthWebauthnOptions(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<String>> {
+        requireStaff(user)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         return ResponseEntity.ok(ApiResponse.success(staffMfaService.startAssertion(userId)))
     }
@@ -148,6 +149,7 @@ class ReauthController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: ReauthWebauthnVerifyDto,
     ): ResponseEntity<ApiResponse<ReauthResponseDto>> {
+        requireStaff(user)
         val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
         try {
             staffMfaService.finishAssertion(userId, dto.assertion)
@@ -166,6 +168,12 @@ class ReauthController(
         )
         meterRegistry.counter("auth.step_up.result", "result", "success", "channel", "WEBAUTHN").increment()
         return ResponseEntity.ok(ApiResponse.success(ReauthResponseDto(stepUpExpiresAt = mark.expiresAt)))
+    }
+
+    // WebAuthn passkeys are staff-only; reject non-staff before any credential lookup (mirrors
+    // StaffMfaController) so a CLIENT/MASTER can't probe enrollment via the step-up surface.
+    private fun requireStaff(user: User) {
+        if (!user.role.isStaff) throw BusinessRuleException("Доступно только сотрудникам")
     }
 }
 

@@ -170,6 +170,9 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        // Financial mutation (changes every future payment split) — step-up-gated like the other
+        // dangerous admin actions in this controller.
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changePlatformFee(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
@@ -182,6 +185,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeFeePromotion(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }

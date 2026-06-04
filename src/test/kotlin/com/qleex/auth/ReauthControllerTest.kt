@@ -186,6 +186,8 @@ class ReauthControllerTest {
         assertEquals("""{"channel":"EMAIL"}""", metadataCaptor.firstValue)
     }
 
+    private val staffUser = testUser(id = userId, role = com.qleex.users.enums.Role.ADMIN)
+
     @Test
     fun `webauthn step-up happy — verifies passkey assertion and marks step-up passed`() {
         whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(
@@ -195,7 +197,7 @@ class ReauthControllerTest {
             ),
         )
 
-        val response = controller.reauthWebauthnVerify(user, ReauthWebauthnVerifyDto(assertion = "{}"))
+        val response = controller.reauthWebauthnVerify(staffUser, ReauthWebauthnVerifyDto(assertion = "{}"))
 
         assertEquals(200, response.statusCode.value())
         verify(staffMfaService).finishAssertion(eq(userId), eq("{}"))
@@ -213,7 +215,7 @@ class ReauthControllerTest {
         ).whenever(staffMfaService).finishAssertion(eq(userId), any())
 
         val ex = assertThrows(BusinessRuleException::class.java) {
-            controller.reauthWebauthnVerify(user, ReauthWebauthnVerifyDto(assertion = "{}"))
+            controller.reauthWebauthnVerify(staffUser, ReauthWebauthnVerifyDto(assertion = "{}"))
         }
 
         assertEquals(ErrorCode.OTP_MAX_ATTEMPTS, ex.errorCode)
@@ -222,5 +224,15 @@ class ReauthControllerTest {
             1.0,
             meterRegistry.counter("auth.step_up.result", "result", "failed", "channel", "WEBAUTHN").count(),
         )
+    }
+
+    @Test
+    fun `webauthn step-up — non-staff caller is rejected before any credential lookup`() {
+        // `user` is a CLIENT (testUser default) — passkeys are staff-only.
+        assertThrows(BusinessRuleException::class.java) {
+            controller.reauthWebauthnVerify(user, ReauthWebauthnVerifyDto(assertion = "{}"))
+        }
+        verify(staffMfaService, never()).finishAssertion(any(), any())
+        verify(reAuthService, never()).markStepUpPassed(any(), any())
     }
 }
