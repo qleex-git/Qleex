@@ -44,6 +44,7 @@ class ReauthControllerTest {
     private val reAuthService: ReAuthService = mock()
     private val otpCodeService: OtpCodeService = mock()
     private val identityRepo: UserAuthIdentityRepository = mock()
+    private val staffMfaService: com.qleex.auth.mfa.StaffMfaService = mock()
     private val auditService: AuditService = mock()
     private lateinit var meterRegistry: SimpleMeterRegistry
 
@@ -55,7 +56,7 @@ class ReauthControllerTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
-        controller = ReauthController(reAuthService, otpCodeService, identityRepo, auditService, meterRegistry)
+        controller = ReauthController(reAuthService, otpCodeService, identityRepo, staffMfaService, auditService, meterRegistry)
     }
 
     private fun verifiedPhone(num: String) = UserAuthIdentity(
@@ -183,5 +184,43 @@ class ReauthControllerTest {
             requestId = org.mockito.kotlin.anyOrNull(),
         )
         assertEquals("""{"channel":"EMAIL"}""", metadataCaptor.firstValue)
+    }
+
+    @Test
+    fun `webauthn step-up happy — verifies passkey assertion and marks step-up passed`() {
+        whenever(reAuthService.markStepUpPassed(eq(userId), any())).thenReturn(
+            ReAuthService.MarkResult(
+                issuedAt = Instant.parse("2026-06-04T10:00:00Z"),
+                expiresAt = Instant.parse("2026-06-04T10:05:00Z"),
+            ),
+        )
+
+        val response = controller.reauthWebauthnVerify(user, ReauthWebauthnVerifyDto(assertion = "{}"))
+
+        assertEquals(200, response.statusCode.value())
+        verify(staffMfaService).finishAssertion(eq(userId), eq("{}"))
+        verify(reAuthService).markStepUpPassed(eq(userId), any())
+        assertEquals(
+            1.0,
+            meterRegistry.counter("auth.step_up.result", "result", "success", "channel", "WEBAUTHN").count(),
+        )
+    }
+
+    @Test
+    fun `webauthn step-up failure — bad assertion audits STEP_UP_FAILED and never marks passed`() {
+        org.mockito.kotlin.doThrow(
+            org.springframework.security.authentication.BadCredentialsException("nope"),
+        ).whenever(staffMfaService).finishAssertion(eq(userId), any())
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            controller.reauthWebauthnVerify(user, ReauthWebauthnVerifyDto(assertion = "{}"))
+        }
+
+        assertEquals(ErrorCode.OTP_MAX_ATTEMPTS, ex.errorCode)
+        verify(reAuthService, never()).markStepUpPassed(any(), any())
+        assertEquals(
+            1.0,
+            meterRegistry.counter("auth.step_up.result", "result", "failed", "channel", "WEBAUTHN").count(),
+        )
     }
 }

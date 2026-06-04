@@ -2,6 +2,7 @@ package com.qleex.auth
 
 import com.qleex.security.JwtService
 import io.jsonwebtoken.JwtException
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
@@ -76,6 +77,28 @@ class ReAuthService(
      *
      * @throws ReAuthFailure(STALE_AUTH or MISSING_OTP_MARKER) on either failure.
      */
+    /**
+     * Convenience overload that extracts the bearer token from the request — lets gate sites
+     * call `reAuthService.requireStepUp(request, actorId)` without each re-implementing
+     * Authorization-header parsing. Throws [ReAuthFailure] (STALE_AUTH) when the header is
+     * missing/blank, matching the uniform 401 contract.
+     */
+    fun requireStepUpFromRequest(
+        request: HttpServletRequest,
+        userId: UUID,
+        maxAge: Duration = DEFAULT_RECENT_AUTH,
+    ) = requireStepUp(bearerToken(request), userId, maxAge)
+
+    private fun bearerToken(request: HttpServletRequest): String {
+        val header = request.getHeader("Authorization")
+            ?: throw ReAuthFailure(ReAuthFailureReason.STALE_AUTH, "Re-authenticate to perform this action")
+        val token = header.removePrefix("Bearer ").trim()
+        if (token.isBlank()) {
+            throw ReAuthFailure(ReAuthFailureReason.STALE_AUTH, "Re-authenticate to perform this action")
+        }
+        return token
+    }
+
     fun requireStepUp(
         accessToken: String,
         userId: UUID,

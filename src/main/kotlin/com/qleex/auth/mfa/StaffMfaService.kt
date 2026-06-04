@@ -41,6 +41,9 @@ class StaffMfaService(
     private val credentials: WebAuthnCredentialRepository,
     private val recoveryCodes: StaffRecoveryCodeRepository,
     private val userRepository: com.qleex.users.repository.UserRepository,
+    private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
+    private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
     private val redis: StringRedisTemplate,
     private val props: WebAuthnProperties,
     private val auditService: AuditService,
@@ -120,6 +123,7 @@ class StaffMfaService(
         userRepository.findById(userId).ifPresent { if (it.mustReenrollMfa) { it.mustReenrollMfa = false; userRepository.save(it) } }
         auditService.log(action = "STAFF_MFA_REGISTERED", actorId = userId, entityType = "AUTH")
         meterRegistry.counter("auth.staff_webauthn", "stage", "registered").increment()
+        alertOwner(userId, "Добавлен passkey")
     }
 
     // ─── Assertion (login + step-up) ─────────────────────────────────────────
@@ -189,6 +193,7 @@ class StaffMfaService(
         val wasLast = credentials.countByUserId(userId) == 0L
         // Removing the last passkey reverts the user to OTP-base — prompt a fresh enrollment.
         if (wasLast) userRepository.findById(userId).ifPresent { it.mustReenrollMfa = true; userRepository.save(it) }
+        alertOwner(userId, "Удалён passkey")
         return wasLast
     }
 
@@ -202,7 +207,29 @@ class StaffMfaService(
         val raw = (1..10).map { newRecoveryCode() }
         raw.forEach { recoveryCodes.save(StaffRecoveryCode(userId = userId, codeHash = sha256(normalize(it)), createdAt = now)) }
         auditService.log(action = "STAFF_RECOVERY_CODES_GENERATED", actorId = userId, entityType = "AUTH")
+        alertOwner(userId, "Перевыпущены коды восстановления")
         return raw
+    }
+
+    /**
+     * Best-effort security alert to the account owner that an MFA factor changed (guardrail #3 —
+     * factor changes are privileged events). Reuses the password-changed security template. A
+     * Postbox blip must never break the factor-change flow, so failures are swallowed (logged).
+     */
+    private fun alertOwner(userId: UUID, action: String) {
+        val user = userRepository.findById(userId).orElse(null) ?: return
+        val email = userAuthIdentityRepository.findAllByUserId(userId)
+            .firstOrNull { it.provider == com.qleex.users.enums.AuthProvider.EMAIL && it.verified }
+            ?.providerUserId ?: return
+        runCatching {
+            lifecycleEmailService.sendPasswordChanged(
+                to = email,
+                locale = user.preferredLanguage.toLocale(),
+                changedAt = Instant.now(clock),
+                requesterContext = action,
+                recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+            )
+        }.onFailure { log.warn("Failed to send MFA-change alert for userId={}", userId, it) }
     }
 
     /** Consumes a recovery code (single-use); returns true on success. */

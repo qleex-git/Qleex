@@ -2,6 +2,7 @@ package com.qleex.admin
 
 import com.qleex.admin.dto.ChangeStaffEmailDto
 import com.qleex.admin.dto.CreateStaffDto
+import com.qleex.auth.ReAuthService
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
@@ -28,6 +29,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/admin/staff")
 class StaffManagementController(
     private val staffManagementService: StaffManagementService,
+    private val reAuthService: ReAuthService,
 ) {
 
     @GetMapping
@@ -41,13 +43,15 @@ class StaffManagementController(
         @Valid @RequestBody dto: CreateStaffDto,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<StaffManagementService.StaffEntry>> =
-        ResponseEntity.ok(
+    ): ResponseEntity<ApiResponse<StaffManagementService.StaffEntry>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        return ResponseEntity.ok(
             ApiResponse.success(
                 staffManagementService.createStaff(actor, dto.email, dto.name, dto.role, request),
                 "Приглашение отправлено",
             ),
         )
+    }
 
     @PostMapping("/{id}/reinvite")
     @PreAuthorize("hasAuthority('PERM_MANAGE_SUPPORT')")
@@ -56,6 +60,7 @@ class StaffManagementController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         staffManagementService.reinvite(actor, id, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Приглашение переотправлено"))
     }
@@ -68,6 +73,7 @@ class StaffManagementController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         staffManagementService.changeStaffEmail(actor, id, dto.email, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Почта изменена, приглашение отправлено на новый адрес"))
     }
@@ -79,6 +85,7 @@ class StaffManagementController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         staffManagementService.removeStaff(actor, id, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Сотрудник удалён"))
     }

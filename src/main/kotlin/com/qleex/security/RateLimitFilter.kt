@@ -200,7 +200,7 @@ class RateLimitFilter(
         // this mapping the path falls into `default` (100/min) which would
         // let a stolen-OTP attacker burn through brute-force attempts before
         // the per-OTP max-attempts (5) hard-stop fires.
-        path == "/api/v1/app/me/auth/reauth" -> "verify"
+        path.startsWith("/api/v1/app/me/auth/reauth") -> "verify"
         path.contains("/verify") -> "verify"
         // Two-stage registration completion. The 32-byte opaque token is the
         // primary protection (brute-force is computationally infeasible in

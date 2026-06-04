@@ -1,10 +1,12 @@
 package com.qleex.auth.mfa
 
+import com.qleex.auth.ReAuthService
 import com.qleex.auth.dto.StaffCredentialDto
 import com.qleex.auth.dto.StaffMfaRegisterDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -27,6 +29,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/app/me/mfa")
 class StaffMfaController(
     private val staffMfaService: StaffMfaService,
+    private val reAuthService: ReAuthService,
 ) {
     @PostMapping("/register/options")
     fun registerOptions(@AuthenticationPrincipal user: User?): ResponseEntity<ApiResponse<String>> {
@@ -53,15 +56,26 @@ class StaffMfaController(
     }
 
     @DeleteMapping("/credentials/{id}")
-    fun remove(@AuthenticationPrincipal user: User?, @PathVariable id: UUID): ResponseEntity<ApiResponse<Unit>> {
+    fun remove(
+        @AuthenticationPrincipal user: User?,
+        @PathVariable id: UUID,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
         val u = requireStaff(user)
+        // Factor changes are privileged events — require fresh step-up so a hijacked session can't
+        // silently strip a passkey (which would downgrade the account back to OTP-base).
+        reAuthService.requireStepUpFromRequest(request, u.requireId())
         staffMfaService.removeCredential(u.requireId(), id)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Passkey удалён"))
     }
 
     @PostMapping("/recovery-codes")
-    fun recoveryCodes(@AuthenticationPrincipal user: User?): ResponseEntity<ApiResponse<List<String>>> {
+    fun recoveryCodes(
+        @AuthenticationPrincipal user: User?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<List<String>>> {
         val u = requireStaff(user)
+        reAuthService.requireStepUpFromRequest(request, u.requireId())
         return ResponseEntity.ok(ApiResponse.success(staffMfaService.generateRecoveryCodes(u.requireId())))
     }
 

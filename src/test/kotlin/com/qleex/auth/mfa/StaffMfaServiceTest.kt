@@ -39,10 +39,13 @@ class StaffMfaServiceTest {
     @Mock lateinit var credentials: WebAuthnCredentialRepository
     @Mock lateinit var recovery: StaffRecoveryCodeRepository
     @Mock lateinit var userRepository: UserRepository
+    @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+    @Mock lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
     @Mock lateinit var auditService: AuditService
 
     private val rp: RelyingParty = mock()
     private val redis: StringRedisTemplate = mock()
+    private val appUrlProperties = com.qleex.common.config.AppUrlProperties()
     private val clock: Clock = Clock.fixed(Instant.parse("2026-06-04T10:00:00Z"), ZoneId.of("UTC"))
     private lateinit var service: StaffMfaService
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
@@ -50,7 +53,8 @@ class StaffMfaServiceTest {
     @BeforeEach
     fun setUp() {
         service = StaffMfaService(
-            rp, credentials, recovery, userRepository, redis,
+            rp, credentials, recovery, userRepository, userAuthIdentityRepository,
+            lifecycleEmailService, appUrlProperties, redis,
             WebAuthnProperties(), auditService, SimpleMeterRegistry(), clock,
         )
     }

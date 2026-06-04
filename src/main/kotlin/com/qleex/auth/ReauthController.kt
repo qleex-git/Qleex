@@ -1,6 +1,7 @@
 package com.qleex.auth
 
 import com.qleex.audit.AuditService
+import com.qleex.auth.mfa.StaffMfaService
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
 import com.qleex.common.exception.BusinessRuleException
@@ -15,6 +16,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
+import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -59,6 +61,7 @@ class ReauthController(
     private val reAuthService: ReAuthService,
     private val otpCodeService: OtpCodeService,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val staffMfaService: StaffMfaService,
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
 ) {
@@ -126,7 +129,50 @@ class ReauthController(
             ApiResponse.success(ReauthResponseDto(stepUpExpiresAt = expiresAt)),
         )
     }
+
+    /**
+     * WebAuthn step-up — options. For enrolled staff (the sticky-method population), step-up uses a
+     * passkey assertion rather than an OTP, so a phishing-resistant login can't be downgraded to OTP
+     * for an equally-sensitive re-auth. Returns the `navigator.credentials.get` JSON.
+     * Throws if the caller has no passkey (StaffMfaService.startAssertion) → FE falls back to OTP.
+     */
+    @PostMapping("/api/v1/app/me/auth/reauth/webauthn/options")
+    fun reauthWebauthnOptions(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<String>> {
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        return ResponseEntity.ok(ApiResponse.success(staffMfaService.startAssertion(userId)))
+    }
+
+    /** WebAuthn step-up — verify the assertion, then plant the same single-use marker as the OTP path. */
+    @PostMapping("/api/v1/app/me/auth/reauth/webauthn/verify")
+    fun reauthWebauthnVerify(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: ReauthWebauthnVerifyDto,
+    ): ResponseEntity<ApiResponse<ReauthResponseDto>> {
+        val userId = requireNotNull(user.id) { "Authenticated user must have a persisted id" }
+        try {
+            staffMfaService.finishAssertion(userId, dto.assertion)
+        } catch (e: BadCredentialsException) {
+            auditService.log(
+                action = "STEP_UP_FAILED", actorId = userId, entityType = "AUTH",
+                metadata = """{"channel":"WEBAUTHN"}""",
+            )
+            meterRegistry.counter("auth.step_up.result", "result", "failed", "channel", "WEBAUTHN").increment()
+            throw BusinessRuleException("Проверка passkey не пройдена", ErrorCode.OTP_MAX_ATTEMPTS)
+        }
+        val mark = reAuthService.markStepUpPassed(userId)
+        auditService.log(
+            action = "STEP_UP_PASSED", actorId = userId, entityType = "AUTH",
+            metadata = """{"channel":"WEBAUTHN"}""",
+        )
+        meterRegistry.counter("auth.step_up.result", "result", "success", "channel", "WEBAUTHN").increment()
+        return ResponseEntity.ok(ApiResponse.success(ReauthResponseDto(stepUpExpiresAt = mark.expiresAt)))
+    }
 }
+
+data class ReauthWebauthnVerifyDto(
+    @field:NotBlank
+    val assertion: String,
+)
 
 data class ReauthRequestDto(
     @field:NotBlank

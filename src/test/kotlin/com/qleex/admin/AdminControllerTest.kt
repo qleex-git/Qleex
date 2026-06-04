@@ -77,6 +77,8 @@ class AdminControllerTest {
 
     @MockitoBean lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
 
+    @MockitoBean lateinit var reAuthService: com.qleex.auth.ReAuthService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
@@ -220,6 +222,26 @@ class AdminControllerTest {
             .andExpect(jsonPath("$.data.role").value("MASTER"))
 
         verify(adminUserCommandService).changeRole(eq(userId), any(), any(), any())
+    }
+
+    @Test
+    fun `PATCH change role is blocked (401) when step-up is missing — command service not reached`() {
+        org.mockito.kotlin.doThrow(
+            com.qleex.auth.ReAuthFailure(
+                com.qleex.auth.ReAuthFailureReason.MISSING_OTP_MARKER,
+                "Re-verify with a fresh OTP to perform this action",
+            ),
+        ).whenever(reAuthService).requireStepUpFromRequest(any(), any(), any())
+
+        mockMvc.perform(
+            patch("/api/v1/admin/users/$userId/role")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"role":"MASTER","reason":"Promoting to master role for testing"}""")
+                .with(mockUser(role = Role.SUPER_ADMIN, userId = actorId)),
+        )
+            .andExpect(status().isUnauthorized)
+
+        verify(adminUserCommandService, org.mockito.kotlin.never()).changeRole(any(), any(), any(), any())
     }
 
     @Test

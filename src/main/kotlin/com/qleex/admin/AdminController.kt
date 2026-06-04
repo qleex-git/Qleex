@@ -68,6 +68,7 @@ class AdminController(
     private val serviceCategoryAdminService: ServiceCategoryAdminService,
     private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
+    private val reAuthService: com.qleex.auth.ReAuthService,
 ) {
 
     @GetMapping("/stats")
@@ -126,6 +127,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeRole(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
@@ -138,6 +140,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         authService.setStaffPassword(id, dto.password)
         adminAuditService.logDangerousAction(
             action = "SET_STAFF_PASSWORD", actor = actor, request = request,
@@ -154,6 +157,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeStatus(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
