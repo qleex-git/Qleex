@@ -539,8 +539,9 @@ class AuthControllerTest {
 
     @Test
     fun `POST staff login binds turnstile action STAFF_LOGIN`() {
-        val tokens = TokenResponseDto(accessToken = "a", refreshToken = "r", isNewUser = false)
-        whenever(authService.staffLogin(any(), any(), anyOrNull())).thenReturn(tokens)
+        whenever(authService.staffLoginStep1(any(), any(), anyOrNull(), any())).thenReturn(
+            com.qleex.auth.StaffLoginStep1Result(otpRequired = true, preAuthToken = "pre-auth"),
+        )
         val dto = StaffLoginDto(email = "staff@qleex.com", password = "p4ssword!secure")
 
         mockMvc.perform(
