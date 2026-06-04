@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
@@ -24,6 +25,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -50,8 +52,12 @@ class AdminUserCommandServiceTest {
     private val now = Instant.parse("2026-05-07T12:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
+    private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository = mock()
+    private val staffAuthProperties = com.qleex.auth.StaffAuthProperties()
+
     private val service = AdminUserCommandService(
-        userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService, clock,
+        userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
+        staffRoleGrantRequestRepository, staffAuthProperties, clock,
     )
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -272,5 +278,43 @@ class AdminUserCommandServiceTest {
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(target))
 
         assertThrows<BusinessRuleException> { service.listSessions(actor, userId) }
+    }
+
+    // ── Phase 3a — dual-control on high-privilege grants ────────────────────
+
+    @Test
+    fun `changeRole — dual-control ON queues a pending request and does NOT apply the role`() {
+        val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
+        val dualControl = AdminUserCommandService(
+            userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
+            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), clock,
+        )
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
+        whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)
+        whenever(staffRoleGrantRequestRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+
+        val result = dualControl.changeRole(
+            userId, com.qleex.admin.dto.ChangeRoleDto(role = Role.ADMIN, reason = "promote to admin"), superActor, request,
+        )
+
+        assertTrue(result.pendingApproval)
+        verify(staffRoleGrantRequestRepository).save(any())
+        verify(userRepository, never()).updateRole(any(), any())
+    }
+
+    @Test
+    fun `changeRole — dual-control OFF (default) applies the role directly`() {
+        val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+
+        val result = service.changeRole(
+            userId, com.qleex.admin.dto.ChangeRoleDto(role = Role.ADMIN, reason = "promote to admin"), superActor, request,
+        )
+
+        org.junit.jupiter.api.Assertions.assertFalse(result.pendingApproval)
+        verify(userRepository).updateRole(eq(userId), eq(Role.ADMIN))
+        verify(staffRoleGrantRequestRepository, never()).save(any())
     }
 }

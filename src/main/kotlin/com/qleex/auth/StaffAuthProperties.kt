@@ -24,4 +24,15 @@ data class StaffAuthProperties(
     /** Break-glass: when true, email-OTP is accepted even for passkey-enrolled staff (audited).
      *  Default off — once enrolled, the server requires WebAuthn/recovery (sticky). */
     val allowOtpFallback: Boolean = false,
+    /** When true, granting ADMIN/SUPER_ADMIN requires a SECOND SUPER_ADMIN to approve (dual control).
+     *  Default off. PRECONDITION: ≥2 active SUPER_ADMINs (else grants deadlock — a sole SUPER_ADMIN
+     *  can't approve their own request). StaffAuthStartupValidator warns when enabled with <2. */
+    val dualControlRequired: Boolean = false,
+    /** TTL (hours) of a pending dual-control grant request before the expiry sweep marks it EXPIRED. */
+    val grantRequestTtlHours: Long = 72,
+    /** Optional role-expiry warning lead times (days) for time-bound staff roles (Phase 3b). */
+    val roleExpiryWarnDays: List<Long> = listOf(7, 1),
+    /** When true, staff passwords are checked against HIBP (k-anonymity range API). Default off;
+     *  fail-OPEN on API error/timeout so an outage never blocks a legitimate password change. */
+    val breachCheckEnabled: Boolean = false,
 )

@@ -477,6 +477,12 @@ app:
       lockout-duration-minutes: 30
       password-min-length: 12
       password-max-length: 128
+      # Dual-control for ADMIN/SUPER_ADMIN grants (Phase 3a). Default off. Enable ONLY with ≥2
+      # active SUPER_ADMINs (else grants deadlock). See docs/runbooks/staff-auth.md.
+      dual-control-required: ${STAFF_DUAL_CONTROL_REQUIRED:false}
+      grant-request-ttl-hours: 72
+      # HIBP breached-password check (Phase 3c). Default off; fail-open on API outage.
+      breach-check-enabled: ${STAFF_BREACH_CHECK_ENABLED:false}
       # WebAuthn/passkey relying party. rpId MUST be the registrable apex covering BOTH staff
       # hosts (admin.* + support.*) — e.g. qleex.com in prod. rpId is IMMUTABLE: changing it
       # invalidates every enrolled passkey. localhost defaults are dev-only; a prod/staging boot

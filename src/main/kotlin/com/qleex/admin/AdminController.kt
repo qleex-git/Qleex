@@ -69,6 +69,7 @@ class AdminController(
     private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
     private val reAuthService: com.qleex.auth.ReAuthService,
+    private val staffRoleGrantService: StaffRoleGrantService,
 ) {
 
     @GetMapping("/stats")
@@ -129,7 +130,8 @@ class AdminController(
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
         reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeRole(id, dto, actor, request)
-        return ResponseEntity.ok(ApiResponse.success(result))
+        // When dual-control queues the grant, result.user is the UNCHANGED target + a message.
+        return ResponseEntity.ok(ApiResponse.success(result.user, result.message))
     }
 
     @PatchMapping("/users/{id}/password")
@@ -188,6 +190,40 @@ class AdminController(
         reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeFeePromotion(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    // ── Phase 3a — dual-control role-grant approval queue ───────────────────
+    // PERM_CHANGE_USER_ROLE is SUPER_ADMIN-only, so these are inherently SUPER_ADMIN-gated; the
+    // service additionally enforces approver≠requester≠target + re-validates the target.
+
+    @GetMapping("/role-grants/pending")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun listPendingGrants(): ResponseEntity<ApiResponse<List<StaffRoleGrantDto>>> =
+        ResponseEntity.ok(ApiResponse.success(staffRoleGrantService.listPending()))
+
+    @PostMapping("/role-grants/{id}/approve")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun approveGrant(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<AdminUserDto>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        return ResponseEntity.ok(ApiResponse.success(staffRoleGrantService.approve(id, dto.reason, actor, request), "Повышение применено"))
+    }
+
+    @PostMapping("/role-grants/{id}/reject")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun rejectGrant(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        staffRoleGrantService.reject(id, dto.reason, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Запрос отклонён"))
     }
 
     // ── Phase 2b — admin session management ─────────────────────────────────

@@ -36,12 +36,14 @@ class AdminUserCommandService(
     private val masterRepository: MasterProfileRepository,
     private val adminAuditService: AdminAuditService,
     private val lifecycleEmailService: LifecycleEmailService,
+    private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository,
+    private val staffAuthProperties: com.qleex.auth.StaffAuthProperties,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(AdminUserCommandService::class.java)
 
     @Transactional
-    fun changeRole(id: UUID, dto: ChangeRoleDto, actor: User, request: HttpServletRequest): AdminUserDto {
+    fun changeRole(id: UUID, dto: ChangeRoleDto, actor: User, request: HttpServletRequest): RoleChangeResult {
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val reason = validateReason(dto.reason)
 
@@ -59,12 +61,58 @@ class AdminUserCommandService(
                 throw BusinessRuleException("Невозможно понизить последнего SUPER_ADMIN")
         }
 
+        // Dual-control (Phase 3a): when enabled, an ESCALATION into a high-privilege role
+        // (ADMIN/SUPER_ADMIN) is not applied directly — it queues a request a DIFFERENT
+        // SUPER_ADMIN must approve. Demotions and SUPPORT grants stay single-step.
+        val isHighPrivEscalation = dto.role in HIGH_PRIV_ROLES && roleRank(dto.role) > roleRank(target.role)
+        if (staffAuthProperties.dualControlRequired && isHighPrivEscalation) {
+            if (staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(id, StaffRoleGrantStatus.PENDING)) {
+                throw BusinessRuleException("Для этого пользователя уже есть незакрытый запрос на повышение")
+            }
+            val now = Instant.now(clock)
+            val saved = staffRoleGrantRequestRepository.save(
+                StaffRoleGrantRequest(
+                    targetUserId = id,
+                    requestedRole = dto.role,
+                    requestedByUserId = requireNotNull(actor.id),
+                    reason = reason,
+                    expiresAt = now.plus(Duration.ofHours(staffAuthProperties.grantRequestTtlHours)),
+                    createdAt = now,
+                ),
+            )
+            adminAuditService.logDangerousAction(
+                action = "ROLE_GRANT_REQUESTED", actor = actor, request = request,
+                entityType = "USER", entityId = id.toString(), reason = reason, newValue = dto.role.name,
+            )
+            val identities = identityRepository.findAllByUserId(id)
+            val master = masterRepository.findByUserId(id)
+            return RoleChangeResult(
+                user = AdminUserDto.from(target, identities, master),
+                pendingApproval = true,
+                requestId = saved.id,
+                message = "Запрос на повышение до ${dto.role.name} создан — нужно одобрение второго SUPER_ADMIN",
+            )
+        }
+
+        val updated = applyRoleChange(target, dto.role, actor, request, reason)
+        return RoleChangeResult(user = updated, pendingApproval = false)
+    }
+
+    /**
+     * Applies a role change immediately: updates the role, revokes all sessions (so a demotion takes
+     * effect at once), audits, and notifies the target on a staff promotion. Public so the dual-control
+     * approver path ([StaffRoleGrantService.approve]) can apply an approved grant via the SAME core —
+     * the approver re-validates target + approver eligibility before calling this.
+     */
+    @Transactional
+    fun applyRoleChange(target: User, newRole: Role, actor: User, request: HttpServletRequest, reason: String): AdminUserDto {
+        val id = requireNotNull(target.id)
         val oldRole = target.role.name
-        userRepository.updateRole(id, dto.role)
+        userRepository.updateRole(id, newRole)
         adminAuditService.logDangerousAction(
             action = "CHANGE_USER_ROLE", actor = actor, request = request,
             entityType = "USER", entityId = id.toString(), reason = reason,
-            oldValue = oldRole, newValue = dto.role.name,
+            oldValue = oldRole, newValue = newRole.name,
         )
         // Revoke all sessions so a role change (esp. a demotion) takes effect immediately —
         // the live-DB-role JwtAuthFilter already downgrades authorities on the next request,
@@ -76,9 +124,8 @@ class AdminUserCommandService(
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
 
-        // Phase C+ part 4: notify the target user when staff role is granted
-        // (skip when role is unchanged, demoted-from-staff, or no email on file).
-        val isStaffPromotion = dto.role.isStaff && !target.role.isStaff
+        // Notify the target when a staff role is granted (skip demotions / no email on file).
+        val isStaffPromotion = newRole.isStaff && !Role.valueOf(oldRole).isStaff
         if (isStaffPromotion) {
             val email = identities.firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }?.providerUserId
             if (email != null) {
@@ -86,14 +133,14 @@ class AdminUserCommandService(
                     lifecycleEmailService.sendAdminRoleGranted(
                         to = email,
                         locale = java.util.Locale.forLanguageTag(updated.preferredLanguage.name.lowercase()),
-                        grantedRole = dto.role.name,
+                        grantedRole = newRole.name,
                         grantedBy = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex super-admin",
                         grantedAt = Instant.now(clock),
                         ctaUrl = "https://admin.qleex.com",
                     )
                 }.onFailure { ex ->
                     // Best-effort — role change already committed; log + move on.
-                    log.warn("sendAdminRoleGranted failed for user={} role={}: {}", id, dto.role.name, ex.message)
+                    log.warn("sendAdminRoleGranted failed for user={} role={}: {}", id, newRole.name, ex.message)
                 }
             }
         }
@@ -314,5 +361,18 @@ class AdminUserCommandService(
     companion object {
         private const val REASON_MIN_LENGTH = 5
         private val MAX_PROMO_DURATION: Duration = Duration.ofDays(5L * 365L)
+        private val HIGH_PRIV_ROLES = setOf(Role.ADMIN, Role.SUPER_ADMIN)
     }
 }
+
+/**
+ * Outcome of [AdminUserCommandService.changeRole]. When [pendingApproval] is true the role was NOT
+ * applied — a dual-control request ([requestId]) was queued for a second SUPER_ADMIN; [user] reflects
+ * the unchanged target. Otherwise the role was applied and [user] is the updated record.
+ */
+data class RoleChangeResult(
+    val user: AdminUserDto,
+    val pendingApproval: Boolean,
+    val requestId: UUID? = null,
+    val message: String? = null,
+)

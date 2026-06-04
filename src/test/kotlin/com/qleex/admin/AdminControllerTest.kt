@@ -79,6 +79,8 @@ class AdminControllerTest {
 
     @MockitoBean lateinit var reAuthService: com.qleex.auth.ReAuthService
 
+    @MockitoBean lateinit var staffRoleGrantService: StaffRoleGrantService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
@@ -210,7 +212,7 @@ class AdminControllerTest {
     fun `PATCH change role returns updated user`() {
         val updatedUser = testUser(id = userId, role = Role.MASTER)
         whenever(adminUserCommandService.changeRole(eq(userId), any(), any(), any())).thenReturn(
-            AdminUserDto.from(updatedUser, emptyList()),
+            RoleChangeResult(AdminUserDto.from(updatedUser, emptyList()), pendingApproval = false),
         )
 
         mockMvc.perform(
