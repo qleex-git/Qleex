@@ -7742,6 +7742,20 @@
         ],
         "type": "object"
       },
+      "ChangeStaffEmailDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
       "ChangeStatusDto": {
         "properties": {
           "reason": {
@@ -21364,6 +21378,47 @@
         ]
       }
     },
+    "/api/v1/admin/staff/{id}/email": {
+      "patch": {
+        "operationId": "changeEmail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStaffEmailDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-management-controller"
+        ]
+      }
+    },
     "/api/v1/admin/staff/{id}/reinvite": {
       "post": {
         "operationId": "reinvite",
@@ -21437,6 +21492,22 @@
               "default": 50,
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CLIENT",
+                "MASTER",
+                "SUPPORT",
+                "FINANCE",
+                "ADMIN",
+                "SUPER_ADMIN"
+              ],
+              "type": "string"
             }
           }
         ],
