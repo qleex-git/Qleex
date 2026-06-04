@@ -9,8 +9,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *   false ONLY as break-glass during a Postbox outage (staff then sign in with email+password
  *   alone). Server-config only — never client-controllable. See docs/runbooks/staff-auth.md.
  * [legacyLoginEnabled] — transitional: while true the legacy staff paths (client email-OTP
- *   accepting staff + `/staff/email/*`) stay live so the backend can deploy before the frontend
- *   switches flows. Flip false (cleanup deploy) once the new password→OTP flow is live e2e.
+ *   accepting staff + the legacy staff-email-OTP endpoints) stay live so the backend can deploy
+ *   before the frontend switches flows. Flip false (cleanup deploy) once the new flow is live e2e.
  * [preAuthTtlSeconds] — TTL of the step-1 → step-2 pre-auth token.
  */
 @ConfigurationProperties(prefix = "app.auth.staff")
