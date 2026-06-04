@@ -1,0 +1,163 @@
+# Go-live — remaining steps (new prod, 2026-06)
+
+Concrete, current-state instructions to finish bringing Qleex live on the **new
+single-machine prod**. Everything code/infra-side is already done (see
+"Starting point"); what's left is DNS + live ops on the VM. All ops run from the
+**Mac**.
+
+## Starting point (already DONE — do NOT redo)
+- Cloud `b1gg706f6ck65mtu2bnt` / folder `qleex-prod` `b1gfer0r8167qa9egct7`.
+- `tofu apply` complete: VM **`111.88.244.183`**, VPC, 2 buckets, Lockbox×2, Postbox, Container Registry `crp9jtd58o773bfq2no4`, 6 service accounts.
+- Images built, **Trivy-clean + cosign-signed**, in CR:
+  - `cr.yandex/crp9jtd58o773bfq2no4/qleex-backend:e566a08ac797e87a47ec2676d63229638ac6176b`
+  - `cr.yandex/crp9jtd58o773bfq2no4/qleex-frontend:5d5554338468ec2d0628e573c77f6f6bbd685744`
+- Lockbox `qleex-prod-app-env` populated (61 keys, incl. the image refs above).
+- GitHub deploy secrets set in both repos. `yc` profile points at the new cloud+folder.
+- Mac prereqs: `~/.ssh/qleex_prod` keypair ✓, `awscli` 2.34.60 ✓.
+
+---
+
+## Step A — Cloudflare API token
+1. https://dash.cloudflare.com/profile/api-tokens → **Create Token** → template
+   **"Edit zone DNS"**, scoped to zone **qleex.com** (perms: `Zone:DNS:Edit` +
+   `Zone:Zone:Read`).
+2. Save the token value to the repo (gitignored):
+   ```bash
+   mkdir -p ~/Documents/projects/Qleex/.secrets/prod && chmod 700 ~/Documents/projects/Qleex/.secrets/prod
+   printf '%s' '<TOKEN>' > ~/Documents/projects/Qleex/.secrets/prod/cloudflare-api.token
+   chmod 600 ~/Documents/projects/Qleex/.secrets/prod/cloudflare-api.token
+   ```
+   > Do NOT paste the token back into chat. The publish-dns script reads it from this file.
+
+---
+
+## Step B — DNS A records → VM (`111.88.244.183`)
+Create **A records** pointing at the VM. Two zones:
+
+**Zone `qleex.com`** (Cloudflare) — 7 records, proxy **OFF (DNS-only / grey cloud)**
+so Let's Encrypt HTTP-01 + the backend see real client IPs:
+
+| Name | Type | Value |
+|---|---|---|
+| `@` (qleex.com) | A | 111.88.244.183 |
+| `www` | A | 111.88.244.183 |
+| `api` | A | 111.88.244.183 |
+| `mta-sts` | A | 111.88.244.183 |
+| `master` | A | 111.88.244.183 |
+| `admin` | A | 111.88.244.183 |
+| `support` | A | 111.88.244.183 |
+
+**Zone `qleex.ru`** (wherever qleex.ru's nameservers are — registrar or Cloudflare) — 2 records:
+
+| Name | Type | Value |
+|---|---|---|
+| `@` (qleex.ru) | A | 111.88.244.183 |
+| `www` | A | 111.88.244.183 |
+
+> qleex.ru just 301-redirects to qleex.com (nginx block already present), but it
+> still needs A records + its own TLS cert so the redirect serves over HTTPS.
+
+Verify propagation before proceeding:
+```bash
+for h in qleex.com www.qleex.com api.qleex.com mta-sts.qleex.com master.qleex.com admin.qleex.com support.qleex.com qleex.ru www.qleex.ru; do
+  echo "$h -> $(dig +short "$h" A | tail -1)"   # expect 111.88.244.183
+done
+```
+
+---
+
+## Step C — Bootstrap the stack (on the VM)
+```bash
+ssh -i ~/.ssh/qleex_prod ubuntu@111.88.244.183
+sudo bash /opt/qleex/deploy/scripts/bootstrap-vm.sh   # first run clones the repo to /opt/qleex
+```
+What it does: installs Docker, clones `/opt/qleex`, renders `.env.prod` from
+Lockbox (`fetch-secrets.sh`, metadata-auth via the attached VM SA), pulls the
+signed images from CR, `docker compose up`, waits for `/actuator/health = UP`.
+> Postgres + Redis come up as containers; Flyway applies V1–V74 automatically on
+> first backend start (container superuser → `CREATE EXTENSION` works).
+
+---
+
+## Step D — TLS certs (on the VM)
+Issue certs for **both zones** in one run (passing `--domain` replaces the
+default set, so list ALL of them — incl. mta-sts + qleex.ru):
+```bash
+sudo bash /opt/qleex/deploy/scripts/cert-bootstrap.sh \
+  --email ops@qleex.com \
+  --domain qleex.com --domain www.qleex.com --domain api.qleex.com \
+  --domain mta-sts.qleex.com \
+  --domain master.qleex.com --domain admin.qleex.com --domain support.qleex.com \
+  --domain qleex.ru --domain www.qleex.ru
+```
+Produces two certs — `live/qleex.com/` (7 SANs) + `live/qleex.ru/` (2 SANs) —
+which is exactly what `qleex.conf.hardened` references, then switches nginx to
+the hardened config and reloads.
+> If qleex.ru DNS isn't ready yet, certbot for the qleex.ru group fails and the
+> script exits — get qleex.ru A records live first (Step B), or temporarily drop
+> the two `--domain qleex.ru*` flags (the hardened conf's qleex.ru block then
+> needs its cert before the next nginx reload).
+
+---
+
+## Step E — Email engine (Postbox) — BLOCKING for magic-link / OTP
+1. Configure an aws profile for Postbox (SES v2 over the YC endpoint), using the
+   `POSTBOX_ACCESS_KEY`/`POSTBOX_SECRET_KEY` (in Lockbox `qleex-prod-postbox` /
+   `tofu output`):
+   ```bash
+   aws configure --profile qleex-postbox      # access key + secret; region ru-central1
+   ```
+2. Provision the Postbox identity + config sets (writes DKIM tokens to
+   `.secrets/prod/postbox-identity.json`):
+   ```bash
+   bash deploy/scripts/provision-postbox.sh prod qleex.com
+   ```
+3. Publish email DNS (DKIM CNAMEs + SPF + DMARC + MTA-STS + TLS-RPT) to Cloudflare:
+   ```bash
+   bash deploy/scripts/publish-dns-cloudflare.sh        # reads .secrets/prod/cloudflare-api.token + postbox-identity.json
+   ```
+4. **Gate** — must be green before accepting real mail:
+   ```bash
+   bash deploy/scripts/check-email-dns.sh qleex.com
+   ```
+   It requires DMARC `p=quarantine` or `p=reject`. The script publishes `p=none`
+   first; once `dmarc-reports@qleex.com` is clean, tighten to `p=quarantine`
+   (edit the `_dmarc` TXT in `publish-dns-cloudflare.sh`, re-run it).
+
+---
+
+## Step F — First admin
+```bash
+ssh -i ~/.ssh/qleex_prod ubuntu@111.88.244.183
+bash /opt/qleex/deploy/scripts/seed-admin.sh <phone> "<Name>"
+```
+
+## Step G — Verify
+```bash
+bash /opt/qleex/deploy/scripts/smoke-test.sh
+curl -s https://qleex.com/api/v1/public/config         # NOT a Cloudflare 530
+curl -sI https://api.qleex.com/api/v1/public/config     # api host reaches backend
+curl -sI https://qleex.ru                               # 301 → https://qleex.com
+```
+> smoke-test is also where the Telegram bot tokens + SMSC OTP send get
+> exercised live (couldn't validate locally — no egress).
+
+## Step H — Backups + feature flags (last)
+```bash
+sudo bash /opt/qleex/deploy/scripts/install-backup-cold.sh    # cron + GPG → cold-backup bucket
+```
+Magic-link is already `MAGIC_LINK_ENABLED=true` in Lockbox. To kill-switch per
+env: `update-env.sh .env.prod MAGIC_LINK_ENABLED false && docker compose ... up -d --force-recreate backend`.
+
+---
+
+## Minimum to "open" = Steps A–G. BLOCKING gates before real users:
+- `check-email-dns.sh` green (else sign-in mail → spam).
+- `smoke-test.sh` green.
+- Cold-backup cron installed.
+- DMARC tightened to `p=quarantine`+.
+
+## Deferred (do before real traffic, intentionally postponed)
+- Rotate the YC OAuth token + revoke the old GitHub PAT (see memory `prod-infra-2026-06-03`).
+- Tighten `admin_ssh_cidrs` from `0.0.0.0/0` in tfvars.
+- Fix `NEXT_PUBLIC_GA` GitHub secret (analytics; non-blocking).
