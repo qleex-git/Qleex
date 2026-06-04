@@ -36,6 +36,7 @@ class StaffPasswordServiceTest {
     @Mock lateinit var refreshTokenRepository: RefreshTokenRepository
     @Mock lateinit var passwordEncoder: PasswordEncoder
     @Mock lateinit var lifecycleEmailService: LifecycleEmailService
+    @Mock lateinit var breachedPasswordChecker: BreachedPasswordChecker
 
     private lateinit var service: StaffPasswordService
     private val clock: Clock = Clock.fixed(Instant.parse("2026-06-04T10:00:00Z"), ZoneId.of("UTC"))
@@ -48,7 +49,7 @@ class StaffPasswordServiceTest {
     fun setUp() {
         service = StaffPasswordService(
             userRepository, userAuthIdentityRepository, refreshTokenRepository, passwordEncoder,
-            lifecycleEmailService, appUrlProperties, StaffAuthProperties(), clock,
+            lifecycleEmailService, appUrlProperties, StaffAuthProperties(), breachedPasswordChecker, clock,
         )
     }
 

@@ -112,6 +112,7 @@ class AuthService(
     // Phase staff-MFA — only used to construct the StaffAuthService fallback (never in prod, where
     // the real StaffAuthService bean is injected). Nullable so positional test ctors stay valid.
     private val staffMfaService: com.qleex.auth.mfa.StaffMfaService? = null,
+    private val breachedPasswordChecker: com.qleex.auth.staff.BreachedPasswordChecker? = null,
     // Phase C1.6 — user-creation + registration flow. Same nullable-defaulted
     // contract; when null we synthesise an instance from already-injected deps
     // so positional test fixtures keep exercising the original behaviour.
@@ -745,6 +746,7 @@ class AuthService(
             meterRegistry = meterRegistry,
             clock = clock,
             staffMfaService = staffMfaService!!, // present whenever this fallback path is exercised
+            breachedPasswordChecker = breachedPasswordChecker!!,
         )
     }
 

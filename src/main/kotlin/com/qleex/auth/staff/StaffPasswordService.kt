@@ -33,6 +33,7 @@ class StaffPasswordService(
     private val lifecycleEmailService: LifecycleEmailService,
     private val appUrlProperties: AppUrlProperties,
     private val staffAuthProperties: StaffAuthProperties,
+    private val breachedPasswordChecker: BreachedPasswordChecker,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(StaffPasswordService::class.java)
@@ -49,6 +50,7 @@ class StaffPasswordService(
             throw BadCredentialsException("Текущий пароль неверен")
         }
         StaffPasswordPolicy.validate(newPassword, staffAuthProperties)
+        breachedPasswordChecker.check(newPassword) // Phase 3c — reject known-breached (fail-open)
         if (passwordEncoder.matches(newPassword, hash)) {
             throw BusinessRuleException("Новый пароль должен отличаться от текущего")
         }

@@ -61,6 +61,7 @@ class StaffAuthService(
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
     private val staffMfaService: com.qleex.auth.mfa.StaffMfaService,
+    private val breachedPasswordChecker: com.qleex.auth.staff.BreachedPasswordChecker,
 ) {
     private val log = LoggerFactory.getLogger(StaffAuthService::class.java)
 
@@ -296,6 +297,7 @@ class StaffAuthService(
         // Single source of truth — same rules as the self-service change path (StaffPasswordService),
         // so the admin-set and self-change policies can't drift.
         StaffPasswordPolicy.validate(rawPassword, staffAuthProperties)
+        breachedPasswordChecker.check(rawPassword) // Phase 3c — reject known-breached (fail-open)
 
         user.passwordHash = passwordEncoder.encode(rawPassword)
         user.passwordChangedAt = Instant.now(clock)

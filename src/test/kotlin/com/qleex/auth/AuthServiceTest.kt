@@ -130,6 +130,7 @@ class AuthServiceTest {
             legalDocumentRepository,
             refreshTokenExpiration,
             staffMfaService = org.mockito.kotlin.mock(),
+            breachedPasswordChecker = org.mockito.kotlin.mock(),
         )
     }
 

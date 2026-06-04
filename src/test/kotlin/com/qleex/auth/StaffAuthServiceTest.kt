@@ -60,6 +60,7 @@ class StaffAuthServiceTest {
     @Mock lateinit var tokenIssuance: TokenIssuanceService
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var staffMfaService: com.qleex.auth.mfa.StaffMfaService
+    @Mock lateinit var breachedPasswordChecker: com.qleex.auth.staff.BreachedPasswordChecker
 
     private lateinit var service: StaffAuthService
     private lateinit var meterRegistry: SimpleMeterRegistry
@@ -96,6 +97,7 @@ class StaffAuthServiceTest {
             meterRegistry = meterRegistry,
             clock = clock,
             staffMfaService = staffMfaService,
+            breachedPasswordChecker = breachedPasswordChecker,
         )
     }
 
@@ -206,6 +208,7 @@ class StaffAuthServiceTest {
             com.qleex.common.security.HmacTokenService("s", com.qleex.auth.staff.StaffOtpPendingPayloadParser, clock),
             passwordEncoder, StaffAuthProperties(otpRequired = false), appUrlProperties,
             lifecycleEmailService, tokenIssuance, auditService, ObjectMapper(), meterRegistry, clock, staffMfaService,
+            breachedPasswordChecker,
         )
         val (user, identity) = staffWithEmail()
         user.mustChangePassword = true
