@@ -118,6 +118,26 @@ class AdminUserCommandService(
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
         val reason = validateReason(dto.reason)
 
+        // Role-hierarchy guards (mirror changeRole): no self-ban; only SUPER_ADMIN may change an
+        // ADMIN/SUPER_ADMIN's status; never block the last active SUPER_ADMIN. Prevents a rogue
+        // ADMIN from locking out peers or the root account.
+        if (target.id == actor.id) {
+            throw BusinessRuleException("Невозможно изменить собственный статус")
+        }
+        if (target.role == Role.SUPER_ADMIN) {
+            if (actor.role != Role.SUPER_ADMIN) {
+                throw BusinessRuleException("Только SUPER_ADMIN может менять статус SUPER_ADMIN")
+            }
+            if (dto.status != com.qleex.users.enums.UserStatus.ACTIVE &&
+                userRepository.countByRole(Role.SUPER_ADMIN) <= 1
+            ) {
+                throw BusinessRuleException("Невозможно заблокировать последнего SUPER_ADMIN")
+            }
+        }
+        if (target.role == Role.ADMIN && actor.role != Role.SUPER_ADMIN) {
+            throw BusinessRuleException("Только SUPER_ADMIN может менять статус ADMIN")
+        }
+
         val oldStatus = target.status.name
         userRepository.updateStatus(id, dto.status)
         adminAuditService.logDangerousAction(
