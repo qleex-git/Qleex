@@ -224,6 +224,9 @@ app:
       moderation-queue-pending-admin: react_email
       security-incident-admin: react_email
       admin-role-granted-admin: react_email
+      # ── Phase F — staff invite onboarding ────────────────────────────
+      staff-invite-admin: react_email
+      staff-invite-support: react_email
       # ── Phase C+ part 4 — campaign + payout ──────────────────────────
       campaign-review-approved-admin: react_email
       campaign-review-rejected-admin: react_email

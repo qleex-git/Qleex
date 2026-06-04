@@ -1,0 +1,18 @@
+[[#{staffInvite.smallCapsLabel}]]
+
+[[#{staffInviteAdmin.intro}]]
+
+[[#{staffInvite.role}]]: [[${targetRole}]]
+
+[[#{staffInvite.tempPasswordLabel}]]: [[${tempPassword}]]
+
+[[${ctaLabel}]]: [[${confirmUrl}]]
+
+[[#{staffInvite.expiryNote}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

@@ -199,6 +199,9 @@ class EmailTemplateRenderer(
                 "moderation-queue-pending-admin" to LIFECYCLE,
                 "security-incident-admin" to SECURITY,
                 "admin-role-granted-admin" to SECURITY,
+                // Phase F: staff invite onboarding — temp password in body, sensitive.
+                "staff-invite-admin" to SECURITY,
+                "staff-invite-support" to SECURITY,
                 // Phase C+ part 4: caller-integration sweep — campaign review,
                 // master payout settings, payout batch summary.
                 "campaign-review-approved-admin" to LIFECYCLE,

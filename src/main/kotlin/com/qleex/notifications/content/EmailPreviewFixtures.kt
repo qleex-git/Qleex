@@ -402,6 +402,18 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://admin.qleex.com"
                 base["ctaLabel"] = if (locale.language == "en") "Open admin panel" else "Открыть админ-панель"
             }
+            "staff-invite-admin" -> {
+                base["targetRole"] = "ADMIN"
+                base["confirmUrl"] = "https://admin.qleex.com/auth/confirm-email#token=preview"
+                base["tempPassword"] = "Tk7\$mWp2xQ9vRn4!"
+                base["ctaLabel"] = if (locale.language == "en") "Confirm email" else "Подтвердить почту"
+            }
+            "staff-invite-support" -> {
+                base["targetRole"] = "SUPPORT"
+                base["confirmUrl"] = "https://support.qleex.com/auth/confirm-email#token=preview"
+                base["tempPassword"] = "Tk7\$mWp2xQ9vRn4!"
+                base["ctaLabel"] = if (locale.language == "en") "Confirm email" else "Подтвердить почту"
+            }
             "aftercare-instructions" -> {
                 base["heading"] = "Спасибо за визит — несколько советов по уходу"
                 base["intro"] = "Мастер Анна Тестова оставила для вас рекомендации, чтобы результат радовал как можно дольше. Уделите минуту — этого вполне достаточно. Заботьтесь о себе!"
@@ -579,6 +591,8 @@ object EmailPreviewFixtures {
         -> "downloadUrl"
         // Magic-link login → loginUrl.
         "magic-link-login" -> "loginUrl"
+        // Staff invite → confirm-email link is the primary CTA.
+        "staff-invite-admin", "staff-invite-support" -> "confirmUrl"
         // Default for the booking / lifecycle / retention family.
         else -> "ctaUrl"
     }
@@ -626,6 +640,9 @@ object EmailPreviewFixtures {
         "moderation-queue-pending-admin",
         "security-incident-admin",
         "admin-role-granted-admin",
+        // 2026-06-04 Phase F: staff invite onboarding
+        "staff-invite-admin",
+        "staff-invite-support",
         // Phase C+ part 4
         "campaign-review-approved-admin",
         "campaign-review-rejected-admin",
