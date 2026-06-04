@@ -12,7 +12,6 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag

@@ -31,7 +31,7 @@ class StaffMfaController(
     @PostMapping("/register/options")
     fun registerOptions(@AuthenticationPrincipal user: User?): ResponseEntity<ApiResponse<String>> {
         val u = requireStaff(user)
-        return ResponseEntity.ok(ApiResponse.success(staffMfaService.startRegistration(u.id!!, u.name ?: "Qleex Staff")))
+        return ResponseEntity.ok(ApiResponse.success(staffMfaService.startRegistration(u.requireId(), u.name ?: "Qleex Staff")))
     }
 
     @PostMapping("/register/verify")
@@ -40,33 +40,35 @@ class StaffMfaController(
         @Valid @RequestBody dto: StaffMfaRegisterDto,
     ): ResponseEntity<ApiResponse<Unit>> {
         val u = requireStaff(user)
-        staffMfaService.finishRegistration(u.id!!, dto.response, dto.label)
+        staffMfaService.finishRegistration(u.requireId(), dto.response, dto.label)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Passkey зарегистрирован"))
     }
 
     @GetMapping("/credentials")
     fun list(@AuthenticationPrincipal user: User?): ResponseEntity<ApiResponse<List<StaffCredentialDto>>> {
         val u = requireStaff(user)
-        val creds = staffMfaService.listCredentials(u.id!!)
-            .map { StaffCredentialDto(it.id!!, it.label, it.createdAt, it.lastUsedAt) }
+        val creds = staffMfaService.listCredentials(u.requireId())
+            .map { StaffCredentialDto(requireNotNull(it.id), it.label, it.createdAt, it.lastUsedAt) }
         return ResponseEntity.ok(ApiResponse.success(creds))
     }
 
     @DeleteMapping("/credentials/{id}")
     fun remove(@AuthenticationPrincipal user: User?, @PathVariable id: UUID): ResponseEntity<ApiResponse<Unit>> {
         val u = requireStaff(user)
-        staffMfaService.removeCredential(u.id!!, id)
+        staffMfaService.removeCredential(u.requireId(), id)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Passkey удалён"))
     }
 
     @PostMapping("/recovery-codes")
     fun recoveryCodes(@AuthenticationPrincipal user: User?): ResponseEntity<ApiResponse<List<String>>> {
         val u = requireStaff(user)
-        return ResponseEntity.ok(ApiResponse.success(staffMfaService.generateRecoveryCodes(u.id!!)))
+        return ResponseEntity.ok(ApiResponse.success(staffMfaService.generateRecoveryCodes(u.requireId())))
     }
 
     private fun requireStaff(user: User?): User {
         if (user == null || !user.role.isStaff) throw BusinessRuleException("Доступно только сотрудникам")
         return user
     }
+
+    private fun User.requireId(): UUID = requireNotNull(id) { "Authenticated user has no id (JPA invariant)" }
 }

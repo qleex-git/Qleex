@@ -139,6 +139,9 @@ class RateLimitFilter(
                 "identity_mgmt_request",
                 "identity_disconnect",
                 "identity_nonce",
+                // Staff passkey self-management — factor changes are privileged events; a Redis
+                // blip must not uncap a stolen-AT enroll/strip/recovery-regenerate loop.
+                "mfa_mgmt",
             )
 
         /**
@@ -161,6 +164,7 @@ class RateLimitFilter(
     // email_revert     | POST /public/email/revert                             | 5/hr/(ip,token) | Revert token bulk-invalidation
     // phone_revert     | GET+POST /public/phone/revert                         | 5/hr/(ip,token) | Revert token bulk-invalidation
     // session_revoke   | DELETE /me/sessions/{id} + revoke-other               | 10/min  | Account-control mutations
+    // mfa_mgmt         | /app/me/mfa/ (passkey enroll/remove + recovery regen) | 10/15min| Staff factor-change abuse (fail-closed)
     // auth             | /auth/ (catch-all)                                    | 20/min  | General auth rate limit
     // webhook          | /webhooks/                                            | 300/min | Payment webhook throughput
     // card_bind        | /app/cards/bind                                       | 5/hr    | Sensitive card binding
@@ -250,6 +254,11 @@ class RateLimitFilter(
         path.startsWith("/api/v1/app/me/identities/connect/") -> "identity_mgmt_request"
         path == "/api/v1/app/me/identities/connect-nonce" -> "identity_nonce"
         path.startsWith("/api/v1/app/me/identities/") && method == "DELETE" -> "identity_disconnect"
+        // Staff passkey self-management (register/options + verify, credential DELETE,
+        // recovery-code regenerate). Each register/options call mints a fresh Redis challenge,
+        // so a stolen 5-min staff AT could otherwise cycle 100/min on the `default` category.
+        // 10/15min/IP + fail-CLOSED on Redis down (factor changes are privileged events).
+        path.startsWith("/api/v1/app/me/mfa/") -> "mfa_mgmt"
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         // V68 / Stage-2 session-management. DELETE one + POST revoke-other
         // are account-control mutations: an attacker holding a valid AT on
@@ -375,6 +384,7 @@ class RateLimitFilter(
         // IdentityManagementService emits an audit at 3/10min; this filter
         // is a complementary IP-level cap.
         "identity_disconnect" -> CategoryLimit(5, Duration.ofHours(1))
+        "mfa_mgmt" -> CategoryLimit(10, Duration.ofMinutes(15))
         // Nonce-issue must permit one per connect attempt; 20/hr leaves
         // headroom for user retries without flooding Redis.
         "identity_nonce" -> CategoryLimit(20, Duration.ofHours(1))

@@ -3,12 +3,12 @@ package com.qleex.auth.staff
 import com.qleex.auth.StaffAuthProperties
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
-import com.qleex.notifications.transport.LifecycleEmailService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach

@@ -477,6 +477,15 @@ app:
       lockout-duration-minutes: 30
       password-min-length: 12
       password-max-length: 128
+      # WebAuthn/passkey relying party. rpId MUST be the registrable apex covering BOTH staff
+      # hosts (admin.* + support.*) — e.g. qleex.com in prod. rpId is IMMUTABLE: changing it
+      # invalidates every enrolled passkey. localhost defaults are dev-only; a prod/staging boot
+      # with rpId=localhost is rejected by WebAuthnStartupValidator.
+      webauthn:
+        rp-id: ${WEBAUTHN_RP_ID:localhost}
+        rp-name: Qleex
+        origins: ${WEBAUTHN_ORIGINS:http://admin.localhost:3000,http://support.localhost:3000}
+        challenge-ttl-seconds: 300
     senders:
       telegram-gateway:
         enabled: ${TG_GATEWAY_ENABLED:false}

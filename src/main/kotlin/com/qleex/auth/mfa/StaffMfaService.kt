@@ -13,12 +13,15 @@ import com.yubico.webauthn.data.ResidentKeyRequirement
 import com.yubico.webauthn.data.UserIdentity
 import com.yubico.webauthn.data.UserVerificationRequirement
 import com.yubico.webauthn.exception.AssertionFailedException
+import com.yubico.webauthn.exception.InvalidSignatureCountException
+import com.yubico.webauthn.exception.RegistrationFailedException
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -81,14 +84,23 @@ class StaffMfaService(
         val stored = redis.opsForValue().getAndDelete(regKey(userId))
             ?: throw BadCredentialsException("Регистрация passkey истекла, начните заново")
         val request = PublicKeyCredentialCreationOptions.fromJson(stored)
+        // Parse the client JSON first so a malformed body fails as 400 (BadCredentials), not 500.
+        val parsed = try {
+            com.yubico.webauthn.data.PublicKeyCredential.parseRegistrationResponseJson(responseJson)
+        } catch (e: IOException) {
+            log.warn("Malformed registration JSON for userId={}: {}", userId, e.message)
+            throw BadCredentialsException("Не удалось зарегистрировать passkey")
+        }
         val result = try {
             rp.finishRegistration(
                 FinishRegistrationOptions.builder()
                     .request(request)
-                    .response(com.yubico.webauthn.data.PublicKeyCredential.parseRegistrationResponseJson(responseJson))
+                    .response(parsed)
                     .build(),
             )
-        } catch (e: Exception) {
+        } catch (e: RegistrationFailedException) {
+            // Only the expected validation-failure path is masked as bad-credentials; infra errors
+            // (DB, NPE) propagate as 500 so they aren't silently swallowed as "bad passkey".
             log.warn("WebAuthn registration failed for userId={}: {}", userId, e.message)
             throw BadCredentialsException("Не удалось зарегистрировать passkey")
         }
@@ -126,20 +138,29 @@ class StaffMfaService(
         val stored = redis.opsForValue().getAndDelete(asrtKey(userId))
             ?: throw BadCredentialsException("Сессия passkey истекла, начните заново")
         val request = AssertionRequest.fromJson(stored)
+        // Parse the client JSON first so a malformed body fails as 400 (BadCredentials), not 500.
+        val parsed = try {
+            com.yubico.webauthn.data.PublicKeyCredential.parseAssertionResponseJson(responseJson)
+        } catch (e: IOException) {
+            log.warn("Malformed assertion JSON for userId={}: {}", userId, e.message)
+            throw BadCredentialsException("Проверка passkey не пройдена")
+        }
         val result = try {
             rp.finishAssertion(
                 FinishAssertionOptions.builder()
                     .request(request)
-                    .response(com.yubico.webauthn.data.PublicKeyCredential.parseAssertionResponseJson(responseJson))
+                    .response(parsed)
                     .build(),
             )
+        } catch (e: InvalidSignatureCountException) {
+            // RelyingParty.validateSignatureCounter (default on) throws THIS typed subclass on a
+            // counter regression → a cloned authenticator. Typed catch (not message-sniffing) so a
+            // library wording change can't silently disable clone detection.
+            auditService.log(action = "STAFF_WEBAUTHN_CLONE_SUSPECTED", actorId = userId, entityType = "AUTH")
+            meterRegistry.counter("auth.staff_webauthn", "stage", "clone_suspected").increment()
+            meterRegistry.counter("auth.staff_webauthn", "stage", "failed").increment()
+            throw BadCredentialsException("Проверка passkey не пройдена")
         } catch (e: AssertionFailedException) {
-            // RelyingParty.validateSignatureCounter (default on) throws on a counter regression →
-            // a cloned authenticator. Audit + alert, then reject generically.
-            if (e.message?.contains("signature counter", ignoreCase = true) == true) {
-                auditService.log(action = "STAFF_WEBAUTHN_CLONE_SUSPECTED", actorId = userId, entityType = "AUTH")
-                meterRegistry.counter("auth.staff_webauthn", "stage", "clone_suspected").increment()
-            }
             meterRegistry.counter("auth.staff_webauthn", "stage", "failed").increment()
             throw BadCredentialsException("Проверка passkey не пройдена")
         }
@@ -196,11 +217,11 @@ class StaffMfaService(
     }
 
     private fun newRecoveryCode(): String {
-        // 10 bytes = 80 bits entropy → Crockford-ish base32, grouped 5+5+5+5 for readability.
+        // 10 random bytes = 80 bits, hex-encoded. Hex is injective (no base64 alphabet-collision that
+        // would shrink the real search space below 80 bits); grouped 5+5+5+5 for readability.
         val bytes = ByteArray(10).also { secureRandom.nextBytes(it) }
-        val b32 = Base64.getEncoder().withoutPadding().encodeToString(bytes)
-            .replace('+', '7').replace('/', '9').lowercase()
-        return b32.chunked(4).joinToString("-")
+        val hex = bytes.joinToString("") { "%02x".format(it) } // 20 lowercase hex chars
+        return hex.chunked(5).joinToString("-")
     }
 
     private fun normalize(code: String): String = code.replace("-", "").trim().lowercase()

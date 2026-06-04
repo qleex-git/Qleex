@@ -13,16 +13,20 @@ class WebAuthnRelyingPartyConfig {
     /**
      * The relying party. rpId is pinned per-env (immutable — see WebAuthnProperties); origins
      * cover both staff sub-sites. attestation=none (no privacy/complexity cost for a 2nd factor);
-     * userVerification is requested per-ceremony (preferred) in StaffMfaService. allowOriginPort
-     * lets dev hosts (admin.localhost:3000) match; prod origins are exact https hosts.
+     * userVerification is requested per-ceremony (preferred) in StaffMfaService.
+     *
+     * allowOriginPort is enabled ONLY for the localhost (dev) rpId so `admin.localhost:3000` matches;
+     * a real domain rpId pins exact https origins (no port widening) — the prod posture.
      */
     @Bean
-    fun relyingParty(props: WebAuthnProperties, credentialRepository: CredentialRepository): RelyingParty =
-        RelyingParty.builder()
+    fun relyingParty(props: WebAuthnProperties, credentialRepository: CredentialRepository): RelyingParty {
+        val isDev = props.rpId.equals("localhost", ignoreCase = true)
+        return RelyingParty.builder()
             .identity(RelyingPartyIdentity.builder().id(props.rpId).name(props.rpName).build())
             .credentialRepository(credentialRepository)
             .origins(props.origins.toMutableSet())
             .attestationConveyancePreference(AttestationConveyancePreference.NONE)
-            .allowOriginPort(true)
+            .allowOriginPort(isDev)
             .build()
+    }
 }
