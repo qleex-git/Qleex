@@ -82,8 +82,11 @@ class TokenIssuanceServiceTest {
     }
 
     @Test
-    fun `STAFF_ALLOWED_PROVIDERS covers EMAIL only`() {
-        assertEquals(setOf(AuthProvider.EMAIL), TokenIssuanceService.STAFF_ALLOWED_PROVIDERS)
+    fun `STAFF_ALLOWED_PROVIDERS is empty and EMAIL is now BLOCKED (cleanup 2026-06)`() {
+        // Staff have NO general-purpose provider: the only staff sign-in is the
+        // dedicated password→email-OTP flow, which passes allowStaffEmail=true.
+        assertTrue(TokenIssuanceService.STAFF_ALLOWED_PROVIDERS.isEmpty())
+        assertTrue(AuthProvider.EMAIL in TokenIssuanceService.STAFF_BLOCKED_PROVIDERS)
     }
 
     @Test
@@ -175,16 +178,56 @@ class TokenIssuanceServiceTest {
     }
 
     @Test
-    fun `staff role + EMAIL provider — happy path mints access + refresh + sessionId`() {
+    fun `staff role + EMAIL with allowStaffEmail — dedicated flow mints tokens`() {
         val staffUser = testUser(role = com.qleex.users.enums.Role.SUPPORT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
         whenever(jwtService.generateAccessToken(eq(staffUser), any())).thenReturn("access-token")
 
-        val result = service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.EMAIL)
+        // Only the StaffAuthService password→OTP flow passes allowStaffEmail=true.
+        val result = service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.EMAIL, allowStaffEmail = true)
 
         assertEquals("access-token", result.accessToken)
         assertNotNull(result.refreshToken)
         verify(consentService).mergeOnLogin(eq("dev"), eq(staffUser.id!!))
+    }
+
+    @Test
+    fun `REGRESSION — staff role + EMAIL WITHOUT bypass rejected (client-email staff bypass closed)`() {
+        // The #1 historical bypass: a staff user signing in via the CLIENT
+        // email-OTP verify path (which calls generateTokens with EMAIL and NO
+        // allowStaffEmail) must now get NO tokens — same treatment as the OAuth
+        // / phone / telegram providers. This is the security core of the cleanup.
+        val staffUser = testUser(role = com.qleex.users.enums.Role.ADMIN)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.EMAIL)
+        }
+
+        verify(auditService).log(
+            action = eq("STAFF_EMAIL_LOGIN_BLOCKED"),
+            actorId = eq(staffUser.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        // PHONE-only counter must NOT fire for EMAIL.
+        assertEquals(null, meterRegistry.find("auth.phone.staff_blocked").counter())
+        verify(jwtService, never()).generateAccessToken(any(), any())
+    }
+
+    @Test
+    fun `client role + EMAIL — happy path unaffected by the staff-email block`() {
+        val clientUser = testUser(role = com.qleex.users.enums.Role.CLIENT)
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+        whenever(jwtService.generateAccessToken(eq(clientUser), any())).thenReturn("at")
+
+        val result = service.generateTokens(clientUser, deviceId = "dev", provider = AuthProvider.EMAIL)
+
+        assertEquals("at", result.accessToken)
     }
 
     @Test

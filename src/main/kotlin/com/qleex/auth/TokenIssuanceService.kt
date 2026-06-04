@@ -56,17 +56,22 @@ class TokenIssuanceService(
             AuthProvider.GOOGLE,
             AuthProvider.APPLE,
             AuthProvider.TELEGRAM,
+            // EMAIL is blocked too: staff sign in ONLY via the dedicated
+            // password→email-OTP flow (StaffAuthService), which passes
+            // allowStaffEmail=true. Every other EMAIL path — the client
+            // email-OTP verify + magic-link — therefore mints NO tokens for a
+            // staff role (closes the client-email staff bypass).
+            AuthProvider.EMAIL,
         )
 
         /**
-         * Providers that staff ARE allowed to use for sign-in. The two sets
-         * MUST cover every value in [AuthProvider]; the init-block assertion
-         * below fails-fast at startup if a future enum addition isn't
-         * explicitly classified (defaults-secure rather than defaults-allow).
+         * Providers that staff ARE allowed to use for sign-in WITHOUT the
+         * dedicated-flow bypass. Empty: staff have no general-purpose provider
+         * — the only staff sign-in is the password→email-OTP flow. The two sets
+         * MUST cover every [AuthProvider]; the init-block assertion below
+         * fails-fast at startup if a future enum addition isn't classified.
          */
-        val STAFF_ALLOWED_PROVIDERS = setOf(
-            AuthProvider.EMAIL,
-        )
+        val STAFF_ALLOWED_PROVIDERS = emptySet<AuthProvider>()
     }
 
     init {
@@ -94,18 +99,23 @@ class TokenIssuanceService(
         deviceId: String?,
         provider: AuthProvider,
         isNewUser: Boolean = false,
+        // Set ONLY by the dedicated staff password→email-OTP flow
+        // (StaffAuthService). Lets that flow mint EMAIL tokens for staff even
+        // though EMAIL is in STAFF_BLOCKED_PROVIDERS — no other caller passes it,
+        // so client EMAIL paths still reject staff.
+        allowStaffEmail: Boolean = false,
     ): TokenResponseDto {
-        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS) {
+        val staffEmailBypass = provider == AuthProvider.EMAIL && allowStaffEmail
+        if (user.role.isStaff && provider in STAFF_BLOCKED_PROVIDERS && !staffEmailBypass) {
             // PHONE keeps its dedicated action name + counter so existing
             // SIEM rules + Grafana panels keyed on `STAFF_PHONE_LOGIN_BLOCKED`
-            // / `auth.phone.staff_blocked` continue to fire. OAuth+Telegram
-            // share the unified action; metadata carries the specific provider.
-            // Mirrors AuthService.issueTokensForUser:293-316 (the legacy path
-            // still in-flight for OTP-verify flows).
-            val auditAction = if (provider == AuthProvider.PHONE) {
-                "STAFF_PHONE_LOGIN_BLOCKED"
-            } else {
-                "STAFF_OAUTH_LOGIN_BLOCKED"
+            // / `auth.phone.staff_blocked` continue to fire. EMAIL gets its own
+            // action (client-email staff bypass attempt); OAuth+Telegram share
+            // the unified action; metadata carries the specific provider.
+            val auditAction = when (provider) {
+                AuthProvider.PHONE -> "STAFF_PHONE_LOGIN_BLOCKED"
+                AuthProvider.EMAIL -> "STAFF_EMAIL_LOGIN_BLOCKED"
+                else -> "STAFF_OAUTH_LOGIN_BLOCKED"
             }
             auditService.log(
                 action = auditAction,

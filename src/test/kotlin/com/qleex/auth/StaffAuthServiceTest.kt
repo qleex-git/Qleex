@@ -9,7 +9,6 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.testUser
 import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -98,123 +97,6 @@ class StaffAuthServiceTest {
     }
 
     @Test
-    fun `staffEmailOtpLogin — unknown email still consumes OTP (no enumeration leak)`() {
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(null)
-
-        assertThrows(BadCredentialsException::class.java) {
-            service.staffEmailOtpLogin("ghost@example.com", "123456", "dev")
-        }
-
-        // Critical: OTP attempt MUST be consumed even when the user doesn't exist —
-        // otherwise an attacker can probe email existence via OTP-state observability.
-        verify(otpCodeService).verify(eq("ghost@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
-    }
-
-    @Test
-    fun `staffEmailOtpLogin — SUSPENDED account consumes OTP before rejection`() {
-        // Enumeration-resistance parity check: blocked-status path must
-        // consume the OTP just like the unknown-email + locked paths.
-        // Skipping it would let a valid leaked code be replayed (and the
-        // latency difference would leak account-existence + ban-status).
-        val suspended = testUser(role = com.qleex.users.enums.Role.ADMIN, status = UserStatus.SUSPENDED)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
-            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
-                user = suspended,
-                provider = AuthProvider.EMAIL,
-                providerUserId = "banned@example.com",
-                verified = true,
-            ))
-        whenever(userRepository.findByIdForUpdate(any())).thenReturn(suspended)
-
-        assertThrows(BadCredentialsException::class.java) {
-            service.staffEmailOtpLogin("banned@example.com", "999999", "dev")
-        }
-
-        verify(otpCodeService).verify(eq("banned@example.com"), eq(OtpType.EMAIL_STAFF), eq("999999"))
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
-    }
-
-    @Test
-    fun `staffEmailOtpLogin — locked account consumes OTP before rejection`() {
-        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN).apply {
-            lockedUntil = Instant.now(clock).plusSeconds(600)
-        }
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
-            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
-                user = staff,
-                provider = AuthProvider.EMAIL,
-                providerUserId = "admin@example.com",
-                verified = true,
-            ))
-        whenever(userRepository.findByIdForUpdate(any())).thenReturn(staff)
-
-        assertThrows(BadCredentialsException::class.java) {
-            service.staffEmailOtpLogin("admin@example.com", "654321", "dev")
-        }
-
-        // Lockout path MUST consume OTP — skipping it would let a valid leaked
-        // code be replayed once the lockout expires.
-        verify(otpCodeService).verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("654321"))
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
-    }
-
-    @Test
-    fun `staffLogin — non-staff role rejected even with valid password`() {
-        val client = testUser(role = com.qleex.users.enums.Role.CLIENT).apply {
-            passwordHash = "encoded-hash"
-        }
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
-            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
-                user = client,
-                provider = AuthProvider.EMAIL,
-                providerUserId = "client@example.com",
-                verified = true,
-            ))
-        whenever(userRepository.findByIdForUpdate(any())).thenReturn(client)
-        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
-
-        assertThrows(BadCredentialsException::class.java) {
-            service.staffLogin("client@example.com", "correct-password", "dev")
-        }
-
-        verify(auditService).log(
-            action = eq("STAFF_LOGIN_DENIED"),
-            actorId = anyOrNull(),
-            entityType = eq("AUTH"),
-            entityId = anyOrNull(),
-            metadata = anyOrNull(),
-            ipAddress = anyOrNull(),
-            userAgent = anyOrNull(),
-            reason = anyOrNull(),
-            requestId = anyOrNull(),
-        )
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
-    }
-
-    @Test
-    fun `staffLogin — happy path mints tokens via TokenIssuanceService`() {
-        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN).apply {
-            passwordHash = "encoded"
-        }
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any()))
-            .thenReturn(com.qleex.users.entity.UserAuthIdentity(
-                user = staff, provider = AuthProvider.EMAIL,
-                providerUserId = "admin@example.com", verified = true,
-            ))
-        whenever(userRepository.findByIdForUpdate(any())).thenReturn(staff)
-        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
-        val expectedTokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
-        whenever(tokenIssuance.generateTokens(eq(staff), eq("dev"), eq(AuthProvider.EMAIL), any()))
-            .thenReturn(expectedTokens)
-
-        val result = service.staffLogin("admin@example.com", "correct-password", "dev")
-
-        assertEquals(expectedTokens, result)
-        verify(tokenIssuance).generateTokens(eq(staff), eq("dev"), eq(AuthProvider.EMAIL), any())
-    }
-
-    @Test
     fun `setStaffPassword — weak password from dictionary rejected`() {
         val staffId = java.util.UUID.randomUUID()
         val staff = testUser(role = com.qleex.users.enums.Role.ADMIN)
@@ -267,7 +149,7 @@ class StaffAuthServiceTest {
         org.junit.jupiter.api.Assertions.assertNull(result.tokens)
         org.junit.jupiter.api.Assertions.assertNull(result.mustChangePassword) // never exposed in step 1
         verify(otpSendService).requestStaffEmailOtp(eq("admin@example.com"), eq(StaffAudience.ADMIN))
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -281,7 +163,7 @@ class StaffAuthServiceTest {
             service.staffLoginStep1("admin@example.com", "correct-password", "dev", StaffAudience.ADMIN)
         }
         verify(otpSendService, never()).requestStaffEmailOtp(any(), any())
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -298,7 +180,7 @@ class StaffAuthServiceTest {
         whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
         whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
-        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any())).thenReturn(tokens)
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
 
         val result = breakGlass.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
 
@@ -320,7 +202,7 @@ class StaffAuthServiceTest {
         whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
         whenever(otpCodeService.verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))).thenReturn(true)
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
-        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any())).thenReturn(tokens)
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
 
         val result = service.staffLoginVerify(step1.preAuthToken!!, "123456", "dev")
 
@@ -351,7 +233,7 @@ class StaffAuthServiceTest {
             service.staffLoginVerify(step1.preAuthToken!!, "000000", "dev")
         }
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, user.failedLoginAttempts)
-        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any(), any())
     }
 
     @Test

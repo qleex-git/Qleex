@@ -164,11 +164,6 @@ class AuthService(
 
     fun requestEmailOtp(email: String) = otpSender.requestEmailOtp(email)
 
-    fun requestStaffEmailOtp(
-        email: String,
-        audience: StaffAudience = StaffAudience.ADMIN,
-    ) = otpSender.requestStaffEmailOtp(email, audience)
-
     @Transactional
     fun verifyEmailOtp(
         dto: EmailOtpVerifyDto,
@@ -322,12 +317,8 @@ class AuthService(
     // Phase C1.5 — staff login + OTP + password-set moved to StaffAuthService.
     // emailForUser helper moved with it (private to StaffAuthService — only
     // caller was setStaffPassword for the password-changed alert email).
-
-    fun staffLogin(email: String, password: String, deviceId: String?): TokenResponseDto =
-        staff.staffLogin(email, password, deviceId)
-
-    fun staffEmailOtpLogin(email: String, code: String, deviceId: String?): TokenResponseDto =
-        staff.staffEmailOtpLogin(email, code, deviceId)
+    // Cleanup 2026-06: legacy one-shot staffLogin + staffEmailOtpLogin removed
+    // (the only staff sign-in is now the chained password→email-OTP flow).
 
     // New chained staff login (email+password → email-OTP).
     fun staffLoginStep1(email: String, password: String, deviceId: String?, audience: StaffAudience): StaffLoginStep1Result =

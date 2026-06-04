@@ -552,32 +552,4 @@ class AuthControllerTest {
 
         verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_LOGIN))
     }
-
-    @Test
-    fun `POST staff email request binds turnstile action STAFF_EMAIL_OTP_REQUEST`() {
-        val dto = EmailOtpRequestDto(email = "staff@qleex.com")
-
-        mockMvc.perform(
-            post("/api/v1/auth/staff/email/request")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(dto)),
-        ).andExpect(status().isOk)
-
-        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_EMAIL_OTP_REQUEST))
-    }
-
-    @Test
-    fun `POST staff email verify binds turnstile action STAFF_EMAIL_OTP_VERIFY`() {
-        val tokens = TokenResponseDto(accessToken = "a", refreshToken = "r", isNewUser = false)
-        whenever(authService.staffEmailOtpLogin(any(), any(), anyOrNull())).thenReturn(tokens)
-        val dto = EmailOtpVerifyDto(email = "staff@qleex.com", code = "123456")
-
-        mockMvc.perform(
-            post("/api/v1/auth/staff/email/verify")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(dto)),
-        ).andExpect(status().isOk)
-
-        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_EMAIL_OTP_VERIFY))
-    }
 }

@@ -408,34 +408,9 @@ class AuthController(
         return ResponseEntity.ok(ApiResponse.success(Unit, "Пароль изменён"))
     }
 
-    @PostMapping("/staff/email/request")
-    fun staffEmailOtpRequest(
-        @Valid @RequestBody dto: EmailOtpRequestDto,
-        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
-        request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<Unit>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_REQUEST)) {
-            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
-        }
-        // 2026-05-22 Phase C: derive admin vs support sub-site from request
-        // origin so OTP email picks the matching auth-page brand treatment.
-        val audience = StaffAudience.resolve(request.getHeader("Host"), request.getHeader("Origin"))
-        authService.requestStaffEmailOtp(dto.email, audience)
-        return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
-    }
-
-    @PostMapping("/staff/email/verify")
-    fun staffEmailOtpVerify(
-        @Valid @RequestBody dto: EmailOtpVerifyDto,
-        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
-        request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
-            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
-        }
-        val tokens = authService.staffEmailOtpLogin(dto.email, dto.code, dto.deviceId)
-        return ResponseEntity.ok(ApiResponse.success(tokens))
-    }
+    // Cleanup 2026-06: legacy /staff/email/{request,verify} endpoints removed.
+    // Staff sign-in is now exclusively the chained /staff/login → /staff/login/verify
+    // flow above (email+password → email-OTP).
 
     private fun resolveContext(contextHeader: String?, request: HttpServletRequest): AccountContext {
         // X-Registration-Context header is ignored — context derived from trusted Host/Origin only
