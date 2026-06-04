@@ -287,4 +287,92 @@ class StaffAuthServiceTest {
         }
         verify(otpCodeService, never()).verify(any(), any(), any())
     }
+
+    // ─── WebAuthn / recovery (sticky method policy) ─────────────────────────
+
+    /** Drive an enrolled-staff step 1 → returns (user, identity, preAuthToken). */
+    private fun enrolledStep1(): Triple<com.qleex.users.entity.User, com.qleex.users.entity.UserAuthIdentity, String> {
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        whenever(staffMfaService.isEnrolled(any())).thenReturn(true)
+        val r = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+        return Triple(user, identity, r.preAuthToken!!)
+    }
+
+    @Test
+    fun `staffLoginStep1 — enrolled staff get WEBAUTHN method and NO OTP email`() {
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        whenever(staffMfaService.isEnrolled(any())).thenReturn(true)
+
+        val r = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        assertEquals("WEBAUTHN", r.mfaMethod)
+        org.junit.jupiter.api.Assertions.assertNotNull(r.preAuthToken)
+        verify(otpSendService, never()).requestStaffEmailOtp(any(), any()) // no live OTP in a mailbox
+    }
+
+    @Test
+    fun `staffLoginVerify — enrolled staff cannot use email-OTP (downgrade blocked)`() {
+        val (_, _, token) = enrolledStep1()
+        // allowOtpFallback defaults false → OTP rejected for an enrolled user.
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginVerify(token, "123456", "dev")
+        }
+        verify(otpCodeService, never()).verify(any(), any(), any())
+    }
+
+    @Test
+    fun `staffLoginWebauthnVerify — valid assertion mints tokens`() {
+        val (user, _, token) = enrolledStep1()
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
+
+        val res = service.staffLoginWebauthnVerify(token, "{assertion}", "dev")
+
+        assertEquals(tokens, res.tokens)
+        verify(staffMfaService).finishAssertion(any(), eq("{assertion}"))
+    }
+
+    @Test
+    fun `staffLoginWebauthnVerify — failed assertion accrues lockout and rejects`() {
+        val (user, _, token) = enrolledStep1()
+        org.mockito.kotlin.doThrow(BadCredentialsException("bad"))
+            .whenever(staffMfaService).finishAssertion(any(), any())
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginWebauthnVerify(token, "{bad}", "dev")
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(1, user.failedLoginAttempts)
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLoginRecovery — valid code mints tokens and forces re-enrollment`() {
+        val (user, identity, token) = enrolledStep1()
+        whenever(staffMfaService.consumeRecoveryCode(any(), eq("aaaa-bbbb-cccc"))).thenReturn(true)
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
+
+        val res = service.staffLoginRecovery(token, "aaaa-bbbb-cccc", "dev")
+
+        assertEquals(tokens, res.tokens)
+        org.junit.jupiter.api.Assertions.assertTrue(user.mustReenrollMfa)
+    }
+
+    @Test
+    fun `staffLoginRecovery — invalid code rejected, no tokens`() {
+        val (_, _, token) = enrolledStep1()
+        whenever(staffMfaService.consumeRecoveryCode(any(), any())).thenReturn(false)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginRecovery(token, "wrong", "dev")
+        }
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any(), any())
+    }
 }
