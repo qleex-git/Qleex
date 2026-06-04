@@ -171,6 +171,20 @@ class StaffAuthServiceTest {
     }
 
     @Test
+    fun `staffLoginStep1 — resets the failed-login counter on password success (no carry into step 2)`() {
+        val (user, identity) = staffWithEmail()
+        user.failedLoginAttempts = 4 // prior password failures must NOT bleed into the OTP step
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+
+        service.staffLoginStep1("admin@example.com", "correct-password", "dev", StaffAudience.ADMIN)
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, user.failedLoginAttempts)
+        org.junit.jupiter.api.Assertions.assertNull(user.lockedUntil)
+    }
+
+    @Test
     fun `staffLoginStep1 — unverified email rejected before OTP is sent`() {
         val (user, identity) = staffWithEmail(verified = false)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)

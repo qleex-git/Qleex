@@ -52,10 +52,13 @@ class StaffManagementService(
         val invitePending: Boolean,
     )
 
-    /** SUPER_ADMIN→ADMIN|SUPPORT; ADMIN→SUPPORT only. */
+    /** SUPER_ADMIN→ADMIN|FINANCE|SUPPORT; ADMIN→SUPPORT only. */
     private fun assertCanManage(actor: User, targetRole: Role) {
         val allowed = when (targetRole) {
-            Role.ADMIN -> actor.role == Role.SUPER_ADMIN
+            // ADMIN + FINANCE are high-privilege staff → SUPER_ADMIN only. (FINANCE is in
+            // STAFF_ROLES; without this branch the else→false blocked even SUPER_ADMIN from
+            // reinvite/remove/change-email on a FINANCE account.)
+            Role.ADMIN, Role.FINANCE -> actor.role == Role.SUPER_ADMIN
             Role.SUPPORT -> actor.role == Role.SUPER_ADMIN || actor.role == Role.ADMIN
             else -> false
         }

@@ -116,11 +116,17 @@ class StaffAuthService(
         if (!user.role.isStaff) fail("not_staff")
         if (identity?.verified != true) fail("unverified")
 
+        // Password is proven here → clear the password-failure counter so step-2 OTP failures
+        // start from zero. Without this, prior password failures carry into step 2 and a single
+        // wrong OTP could falsely lock the account (a DoS vector). OTP brute-force is still capped
+        // independently by OtpCodeService (per-code max attempts + 5-min expiry + send rate-limit),
+        // so resetting here does NOT weaken the second factor.
+        user.failedLoginAttempts = 0
+        user.lockedUntil = null
+        userRepository.save(user)
+
         // Break-glass: OTP disabled → password-only login.
         if (!staffAuthProperties.otpRequired) {
-            user.failedLoginAttempts = 0
-            user.lockedUntil = null
-            userRepository.save(user)
             meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff", "true").increment()
             auditService.log(action = "STAFF_LOGIN", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("email" to mask(normalized), "role" to user.role.name, "otp" to "disabled")))
@@ -131,8 +137,8 @@ class StaffAuthService(
             )
         }
 
-        // Send OTP + issue the pre-auth token. Do NOT reset the lockout counter yet — full
-        // success is only at step 2; a partial (password OK, OTP fail) still accrues lockout.
+        // Send OTP + issue the pre-auth token. Step-2 OTP failures accrue lockout from the
+        // freshly-reset counter above (so 5 wrong OTPs lock, independent of password history).
         otpSendService.requestStaffEmailOtp(normalized, audience)
         meterRegistry.counter("auth.staff_otp", "stage", "sent").increment()
         auditService.log(action = "STAFF_LOGIN_OTP_SENT", actorId = user.id, entityType = "AUTH",
