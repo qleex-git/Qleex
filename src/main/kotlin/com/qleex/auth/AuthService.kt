@@ -720,6 +720,15 @@ class AuthService(
             userAuthIdentityRepository = userAuthIdentityRepository,
             userRepository = userRepository,
             otpCodeService = otpCodeService,
+            otpSendService = otpSender,
+            // Fallback only — in prod the real StaffAuthService bean (with the JWT-derived
+            // secret) is injected, so this branch never runs. A throwaway secret keeps it
+            // compiling without threading another bean through AuthService's cycle-break ctor.
+            staffOtpPendingTokenService = com.qleex.common.security.HmacTokenService(
+                secret = "fallback-staff-otp-secret-unused-in-prod",
+                parser = com.qleex.auth.staff.StaffOtpPendingPayloadParser,
+                clock = clock,
+            ),
             passwordEncoder = passwordEncoder,
             staffAuthProperties = staffAuthProperties,
             appUrlProperties = appUrlProperties,

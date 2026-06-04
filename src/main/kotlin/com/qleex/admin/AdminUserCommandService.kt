@@ -13,6 +13,7 @@ import com.qleex.notifications.transport.LifecycleEmailService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
@@ -31,6 +32,7 @@ import java.util.UUID
 class AdminUserCommandService(
     private val userRepository: UserRepository,
     private val identityRepository: UserAuthIdentityRepository,
+    private val refreshTokenRepository: RefreshTokenRepository,
     private val masterRepository: MasterProfileRepository,
     private val adminAuditService: AdminAuditService,
     private val lifecycleEmailService: LifecycleEmailService,
@@ -64,6 +66,10 @@ class AdminUserCommandService(
             entityType = "USER", entityId = id.toString(), reason = reason,
             oldValue = oldRole, newValue = dto.role.name,
         )
+        // Revoke all sessions so a role change (esp. a demotion) takes effect immediately —
+        // the live-DB-role JwtAuthFilter already downgrades authorities on the next request,
+        // this additionally kills refresh tokens so no new access token can be minted.
+        refreshTokenRepository.deleteAllByUserId(id)
 
         val updated = userRepository.findById(id)
             .orElseThrow { NotFoundException("Пользователь не найден после обновления роли") }
@@ -119,6 +125,9 @@ class AdminUserCommandService(
             entityType = "USER", entityId = id.toString(), reason = reason,
             oldValue = oldStatus, newValue = dto.status.name,
         )
+        // Kill sessions on ban/suspend/delete (and any status change) — JwtAuthFilter already
+        // rejects BLOCKED_STATUSES live, this also revokes refresh tokens.
+        refreshTokenRepository.deleteAllByUserId(id)
 
         val updated = userRepository.findById(id)
             .orElseThrow { NotFoundException("Пользователь не найден после обновления статуса") }

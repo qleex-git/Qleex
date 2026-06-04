@@ -41,6 +41,7 @@ class AdminUserCommandServiceTest {
 
     private val userRepository: UserRepository = mock()
     private val identityRepository: UserAuthIdentityRepository = mock()
+    private val refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository = mock()
     private val masterRepository: MasterProfileRepository = mock()
     private val adminAuditService: AdminAuditService = mock()
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService = mock()
@@ -50,7 +51,7 @@ class AdminUserCommandServiceTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     private val service = AdminUserCommandService(
-        userRepository, identityRepository, masterRepository, adminAuditService, lifecycleEmailService, clock,
+        userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService, clock,
     )
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")

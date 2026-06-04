@@ -47,6 +47,7 @@ import javax.crypto.spec.SecretKeySpec
 @RequestMapping("/api/v1/auth")
 class AuthController(
     private val authService: AuthService,
+    private val staffPasswordService: com.qleex.auth.staff.StaffPasswordService,
     private val telegramAuthService: TelegramAuthService,
     private val googleOAuthService: GoogleOAuthService,
     private val appleOAuthService: AppleOAuthService,
@@ -394,6 +395,17 @@ class AuthController(
                 ),
             ),
         )
+    }
+
+    /** Self-service password change for a logged-in staff member (clears must-change-password). */
+    @PostMapping("/staff/password/change")
+    fun staffChangePassword(
+        @Valid @RequestBody dto: com.qleex.auth.dto.StaffChangePasswordDto,
+        @org.springframework.security.core.annotation.AuthenticationPrincipal user: com.qleex.users.entity.User?,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        val u = user ?: throw com.qleex.common.exception.BusinessRuleException("Требуется авторизация")
+        staffPasswordService.changeOwnPassword(u.id!!, dto.currentPassword, dto.newPassword)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Пароль изменён"))
     }
 
     @PostMapping("/staff/email/request")
