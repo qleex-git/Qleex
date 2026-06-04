@@ -418,6 +418,14 @@ class LifecycleEmailService(
         to, locale, grantedRole, grantedBy, grantedAt, ctaUrl,
     )
 
+    fun sendStaffInvite(
+        to: String,
+        locale: Locale,
+        targetRole: String,
+        confirmUrl: String,
+        tempPassword: String,
+    ): DeliveryResult = admin.sendStaffInvite(to, locale, targetRole, confirmUrl, tempPassword)
+
     // ─── Phase C+ part 4: caller-integration sweep methods ─────────────
 
     fun sendCampaignReviewApproved(

@@ -66,4 +66,32 @@ class AdminWorkflowEmailHandler(private val pipeline: EmailSendPipeline) {
             ),
         )
     }
+
+    /**
+     * Staff-invite onboarding mail — confirm-email link + temporary password. Sensitive: routed
+     * UNTRACKED (no click-tracking that would rewrite the confirm link). Templates:
+     * staff-invite-admin / staff-invite-support.
+     */
+    fun sendStaffInvite(
+        to: String,
+        locale: Locale,
+        targetRole: String,
+        confirmUrl: String,
+        tempPassword: String,
+    ): DeliveryResult {
+        val isRu = locale.language == "ru"
+        val template = if (targetRole == "SUPPORT") "staff-invite-support" else "staff-invite-admin"
+        return pipeline.send(
+            template = template,
+            to = to,
+            locale = locale,
+            eventType = "STAFF_INVITE",
+            extras = mapOf(
+                "targetRole" to targetRole,
+                "confirmUrl" to confirmUrl,
+                "tempPassword" to tempPassword,
+                "ctaLabel" to (if (isRu) "Подтвердить почту" else "Confirm email"),
+            ),
+        )
+    }
 }
