@@ -157,6 +157,45 @@ class StaffManagementService(
         )
     }
 
+    /**
+     * Change a staff member's email = re-invite to the new address: point the EMAIL identity at
+     * the new (unverified) address, reset to a temp password (must-change), revoke sessions, and
+     * send the confirm-email + temp-password invite to the NEW address. Login stays blocked until
+     * the new address is confirmed. Same hierarchy rules as create/remove.
+     */
+    @Transactional
+    fun changeStaffEmail(actor: User, id: UUID, newEmail: String, request: HttpServletRequest) {
+        val target = userRepository.findByIdForUpdate(id) ?: throw NotFoundException("Сотрудник не найден")
+        if (!target.role.isStaff) throw BusinessRuleException("Пользователь не является сотрудником")
+        assertCanManage(actor, target.role)
+        val normalized = newEmail.trim().lowercase()
+
+        val emailId = identityRepository.findAllByUserId(id).firstOrNull { it.provider == AuthProvider.EMAIL }
+            ?: throw BusinessRuleException("У сотрудника нет email-идентичности")
+        val oldEmail = emailId.providerUserId
+        if (normalized == oldEmail) throw BusinessRuleException("Новая почта совпадает с текущей")
+        // Reject if the address is already taken by a DIFFERENT user.
+        identityRepository.findByProviderAndProviderUserIdAndAccountContext(
+            AuthProvider.EMAIL, normalized, AccountContext.CLIENT,
+        )?.let { if (it.user.id != id) throw BusinessRuleException("Пользователь с такой почтой уже существует") }
+
+        emailId.providerUserId = normalized
+        emailId.verified = false
+        identityRepository.save(emailId)
+        val tempPassword = StaffPasswordPolicy.generateTemporary()
+        target.passwordHash = passwordEncoder.encode(tempPassword)
+        target.mustChangePassword = true
+        userRepository.save(target)
+        refreshTokenRepository.deleteAllByUserId(id)
+        staffInviteTokenService.revoke(oldEmail) // drop any pending token for the old address
+        adminAuditService.logDangerousAction(
+            action = "STAFF_EMAIL_CHANGED", actor = actor, request = request,
+            entityType = "USER", entityId = id.toString(), reason = "email change",
+            oldValue = oldEmail, newValue = normalized,
+        )
+        sendInvite(normalized, target.role, tempPassword)
+    }
+
     /** Consume an invite token → mark the staff EMAIL identity verified (unblocks login). */
     @Transactional
     fun confirmEmail(rawToken: String) {
@@ -170,7 +209,11 @@ class StaffManagementService(
 
     private fun sendInvite(email: String, role: Role, tempPassword: String) {
         val issued = staffInviteTokenService.issue(email, role)
-        val confirmUrl = appUrlProperties.adminUrl("/auth/confirm-email#token=${issued.rawToken}")
+        // Route the confirm link to the recipient's own sub-site so they land + then sign in on
+        // the right host (support → support.*, admins → admin.*). Falls back to admin if the
+        // support host isn't configured.
+        val path = "/auth/confirm-email#token=${issued.rawToken}"
+        val confirmUrl = if (role == Role.SUPPORT) appUrlProperties.supportUrl(path) else appUrlProperties.adminUrl(path)
         runCatching {
             lifecycleEmailService.sendStaffInvite(
                 to = email,

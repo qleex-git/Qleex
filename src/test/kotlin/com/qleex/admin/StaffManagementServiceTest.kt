@@ -189,4 +189,67 @@ class StaffManagementServiceTest {
         assertEquals(true, identity.verified)
         verify(identityRepository).save(identity)
     }
+
+    @Test
+    fun `changeStaffEmail — repoints identity to new unverified address, resets pw, revokes, reinvites`() {
+        val actor = testUser(id = superAdminId, role = Role.SUPER_ADMIN)
+        val targetId = UUID.fromString("00000000-0000-0000-0000-0000000000f1")
+        val target = testUser(id = targetId, role = Role.SUPPORT)
+        whenever(userRepository.findByIdForUpdate(targetId)).thenReturn(target)
+        val identity = com.qleex.users.entity.UserAuthIdentity(
+            user = target, provider = AuthProvider.EMAIL, providerUserId = "old@qleex.com", verified = true,
+        )
+        whenever(identityRepository.findAllByUserId(targetId)).thenReturn(listOf(identity))
+        whenever(identityRepository.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any()))
+            .thenReturn(null)
+        whenever(passwordEncoder.encode(any())).thenReturn("hash")
+        whenever(staffInviteTokenService.issue(any(), any()))
+            .thenReturn(StaffInviteTokenService.IssuedInvite("raw", Instant.parse("2026-06-05T00:00:00Z")))
+
+        service.changeStaffEmail(actor, targetId, "New@Qleex.com", request)
+
+        assertEquals("new@qleex.com", identity.providerUserId)
+        assertEquals(false, identity.verified)
+        assertEquals(true, target.mustChangePassword)
+        verify(refreshTokenRepository).deleteAllByUserId(targetId)
+        verify(staffInviteTokenService).issue(eq("new@qleex.com"), eq(Role.SUPPORT))
+    }
+
+    @Test
+    fun `changeStaffEmail — rejects an address already used by another user`() {
+        val actor = testUser(id = superAdminId, role = Role.SUPER_ADMIN)
+        val targetId = UUID.fromString("00000000-0000-0000-0000-0000000000f2")
+        val otherId = UUID.fromString("00000000-0000-0000-0000-0000000000f3")
+        val target = testUser(id = targetId, role = Role.SUPPORT)
+        whenever(userRepository.findByIdForUpdate(targetId)).thenReturn(target)
+        val identity = com.qleex.users.entity.UserAuthIdentity(
+            user = target, provider = AuthProvider.EMAIL, providerUserId = "old@qleex.com", verified = true,
+        )
+        whenever(identityRepository.findAllByUserId(targetId)).thenReturn(listOf(identity))
+        whenever(identityRepository.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any()))
+            .thenReturn(
+                com.qleex.users.entity.UserAuthIdentity(
+                    user = testUser(id = otherId, role = Role.CLIENT), provider = AuthProvider.EMAIL,
+                    providerUserId = "taken@qleex.com", verified = true,
+                ),
+            )
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.changeStaffEmail(actor, targetId, "taken@qleex.com", request)
+        }
+        verify(refreshTokenRepository, never()).deleteAllByUserId(any())
+        verify(staffInviteTokenService, never()).issue(any(), any())
+    }
+
+    @Test
+    fun `changeStaffEmail — ADMIN cannot change another ADMIN's email`() {
+        val actor = testUser(id = adminId, role = Role.ADMIN)
+        val targetId = UUID.fromString("00000000-0000-0000-0000-0000000000f4")
+        whenever(userRepository.findByIdForUpdate(targetId)).thenReturn(testUser(id = targetId, role = Role.ADMIN))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.changeStaffEmail(actor, targetId, "x@qleex.com", request)
+        }
+        verify(staffInviteTokenService, never()).issue(any(), any())
+    }
 }

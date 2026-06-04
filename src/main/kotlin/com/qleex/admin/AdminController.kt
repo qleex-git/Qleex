@@ -104,11 +104,12 @@ class AdminController(
     fun listUsers(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        @RequestParam(required = false) role: com.qleex.users.enums.Role?,
     ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
             .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
         val cappedSize = size.coerceAtMost(100)
-        return ResponseEntity.ok(ApiResponse.success(adminUserQueryService.listUsers(page, cappedSize)))
+        return ResponseEntity.ok(ApiResponse.success(adminUserQueryService.listUsers(page, cappedSize, role)))
     }
 
     @GetMapping("/users/{id}")

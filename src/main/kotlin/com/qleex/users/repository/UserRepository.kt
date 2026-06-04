@@ -47,6 +47,9 @@ interface UserRepository : JpaRepository<User, UUID> {
     // SQL layer instead.
     fun findByRoleIn(roles: Collection<Role>): List<User>
 
+    // Paged role filter for the admin account-management tabs (Пользователи / Мастера).
+    fun findByRoleIn(roles: Collection<Role>, pageable: Pageable): Page<User>
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): User?

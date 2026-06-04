@@ -33,10 +33,13 @@ class AdminUserQueryService(
     )
 
     @Transactional(readOnly = true)
-    fun listUsers(page: Int, size: Int): List<AdminUserDto> {
-        val usersPage = userRepository.findAll(
-            PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")),
-        )
+    fun listUsers(page: Int, size: Int, role: com.qleex.users.enums.Role? = null): List<AdminUserDto> {
+        val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
+        val usersPage = if (role != null) {
+            userRepository.findByRoleIn(setOf(role), pageable)
+        } else {
+            userRepository.findAll(pageable)
+        }
         return assembler.assemble(usersPage.content)
     }
 

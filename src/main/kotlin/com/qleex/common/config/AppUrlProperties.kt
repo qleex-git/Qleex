@@ -13,6 +13,9 @@ data class AppUrlProperties(
     val clientBaseUrl: String = "http://localhost:3000",
     val masterBaseUrl: String = "http://localhost:3000",
     val adminBaseUrl: String = "http://localhost:3000",
+    // Support sub-site (support.qleex.com). Blank → falls back to the admin host, so staff
+    // confirm-email links keep working until a dedicated support host is configured.
+    val supportBaseUrl: String = "",
 ) {
     private val log = LoggerFactory.getLogger(AppUrlProperties::class.java)
 
@@ -22,10 +25,12 @@ data class AppUrlProperties(
     val client: String get() = clientBaseUrl.trim().removeSuffix("/")
     val master: String get() = masterBaseUrl.trim().removeSuffix("/")
     val admin: String get() = adminBaseUrl.trim().removeSuffix("/")
+    val support: String get() = supportBaseUrl.trim().removeSuffix("/").ifBlank { admin }
 
     fun clientUrl(path: String): String = "$client${path.ensureLeadingSlash()}"
     fun masterUrl(path: String): String = "$master${path.ensureLeadingSlash()}"
     fun adminUrl(path: String): String = "$admin${path.ensureLeadingSlash()}"
+    fun supportUrl(path: String): String = "$support${path.ensureLeadingSlash()}"
 
     private fun String.ensureLeadingSlash() = if (startsWith("/")) this else "/$this"
 

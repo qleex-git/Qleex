@@ -1,5 +1,6 @@
 package com.qleex.admin
 
+import com.qleex.admin.dto.ChangeStaffEmailDto
 import com.qleex.admin.dto.CreateStaffDto
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -10,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -56,6 +58,18 @@ class StaffManagementController(
     ): ResponseEntity<ApiResponse<Unit>> {
         staffManagementService.reinvite(actor, id, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Приглашение переотправлено"))
+    }
+
+    @PatchMapping("/{id}/email")
+    @PreAuthorize("hasAuthority('PERM_MANAGE_SUPPORT')")
+    fun changeEmail(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: ChangeStaffEmailDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        staffManagementService.changeStaffEmail(actor, id, dto.email, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Почта изменена, приглашение отправлено на новый адрес"))
     }
 
     @DeleteMapping("/{id}")
