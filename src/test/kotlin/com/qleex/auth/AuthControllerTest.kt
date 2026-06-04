@@ -91,6 +91,8 @@ class AuthControllerTest {
 
     @MockitoBean lateinit var auditService: AuditService
 
+    @MockitoBean lateinit var loginRiskService: LoginRiskService
+
     @BeforeEach
     fun setUp() {
         whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)

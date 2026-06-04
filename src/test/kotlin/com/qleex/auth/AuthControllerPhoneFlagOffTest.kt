@@ -97,6 +97,8 @@ class AuthControllerPhoneFlagOffTest {
 
     @MockitoBean lateinit var auditService: AuditService
 
+    @MockitoBean lateinit var loginRiskService: com.qleex.auth.LoginRiskService
+
     @BeforeEach
     fun setUp() {
         whenever(clientIpResolver.resolve(any())).thenReturn("10.0.0.42")

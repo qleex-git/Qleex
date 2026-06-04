@@ -58,6 +58,7 @@ class AuthController(
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
+    private val loginRiskService: LoginRiskService,
     @Value("\${app.auth.otp.pepper:}") private val otpPepper: String,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
@@ -385,6 +386,7 @@ class AuthController(
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val r = authService.staffLoginVerify(dto.preAuthToken, dto.code, dto.deviceId)
+        loginRiskService.evaluate(r.userId, request) // Phase 4a — fail-open detection, never blocks
         return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
     }
 
@@ -399,9 +401,11 @@ class AuthController(
     @PostMapping("/staff/login/webauthn/verify")
     fun staffLoginWebauthnVerify(
         @Valid @RequestBody dto: com.qleex.auth.dto.StaffWebauthnLoginDto,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
         val assertion = dto.assertion ?: throw com.qleex.common.exception.BusinessRuleException("assertion required")
         val r = authService.staffLoginWebauthnVerify(dto.preAuthToken, assertion, dto.deviceId)
+        loginRiskService.evaluate(r.userId, request)
         return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
     }
 
@@ -409,8 +413,10 @@ class AuthController(
     @PostMapping("/staff/login/recovery")
     fun staffLoginRecovery(
         @Valid @RequestBody dto: com.qleex.auth.dto.StaffRecoveryLoginDto,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
         val r = authService.staffLoginRecovery(dto.preAuthToken, dto.recoveryCode, dto.deviceId)
+        loginRiskService.evaluate(r.userId, request)
         return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
     }
 

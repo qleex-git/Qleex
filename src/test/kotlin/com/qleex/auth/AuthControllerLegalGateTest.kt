@@ -127,6 +127,8 @@ class AuthControllerLegalGateTest {
 
     @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
 
+    @MockitoBean lateinit var loginRiskService: com.qleex.auth.LoginRiskService
+
     @BeforeEach
     fun setUp() {
         whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)

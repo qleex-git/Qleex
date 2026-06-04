@@ -483,6 +483,10 @@ app:
       grant-request-ttl-hours: 72
       # HIBP breached-password check (Phase 3c). Default off; fail-open on API outage.
       breach-check-enabled: ${STAFF_BREACH_CHECK_ENABLED:false}
+      # Risk-based login alerting (Phase 4a). Default off; detection is always fail-open (never blocks
+      # login). security-alert-email (e.g. security@qleex.com) gets a copy when set.
+      login-risk-alerts-enabled: ${STAFF_LOGIN_RISK_ALERTS_ENABLED:false}
+      security-alert-email: ${STAFF_SECURITY_ALERT_EMAIL:}
       # WebAuthn/passkey relying party. rpId MUST be the registrable apex covering BOTH staff
       # hosts (admin.* + support.*) — e.g. qleex.com in prod. rpId is IMMUTABLE: changing it
       # invalidates every enrolled passkey. localhost defaults are dev-only; a prod/staging boot

@@ -82,6 +82,13 @@ class User(
     @Column(name = "role_expiry_warned_at")
     var roleExpiryWarnedAt: Instant? = null,
 
+    /** Last successful staff-login geo (SypexGeo/header city id) + when — for risk detection (Phase 4a). */
+    @Column(name = "last_login_geoname_id")
+    var lastLoginGeonameId: Long? = null,
+
+    @Column(name = "last_login_at")
+    var lastLoginAt: Instant? = null,
+
     /**
      * Staff-only: true when the account holds a TEMPORARY password (seeded root or
      * invited staff). While true, [com.qleex.security.MustChangePasswordInterceptor]

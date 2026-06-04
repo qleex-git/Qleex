@@ -206,6 +206,7 @@ class StaffAuthService(
         return StaffLoginVerifyResult(
             tokens = tokenIssuance.generateTokens(user, deviceId, AuthProvider.EMAIL, allowStaffEmail = true),
             mustChangePassword = user.mustChangePassword,
+            userId = requireNotNull(user.id),
         )
     }
 
@@ -357,4 +358,6 @@ data class StaffLoginStep1Result(
 data class StaffLoginVerifyResult(
     val tokens: com.qleex.auth.dto.TokenResponseDto,
     val mustChangePassword: Boolean,
+    /** The authenticated staff user — for the controller's post-login risk evaluation (Phase 4a). */
+    val userId: UUID,
 )

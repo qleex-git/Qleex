@@ -35,4 +35,11 @@ data class StaffAuthProperties(
     /** When true, staff passwords are checked against HIBP (k-anonymity range API). Default off;
      *  fail-OPEN on API error/timeout so an outage never blocks a legitimate password change. */
     val breachCheckEnabled: Boolean = false,
+    /** When true, a staff login from a new geo / rapid relocation emits an alert + audit (Phase 4a).
+     *  Default off. Detection is always FAIL-OPEN — it never blocks or delays a login. */
+    val loginRiskAlertsEnabled: Boolean = false,
+    /** Optional inbox that also receives staff security alerts (e.g. security@qleex.com). Blank = owner-only. */
+    val securityAlertEmail: String = "",
+    /** A location change within this many hours is flagged as a rapid relocation (impossible-travel proxy). */
+    val rapidRelocationHours: Long = 6,
 )
