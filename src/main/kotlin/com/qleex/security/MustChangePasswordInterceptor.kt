@@ -13,9 +13,9 @@ import org.springframework.web.servlet.HandlerInterceptor
  * Blocks privileged staff endpoints while the authenticated staff member still holds a
  * TEMPORARY password (`User.mustChangePassword == true`) — they must change it first.
  *
- * Registered (see [WebMvcConfig]) over `/api/v1/admin/**` + `/api/v1/support/**` only.
- * Deliberately NOT over `/api/v1/auth/**` (so the self-service change-password endpoint stays
- * reachable) nor `/api/v1/app/**` (generic authenticated surface, incl. whoami — the
+ * Registered (see [WebMvcConfig]) over the admin + support API surfaces only.
+ * Deliberately NOT over the auth surface (so the self-service change-password endpoint stays
+ * reachable) nor the app surface (generic authenticated surface, incl. whoami — the
  * frontend needs it to detect the flag and route to the change-password page).
  *
  * Returns 409 with error code `PASSWORD_CHANGE_REQUIRED`; the frontend maps that to a redirect.
