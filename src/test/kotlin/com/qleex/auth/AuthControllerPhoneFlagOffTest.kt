@@ -74,6 +74,8 @@ class AuthControllerPhoneFlagOffTest {
 
     @MockitoBean lateinit var authService: AuthService
 
+    @MockitoBean lateinit var staffPasswordService: com.qleex.auth.staff.StaffPasswordService
+
     @MockitoBean lateinit var telegramAuthService: TelegramAuthService
 
     @MockitoBean lateinit var googleOAuthService: GoogleOAuthService

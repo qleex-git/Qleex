@@ -10,6 +10,33 @@ import com.qleex.common.exception.BusinessRuleException
  */
 object StaffPasswordPolicy {
 
+    private val secureRandom = java.security.SecureRandom()
+    private const val LOWER = "abcdefghijkmnpqrstuvwxyz"
+    private const val UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    private const val DIGITS = "23456789"
+    private const val SPECIAL = "!@#%^&*-_+="
+
+    /**
+     * Generate a 16-char temporary password guaranteed to satisfy [validate] (≥1 lower, upper,
+     * digit, special; no ambiguous chars). For invited/seeded staff — must be changed on first
+     * login (User.mustChangePassword).
+     */
+    fun generateTemporary(): String {
+        val all = LOWER + UPPER + DIGITS + SPECIAL
+        val chars = mutableListOf(
+            LOWER[secureRandom.nextInt(LOWER.length)],
+            UPPER[secureRandom.nextInt(UPPER.length)],
+            DIGITS[secureRandom.nextInt(DIGITS.length)],
+            SPECIAL[secureRandom.nextInt(SPECIAL.length)],
+        )
+        repeat(12) { chars.add(all[secureRandom.nextInt(all.length)]) }
+        for (i in chars.indices.reversed()) {
+            val j = secureRandom.nextInt(i + 1)
+            val t = chars[i]; chars[i] = chars[j]; chars[j] = t
+        }
+        return chars.joinToString("")
+    }
+
     private val COMMON_WEAK_PASSWORDS = setOf(
         "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
         "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
