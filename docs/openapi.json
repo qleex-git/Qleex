@@ -3429,11 +3429,75 @@
         ],
         "type": "object"
       },
+      "ApiResponseListStaffCredentialDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/StaffCredentialDto"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseListStaffEntry": {
         "properties": {
           "data": {
             "items": {
               "$ref": "#/components/schemas/StaffEntry"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListString": {
+        "properties": {
+          "data": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -15746,6 +15810,30 @@
         ],
         "type": "object"
       },
+      "StaffCredentialDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id"
+        ],
+        "type": "object"
+      },
       "StaffEntry": {
         "properties": {
           "email": {
@@ -15811,6 +15899,9 @@
           "accessToken": {
             "type": "string"
           },
+          "mfaMethod": {
+            "type": "string"
+          },
           "mustChangePassword": {
             "type": "boolean"
           },
@@ -15872,6 +15963,59 @@
           "mustChangePassword",
           "refreshToken",
           "tokenType"
+        ],
+        "type": "object"
+      },
+      "StaffMfaRegisterDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "response": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "response"
+        ],
+        "type": "object"
+      },
+      "StaffRecoveryLoginDto": {
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "preAuthToken": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "recoveryCode": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "preAuthToken",
+          "recoveryCode"
+        ],
+        "type": "object"
+      },
+      "StaffWebauthnLoginDto": {
+        "properties": {
+          "assertion": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "preAuthToken": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "preAuthToken"
         ],
         "type": "object"
       },
@@ -19869,7 +20013,7 @@
     },
     "/api/v1/admin/email-suppressions": {
       "get": {
-        "operationId": "list_12",
+        "operationId": "list_13",
         "parameters": [
           {
             "in": "query",
@@ -19941,7 +20085,7 @@
     },
     "/api/v1/admin/location-quality": {
       "get": {
-        "operationId": "list_11",
+        "operationId": "list_12",
         "parameters": [
           {
             "in": "query",
@@ -21349,7 +21493,7 @@
     },
     "/api/v1/admin/staff/{id}": {
       "delete": {
-        "operationId": "remove",
+        "operationId": "remove_1",
         "parameters": [
           {
             "in": "path",
@@ -23991,7 +24135,7 @@
     },
     "/api/v1/app/masters/me/clients/{clientId}/photos": {
       "get": {
-        "operationId": "list_10",
+        "operationId": "list_11",
         "parameters": [
           {
             "in": "path",
@@ -26018,7 +26162,7 @@
     },
     "/api/v1/app/me/identities": {
       "get": {
-        "operationId": "list_9",
+        "operationId": "list_10",
         "responses": {
           "200": {
             "content": {
@@ -26163,6 +26307,127 @@
         },
         "tags": [
           "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/mfa/credentials": {
+      "get": {
+        "operationId": "list_9",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStaffCredentialDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-mfa-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/mfa/credentials/{id}": {
+      "delete": {
+        "operationId": "remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-mfa-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/mfa/recovery-codes": {
+      "post": {
+        "operationId": "recoveryCodes",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-mfa-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/mfa/register/options": {
+      "post": {
+        "operationId": "registerOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-mfa-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/mfa/register/verify": {
+      "post": {
+        "operationId": "registerVerify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffMfaRegisterDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-mfa-controller"
         ]
       }
     },
@@ -29202,6 +29467,36 @@
         ]
       }
     },
+    "/api/v1/auth/staff/login/recovery": {
+      "post": {
+        "operationId": "staffLoginRecovery",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffRecoveryLoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStaffLoginVerifyResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
     "/api/v1/auth/staff/login/verify": {
       "post": {
         "operationId": "staffLoginVerify",
@@ -29220,6 +29515,66 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/StaffLoginVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStaffLoginVerifyResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/staff/login/webauthn/options": {
+      "post": {
+        "operationId": "staffLoginWebauthnOptions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffWebauthnLoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/staff/login/webauthn/verify": {
+      "post": {
+        "operationId": "staffLoginWebauthnVerify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffWebauthnLoginDto"
               }
             }
           },

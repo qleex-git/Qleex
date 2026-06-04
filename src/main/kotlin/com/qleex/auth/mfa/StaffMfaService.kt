@@ -61,7 +61,7 @@ class StaffMfaService(
                     UserIdentity.builder()
                         .name(userId.toString())
                         .displayName(displayName)
-                        .id(WebAuthnCredentialRepositoryImpl.userHandle(userId))
+                        .id(YubicoCredentialStore.userHandle(userId))
                         .build(),
                 )
                 .authenticatorSelection(

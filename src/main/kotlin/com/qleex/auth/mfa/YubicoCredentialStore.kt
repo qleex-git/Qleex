@@ -3,11 +3,11 @@ package com.qleex.auth.mfa
 import com.yubico.webauthn.CredentialRepository
 import com.yubico.webauthn.RegisteredCredential
 import com.yubico.webauthn.data.PublicKeyCredentialDescriptor
-import com.yubico.webauthn.data.ByteArray as YByteArray
 import org.springframework.stereotype.Component
 import java.nio.ByteBuffer
 import java.util.Optional
 import java.util.UUID
+import com.yubico.webauthn.data.ByteArray as YByteArray
 
 /**
  * Bridges Yubico's WebAuthn `CredentialRepository` to our JPA store. We use the staff user's UUID
@@ -15,7 +15,7 @@ import java.util.UUID
  * are always resolved by userId in the login + enrollment flows.
  */
 @Component
-class WebAuthnCredentialRepositoryImpl(
+class YubicoCredentialStore(
     private val credentials: WebAuthnCredentialRepository,
 ) : CredentialRepository {
 
