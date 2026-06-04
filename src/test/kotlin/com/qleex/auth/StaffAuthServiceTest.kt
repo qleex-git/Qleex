@@ -239,4 +239,136 @@ class StaffAuthServiceTest {
         }
         verify(userRepository, never()).save(any())
     }
+
+    // ─── NEW chained login: staffLoginStep1 / staffLoginVerify ──────────────
+
+    private fun staffWithEmail(
+        role: com.qleex.users.enums.Role = com.qleex.users.enums.Role.ADMIN,
+        verified: Boolean = true,
+    ): Pair<com.qleex.users.entity.User, com.qleex.users.entity.UserAuthIdentity> {
+        val user = testUser(role = role).apply { passwordHash = "encoded" }
+        val identity = com.qleex.users.entity.UserAuthIdentity(
+            user = user, provider = AuthProvider.EMAIL, providerUserId = "admin@example.com", verified = verified,
+        )
+        return user to identity
+    }
+
+    @Test
+    fun `staffLoginStep1 — happy path sends OTP and returns pre-auth token, no tokens leaked`() {
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+
+        val result = service.staffLoginStep1("admin@example.com", "correct-password", "dev", StaffAudience.ADMIN)
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.otpRequired)
+        org.junit.jupiter.api.Assertions.assertNotNull(result.preAuthToken)
+        org.junit.jupiter.api.Assertions.assertNull(result.tokens)
+        org.junit.jupiter.api.Assertions.assertNull(result.mustChangePassword) // never exposed in step 1
+        verify(otpSendService).requestStaffEmailOtp(eq("admin@example.com"), eq(StaffAudience.ADMIN))
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLoginStep1 — unverified email rejected before OTP is sent`() {
+        val (user, identity) = staffWithEmail(verified = false)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginStep1("admin@example.com", "correct-password", "dev", StaffAudience.ADMIN)
+        }
+        verify(otpSendService, never()).requestStaffEmailOtp(any(), any())
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLoginStep1 — break-glass (otp disabled) mints tokens directly with mustChangePassword`() {
+        val breakGlass = StaffAuthService(
+            userAuthIdentityRepository, userRepository, otpCodeService, otpSendService,
+            com.qleex.common.security.HmacTokenService("s", com.qleex.auth.staff.StaffOtpPendingPayloadParser, clock),
+            passwordEncoder, StaffAuthProperties(otpRequired = false), appUrlProperties,
+            lifecycleEmailService, tokenIssuance, auditService, ObjectMapper(), meterRegistry, clock,
+        )
+        val (user, identity) = staffWithEmail()
+        user.mustChangePassword = true
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any())).thenReturn(tokens)
+
+        val result = breakGlass.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        org.junit.jupiter.api.Assertions.assertFalse(result.otpRequired)
+        assertEquals(tokens, result.tokens)
+        assertEquals(true, result.mustChangePassword)
+        verify(otpSendService, never()).requestStaffEmailOtp(any(), any())
+    }
+
+    @Test
+    fun `staffLoginVerify — valid pre-auth token + OTP mints tokens and surfaces mustChangePassword`() {
+        val (user, identity) = staffWithEmail()
+        user.mustChangePassword = true
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
+        whenever(otpCodeService.verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))).thenReturn(true)
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any())).thenReturn(tokens)
+
+        val result = service.staffLoginVerify(step1.preAuthToken!!, "123456", "dev")
+
+        assertEquals(tokens, result.tokens)
+        assertEquals(true, result.mustChangePassword)
+    }
+
+    @Test
+    fun `staffLoginVerify — garbage pre-auth token rejected without user lookup`() {
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginVerify("not-a-valid-token", "123456", "dev")
+        }
+        verify(userRepository, never()).findByIdForUpdate(any())
+    }
+
+    @Test
+    fun `staffLoginVerify — failed OTP increments lockout counter and rejects`() {
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
+        whenever(otpCodeService.verify(any(), any(), any())).thenReturn(false)
+
+        val before = user.failedLoginAttempts
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginVerify(step1.preAuthToken!!, "000000", "dev")
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1, user.failedLoginAttempts)
+        verify(tokenIssuance, never()).generateTokens(any(), any(), any(), any())
+    }
+
+    @Test
+    fun `staffLoginVerify — password changed between steps invalidates the pre-auth token`() {
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        // Simulate a password change after step 1: passwordChangedAt now differs from the
+        // value snapshotted into the pre-auth token.
+        user.passwordChangedAt = Instant.now(clock).plusSeconds(1)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginVerify(step1.preAuthToken!!, "123456", "dev")
+        }
+        verify(otpCodeService, never()).verify(any(), any(), any())
+    }
 }
