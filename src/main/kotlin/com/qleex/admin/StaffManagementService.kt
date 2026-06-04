@@ -2,8 +2,8 @@ package com.qleex.admin
 
 import com.qleex.audit.AdminAuditService
 import com.qleex.auth.AccountContext
-import com.qleex.auth.staff.StaffInviteTokenService
 import com.qleex.auth.staff.StaffPasswordPolicy
+import com.qleex.auth.staffinvite.StaffInviteTokenService
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
