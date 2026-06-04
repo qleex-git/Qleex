@@ -41,28 +41,42 @@ data class AppUrlProperties(
             ?: emptySet()
         val isLocalOrTest = activeProfiles.any { it in setOf("local", "test", "e2e") }
 
-        listOf("client-base-url" to client, "master-base-url" to master, "admin-base-url" to admin)
-            .forEach { (name, url) ->
-                require(url.startsWith("http://") || url.startsWith("https://")) {
-                    "app.urls.$name must start with http:// or https://"
-                }
-                require(!url.contains(" ")) {
-                    "app.urls.$name must not contain spaces"
-                }
-            }
-
-        if (!isLocalOrTest) {
-            listOf("client-base-url" to client, "master-base-url" to master, "admin-base-url" to admin)
-                .forEach { (name, url) ->
-                    require(url.startsWith("https://")) {
-                        "app.urls.$name must use https:// in production"
-                    }
-                    require(!url.contains("localhost")) {
-                        "app.urls.$name contains localhost — likely misconfigured"
-                    }
-                }
+        // Validate support-base-url too, but ONLY when explicitly set — blank means "fall back to
+        // the admin host" (already validated), so a blank value is allowed.
+        val urls = buildList {
+            add("client-base-url" to client)
+            add("master-base-url" to master)
+            add("admin-base-url" to admin)
+            if (supportBaseUrl.isNotBlank()) add("support-base-url" to support)
         }
 
-        log.info("App URLs configured: client={}, master={}, admin={}", client, master, admin)
+        urls.forEach { (name, url) ->
+            require(url.startsWith("http://") || url.startsWith("https://")) {
+                "app.urls.$name must start with http:// or https://"
+            }
+            require(!url.contains(" ")) {
+                "app.urls.$name must not contain spaces"
+            }
+        }
+
+        if (!isLocalOrTest) {
+            urls.forEach { (name, url) ->
+                require(url.startsWith("https://")) {
+                    "app.urls.$name must use https:// in production"
+                }
+                require(!url.contains("localhost")) {
+                    "app.urls.$name contains localhost — likely misconfigured"
+                }
+            }
+            if (supportBaseUrl.isBlank()) {
+                log.warn(
+                    "app.urls.support-base-url not set — staff (SUPPORT) confirm-email links will " +
+                        "use the admin host ({}). Set APP_SUPPORT_BASE_URL to route them to support.*",
+                    admin,
+                )
+            }
+        }
+
+        log.info("App URLs configured: client={}, master={}, admin={}, support={}", client, master, admin, support)
     }
 }

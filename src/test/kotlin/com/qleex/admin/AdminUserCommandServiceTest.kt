@@ -169,6 +169,24 @@ class AdminUserCommandServiceTest {
     }
 
     @Test
+    fun `changeStatus — ADMIN cannot ban a FINANCE staff member`() {
+        val financeId = UUID.fromString("00000000-0000-0000-0000-0000000000fc")
+        whenever(userRepository.findById(eq(financeId)))
+            .thenReturn(Optional.of(testUser(id = financeId, role = Role.FINANCE)))
+
+        val ex = assertThrows<BusinessRuleException> {
+            service.changeStatus(
+                financeId,
+                com.qleex.admin.dto.ChangeStatusDto(
+                    status = com.qleex.users.enums.UserStatus.BANNED, reason = "abuse case",
+                ),
+                actor, request, // actor is ADMIN
+            )
+        }
+        assertEquals("Только SUPER_ADMIN может менять статус сотрудника этого уровня", ex.message)
+    }
+
+    @Test
     fun `changeFeePromotion audit metadata includes t7 cleared flag`() {
         mockMaster(feePromotionT7SentAt = now.minus(Duration.ofDays(1)))
 

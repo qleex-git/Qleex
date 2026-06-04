@@ -242,6 +242,17 @@ class StaffManagementServiceTest {
     }
 
     @Test
+    fun `changeStaffEmail — cannot change own email`() {
+        val actor = testUser(id = superAdminId, role = Role.SUPER_ADMIN)
+        whenever(userRepository.findByIdForUpdate(superAdminId)).thenReturn(actor)
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.changeStaffEmail(actor, superAdminId, "self@qleex.com", request)
+        }
+        verify(staffInviteTokenService, never()).issue(any(), any())
+    }
+
+    @Test
     fun `changeStaffEmail — ADMIN cannot change another ADMIN's email`() {
         val actor = testUser(id = adminId, role = Role.ADMIN)
         val targetId = UUID.fromString("00000000-0000-0000-0000-0000000000f4")

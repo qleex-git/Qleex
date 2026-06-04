@@ -2,6 +2,7 @@ package com.qleex.admin
 
 import com.qleex.audit.AdminAuditService
 import com.qleex.auth.AccountContext
+import com.qleex.auth.IdentifierMasker
 import com.qleex.auth.staff.StaffPasswordPolicy
 import com.qleex.auth.staffinvite.StaffInviteTokenService
 import com.qleex.common.config.AppUrlProperties
@@ -17,6 +18,7 @@ import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -62,8 +64,9 @@ class StaffManagementService(
 
     @Transactional
     fun listStaff(): List<StaffEntry> =
-        userRepository.findAll()
-            .filter { it.role.isStaff }
+        // Query staff by role at the SQL layer — never findAll().filter (that loads every
+        // client/master row into heap). Staff set is small, so the per-row identity lookup is fine.
+        userRepository.findByRoleIn(Role.STAFF_ROLES)
             .map { u ->
                 val emailId = identityRepository.findAllByUserId(u.id!!)
                     .firstOrNull { it.provider == AuthProvider.EMAIL }
@@ -121,6 +124,7 @@ class StaffManagementService(
     fun reinvite(actor: User, id: UUID, request: HttpServletRequest) {
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Сотрудник не найден") }
         if (!target.role.isStaff) throw BusinessRuleException("Пользователь не является сотрудником")
+        if (target.id == actor.id) throw BusinessRuleException("Невозможно переотправить приглашение самому себе")
         assertCanManage(actor, target.role)
         val emailId = identityRepository.findAllByUserId(id).firstOrNull { it.provider == AuthProvider.EMAIL }
             ?: throw BusinessRuleException("У сотрудника нет email-идентичности")
@@ -142,8 +146,8 @@ class StaffManagementService(
         val target = userRepository.findById(id).orElseThrow { NotFoundException("Сотрудник не найден") }
         if (!target.role.isStaff) throw BusinessRuleException("Пользователь не является сотрудником")
         if (target.id == actor.id) throw BusinessRuleException("Невозможно удалить самого себя")
-        assertCanManage(actor, target.role)
         if (target.role == Role.SUPER_ADMIN) throw BusinessRuleException("SUPER_ADMIN нельзя удалить через эту операцию")
+        assertCanManage(actor, target.role)
 
         val emailId = identityRepository.findAllByUserId(id).firstOrNull { it.provider == AuthProvider.EMAIL }
         emailId?.let { staffInviteTokenService.revoke(it.providerUserId) }
@@ -167,6 +171,7 @@ class StaffManagementService(
     fun changeStaffEmail(actor: User, id: UUID, newEmail: String, request: HttpServletRequest) {
         val target = userRepository.findByIdForUpdate(id) ?: throw NotFoundException("Сотрудник не найден")
         if (!target.role.isStaff) throw BusinessRuleException("Пользователь не является сотрудником")
+        if (target.id == actor.id) throw BusinessRuleException("Невозможно изменить собственную почту через эту операцию")
         assertCanManage(actor, target.role)
         val normalized = newEmail.trim().lowercase()
 
@@ -174,25 +179,35 @@ class StaffManagementService(
             ?: throw BusinessRuleException("У сотрудника нет email-идентичности")
         val oldEmail = emailId.providerUserId
         if (normalized == oldEmail) throw BusinessRuleException("Новая почта совпадает с текущей")
-        // Reject if the address is already taken by a DIFFERENT user.
+        // Fast reject if the address is already taken by a DIFFERENT user.
         identityRepository.findByProviderAndProviderUserIdAndAccountContext(
             AuthProvider.EMAIL, normalized, AccountContext.CLIENT,
         )?.let { if (it.user.id != id) throw BusinessRuleException("Пользователь с такой почтой уже существует") }
 
+        // Repoint the identity FIRST and force the unique-constraint check immediately
+        // (saveAndFlush) — so a concurrent claim of the same address fails HERE, before any
+        // destructive side-effect (password reset / session-revoke / token issue) has run.
         emailId.providerUserId = normalized
         emailId.verified = false
-        identityRepository.save(emailId)
+        try {
+            identityRepository.saveAndFlush(emailId)
+        } catch (e: DataIntegrityViolationException) {
+            throw BusinessRuleException("Пользователь с такой почтой уже существует")
+        }
+
         val tempPassword = StaffPasswordPolicy.generateTemporary()
         target.passwordHash = passwordEncoder.encode(tempPassword)
         target.mustChangePassword = true
         userRepository.save(target)
-        refreshTokenRepository.deleteAllByUserId(id)
-        staffInviteTokenService.revoke(oldEmail) // drop any pending token for the old address
+        refreshTokenRepository.deleteAllByUserId(id) // outer-tx delete — rolls back with this method
         adminAuditService.logDangerousAction(
             action = "STAFF_EMAIL_CHANGED", actor = actor, request = request,
             entityType = "USER", entityId = id.toString(), reason = "email change",
             oldValue = oldEmail, newValue = normalized,
         )
+        // Token ops LAST (both REQUIRES_NEW → commit independently): drop the old pending token,
+        // then issue + email the new invite. Nothing after can fail the outer tx.
+        staffInviteTokenService.revoke(oldEmail)
         sendInvite(normalized, target.role, tempPassword)
     }
 
@@ -222,6 +237,6 @@ class StaffManagementService(
                 confirmUrl = confirmUrl,
                 tempPassword = tempPassword,
             )
-        }.onFailure { log.warn("Failed to send staff invite email to {}: {}", email, it.message) }
+        }.onFailure { log.warn("Failed to send staff invite email to {}: {}", IdentifierMasker.mask(email), it.message) }
     }
 }

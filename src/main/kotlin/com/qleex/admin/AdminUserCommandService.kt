@@ -134,8 +134,11 @@ class AdminUserCommandService(
                 throw BusinessRuleException("Невозможно заблокировать последнего SUPER_ADMIN")
             }
         }
-        if (target.role == Role.ADMIN && actor.role != Role.SUPER_ADMIN) {
-            throw BusinessRuleException("Только SUPER_ADMIN может менять статус ADMIN")
+        // ADMIN may manage SUPPORT + clients/masters only. Touching the status of a higher-or-
+        // equal-privilege staff role (ADMIN / FINANCE) requires SUPER_ADMIN — FINANCE holds
+        // payment-critical authorities, so a rogue ADMIN must not be able to lock it out.
+        if (target.role in setOf(Role.ADMIN, Role.FINANCE) && actor.role != Role.SUPER_ADMIN) {
+            throw BusinessRuleException("Только SUPER_ADMIN может менять статус сотрудника этого уровня")
         }
 
         val oldStatus = target.status.name
