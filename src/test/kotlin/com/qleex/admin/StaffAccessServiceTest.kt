@@ -1,0 +1,109 @@
+package com.qleex.admin
+
+import com.qleex.audit.AdminAuditService
+import com.qleex.audit.AuditService
+import com.qleex.common.config.AppUrlProperties
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.testUser
+import com.qleex.users.enums.Role
+import com.qleex.users.repository.RefreshTokenRepository
+import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
+import jakarta.servlet.http.HttpServletRequest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Optional
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class StaffAccessServiceTest {
+
+    private val userRepository: UserRepository = mock()
+    private val refreshTokenRepository: RefreshTokenRepository = mock()
+    private val identityRepository: UserAuthIdentityRepository = mock()
+    private val adminAuditService: AdminAuditService = mock()
+    private val auditService: AuditService = mock()
+    private val lifecycleEmailService: LifecycleEmailService = mock()
+    private val request: HttpServletRequest = mock()
+
+    private val now = Instant.parse("2026-06-04T12:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+
+    private val service = StaffAccessService(
+        userRepository, refreshTokenRepository, identityRepository, adminAuditService, auditService,
+        lifecycleEmailService, AppUrlProperties(), com.qleex.auth.StaffAuthProperties(), clock,
+    )
+
+    private val actor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
+    private val targetId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
+
+    @Test
+    fun `setRoleExpiry — forbidden on SUPER_ADMIN`() {
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.SUPER_ADMIN)))
+        assertThrows<BusinessRuleException> { service.setRoleExpiry(actor, targetId, now.plusSeconds(86400), "valid reason", request) }
+        verify(userRepository, never()).setRoleExpiry(any(), any())
+    }
+
+    @Test
+    fun `setRoleExpiry — rejects a past expiry`() {
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.SUPPORT)))
+        assertThrows<BusinessRuleException> { service.setRoleExpiry(actor, targetId, now.minusSeconds(1), "valid reason", request) }
+        verify(userRepository, never()).setRoleExpiry(any(), any())
+    }
+
+    @Test
+    fun `setRoleExpiry — non-staff target rejected`() {
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.CLIENT)))
+        assertThrows<BusinessRuleException> { service.setRoleExpiry(actor, targetId, now.plusSeconds(86400), "valid reason", request) }
+    }
+
+    @Test
+    fun `setRoleExpiry — happy path sets the expiry`() {
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.ADMIN)))
+        val future = now.plusSeconds(86400)
+        service.setRoleExpiry(actor, targetId, future, "time-boxed access", request)
+        verify(userRepository).setRoleExpiry(targetId, future)
+    }
+
+    @Test
+    fun `runExpirySweep — downgrades expired staff, revokes sessions, audits`() {
+        whenever(userRepository.findExpiredStaffRoles(any())).thenReturn(listOf(testUser(id = targetId, role = Role.SUPPORT)))
+        whenever(userRepository.findStaffRolesExpiringSoon(any(), any())).thenReturn(emptyList())
+        whenever(identityRepository.findAllByUserId(targetId)).thenReturn(emptyList())
+
+        val n = service.runExpirySweep()
+
+        assertEquals(1, n)
+        verify(userRepository).expireStaffRole(targetId)
+        verify(refreshTokenRepository).deleteAllByUserId(targetId)
+    }
+
+    @Test
+    fun `runExpirySweep — marks expiring-soon staff as warned`() {
+        val soonId = UUID.fromString("00000000-0000-0000-0000-0000000000b2")
+        whenever(userRepository.findExpiredStaffRoles(any())).thenReturn(emptyList())
+        whenever(userRepository.findStaffRolesExpiringSoon(any(), any()))
+            .thenReturn(listOf(testUser(id = soonId, role = Role.SUPPORT).apply { roleExpiresAt = now.plusSeconds(3600) }))
+        whenever(identityRepository.findAllByUserId(soonId)).thenReturn(emptyList())
+
+        service.runExpirySweep()
+
+        verify(userRepository).markRoleExpiryWarned(eq(soonId), any())
+    }
+}

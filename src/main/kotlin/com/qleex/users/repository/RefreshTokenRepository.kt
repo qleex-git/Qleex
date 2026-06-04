@@ -36,6 +36,10 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     /** Active session list for [userId], freshest first. */
     fun findAllByUserIdOrderByLastUsedAtDesc(userId: UUID): List<RefreshToken>
 
+    /** Most recent activity timestamp across a user's live sessions — the access-review "last login". */
+    @Query("SELECT MAX(rt.lastUsedAt) FROM RefreshToken rt WHERE rt.user.id = :userId")
+    fun findLastUsedAtByUserId(@Param("userId") userId: UUID): Instant?
+
     /** Bulk-revoke every RT for [userId] EXCEPT the one identified by [keepSessionId]. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.sessionId <> :keepSessionId")

@@ -81,6 +81,8 @@ class AdminControllerTest {
 
     @MockitoBean lateinit var staffRoleGrantService: StaffRoleGrantService
 
+    @MockitoBean lateinit var staffAccessService: StaffAccessService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

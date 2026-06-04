@@ -54,6 +54,30 @@ interface UserRepository : JpaRepository<User, UUID> {
     @Query("SELECT u FROM User u WHERE u.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): User?
 
+    // Phase 3b — time-bound roles. SUPER_ADMIN is excluded (never carries an expiry).
+    @Query("SELECT u FROM User u WHERE u.roleExpiresAt IS NOT NULL AND u.roleExpiresAt < :now AND u.role <> com.qleex.users.enums.Role.SUPER_ADMIN")
+    fun findExpiredStaffRoles(@Param("now") now: Instant): List<User>
+
+    @Query(
+        "SELECT u FROM User u WHERE u.roleExpiresAt IS NOT NULL AND u.roleExpiresAt BETWEEN :now AND :until " +
+            "AND u.roleExpiryWarnedAt IS NULL AND u.role <> com.qleex.users.enums.Role.SUPER_ADMIN",
+    )
+    fun findStaffRolesExpiringSoon(@Param("now") now: Instant, @Param("until") until: Instant): List<User>
+
+    // Atomic downgrade-on-expiry: role → CLIENT and clear the expiry markers in one statement
+    // (avoids the detach/re-save hazard of updateRole's clearAutomatically with a loaded entity).
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.role = com.qleex.users.enums.Role.CLIENT, u.roleExpiresAt = null, u.roleExpiryWarnedAt = null WHERE u.id = :id")
+    fun expireStaffRole(@Param("id") id: UUID): Int
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.roleExpiryWarnedAt = :now WHERE u.id = :id")
+    fun markRoleExpiryWarned(@Param("id") id: UUID, @Param("now") now: Instant): Int
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.roleExpiresAt = :expiresAt, u.roleExpiryWarnedAt = null WHERE u.id = :id")
+    fun setRoleExpiry(@Param("id") id: UUID, @Param("expiresAt") expiresAt: Instant?): Int
+
     /**
      * Atomic shallow-merge of [patchJson] into [users.ui_state] via PostgreSQL
      * `jsonb || jsonb` operator. Two concurrent calls with disjoint keys both

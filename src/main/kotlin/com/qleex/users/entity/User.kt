@@ -73,6 +73,15 @@ class User(
     @Column(name = "password_changed_at")
     var passwordChangedAt: Instant? = null,
 
+    /** Staff-only: optional expiry for a time-bound role grant (Phase 3b). Null = permanent.
+     *  Never set on SUPER_ADMIN. When past, StaffAccessExpiryScheduler downgrades to CLIENT. */
+    @Column(name = "role_expires_at")
+    var roleExpiresAt: Instant? = null,
+
+    /** Idempotency marker for the "access expiring soon" warning email. Cleared when expiry reset. */
+    @Column(name = "role_expiry_warned_at")
+    var roleExpiryWarnedAt: Instant? = null,
+
     /**
      * Staff-only: true when the account holds a TEMPORARY password (seeded root or
      * invited staff). While true, [com.qleex.security.MustChangePasswordInterceptor]

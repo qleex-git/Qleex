@@ -70,6 +70,7 @@ class AdminController(
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
     private val reAuthService: com.qleex.auth.ReAuthService,
     private val staffRoleGrantService: StaffRoleGrantService,
+    private val staffAccessService: StaffAccessService,
 ) {
 
     @GetMapping("/stats")
@@ -190,6 +191,48 @@ class AdminController(
         reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeFeePromotion(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    // ── Phase 3b — time-bound roles + access review ────────────────────────
+
+    @PatchMapping("/users/{id}/role-expiry")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun setRoleExpiry(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.SetRoleExpiryDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        staffAccessService.setRoleExpiry(actor, id, dto.expiresAt, dto.reason, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, if (dto.expiresAt == null) "Срок снят" else "Срок установлен"))
+    }
+
+    @GetMapping("/staff/access-review")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun accessReview(): ResponseEntity<ApiResponse<List<StaffAccessReviewDto>>> =
+        ResponseEntity.ok(ApiResponse.success(staffAccessService.accessReview()))
+
+    @GetMapping("/staff/access-review.csv")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_ROLE')")
+    fun accessReviewCsv(): ResponseEntity<ByteArray> {
+        val rows = staffAccessService.accessReview()
+        val csv = buildString {
+            appendLine("id,email,name,role,status,last_login_at,role_expires_at,created_at")
+            rows.forEach { r ->
+                appendLine(
+                    listOf(
+                        csvSafe(r.id.toString()), csvSafe(r.email ?: ""), csvSafe(r.name ?: ""),
+                        csvSafe(r.role), csvSafe(r.status), csvSafe(r.lastLoginAt?.toString() ?: ""),
+                        csvSafe(r.roleExpiresAt?.toString() ?: ""), csvSafe(r.createdAt.toString()),
+                    ).joinToString(","),
+                )
+            }
+        }
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=staff_access_review.csv")
+            .contentType(MediaType.parseMediaType("text/csv"))
+            .body(csv.toByteArray())
     }
 
     // ── Phase 3a — dual-control role-grant approval queue ───────────────────

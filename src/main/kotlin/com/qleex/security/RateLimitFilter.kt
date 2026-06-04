@@ -270,6 +270,7 @@ class RateLimitFilter(
             (path == "/api/v1/app/me/sessions/revoke-other" && method == "POST") ->
             "session_revoke"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
+        path == "/api/v1/admin/staff/access-review.csv" -> "csv_export"
         // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
         // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
         // FOR UPDATE acquisitions/min. Категория ограничивает на edge.

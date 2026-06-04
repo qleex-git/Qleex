@@ -24,6 +24,8 @@ data class AdminUserDto(
     val feePromotionEndsAt: Instant? = null,
     val masterProfileId: UUID? = null,
     val featured: Boolean? = null,
+    /** Phase 3b — time-bound staff role expiry (null = permanent). */
+    val roleExpiresAt: Instant? = null,
 ) {
     data class IdentifierDto(
         val provider: String,
@@ -47,6 +49,7 @@ data class AdminUserDto(
             feePromotionEndsAt = masterProfile?.feePromotionEndsAt,
             masterProfileId = masterProfile?.id,
             featured = masterProfile?.isFeatured,
+            roleExpiresAt = user.roleExpiresAt,
         )
     }
 }
@@ -62,6 +65,14 @@ data class ChangeRoleDto(
     val role: Role,
     @field:NotBlank(message = "Reason is required")
     @field:Size(max = 500)
+    val reason: String,
+)
+
+/** Phase 3b — set/clear a time-bound staff role expiry. Null [expiresAt] clears it (permanent). */
+data class SetRoleExpiryDto(
+    val expiresAt: java.time.Instant?,
+    @field:NotBlank(message = "Reason is required")
+    @field:jakarta.validation.constraints.Size(min = 5, max = 500)
     val reason: String,
 )
 
