@@ -1408,6 +1408,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseConnectNonceDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConnectNonceDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseConsentPreferencesDto": {
         "properties": {
           "data": {
@@ -1818,6 +1847,64 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/GiftCardDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseIdentityListResponseDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IdentityListResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseIdentitySummaryDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IdentitySummaryDto"
           },
           "details": {
             "additionalProperties": {
@@ -3342,6 +3429,38 @@
         ],
         "type": "object"
       },
+      "ApiResponseListStaffEntry": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/StaffEntry"
+            },
+            "type": "array"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseListSupportTicketDto": {
         "properties": {
           "data": {
@@ -4384,6 +4503,35 @@
         ],
         "type": "object"
       },
+      "ApiResponsePendingPhoneChangeDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PendingPhoneChangeDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponsePerMasterAnalyticsDto": {
         "properties": {
           "data": {
@@ -4413,10 +4561,97 @@
         ],
         "type": "object"
       },
+      "ApiResponsePhoneChangeCancelResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PhoneChangeCancelResponse"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponsePhoneOtpResponseDto": {
         "properties": {
           "data": {
             "$ref": "#/components/schemas/PhoneOtpResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponsePhoneRequestAck": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PhoneRequestAck"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponsePhoneVerifyResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PhoneVerifyResponse"
           },
           "details": {
             "additionalProperties": {
@@ -5651,6 +5886,93 @@
         ],
         "type": "object"
       },
+      "ApiResponseStaffEntry": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StaffEntry"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseStaffLoginStep1ResponseDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StaffLoginStep1ResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseStaffLoginVerifyResponseDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StaffLoginVerifyResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseStatsDto": {
         "properties": {
           "data": {
@@ -5829,6 +6151,35 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/TeamChatMessageDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseTelegramConnectIntentDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TelegramConnectIntentDto"
           },
           "details": {
             "additionalProperties": {
@@ -7930,6 +8281,22 @@
         ],
         "type": "object"
       },
+      "ConnectNonceDto": {
+        "properties": {
+          "expiresInSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresInSeconds",
+          "nonce"
+        ],
+        "type": "object"
+      },
       "ConsentPreferencesDto": {
         "properties": {
           "analytics": {
@@ -8565,6 +8932,38 @@
           "durationMinutes",
           "name",
           "price"
+        ],
+        "type": "object"
+      },
+      "CreateStaffDto": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 0,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 0,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "CLIENT",
+              "MASTER",
+              "SUPPORT",
+              "FINANCE",
+              "ADMIN",
+              "SUPER_ADMIN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name",
+          "role"
         ],
         "type": "object"
       },
@@ -9786,6 +10185,54 @@
           "provider",
           "value",
           "verified"
+        ],
+        "type": "object"
+      },
+      "IdentityListResponseDto": {
+        "properties": {
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/IdentitySummaryDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "identities"
+        ],
+        "type": "object"
+      },
+      "IdentitySummaryDto": {
+        "properties": {
+          "canDisconnect": {
+            "type": "boolean"
+          },
+          "cannotDisconnectReason": {
+            "type": "string"
+          },
+          "maskedSubject": {
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "PHONE",
+              "EMAIL",
+              "TELEGRAM",
+              "GOOGLE",
+              "APPLE"
+            ],
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "canDisconnect",
+          "maskedSubject",
+          "provider",
+          "verifiedAt"
         ],
         "type": "object"
       },
@@ -11396,6 +11843,25 @@
         ],
         "type": "object"
       },
+      "OAuthConnectDto": {
+        "properties": {
+          "idToken": {
+            "maxLength": 8192,
+            "minLength": 0,
+            "type": "string"
+          },
+          "nonce": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "idToken",
+          "nonce"
+        ],
+        "type": "object"
+      },
       "OAuthLoginDto": {
         "properties": {
           "deviceId": {
@@ -12004,6 +12470,31 @@
         ],
         "type": "object"
       },
+      "PendingPhoneChangeDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "newPhoneMasked": {
+            "type": "string"
+          },
+          "oldPhoneMasked": {
+            "type": "string"
+          },
+          "revertExpiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "newPhoneMasked",
+          "oldPhoneMasked",
+          "revertExpiresAt"
+        ],
+        "type": "object"
+      },
       "PendingRegistrationDto": {
         "properties": {
           "expiresInSeconds": {
@@ -12126,6 +12617,85 @@
         ],
         "type": "object"
       },
+      "PhoneAddRequestDto": {
+        "properties": {
+          "phone": {
+            "maxLength": 24,
+            "minLength": 0,
+            "pattern": "^[+0-9][0-9 ()\\-]{6,23}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "type": "object"
+      },
+      "PhoneAddVerifyDto": {
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "pattern": "\\d{6}",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 24,
+            "minLength": 0,
+            "pattern": "^[+0-9][0-9 ()\\-]{6,23}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "phone"
+        ],
+        "type": "object"
+      },
+      "PhoneChangeCancelResponse": {
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled"
+        ],
+        "type": "object"
+      },
+      "PhoneChangeRequestDto": {
+        "properties": {
+          "newPhone": {
+            "maxLength": 24,
+            "minLength": 0,
+            "pattern": "^[+0-9][0-9 ()\\-]{6,23}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "newPhone"
+        ],
+        "type": "object"
+      },
+      "PhoneChangeVerifyDto": {
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "pattern": "\\d{6}",
+            "type": "string"
+          },
+          "newPhone": {
+            "maxLength": 24,
+            "minLength": 0,
+            "pattern": "^[+0-9][0-9 ()\\-]{6,23}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "newPhone"
+        ],
+        "type": "object"
+      },
       "PhoneOtpRequestDto": {
         "properties": {
           "channel": {
@@ -12191,6 +12761,29 @@
         "required": [
           "code",
           "phone"
+        ],
+        "type": "object"
+      },
+      "PhoneRequestAck": {
+        "properties": {
+          "ttlSeconds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ttlSeconds"
+        ],
+        "type": "object"
+      },
+      "PhoneVerifyResponse": {
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
         ],
         "type": "object"
       },
@@ -15110,6 +15703,73 @@
         },
         "type": "object"
       },
+      "StaffChangePasswordDto": {
+        "properties": {
+          "currentPassword": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "newPassword": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "StaffConfirmEmailDto": {
+        "properties": {
+          "token": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "StaffEntry": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "invitePending": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "CLIENT",
+              "MASTER",
+              "SUPPORT",
+              "FINANCE",
+              "ADMIN",
+              "SUPER_ADMIN"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "invitePending",
+          "role",
+          "status"
+        ],
+        "type": "object"
+      },
       "StaffLoginDto": {
         "properties": {
           "deviceId": {
@@ -15129,6 +15789,75 @@
         "required": [
           "email",
           "password"
+        ],
+        "type": "object"
+      },
+      "StaffLoginStep1ResponseDto": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "otpRequired": {
+            "type": "boolean"
+          },
+          "preAuthToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "tokenType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "otpRequired"
+        ],
+        "type": "object"
+      },
+      "StaffLoginVerifyDto": {
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "preAuthToken": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "preAuthToken"
+        ],
+        "type": "object"
+      },
+      "StaffLoginVerifyResponseDto": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "tokenType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "mustChangePassword",
+          "refreshToken",
+          "tokenType"
         ],
         "type": "object"
       },
@@ -15592,6 +16321,26 @@
         },
         "required": [
           "initData"
+        ],
+        "type": "object"
+      },
+      "TelegramConnectIntentDto": {
+        "properties": {
+          "deepLink": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "linkToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deepLink",
+          "expiresInSeconds",
+          "linkToken"
         ],
         "type": "object"
       },
@@ -18359,7 +19108,7 @@
     },
     "/api/v1/admin/email-campaigns": {
       "get": {
-        "operationId": "list_4",
+        "operationId": "list_5",
         "parameters": [
           {
             "in": "query",
@@ -18416,7 +19165,7 @@
         ]
       },
       "post": {
-        "operationId": "create_6",
+        "operationId": "create_7",
         "requestBody": {
           "content": {
             "application/json": {
@@ -19106,7 +19855,7 @@
     },
     "/api/v1/admin/email-suppressions": {
       "get": {
-        "operationId": "list_10",
+        "operationId": "list_12",
         "parameters": [
           {
             "in": "query",
@@ -19178,7 +19927,7 @@
     },
     "/api/v1/admin/location-quality": {
       "get": {
-        "operationId": "list_9",
+        "operationId": "list_11",
         "parameters": [
           {
             "in": "query",
@@ -19841,7 +20590,7 @@
     },
     "/api/v1/admin/promo-codes": {
       "get": {
-        "operationId": "list_3",
+        "operationId": "list_4",
         "parameters": [
           {
             "in": "query",
@@ -19881,7 +20630,7 @@
         ]
       },
       "post": {
-        "operationId": "create_5",
+        "operationId": "create_6",
         "requestBody": {
           "content": {
             "application/json": {
@@ -20533,6 +21282,116 @@
         },
         "tags": [
           "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/staff": {
+      "get": {
+        "operationId": "list_3",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStaffEntry"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-management-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create_5",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStaffEntry"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-management-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/staff/{id}": {
+      "delete": {
+        "operationId": "remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-management-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/staff/{id}/reinvite": {
+      "post": {
+        "operationId": "reinvite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "staff-management-controller"
         ]
       }
     },
@@ -23061,7 +23920,7 @@
     },
     "/api/v1/app/masters/me/clients/{clientId}/photos": {
       "get": {
-        "operationId": "list_8",
+        "operationId": "list_10",
         "parameters": [
           {
             "in": "path",
@@ -25086,6 +25945,316 @@
         ]
       }
     },
+    "/api/v1/app/me/identities": {
+      "get": {
+        "operationId": "list_9",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseIdentityListResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/identities/connect-nonce": {
+      "post": {
+        "operationId": "connectNonce",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConnectNonceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/identities/connect/apple": {
+      "post": {
+        "operationId": "connectApple",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthConnectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseIdentitySummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/identities/connect/google": {
+      "post": {
+        "operationId": "connectGoogle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthConnectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseIdentitySummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/identities/connect/telegram": {
+      "post": {
+        "operationId": "connectTelegram",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTelegramConnectIntentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/identities/{provider}": {
+      "delete": {
+        "operationId": "disconnect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "identity-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/add": {
+      "post": {
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneAddRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePhoneRequestAck"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/change": {
+      "delete": {
+        "operationId": "changeCancel",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePhoneChangeCancelResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/change-confirm": {
+      "post": {
+        "operationId": "changeConfirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneChangeVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePhoneVerifyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/change-request": {
+      "post": {
+        "operationId": "changeRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneChangeRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePhoneRequestAck"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/pending": {
+      "get": {
+        "operationId": "pending",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePendingPhoneChangeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
+    "/api/v1/app/me/phone/verify-add": {
+      "post": {
+        "operationId": "verifyAdd",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneAddVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePhoneVerifyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      }
+    },
     "/api/v1/app/me/restore": {
       "post": {
         "operationId": "restoreMe",
@@ -25108,7 +26277,7 @@
     },
     "/api/v1/app/me/sessions": {
       "get": {
-        "operationId": "list_7",
+        "operationId": "list_8",
         "responses": {
           "200": {
             "content": {
@@ -25230,7 +26399,7 @@
     },
     "/api/v1/app/notifications": {
       "get": {
-        "operationId": "list_6",
+        "operationId": "list_7",
         "parameters": [
           {
             "in": "query",
@@ -25653,7 +26822,7 @@
     },
     "/api/v1/app/recurring-bookings": {
       "get": {
-        "operationId": "list_5",
+        "operationId": "list_6",
         "responses": {
           "200": {
             "content": {
@@ -27892,24 +29061,14 @@
         ]
       }
     },
-    "/api/v1/auth/staff/email/request": {
+    "/api/v1/auth/staff/confirm-email": {
       "post": {
-        "operationId": "staffEmailOtpRequest",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Turnstile-Token",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "confirmEmail",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EmailOtpRequestDto"
+                "$ref": "#/components/schemas/StaffConfirmEmailDto"
               }
             }
           },
@@ -27928,47 +29087,7 @@
           }
         },
         "tags": [
-          "auth-controller"
-        ]
-      }
-    },
-    "/api/v1/auth/staff/email/verify": {
-      "post": {
-        "operationId": "staffEmailOtpVerify",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Turnstile-Token",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailOtpVerifyDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "auth-controller"
+          "staff-confirm-email-controller"
         ]
       }
     },
@@ -28000,7 +29119,77 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTokenResponseDto"
+                  "$ref": "#/components/schemas/ApiResponseStaffLoginStep1ResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/staff/login/verify": {
+      "post": {
+        "operationId": "staffLoginVerify",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnstile-Token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginVerifyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStaffLoginVerifyResponseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "auth-controller"
+        ]
+      }
+    },
+    "/api/v1/auth/staff/password/change": {
+      "post": {
+        "operationId": "staffChangePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffChangePasswordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
                 }
               }
             },
@@ -29146,6 +30335,64 @@
         },
         "tags": [
           "unsubscribe-controller"
+        ]
+      }
+    },
+    "/api/v1/public/phone/revert": {
+      "get": {
+        "operationId": "revertPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
+        ]
+      },
+      "post": {
+        "operationId": "revertExecute",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "phone-management-controller"
         ]
       }
     },
