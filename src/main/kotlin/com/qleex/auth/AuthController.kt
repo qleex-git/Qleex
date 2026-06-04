@@ -9,6 +9,9 @@ import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.dto.StaffLoginDto
+import com.qleex.auth.dto.StaffLoginStep1ResponseDto
+import com.qleex.auth.dto.StaffLoginVerifyDto
+import com.qleex.auth.dto.StaffLoginVerifyResponseDto
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
@@ -340,17 +343,57 @@ class AuthController(
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 
+    /**
+     * Staff login STEP 1 — email + password. On success sends the email-OTP and returns a
+     * pre-auth token (step 2 verifies the OTP). Break-glass (`app.auth.staff.otp-required=false`)
+     * returns tokens directly.
+     */
     @PostMapping("/staff/login")
     fun staffLogin(
         @Valid @RequestBody dto: StaffLoginDto,
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
-    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+    ): ResponseEntity<ApiResponse<StaffLoginStep1ResponseDto>> {
         if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_LOGIN)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
-        val tokens = authService.staffLogin(dto.email, dto.password, dto.deviceId)
-        return ResponseEntity.ok(ApiResponse.success(tokens))
+        val audience = StaffAudience.resolve(request.getHeader("Host"), request.getHeader("Origin"))
+        val r = authService.staffLoginStep1(dto.email, dto.password, dto.deviceId, audience)
+        val body = if (r.otpRequired) {
+            StaffLoginStep1ResponseDto(otpRequired = true, preAuthToken = r.preAuthToken)
+        } else {
+            StaffLoginStep1ResponseDto(
+                otpRequired = false,
+                accessToken = r.tokens!!.accessToken,
+                refreshToken = r.tokens.refreshToken,
+                tokenType = r.tokens.tokenType,
+                mustChangePassword = r.mustChangePassword,
+            )
+        }
+        return ResponseEntity.ok(ApiResponse.success(body))
+    }
+
+    /** Staff login STEP 2 — verify the email-OTP against the step-1 pre-auth token. */
+    @PostMapping("/staff/login/verify")
+    fun staffLoginVerify(
+        @Valid @RequestBody dto: StaffLoginVerifyDto,
+        @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
+        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
+            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
+        }
+        val r = authService.staffLoginVerify(dto.preAuthToken, dto.code, dto.deviceId)
+        return ResponseEntity.ok(
+            ApiResponse.success(
+                StaffLoginVerifyResponseDto(
+                    accessToken = r.tokens.accessToken,
+                    refreshToken = r.tokens.refreshToken,
+                    tokenType = r.tokens.tokenType,
+                    mustChangePassword = r.mustChangePassword,
+                ),
+            ),
+        )
     }
 
     @PostMapping("/staff/email/request")

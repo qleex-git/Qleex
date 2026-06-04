@@ -55,6 +55,7 @@ class StaffAuthServiceTest {
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var otpCodeService: OtpCodeService
+    @Mock lateinit var otpSendService: OtpSendService
     @Mock lateinit var passwordEncoder: PasswordEncoder
     @Mock lateinit var lifecycleEmailService: LifecycleEmailService
     @Mock lateinit var tokenIssuance: TokenIssuanceService
@@ -78,6 +79,12 @@ class StaffAuthServiceTest {
             userAuthIdentityRepository = userAuthIdentityRepository,
             userRepository = userRepository,
             otpCodeService = otpCodeService,
+            otpSendService = otpSendService,
+            staffOtpPendingTokenService = com.qleex.common.security.HmacTokenService(
+                secret = "test-staff-preauth-secret",
+                parser = com.qleex.auth.staff.StaffOtpPendingPayloadParser,
+                clock = clock,
+            ),
             passwordEncoder = passwordEncoder,
             staffAuthProperties = staffAuthProperties,
             appUrlProperties = appUrlProperties,

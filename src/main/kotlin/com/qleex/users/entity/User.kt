@@ -74,6 +74,15 @@ class User(
     var passwordChangedAt: Instant? = null,
 
     /**
+     * Staff-only: true when the account holds a TEMPORARY password (seeded root or
+     * invited staff). While true, [com.qleex.security.MustChangePasswordInterceptor]
+     * blocks every staff endpoint except self-service change-password + logout.
+     * Cleared by the change-password flow. Defaults false (V75); non-staff never set it.
+     */
+    @Column(name = "must_change_password", nullable = false)
+    var mustChangePassword: Boolean = false,
+
+    /**
      * User-facing locale for emails / push / SMS. Defaults to RU (primary market). Drives
      * `EmailTemplateRenderer` MessageSource lookups and Thymeleaf locale-aware date / currency
      * formatting. See `users.enums.Language`.

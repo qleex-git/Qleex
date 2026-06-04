@@ -329,6 +329,13 @@ class AuthService(
     fun staffEmailOtpLogin(email: String, code: String, deviceId: String?): TokenResponseDto =
         staff.staffEmailOtpLogin(email, code, deviceId)
 
+    // New chained staff login (email+password → email-OTP).
+    fun staffLoginStep1(email: String, password: String, deviceId: String?, audience: StaffAudience): StaffLoginStep1Result =
+        staff.staffLoginStep1(email, password, deviceId, audience)
+
+    fun staffLoginVerify(preAuthToken: String, code: String, deviceId: String?): StaffLoginVerifyResult =
+        staff.staffLoginVerify(preAuthToken, code, deviceId)
+
     fun setStaffPassword(userId: UUID, rawPassword: String) =
         staff.setStaffPassword(userId, rawPassword)
 
