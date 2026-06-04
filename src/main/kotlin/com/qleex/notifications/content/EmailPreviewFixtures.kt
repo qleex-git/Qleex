@@ -405,13 +405,13 @@ object EmailPreviewFixtures {
             "staff-invite-admin" -> {
                 base["targetRole"] = "ADMIN"
                 base["confirmUrl"] = "https://admin.qleex.com/auth/confirm-email#token=preview"
-                base["tempPassword"] = "Tk7\$mWp2xQ9vRn4!"
+                base["tempPassword"] = "Temp-Preview-2026!"
                 base["ctaLabel"] = if (locale.language == "en") "Confirm email" else "Подтвердить почту"
             }
             "staff-invite-support" -> {
                 base["targetRole"] = "SUPPORT"
                 base["confirmUrl"] = "https://support.qleex.com/auth/confirm-email#token=preview"
-                base["tempPassword"] = "Tk7\$mWp2xQ9vRn4!"
+                base["tempPassword"] = "Temp-Preview-2026!"
                 base["ctaLabel"] = if (locale.language == "en") "Confirm email" else "Подтвердить почту"
             }
             "aftercare-instructions" -> {
