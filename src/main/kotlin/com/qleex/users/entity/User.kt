@@ -83,6 +83,15 @@ class User(
     var mustChangePassword: Boolean = false,
 
     /**
+     * UX prompt flag (NOT a hard gate): set after a recovery-code login or removal of the last
+     * passkey, so the frontend nudges the staff member to register a fresh passkey. The hard
+     * mandatory-enroll gate is driven by app.auth.staff.mfa-required + a zero-credential check.
+     * Defaults false (V76); non-staff never set it.
+     */
+    @Column(name = "must_reenroll_mfa", nullable = false)
+    var mustReenrollMfa: Boolean = false,
+
+    /**
      * User-facing locale for emails / push / SMS. Defaults to RU (primary market). Drives
      * `EmailTemplateRenderer` MessageSource lookups and Thymeleaf locale-aware date / currency
      * formatting. See `users.enums.Language`.

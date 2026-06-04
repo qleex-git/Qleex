@@ -53,6 +53,10 @@ dependencies {
     runtimeOnly("io.jsonwebtoken:jjwt-impl:$jjwtVersion")
     runtimeOnly("io.jsonwebtoken:jjwt-jackson:$jjwtVersion")
 
+    // WebAuthn / passkeys (staff phishing-resistant MFA) — Yubico server lib.
+    // Parses @simplewebauthn/browser JSON via PublicKeyCredential.parse*ResponseJson.
+    implementation("com.yubico:webauthn-server-core:2.6.0")
+
     // Database
     runtimeOnly("org.postgresql:postgresql")
     // Spring Boot 4 split Flyway autoconfig out of `spring-boot-autoconfigure`
