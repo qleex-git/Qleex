@@ -84,6 +84,7 @@ class AdminControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val actorId = UUID.fromString("00000000-0000-0000-0000-000000000099")

@@ -65,6 +65,7 @@ class EmailDeliveryArchiveAdminControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val supportId = UUID.fromString("00000000-0000-0000-0000-0000000000a0")
     private val deliveryId = UUID.fromString("11111111-1111-1111-1111-111111111111")

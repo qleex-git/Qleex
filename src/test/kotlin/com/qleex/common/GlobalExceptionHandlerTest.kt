@@ -74,6 +74,7 @@ class GlobalExceptionHandlerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     @Test
     fun `NotFoundException returns 404 with NOT_FOUND errorCode`() {

@@ -69,6 +69,7 @@ class AnalyticsAdminControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     @Autowired lateinit var guardrails: QueryGuardrailProperties
 

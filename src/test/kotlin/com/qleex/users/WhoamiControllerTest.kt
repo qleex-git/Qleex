@@ -72,6 +72,7 @@ class WhoamiControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     @Test
     fun `GET me returns current user with phone and email`() {

@@ -579,6 +579,11 @@ app:
       # a legitimate "proxy" from our perspective.
       - "fc00::/7"        # IPv6 Unique Local
       - "fe80::/10"       # IPv6 Link-local
+    # Admin/support host IP allowlist (Phase 2c). Empty = disabled. Comma-separated CIDRs via env.
+    # Roll out log-only first (enforce=false → audit STAFF_IP_BLOCKED, no 403), then flip enforce.
+    # Allowlist the corporate VPN egress, not personal IPs. See docs/runbooks/staff-auth.md.
+    staff-ip-allowlist: ${STAFF_IP_ALLOWLIST:}
+    staff-ip-allowlist-enforce: ${STAFF_IP_ALLOWLIST_ENFORCE:false}
   rate-limit:
     enabled: true
     max-buckets: 100000

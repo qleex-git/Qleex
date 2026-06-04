@@ -85,9 +85,14 @@ class SecurityConfigE2ETest {
 
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
 
+    @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
+
+    @MockitoBean lateinit var ipSecurityProperties: IpSecurityProperties
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))
+        whenever(ipSecurityProperties.staffIpAllowlist).thenReturn(emptyList())
         // Resolve delegates to remoteAddr — tests expect the IP check to see the mocked request IP.
         whenever(clientIpResolver.resolve(org.mockito.kotlin.any())).thenAnswer { inv ->
             (inv.arguments[0] as jakarta.servlet.http.HttpServletRequest).remoteAddr

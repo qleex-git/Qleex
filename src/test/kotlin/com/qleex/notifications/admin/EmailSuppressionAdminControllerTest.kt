@@ -47,6 +47,7 @@ class EmailSuppressionAdminControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     // tools.jackson.databind.ObjectMapper auto-wired by Spring Boot 4 — no need to mock.
 

@@ -17,4 +17,12 @@ data class IpSecurityProperties(
         "fc00::/7",       // IPv6 Unique Local
         "fe80::/10",      // IPv6 Link-local
     ),
+    /**
+     * CIDRs allowed to reach the admin/support hosts. Empty (default) = filter disabled. Roll out
+     * LOG-ONLY first ([staffIpAllowlistEnforce]=false → audit `STAFF_IP_BLOCKED`, no 403) for ~1
+     * week, then flip enforce on. Allowlist the corporate VPN egress, NOT personal/home IPs.
+     */
+    val staffIpAllowlist: List<String> = emptyList(),
+    /** When true the allowlist is enforced (403); when false it's log-only. */
+    val staffIpAllowlistEnforce: Boolean = false,
 )

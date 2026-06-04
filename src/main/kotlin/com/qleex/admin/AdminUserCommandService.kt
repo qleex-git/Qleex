@@ -232,6 +232,74 @@ class AdminUserCommandService(
      * `@NotBlank` and `@Size(max=500)` on raw input; this helper unifies the
      * "post-trim length floor" check that 4+ admin commands previously inlined.
      */
+    // ── Phase 2b — admin session management ─────────────────────────────────
+    // An admin may list/revoke ANOTHER user's sessions only if the target is strictly lower in the
+    // role hierarchy (an ADMIN cannot touch a SUPER_ADMIN/ADMIN/FINANCE; SUPER_ADMIN can touch any
+    // lower). The endpoint is also @PreAuthorize(PERM_CHANGE_USER_STATUS) (ADMIN+SUPER_ADMIN only).
+
+    fun listSessions(actor: User, id: UUID): List<com.qleex.users.SessionDto> {
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
+        assertCanManageTarget(actor, target)
+        return refreshTokenRepository.findAllByUserIdOrderByLastUsedAtDesc(id).map {
+            com.qleex.users.SessionDto(
+                id = requireNotNull(it.id),
+                sessionId = it.sessionId,
+                userAgent = it.userAgentShort,
+                ipPrefix = it.ipPrefix,
+                lastUsedAt = it.lastUsedAt,
+                createdAt = it.createdAt,
+                isCurrent = false, // admin is not in the target's session set
+            )
+        }
+    }
+
+    @Transactional
+    fun revokeSession(actor: User, id: UUID, rowId: UUID, reason: String, request: HttpServletRequest) {
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
+        assertCanManageTarget(actor, target)
+        val cleanReason = validateReason(reason)
+        val rt = refreshTokenRepository.findById(rowId).orElse(null)
+            ?: throw NotFoundException("Сессия не найдена")
+        if (rt.user.id != id) throw NotFoundException("Сессия не найдена") // cross-user id-guessing guard
+        refreshTokenRepository.delete(rt)
+        adminAuditService.logDangerousAction(
+            action = "ADMIN_REVOKE_SESSION", actor = actor, request = request,
+            entityType = "REFRESH_TOKEN", entityId = rt.sessionId.toString(),
+            reason = cleanReason, newValue = id.toString(),
+        )
+    }
+
+    @Transactional
+    fun revokeAllSessions(actor: User, id: UUID, reason: String, request: HttpServletRequest): Int {
+        val target = userRepository.findById(id).orElseThrow { NotFoundException("Пользователь не найден") }
+        assertCanManageTarget(actor, target)
+        val cleanReason = validateReason(reason)
+        val count = refreshTokenRepository.findAllByUserIdOrderByLastUsedAtDesc(id).size
+        refreshTokenRepository.deleteAllByUserId(id)
+        adminAuditService.logDangerousAction(
+            action = "ADMIN_REVOKE_ALL_SESSIONS", actor = actor, request = request,
+            entityType = "USER", entityId = id.toString(),
+            reason = cleanReason, newValue = count.toString(),
+        )
+        return count
+    }
+
+    private fun assertCanManageTarget(actor: User, target: User) {
+        if (target.id == actor.id) {
+            throw BusinessRuleException("Используйте управление собственными сессиями")
+        }
+        if (roleRank(actor.role) <= roleRank(target.role)) {
+            throw BusinessRuleException("Недостаточно прав для управления сессиями этого пользователя")
+        }
+    }
+
+    private fun roleRank(role: Role): Int = when (role) {
+        Role.SUPER_ADMIN -> 4
+        Role.ADMIN, Role.FINANCE -> 3
+        Role.SUPPORT -> 2
+        Role.CLIENT, Role.MASTER -> 1
+    }
+
     private fun validateReason(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.length < REASON_MIN_LENGTH) {

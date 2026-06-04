@@ -64,6 +64,9 @@ class UploadControllerTest {
     @MockitoBean
     private lateinit var rateLimitFilter: RateLimitFilter
 
+    @MockitoBean
+    private lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
+
     private val url = "/api/v1/app/upload/presigned-url"
 
     private fun requestBody(contentType: String = "image/jpeg", fileSize: Long = 1024): String =

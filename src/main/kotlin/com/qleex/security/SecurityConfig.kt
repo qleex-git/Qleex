@@ -29,6 +29,7 @@ class SecurityConfig(
     private val jwtAuthFilter: JwtAuthFilter,
     private val rateLimitFilter: RateLimitFilter,
     private val correlationIdFilter: CorrelationIdFilter,
+    private val staffIpAllowlistFilter: StaffIpAllowlistFilter,
     private val corsProperties: CorsProperties,
     private val environment: Environment,
     private val clientIpResolver: ClientIpResolver,
@@ -135,7 +136,12 @@ class SecurityConfig(
             }
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)
             .addFilterBefore(rateLimitFilter, JwtAuthFilter::class.java)
-            .addFilterBefore(correlationIdFilter, RateLimitFilter::class.java)
+            // Chain the pre-auth filters explicitly so the resolved order is unambiguous:
+            // correlationId → staffIpAllowlist → rateLimit → jwtAuth. (staffIpAllowlist runs
+            // pre-auth where the client IP is resolvable; correlationId first so the requestId
+            // MDC is set before the allowlist audits a block.)
+            .addFilterBefore(staffIpAllowlistFilter, RateLimitFilter::class.java)
+            .addFilterBefore(correlationIdFilter, StaffIpAllowlistFilter::class.java)
             .build()
     }
 

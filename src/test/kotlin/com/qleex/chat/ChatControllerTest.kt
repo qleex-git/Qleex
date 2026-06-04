@@ -34,6 +34,7 @@ class ChatControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val messageId = UUID.fromString("00000000-0000-0000-0000-000000000060")

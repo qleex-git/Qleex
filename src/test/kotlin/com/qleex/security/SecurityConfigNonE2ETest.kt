@@ -66,6 +66,10 @@ class SecurityConfigNonE2ETest {
 
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
 
+    @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
+
+    @MockitoBean lateinit var ipSecurityProperties: IpSecurityProperties
+
     // WhoamiController deps
     @MockitoBean lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
@@ -83,6 +87,7 @@ class SecurityConfigNonE2ETest {
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("http://localhost:3000"))
+        whenever(ipSecurityProperties.staffIpAllowlist).thenReturn(emptyList())
         mockMvc = MockMvcBuilders
             .webAppContextSetup(context)
             .addFilter<DefaultMockMvcBuilder>(FilterChainProxy(listOf(securityFilterChain)))

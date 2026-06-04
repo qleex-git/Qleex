@@ -72,6 +72,7 @@ class EmailAdHocSendControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val adminId = UUID.fromString("00000000-0000-0000-0000-0000000000aa")
     private val recipientId = UUID.fromString("11111111-2222-3333-4444-555555555555")

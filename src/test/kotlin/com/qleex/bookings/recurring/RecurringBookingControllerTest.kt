@@ -39,6 +39,7 @@ class RecurringBookingControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")

@@ -42,6 +42,9 @@ class AnalyticsEventControllerTest {
     private lateinit var rateLimitFilter: RateLimitFilter
 
     @MockitoBean
+    private lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
+
+    @MockitoBean
     private lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     @Test

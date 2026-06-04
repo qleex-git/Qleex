@@ -48,6 +48,7 @@ class SessionsControllerTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     private val currentSid = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val otherSid = UUID.fromString("22222222-2222-2222-2222-222222222222")

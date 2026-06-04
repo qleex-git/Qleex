@@ -37,6 +37,7 @@ class EmailCampaignAdminControllerPreviewTest {
     @MockitoBean lateinit var jwtService: JwtService
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     private val campaignId = UUID.fromString("00000000-0000-0000-0000-000000000099")

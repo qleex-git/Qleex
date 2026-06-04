@@ -119,6 +119,7 @@ class AuthControllerLegalGateTest {
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
 
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
+    @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
     @MockitoBean lateinit var turnstileService: TurnstileService
 

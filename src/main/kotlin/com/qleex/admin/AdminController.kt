@@ -190,6 +190,48 @@ class AdminController(
         return ResponseEntity.ok(ApiResponse.success(result))
     }
 
+    // ── Phase 2b — admin session management ─────────────────────────────────
+    // List/revoke another user's sessions. Gated by PERM_CHANGE_USER_STATUS (ADMIN+SUPER_ADMIN);
+    // the service additionally enforces the role hierarchy (target strictly lower) so an ADMIN
+    // can't revoke a SUPER_ADMIN's sessions. Revocations require fresh step-up.
+
+    @GetMapping("/users/{id}/sessions")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_STATUS')")
+    fun listUserSessions(
+        @PathVariable id: UUID,
+        @AuthenticationPrincipal actor: User,
+    ): ResponseEntity<ApiResponse<List<com.qleex.users.SessionDto>>> =
+        ResponseEntity.ok(ApiResponse.success(adminUserCommandService.listSessions(actor, id)))
+
+    // POST (not DELETE) because these are audited dangerous writes that carry a reason DTO —
+    // matches the booking-action convention + the staff-endpoint reason-DTO requirement.
+    @PostMapping("/users/{id}/sessions/{rowId}/revoke")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_STATUS')")
+    fun revokeUserSession(
+        @PathVariable id: UUID,
+        @PathVariable rowId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        adminUserCommandService.revokeSession(actor, id, rowId, dto.reason, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Сессия завершена"))
+    }
+
+    @PostMapping("/users/{id}/sessions/revoke-all")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_STATUS')")
+    fun revokeAllUserSessions(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.users.RevokeOtherResponse>> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        val n = adminUserCommandService.revokeAllSessions(actor, id, dto.reason, request)
+        return ResponseEntity.ok(ApiResponse.success(com.qleex.users.RevokeOtherResponse(revokedCount = n)))
+    }
+
     @GetMapping("/bookings")
     @PreAuthorize("hasAuthority('PERM_VIEW_BOOKINGS_ADMIN')")
     fun listBookings(

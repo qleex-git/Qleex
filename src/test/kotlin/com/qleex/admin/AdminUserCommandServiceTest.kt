@@ -230,4 +230,47 @@ class AdminUserCommandServiceTest {
             )
         }
     }
+
+    // ── Phase 2b — admin session management hierarchy guard ─────────────────
+
+    private fun refreshTokenFor(target: User, rowId: UUID) = com.qleex.users.entity.RefreshToken(
+        user = target, tokenHash = "h", expiresAt = now.plusSeconds(3600), createdAt = now, id = rowId,
+    )
+
+    @Test
+    fun `revokeSession — ADMIN cannot revoke a SUPER_ADMIN's session`() {
+        val target = testUser(id = userId, role = Role.SUPER_ADMIN)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(target))
+
+        assertThrows<BusinessRuleException> { service.revokeSession(actor, userId, UUID.randomUUID(), "valid reason", request) }
+        verify(refreshTokenRepository, org.mockito.kotlin.never()).delete(any())
+    }
+
+    @Test
+    fun `revokeSession — cannot revoke own sessions via the admin endpoint`() {
+        val self = testUser(id = requireNotNull(actor.id), role = Role.ADMIN)
+        whenever(userRepository.findById(eq(requireNotNull(actor.id)))).thenReturn(Optional.of(self))
+
+        assertThrows<BusinessRuleException> { service.revokeSession(actor, requireNotNull(actor.id), UUID.randomUUID(), "valid reason", request) }
+    }
+
+    @Test
+    fun `revokeSession — ADMIN can revoke a SUPPORT's session (strictly-lower target)`() {
+        val target = testUser(id = userId, role = Role.SUPPORT)
+        val rowId = UUID.randomUUID()
+        val rt = refreshTokenFor(target, rowId)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(target))
+        whenever(refreshTokenRepository.findById(eq(rowId))).thenReturn(Optional.of(rt))
+
+        service.revokeSession(actor, userId, rowId, "valid reason", request)
+        verify(refreshTokenRepository).delete(rt)
+    }
+
+    @Test
+    fun `listSessions — ADMIN listing a SUPER_ADMIN is rejected`() {
+        val target = testUser(id = userId, role = Role.SUPER_ADMIN)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(target))
+
+        assertThrows<BusinessRuleException> { service.listSessions(actor, userId) }
+    }
 }

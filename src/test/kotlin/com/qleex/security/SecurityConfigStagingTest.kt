@@ -79,9 +79,14 @@ class SecurityConfigStagingTest {
 
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
 
+    @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
+
+    @MockitoBean lateinit var ipSecurityProperties: IpSecurityProperties
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("https://staging.qleex.com"))
+        whenever(ipSecurityProperties.staffIpAllowlist).thenReturn(emptyList())
         whenever(clientIpResolver.resolve(org.mockito.kotlin.any())).thenAnswer { inv ->
             (inv.arguments[0] as jakarta.servlet.http.HttpServletRequest).remoteAddr
         }
@@ -155,9 +160,14 @@ class SecurityConfigStagingTestDisabledTest {
 
     @MockitoBean lateinit var stringRedisTemplate: org.springframework.data.redis.core.StringRedisTemplate
 
+    @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
+
+    @MockitoBean lateinit var ipSecurityProperties: IpSecurityProperties
+
     @BeforeEach
     fun setUp() {
         whenever(corsProperties.allowedOrigins).thenReturn(listOf("https://staging.qleex.com"))
+        whenever(ipSecurityProperties.staffIpAllowlist).thenReturn(emptyList())
         mockMvc = MockMvcBuilders
             .webAppContextSetup(context)
             .addFilter<DefaultMockMvcBuilder>(FilterChainProxy(listOf(securityFilterChain)))
