@@ -4,6 +4,10 @@ enum class Permission {
     // Users
     VIEW_USERS, CHANGE_USER_ROLE, CHANGE_USER_STATUS, SET_STAFF_PASSWORD,
 
+    // Staff management. MANAGE_SUPPORT (grant to ADMIN+SUPER_ADMIN) lets any admin invite/remove
+    // SUPPORT staff. Managing ADMINs stays gated on CHANGE_USER_ROLE (SUPER_ADMIN only).
+    MANAGE_SUPPORT,
+
     // Masters. CHANGE_FEE_PROMOTION is intentionally split from CHANGE_PLATFORM_FEE so that
     // FINANCE retains the ability to fix flat rates (its core scope) while only ADMIN /
     // SUPER_ADMIN can grant or revoke the 0%-fee promotional window — that has revenue
