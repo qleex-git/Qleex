@@ -361,7 +361,7 @@ class AuthController(
         val audience = StaffAudience.resolve(request.getHeader("Host"), request.getHeader("Origin"))
         val r = authService.staffLoginStep1(dto.email, dto.password, dto.deviceId, audience)
         val body = if (r.otpRequired) {
-            StaffLoginStep1ResponseDto(otpRequired = true, preAuthToken = r.preAuthToken)
+            StaffLoginStep1ResponseDto(otpRequired = true, preAuthToken = r.preAuthToken, mfaMethod = r.mfaMethod)
         } else {
             StaffLoginStep1ResponseDto(
                 otpRequired = false,
@@ -385,17 +385,41 @@ class AuthController(
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val r = authService.staffLoginVerify(dto.preAuthToken, dto.code, dto.deviceId)
-        return ResponseEntity.ok(
-            ApiResponse.success(
-                StaffLoginVerifyResponseDto(
-                    accessToken = r.tokens.accessToken,
-                    refreshToken = r.tokens.refreshToken,
-                    tokenType = r.tokens.tokenType,
-                    mustChangePassword = r.mustChangePassword,
-                ),
-            ),
-        )
+        return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
     }
+
+    /** Staff login STEP 2 (WebAuthn) — options: assertion challenge bound to the pre-auth token. */
+    @PostMapping("/staff/login/webauthn/options")
+    fun staffLoginWebauthnOptions(
+        @Valid @RequestBody dto: com.qleex.auth.dto.StaffWebauthnLoginDto,
+    ): ResponseEntity<ApiResponse<String>> =
+        ResponseEntity.ok(ApiResponse.success(authService.staffLoginWebauthnOptions(dto.preAuthToken)))
+
+    /** Staff login STEP 2 (WebAuthn) — verify the passkey assertion → tokens. */
+    @PostMapping("/staff/login/webauthn/verify")
+    fun staffLoginWebauthnVerify(
+        @Valid @RequestBody dto: com.qleex.auth.dto.StaffWebauthnLoginDto,
+    ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
+        val assertion = dto.assertion ?: throw com.qleex.common.exception.BusinessRuleException("assertion required")
+        val r = authService.staffLoginWebauthnVerify(dto.preAuthToken, assertion, dto.deviceId)
+        return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
+    }
+
+    /** Staff login STEP 2 (recovery code) — single-use; forces re-enrollment. */
+    @PostMapping("/staff/login/recovery")
+    fun staffLoginRecovery(
+        @Valid @RequestBody dto: com.qleex.auth.dto.StaffRecoveryLoginDto,
+    ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
+        val r = authService.staffLoginRecovery(dto.preAuthToken, dto.recoveryCode, dto.deviceId)
+        return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))
+    }
+
+    private fun StaffLoginVerifyResult.toResponseDto() = StaffLoginVerifyResponseDto(
+        accessToken = tokens.accessToken,
+        refreshToken = tokens.refreshToken,
+        tokenType = tokens.tokenType,
+        mustChangePassword = mustChangePassword,
+    )
 
     /** Self-service password change for a logged-in staff member (clears must-change-password). */
     @PostMapping("/staff/password/change")

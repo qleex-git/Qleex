@@ -13,6 +13,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.common.security.HmacTokenService
 import com.qleex.common.security.HmacTokenVerifyResult
 import com.qleex.notifications.transport.LifecycleEmailService
+import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -59,6 +60,7 @@ class StaffAuthService(
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    private val staffMfaService: com.qleex.auth.mfa.StaffMfaService,
 ) {
     private val log = LoggerFactory.getLogger(StaffAuthService::class.java)
 
@@ -137,33 +139,42 @@ class StaffAuthService(
             )
         }
 
-        // Send OTP + issue the pre-auth token. Step-2 OTP failures accrue lockout from the
-        // freshly-reset counter above (so 5 wrong OTPs lock, independent of password history).
-        otpSendService.requestStaffEmailOtp(normalized, audience)
-        meterRegistry.counter("auth.staff_otp", "stage", "sent").increment()
-        auditService.log(action = "STAFF_LOGIN_OTP_SENT", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("email" to mask(normalized))))
+        // Sticky method policy: an enrolled passkey ⇒ WEBAUTHN (phishing-resistant); otherwise
+        // email-OTP is the base method. Resolved server-side; the FE just follows mfaMethod.
+        val method = if (staffMfaService.isEnrolled(user.id!!)) {
+            StaffOtpPendingPayload.METHOD_WEBAUTHN
+        } else {
+            StaffOtpPendingPayload.METHOD_EMAIL_OTP
+        }
+        // Only send the OTP email for the EMAIL_OTP path — never mint a live OTP in a mailbox
+        // during a passkey login. Step-2 failures (OTP or assertion) accrue lockout from the
+        // freshly-reset counter above.
+        if (method == StaffOtpPendingPayload.METHOD_EMAIL_OTP) {
+            otpSendService.requestStaffEmailOtp(normalized, audience)
+            meterRegistry.counter("auth.staff_otp", "stage", "sent").increment()
+            auditService.log(action = "STAFF_LOGIN_OTP_SENT", actorId = user.id, entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(mapOf("email" to mask(normalized))))
+        }
         val payload = StaffOtpPendingPayload(
             userId = user.id!!,
             passwordChangedAtMillis = user.passwordChangedAt?.toEpochMilli() ?: 0L,
             nonce = newNonce(),
+            mfaMethod = method,
             expiresAt = Instant.now(clock).plusSeconds(staffAuthProperties.preAuthTtlSeconds),
         )
-        return StaffLoginStep1Result(otpRequired = true, preAuthToken = staffOtpPendingTokenService.issue(payload))
+        return StaffLoginStep1Result(
+            otpRequired = true,
+            preAuthToken = staffOtpPendingTokenService.issue(payload),
+            mfaMethod = method,
+        )
     }
 
-    /**
-     * NEW staff login — STEP 2: verify the pre-auth token + the EMAIL_STAFF OTP, then mint
-     * tokens. Re-checks user state under a lock; a password change between steps invalidates
-     * the pending token. Failed OTP increments the staff lockout counter.
-     */
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
-    fun staffLoginVerify(preAuthToken: String, code: String, deviceId: String?): StaffLoginVerifyResult {
+    /** Verify the pre-auth token + reload the user under a lock + re-check status/role/pwd-binding. */
+    private fun verifyPreAuthAndLoad(preAuthToken: String): User {
         val payload = (staffOtpPendingTokenService.verify(preAuthToken) as? HmacTokenVerifyResult.Valid)?.payload
             ?: throw BadCredentialsException("Login session invalid or expired")
         val user = userRepository.findByIdForUpdate(payload.userId)
             ?: throw BadCredentialsException("Login session invalid or expired")
-
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
         if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) throw BadCredentialsException("Authentication failed")
         if (!user.role.isStaff) throw BadCredentialsException("Authentication failed")
@@ -171,32 +182,98 @@ class StaffAuthService(
         if ((user.passwordChangedAt?.toEpochMilli() ?: 0L) != payload.passwordChangedAtMillis) {
             throw BadCredentialsException("Login session invalid or expired")
         }
-        val email = emailFor(user.id) ?: throw BadCredentialsException("Authentication failed")
+        return user
+    }
 
+    /** Failed 2nd factor → bump the staff lockout counter (lock on threshold). */
+    private fun accrueLockout(user: User) {
+        user.failedLoginAttempts++
+        val notCurrentlyLocked = user.lockedUntil == null || user.lockedUntil!!.isBefore(Instant.now(clock))
+        if (notCurrentlyLocked && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
+            user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
+        }
+        userRepository.save(user)
+    }
+
+    /** Shared success tail: reset lockout + mint tokens via the dedicated staff-EMAIL path. */
+    private fun completeLogin(user: User, deviceId: String?, auditAction: String, meta: Map<String, Any?>): StaffLoginVerifyResult {
+        user.failedLoginAttempts = 0
+        user.lockedUntil = null
+        userRepository.save(user)
+        auditService.log(action = auditAction, actorId = user.id, entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(meta))
+        return StaffLoginVerifyResult(
+            tokens = tokenIssuance.generateTokens(user, deviceId, AuthProvider.EMAIL, allowStaffEmail = true),
+            mustChangePassword = user.mustChangePassword,
+        )
+    }
+
+    /**
+     * STEP 2 (email-OTP). Sticky-policy guard: an enrolled (passkey) staff member may NOT use
+     * email-OTP unless the break-glass flag is on — defeats a method-downgrade phish.
+     */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffLoginVerify(preAuthToken: String, code: String, deviceId: String?): StaffLoginVerifyResult {
+        val user = verifyPreAuthAndLoad(preAuthToken)
+        if (staffMfaService.isEnrolled(user.id!!) && !staffAuthProperties.allowOtpFallback) {
+            auditService.log(action = "STAFF_OTP_BLOCKED_ENROLLED", actorId = user.id, entityType = "AUTH")
+            throw BadCredentialsException("MFA_METHOD_NOT_ALLOWED")
+        }
+        val email = emailFor(user.id) ?: throw BadCredentialsException("Authentication failed")
         if (!otpCodeService.verify(email, OtpType.EMAIL_STAFF, code)) {
-            user.failedLoginAttempts++
-            val notCurrentlyLocked = user.lockedUntil == null || user.lockedUntil!!.isBefore(Instant.now(clock))
-            if (notCurrentlyLocked && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
-                user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
-            }
-            userRepository.save(user)
+            accrueLockout(user)
             meterRegistry.counter("auth.staff_otp", "stage", "failed").increment()
             auditService.log(action = "OTP_VERIFY_FAILED", actorId = user.id, entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(mapOf("type" to "EMAIL_STAFF", "identifier" to mask(email))))
             throw BadCredentialsException("Invalid code")
         }
-
-        user.failedLoginAttempts = 0
-        user.lockedUntil = null
-        userRepository.save(user)
         meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff_2fa", "true").increment()
         meterRegistry.counter("auth.staff_otp", "stage", "verified").increment()
-        auditService.log(action = "STAFF_2FA_LOGIN", actorId = user.id, entityType = "AUTH",
-            metadata = objectMapper.writeValueAsString(mapOf("email" to mask(email), "role" to user.role.name)))
-        return StaffLoginVerifyResult(
-            tokens = tokenIssuance.generateTokens(user, deviceId, AuthProvider.EMAIL, allowStaffEmail = true),
-            mustChangePassword = user.mustChangePassword,
-        )
+        return completeLogin(user, deviceId, "STAFF_2FA_LOGIN", mapOf("email" to mask(email), "role" to user.role.name, "factor" to "otp"))
+    }
+
+    /** STEP 2 (WebAuthn) — options: verify the pre-auth token, then issue an assertion challenge. */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffLoginWebauthnOptions(preAuthToken: String): String {
+        val user = verifyPreAuthAndLoad(preAuthToken)
+        return staffMfaService.startAssertion(user.id!!)
+    }
+
+    /** STEP 2 (WebAuthn) — verify the passkey assertion, then mint tokens. */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffLoginWebauthnVerify(preAuthToken: String, assertionJson: String, deviceId: String?): StaffLoginVerifyResult {
+        val user = verifyPreAuthAndLoad(preAuthToken)
+        if (!staffMfaService.isEnrolled(user.id!!)) throw BadCredentialsException("Authentication failed")
+        try {
+            staffMfaService.finishAssertion(user.id!!, assertionJson)
+        } catch (e: BadCredentialsException) {
+            accrueLockout(user)
+            throw e
+        }
+        meterRegistry.counter("auth.logins", "provider", "EMAIL", "staff_2fa", "true").increment()
+        return completeLogin(user, deviceId, "STAFF_2FA_WEBAUTHN_LOGIN", mapOf("role" to user.role.name, "factor" to "webauthn"))
+    }
+
+    /** STEP 2 (recovery code) — single-use; forces re-enrollment + alerts the owner. */
+    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    fun staffLoginRecovery(preAuthToken: String, recoveryCode: String, deviceId: String?): StaffLoginVerifyResult {
+        val user = verifyPreAuthAndLoad(preAuthToken)
+        if (!staffMfaService.consumeRecoveryCode(user.id!!, recoveryCode)) {
+            accrueLockout(user)
+            auditService.log(action = "STAFF_RECOVERY_CODE_FAILED", actorId = user.id, entityType = "AUTH")
+            throw BadCredentialsException("Invalid recovery code")
+        }
+        user.mustReenrollMfa = true // lost-device: prompt a fresh passkey on next visit
+        // Best-effort security alert — a recovery login is a notable event (owner + security team).
+        emailFor(user.id)?.let { email ->
+            runCatching {
+                lifecycleEmailService.sendPasswordChanged(
+                    to = email, locale = user.preferredLanguage.toLocale(), changedAt = Instant.now(clock),
+                    requesterContext = "Recovery-code sign-in", recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                )
+            }.onFailure { log.warn("Failed to send recovery-login alert for userId={}", user.id, it) }
+        }
+        return completeLogin(user, deviceId, "STAFF_RECOVERY_CODE_USED", mapOf("role" to user.role.name, "factor" to "recovery"))
     }
 
     private fun newNonce(): String {
@@ -264,12 +341,14 @@ class StaffAuthService(
     private fun mask(id: String): String = IdentifierMasker.mask(id)
 }
 
-/** Step-1 outcome: a pre-auth token (OTP required) OR tokens directly (break-glass, OTP off). */
+/** Step-1 outcome: a pre-auth token (step 2 required) OR tokens directly (break-glass, OTP off). */
 data class StaffLoginStep1Result(
     val otpRequired: Boolean,
     val preAuthToken: String? = null,
     val tokens: com.qleex.auth.dto.TokenResponseDto? = null,
     val mustChangePassword: Boolean? = null,
+    /** Resolved step-2 method when [otpRequired]: `WEBAUTHN` or `EMAIL_OTP`. */
+    val mfaMethod: String? = null,
 )
 
 /** Step-2 outcome: issued tokens + whether the staff member must change a temp password. */

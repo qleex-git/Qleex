@@ -18,4 +18,10 @@ data class StaffAuthProperties(
     val passwordMaxLength: Int = 128,
     val otpRequired: Boolean = true,
     val preAuthTtlSeconds: Long = 600,
+    /** When true, staff with 0 passkeys are 409-gated into enrollment on /admin+/support.
+     *  Default off — email-OTP stays the base method until a staff member opts into a passkey. */
+    val mfaRequired: Boolean = false,
+    /** Break-glass: when true, email-OTP is accepted even for passkey-enrolled staff (audited).
+     *  Default off — once enrolled, the server requires WebAuthn/recovery (sticky). */
+    val allowOtpFallback: Boolean = false,
 )

@@ -129,6 +129,7 @@ class AuthServiceTest {
             legalDocumentService,
             legalDocumentRepository,
             refreshTokenExpiration,
+            staffMfaService = org.mockito.kotlin.mock(),
         )
     }
 

@@ -25,26 +25,32 @@ data class StaffOtpPendingPayload(
     val userId: UUID,
     val passwordChangedAtMillis: Long,
     val nonce: String,
+    /** Resolved second factor for step 2: `WEBAUTHN` (enrolled) or `EMAIL_OTP` (base). Advisory
+     *  for the FE; the verify endpoints additionally re-check live enrollment state (fail-closed). */
+    val mfaMethod: String,
     override val expiresAt: Instant,
 ) : HmacTokenPayload {
     override fun toCanonical(): String =
-        "$PURPOSE|$userId|$passwordChangedAtMillis|$nonce|${expiresAt.epochSecond}"
+        "$PURPOSE|$userId|$passwordChangedAtMillis|$nonce|$mfaMethod|${expiresAt.epochSecond}"
 
     companion object {
         const val PURPOSE = "STAFF_OTP"
+        const val METHOD_WEBAUTHN = "WEBAUTHN"
+        const val METHOD_EMAIL_OTP = "EMAIL_OTP"
     }
 }
 
 object StaffOtpPendingPayloadParser : HmacTokenPayloadParser<StaffOtpPendingPayload> {
     override fun parse(canonical: String): StaffOtpPendingPayload? {
         val parts = canonical.split("|")
-        if (parts.size != 5 || parts[0] != StaffOtpPendingPayload.PURPOSE) return null
+        if (parts.size != 6 || parts[0] != StaffOtpPendingPayload.PURPOSE) return null
         return try {
             StaffOtpPendingPayload(
                 userId = UUID.fromString(parts[1]),
                 passwordChangedAtMillis = parts[2].toLong(),
                 nonce = parts[3],
-                expiresAt = Instant.ofEpochSecond(parts[4].toLong()),
+                mfaMethod = parts[4],
+                expiresAt = Instant.ofEpochSecond(parts[5].toLong()),
             )
         } catch (_: IllegalArgumentException) {
             null

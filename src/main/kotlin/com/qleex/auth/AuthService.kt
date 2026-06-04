@@ -109,6 +109,9 @@ class AuthService(
     private val tokenIssuanceService: TokenIssuanceService? = null,
     // Phase C1.5 — staff login + OTP + password-set.
     private val staffAuthService: StaffAuthService? = null,
+    // Phase staff-MFA — only used to construct the StaffAuthService fallback (never in prod, where
+    // the real StaffAuthService bean is injected). Nullable so positional test ctors stay valid.
+    private val staffMfaService: com.qleex.auth.mfa.StaffMfaService? = null,
     // Phase C1.6 — user-creation + registration flow. Same nullable-defaulted
     // contract; when null we synthesise an instance from already-injected deps
     // so positional test fixtures keep exercising the original behaviour.
@@ -326,6 +329,15 @@ class AuthService(
 
     fun staffLoginVerify(preAuthToken: String, code: String, deviceId: String?): StaffLoginVerifyResult =
         staff.staffLoginVerify(preAuthToken, code, deviceId)
+
+    fun staffLoginWebauthnOptions(preAuthToken: String): String =
+        staff.staffLoginWebauthnOptions(preAuthToken)
+
+    fun staffLoginWebauthnVerify(preAuthToken: String, assertionJson: String, deviceId: String?): StaffLoginVerifyResult =
+        staff.staffLoginWebauthnVerify(preAuthToken, assertionJson, deviceId)
+
+    fun staffLoginRecovery(preAuthToken: String, recoveryCode: String, deviceId: String?): StaffLoginVerifyResult =
+        staff.staffLoginRecovery(preAuthToken, recoveryCode, deviceId)
 
     fun setStaffPassword(userId: UUID, rawPassword: String) =
         staff.setStaffPassword(userId, rawPassword)
@@ -732,6 +744,7 @@ class AuthService(
             objectMapper = objectMapper,
             meterRegistry = meterRegistry,
             clock = clock,
+            staffMfaService = staffMfaService!!, // present whenever this fallback path is exercised
         )
     }
 

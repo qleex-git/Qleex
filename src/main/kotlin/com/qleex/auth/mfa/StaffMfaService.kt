@@ -26,7 +26,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
-import com.yubico.webauthn.data.ByteArray as YByteArray
 
 /**
  * Staff WebAuthn/passkey enrollment + assertion + recovery codes. Ceremony challenges live in
@@ -38,6 +37,7 @@ class StaffMfaService(
     private val rp: RelyingParty,
     private val credentials: WebAuthnCredentialRepository,
     private val recoveryCodes: StaffRecoveryCodeRepository,
+    private val userRepository: com.qleex.users.repository.UserRepository,
     private val redis: StringRedisTemplate,
     private val props: WebAuthnProperties,
     private val auditService: AuditService,
@@ -104,6 +104,8 @@ class StaffMfaService(
                 createdAt = Instant.now(clock),
             ),
         )
+        // First passkey clears the soft re-enroll prompt.
+        userRepository.findById(userId).ifPresent { if (it.mustReenrollMfa) { it.mustReenrollMfa = false; userRepository.save(it) } }
         auditService.log(action = "STAFF_MFA_REGISTERED", actorId = userId, entityType = "AUTH")
         meterRegistry.counter("auth.staff_webauthn", "stage", "registered").increment()
     }
@@ -163,7 +165,10 @@ class StaffMfaService(
         if (deleted == 0) throw BadCredentialsException("Passkey не найден")
         auditService.log(action = "STAFF_MFA_REMOVED", actorId = userId, entityType = "AUTH")
         meterRegistry.counter("auth.staff_webauthn", "stage", "removed").increment()
-        return credentials.countByUserId(userId) == 0L
+        val wasLast = credentials.countByUserId(userId) == 0L
+        // Removing the last passkey reverts the user to OTP-base — prompt a fresh enrollment.
+        if (wasLast) userRepository.findById(userId).ifPresent { it.mustReenrollMfa = true; userRepository.save(it) }
+        return wasLast
     }
 
     // ─── Recovery codes ──────────────────────────────────────────────────────

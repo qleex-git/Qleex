@@ -15,6 +15,26 @@ data class StaffLoginStep1ResponseDto(
     val refreshToken: String? = null,
     val tokenType: String? = null,
     val mustChangePassword: Boolean? = null,
+    /** Step-2 method the FE must run: `WEBAUTHN` (passkey) or `EMAIL_OTP`. Null on break-glass. */
+    val mfaMethod: String? = null,
+)
+
+/** Request of staff login STEP 2 via WebAuthn (`/auth/staff/login/webauthn/{options,verify}`). */
+data class StaffWebauthnLoginDto(
+    @field:NotBlank
+    val preAuthToken: String,
+    /** Browser assertion JSON (from @simplewebauthn startAuthentication); required only on verify. */
+    val assertion: String? = null,
+    val deviceId: String? = null,
+)
+
+/** Request of staff login STEP 2 via a recovery code (`/auth/staff/login/recovery`). */
+data class StaffRecoveryLoginDto(
+    @field:NotBlank
+    val preAuthToken: String,
+    @field:NotBlank
+    val recoveryCode: String,
+    val deviceId: String? = null,
 )
 
 /** Request of staff login STEP 2 (`/auth/staff/login/verify`). */
@@ -46,4 +66,20 @@ data class StaffChangePasswordDto(
 data class StaffConfirmEmailDto(
     @field:NotBlank
     val token: String,
+)
+
+/** Request of staff passkey registration finish (`/app/me/mfa/register/verify`). */
+data class StaffMfaRegisterDto(
+    /** Browser registration JSON (from @simplewebauthn startRegistration). */
+    @field:NotBlank
+    val response: String,
+    val label: String? = null,
+)
+
+/** A registered passkey, for the staff security settings list. */
+data class StaffCredentialDto(
+    val id: java.util.UUID,
+    val label: String?,
+    val createdAt: java.time.Instant,
+    val lastUsedAt: java.time.Instant?,
 )
