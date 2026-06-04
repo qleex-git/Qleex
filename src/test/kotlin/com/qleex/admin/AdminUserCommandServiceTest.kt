@@ -304,6 +304,26 @@ class AdminUserCommandServiceTest {
     }
 
     @Test
+    fun `changeRole — dual-control ON also queues a FINANCE grant (high-privilege)`() {
+        val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
+        val dualControl = AdminUserCommandService(
+            userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
+            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), clock,
+        )
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
+        whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)
+        whenever(staffRoleGrantRequestRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+
+        val result = dualControl.changeRole(
+            userId, com.qleex.admin.dto.ChangeRoleDto(role = Role.FINANCE, reason = "promote to finance"), superActor, request,
+        )
+
+        assertTrue(result.pendingApproval)
+        verify(userRepository, never()).updateRole(any(), any())
+    }
+
+    @Test
     fun `changeRole — dual-control OFF (default) applies the role directly`() {
         val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))

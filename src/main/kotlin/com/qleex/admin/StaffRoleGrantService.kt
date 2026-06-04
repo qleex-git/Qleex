@@ -2,6 +2,7 @@ package com.qleex.admin
 
 import com.qleex.admin.dto.AdminUserDto
 import com.qleex.audit.AdminAuditService
+import com.qleex.audit.AuditService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.users.entity.User
@@ -31,6 +32,7 @@ class StaffRoleGrantService(
     private val identityRepository: UserAuthIdentityRepository,
     private val adminUserCommandService: AdminUserCommandService,
     private val adminAuditService: AdminAuditService,
+    private val auditService: AuditService,
     private val clock: Clock,
 ) {
 
@@ -58,6 +60,21 @@ class StaffRoleGrantService(
             .orElseThrow { NotFoundException("Целевой пользователь не найден") }
         if (target.status != UserStatus.ACTIVE) throw BusinessRuleException("Целевой аккаунт неактивен")
 
+        // Stale-request guard: the target's role may have changed during the TTL. Only apply if this
+        // is STILL an escalation (target strictly below the requested role). Without this, approving a
+        // stale ADMIN request for someone since promoted to SUPER_ADMIN would silently DOWNGRADE them.
+        if (roleRank(target.role) >= roleRank(req.requestedRole)) {
+            req.status = StaffRoleGrantStatus.EXPIRED
+            req.resolvedAt = Instant.now(clock)
+            requestRepository.save(req)
+            throw BusinessRuleException("Запрос устарел: у пользователя уже роль ${target.role.name}")
+        }
+        // The initiator must still be a SUPER_ADMIN at approval time (they may have been demoted).
+        val requester = userRepository.findById(req.requestedByUserId).orElse(null)
+        if (requester == null || requester.role != Role.SUPER_ADMIN) {
+            throw BusinessRuleException("Инициатор запроса больше не SUPER_ADMIN")
+        }
+
         val applied = adminUserCommandService.applyRoleChange(
             target, req.requestedRole, approver, request,
             "Dual-control approval" + (notes?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""),
@@ -80,6 +97,9 @@ class StaffRoleGrantService(
         val req = requestRepository.findByIdForUpdate(requestId) ?: throw NotFoundException("Запрос не найден")
         if (req.status != StaffRoleGrantStatus.PENDING) throw BusinessRuleException("Запрос уже обработан")
         if (approver.role != Role.SUPER_ADMIN) throw BusinessRuleException("Отклонять может только SUPER_ADMIN")
+        // Two-operator integrity: the requester / target can't resolve their own request (mirrors approve).
+        if (req.requestedByUserId == approver.id) throw BusinessRuleException("Нельзя отклонять собственный запрос")
+        if (req.targetUserId == approver.id) throw BusinessRuleException("Нельзя отклонять собственное повышение")
         req.status = StaffRoleGrantStatus.REJECTED
         req.approvedByUserId = approver.id
         req.resolutionNotes = notes
@@ -100,9 +120,22 @@ class StaffRoleGrantService(
         expired.forEach {
             it.status = StaffRoleGrantStatus.EXPIRED
             it.resolvedAt = now
+            auditService.log(
+                action = "ROLE_GRANT_EXPIRED", actorId = null, entityType = "USER",
+                entityId = it.targetUserId.toString(),
+                metadata = """{"requestedRole":"${it.requestedRole.name}"}""",
+            )
         }
         requestRepository.saveAll(expired)
         return expired.size
+    }
+
+    // Mirrors AdminUserCommandService.roleRank — used for the stale-request escalation guard.
+    private fun roleRank(role: Role): Int = when (role) {
+        Role.SUPER_ADMIN -> 4
+        Role.ADMIN, Role.FINANCE -> 3
+        Role.SUPPORT -> 2
+        Role.CLIENT, Role.MASTER -> 1
     }
 
     private fun toDto(r: StaffRoleGrantRequest) = StaffRoleGrantDto(

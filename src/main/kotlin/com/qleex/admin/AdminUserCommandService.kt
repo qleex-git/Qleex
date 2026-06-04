@@ -70,16 +70,21 @@ class AdminUserCommandService(
                 throw BusinessRuleException("Для этого пользователя уже есть незакрытый запрос на повышение")
             }
             val now = Instant.now(clock)
-            val saved = staffRoleGrantRequestRepository.save(
-                StaffRoleGrantRequest(
-                    targetUserId = id,
-                    requestedRole = dto.role,
-                    requestedByUserId = requireNotNull(actor.id),
-                    reason = reason,
-                    expiresAt = now.plus(Duration.ofHours(staffAuthProperties.grantRequestTtlHours)),
-                    createdAt = now,
-                ),
-            )
+            val saved = try {
+                staffRoleGrantRequestRepository.save(
+                    StaffRoleGrantRequest(
+                        targetUserId = id,
+                        requestedRole = dto.role,
+                        requestedByUserId = requireNotNull(actor.id),
+                        reason = reason,
+                        expiresAt = now.plus(Duration.ofHours(staffAuthProperties.grantRequestTtlHours)),
+                        createdAt = now,
+                    ),
+                )
+            } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+                // Lost the race against the partial-unique (one PENDING per target) — surface as 409, not 500.
+                throw BusinessRuleException("Для этого пользователя уже есть незакрытый запрос на повышение")
+            }
             adminAuditService.logDangerousAction(
                 action = "ROLE_GRANT_REQUESTED", actor = actor, request = request,
                 entityType = "USER", entityId = id.toString(), reason = reason, newValue = dto.role.name,
@@ -361,7 +366,9 @@ class AdminUserCommandService(
     companion object {
         private const val REASON_MIN_LENGTH = 5
         private val MAX_PROMO_DURATION: Duration = Duration.ofDays(5L * 365L)
-        private val HIGH_PRIV_ROLES = setOf(Role.ADMIN, Role.SUPER_ADMIN)
+        // High-privilege roles whose GRANT is dual-controlled. FINANCE holds payments perms
+        // (force-capture/payouts/platform-fee) so it's as sensitive as ADMIN (V79 relaxed the CHECK).
+        private val HIGH_PRIV_ROLES = setOf(Role.ADMIN, Role.SUPER_ADMIN, Role.FINANCE)
     }
 }
 

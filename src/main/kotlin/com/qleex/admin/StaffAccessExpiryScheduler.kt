@@ -4,6 +4,7 @@ import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
+import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -19,6 +20,8 @@ class StaffAccessExpiryScheduler(
     private val staffRoleGrantService: StaffRoleGrantService,
     private val executor: ScheduledJobExecutor,
 ) {
+    private val log = LoggerFactory.getLogger(StaffAccessExpiryScheduler::class.java)
+
     @Scheduled(fixedDelay = 300_000)
     fun sweep() {
         executor.execute(
@@ -30,8 +33,11 @@ class StaffAccessExpiryScheduler(
                 failureMode = FailureMode.CONTINUE_PER_ITEM,
             ),
         ) {
-            staffAccessService.runExpirySweep()
-            staffRoleGrantService.expireStaleRequests()
+            // Independent sweeps — a failure in one must not skip the other (they're separate txs).
+            runCatching { staffAccessService.runExpirySweep() }
+                .onFailure { log.error("staff role-expiry sweep failed: {}", it.message, it) }
+            runCatching { staffRoleGrantService.expireStaleRequests() }
+                .onFailure { log.error("grant-request expiry sweep failed: {}", it.message, it) }
         }
     }
 }

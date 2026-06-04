@@ -37,13 +37,14 @@ class StaffRoleGrantServiceTest {
     private val identityRepository: UserAuthIdentityRepository = mock()
     private val adminUserCommandService: AdminUserCommandService = mock()
     private val adminAuditService: AdminAuditService = mock()
+    private val auditService: com.qleex.audit.AuditService = mock()
     private val request: HttpServletRequest = mock()
 
     private val now = Instant.parse("2026-06-04T12:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     private val service = StaffRoleGrantService(
-        requestRepository, userRepository, identityRepository, adminUserCommandService, adminAuditService, clock,
+        requestRepository, userRepository, identityRepository, adminUserCommandService, adminAuditService, auditService, clock,
     )
 
     private val requestId = UUID.fromString("00000000-0000-0000-0000-0000000000a0")
@@ -68,6 +69,7 @@ class StaffRoleGrantServiceTest {
         val target = testUser(id = targetId, role = Role.SUPPORT)
         whenever(requestRepository.findByIdForUpdate(requestId)).thenReturn(req)
         whenever(userRepository.findById(targetId)).thenReturn(Optional.of(target))
+        whenever(userRepository.findById(requesterId)).thenReturn(Optional.of(testUser(id = requesterId, role = Role.SUPER_ADMIN)))
         whenever(adminUserCommandService.applyRoleChange(any(), eq(Role.ADMIN), any(), any(), any()))
             .thenReturn(AdminUserDto.from(testUser(id = targetId, role = Role.ADMIN), emptyList()))
 
@@ -133,6 +135,29 @@ class StaffRoleGrantServiceTest {
     fun `approve — already-resolved request rejected`() {
         val req = pendingRequest().apply { status = StaffRoleGrantStatus.APPROVED }
         whenever(requestRepository.findByIdForUpdate(requestId)).thenReturn(req)
+
+        assertThrows<BusinessRuleException> { service.approve(requestId, null, approver, request) }
+        verify(adminUserCommandService, never()).applyRoleChange(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `approve — stale request (target already at-or-above requested role) is rejected, not a downgrade`() {
+        val req = pendingRequest() // requestedRole = ADMIN
+        whenever(requestRepository.findByIdForUpdate(requestId)).thenReturn(req)
+        // Target was promoted to SUPER_ADMIN during the TTL — approving the stale ADMIN request must NOT downgrade.
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.SUPER_ADMIN)))
+
+        assertThrows<BusinessRuleException> { service.approve(requestId, null, approver, request) }
+        assertEquals(StaffRoleGrantStatus.EXPIRED, req.status)
+        verify(adminUserCommandService, never()).applyRoleChange(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `approve — requester no longer SUPER_ADMIN is rejected`() {
+        val req = pendingRequest()
+        whenever(requestRepository.findByIdForUpdate(requestId)).thenReturn(req)
+        whenever(userRepository.findById(targetId)).thenReturn(Optional.of(testUser(id = targetId, role = Role.SUPPORT)))
+        whenever(userRepository.findById(requesterId)).thenReturn(Optional.of(testUser(id = requesterId, role = Role.ADMIN))) // demoted
 
         assertThrows<BusinessRuleException> { service.approve(requestId, null, approver, request) }
         verify(adminUserCommandService, never()).applyRoleChange(any(), any(), any(), any(), any())
