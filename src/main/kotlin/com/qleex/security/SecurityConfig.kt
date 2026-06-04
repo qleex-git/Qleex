@@ -113,6 +113,10 @@ class SecurityConfig(
                 }
                 auth
                     .requestMatchers("/.well-known/**").permitAll()
+                    // Authenticated staff self-service password change — must be a real session,
+                    // not the blanket /auth/** permitAll (security-layer 401, not an app 409).
+                    // Declared BEFORE /auth/** since matchers evaluate in order.
+                    .requestMatchers("/api/v1/auth/staff/password/change").authenticated()
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()

@@ -26,7 +26,6 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -56,7 +55,7 @@ class StaffPasswordServiceTest {
     @Test
     fun `changeOwnPassword — wrong current password rejected, nothing saved`() {
         val staff = testUser(id = id, role = Role.ADMIN).apply { passwordHash = "old" }
-        whenever(userRepository.findById(id)).thenReturn(Optional.of(staff))
+        whenever(userRepository.findByIdForUpdate(id)).thenReturn(staff)
         whenever(passwordEncoder.matches(eq("wrong"), eq("old"))).thenReturn(false)
 
         assertThrows(BadCredentialsException::class.java) {
@@ -69,7 +68,7 @@ class StaffPasswordServiceTest {
     @Test
     fun `changeOwnPassword — non-staff rejected`() {
         val client = testUser(id = id, role = Role.CLIENT).apply { passwordHash = "old" }
-        whenever(userRepository.findById(id)).thenReturn(Optional.of(client))
+        whenever(userRepository.findByIdForUpdate(id)).thenReturn(client)
 
         assertThrows(BusinessRuleException::class.java) {
             service.changeOwnPassword(id, "whatever", "NewValidPass1!")
@@ -80,7 +79,7 @@ class StaffPasswordServiceTest {
     @Test
     fun `changeOwnPassword — weak new password rejected`() {
         val staff = testUser(id = id, role = Role.ADMIN).apply { passwordHash = "old" }
-        whenever(userRepository.findById(id)).thenReturn(Optional.of(staff))
+        whenever(userRepository.findByIdForUpdate(id)).thenReturn(staff)
         whenever(passwordEncoder.matches(eq("OldPass1!xx"), eq("old"))).thenReturn(true)
 
         assertThrows(BusinessRuleException::class.java) {
@@ -92,7 +91,7 @@ class StaffPasswordServiceTest {
     @Test
     fun `changeOwnPassword — new equal to current rejected`() {
         val staff = testUser(id = id, role = Role.ADMIN).apply { passwordHash = "old" }
-        whenever(userRepository.findById(id)).thenReturn(Optional.of(staff))
+        whenever(userRepository.findByIdForUpdate(id)).thenReturn(staff)
         whenever(passwordEncoder.matches(eq("OldPass1!xx"), eq("old"))).thenReturn(true)
         whenever(passwordEncoder.matches(eq("NewValidPass1!"), eq("old"))).thenReturn(true)
 
@@ -107,7 +106,7 @@ class StaffPasswordServiceTest {
         val staff = testUser(id = id, role = Role.ADMIN).apply {
             passwordHash = "old"; mustChangePassword = true
         }
-        whenever(userRepository.findById(id)).thenReturn(Optional.of(staff))
+        whenever(userRepository.findByIdForUpdate(id)).thenReturn(staff)
         whenever(passwordEncoder.matches(eq("OldPass1!xx"), eq("old"))).thenReturn(true)
         whenever(passwordEncoder.matches(eq("NewValidPass1!"), eq("old"))).thenReturn(false)
         whenever(passwordEncoder.encode(eq("NewValidPass1!"))).thenReturn("newhash")

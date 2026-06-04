@@ -55,7 +55,7 @@ class AdminUserCommandService(
             throw BusinessRuleException("Только SUPER_ADMIN может назначать роли сотрудников")
         // Invariant 4: Cannot demote the last SUPER_ADMIN
         if (target.role == Role.SUPER_ADMIN && dto.role != Role.SUPER_ADMIN) {
-            if (userRepository.countByRole(Role.SUPER_ADMIN) <= 1)
+            if (userRepository.countActiveByRole(Role.SUPER_ADMIN) <= 1)
                 throw BusinessRuleException("Невозможно понизить последнего SUPER_ADMIN")
         }
 
@@ -129,7 +129,7 @@ class AdminUserCommandService(
                 throw BusinessRuleException("Только SUPER_ADMIN может менять статус SUPER_ADMIN")
             }
             if (dto.status != com.qleex.users.enums.UserStatus.ACTIVE &&
-                userRepository.countByRole(Role.SUPER_ADMIN) <= 1
+                userRepository.countActiveByRole(Role.SUPER_ADMIN) <= 1
             ) {
                 throw BusinessRuleException("Невозможно заблокировать последнего SUPER_ADMIN")
             }

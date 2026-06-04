@@ -6,6 +6,7 @@ import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.staff.StaffOtpPendingPayload
+import com.qleex.auth.staff.StaffPasswordPolicy
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -45,6 +46,7 @@ import java.util.UUID
 class StaffAuthService(
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val userRepository: UserRepository,
+    private val refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository,
     private val otpCodeService: OtpCodeService,
     private val otpSendService: OtpSendService,
     private val staffOtpPendingTokenService: HmacTokenService<StaffOtpPendingPayload>,
@@ -63,10 +65,6 @@ class StaffAuthService(
     companion object {
         private val secureRandom = java.security.SecureRandom()
         private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
-        private val COMMON_WEAK_PASSWORDS = setOf(
-            "password123!", "admin12345!", "qwerty12345!", "letmein12345!",
-            "welcome12345!", "123456789abc!", "password1234!", "admin1234567!",
-        )
     }
 
     /**
@@ -94,7 +92,11 @@ class StaffAuthService(
 
         if (!passwordEncoder.matches(password, user.passwordHash)) {
             user.failedLoginAttempts++
-            val justLocked = user.lockedUntil == null && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts
+            // `lockedUntil == null` is not enough: after a lockout window EXPIRES the stale
+            // past timestamp is still non-null until a success clears it, so a never-resetting
+            // counter would never re-lock. Treat an expired lock as "unlocked" for re-locking.
+            val notCurrentlyLocked = user.lockedUntil == null || user.lockedUntil!!.isBefore(Instant.now(clock))
+            val justLocked = notCurrentlyLocked && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts
             if (justLocked) {
                 user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
                 auditService.log(action = "STAFF_ACCOUNT_LOCKED", actorId = user.id, entityType = "AUTH",
@@ -167,7 +169,8 @@ class StaffAuthService(
 
         if (!otpCodeService.verify(email, OtpType.EMAIL_STAFF, code)) {
             user.failedLoginAttempts++
-            if (user.lockedUntil == null && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
+            val notCurrentlyLocked = user.lockedUntil == null || user.lockedUntil!!.isBefore(Instant.now(clock))
+            if (notCurrentlyLocked && user.failedLoginAttempts >= staffAuthProperties.maxFailedAttempts) {
                 user.lockedUntil = Instant.now(clock).plusSeconds(staffAuthProperties.lockoutDurationMinutes * 60)
             }
             userRepository.save(user)
@@ -207,27 +210,19 @@ class StaffAuthService(
             throw BusinessRuleException("Пароль можно установить только для сотрудников")
         }
 
-        val length = rawPassword.length
-        if (length < staffAuthProperties.passwordMinLength || length > staffAuthProperties.passwordMaxLength) {
-            throw BusinessRuleException(
-                "Пароль должен быть от ${staffAuthProperties.passwordMinLength} до ${staffAuthProperties.passwordMaxLength} символов",
-            )
-        }
-        if (!rawPassword.any { it.isDigit() } || !rawPassword.any { it.isLetter() }) {
-            throw BusinessRuleException("Пароль должен содержать буквы и цифры")
-        }
-        if (!rawPassword.any { !it.isLetterOrDigit() }) {
-            throw BusinessRuleException("Пароль должен содержать хотя бы один спецсимвол")
-        }
-        if (rawPassword.lowercase() in COMMON_WEAK_PASSWORDS) {
-            throw BusinessRuleException("Этот пароль слишком распространён, выберите другой")
-        }
+        // Single source of truth — same rules as the self-service change path (StaffPasswordService),
+        // so the admin-set and self-change policies can't drift.
+        StaffPasswordPolicy.validate(rawPassword, staffAuthProperties)
 
         user.passwordHash = passwordEncoder.encode(rawPassword)
         user.passwordChangedAt = Instant.now(clock)
         user.failedLoginAttempts = 0
         user.lockedUntil = null
         userRepository.save(user)
+        // Revoke all sessions: an admin-initiated reset is a compromise-response action, so any
+        // attacker's existing refresh token must die immediately (the new chained login on the
+        // new password is required everywhere). Mirrors changeOwnPassword + changeRole/changeStatus.
+        refreshTokenRepository.deleteAllByUserId(userId)
         // Audit is handled by AdminController via adminAuditService.logDangerousAction with correct actor
 
         // Send password-changed security alert. Best-effort — a Postbox blip must not break

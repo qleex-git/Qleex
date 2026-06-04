@@ -36,6 +36,11 @@ interface UserRepository : JpaRepository<User, UUID> {
 
     fun countByRole(role: Role): Long
 
+    // Last-active-SUPER_ADMIN guard: count only ACTIVE holders, so a role/status change
+    // can't strand the platform with zero usable super-admins (e.g. when one is already BANNED).
+    @Query("SELECT COUNT(u) FROM User u WHERE u.role = :role AND u.status = 'ACTIVE'")
+    fun countActiveByRole(@Param("role") role: Role): Long
+
     // Replaces `findAll().filter { it.role in roles }` in digest schedulers
     // (ModerationDigestScheduler, TicketDigestScheduler). At table size this
     // loaded every user into JVM heap once per day. Targeted by role(s) at

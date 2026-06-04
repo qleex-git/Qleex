@@ -39,7 +39,9 @@ class StaffPasswordService(
 
     @Transactional
     fun changeOwnPassword(userId: UUID, currentPassword: String, newPassword: String) {
-        val user = userRepository.findById(userId).orElseThrow { NotFoundException("Пользователь не найден") }
+        // Pessimistic lock: a double-submit must not let two requests both pass the current-password
+        // check and race their writes (mirrors staffLoginStep1/Verify on the same row).
+        val user = userRepository.findByIdForUpdate(userId) ?: throw NotFoundException("Пользователь не найден")
         if (!user.role.isStaff) throw BusinessRuleException("Смена пароля доступна только сотрудникам")
 
         val hash = user.passwordHash

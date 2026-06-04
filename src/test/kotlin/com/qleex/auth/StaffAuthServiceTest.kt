@@ -53,6 +53,7 @@ class StaffAuthServiceTest {
 
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
     @Mock lateinit var userRepository: UserRepository
+    @Mock lateinit var refreshTokenRepository: com.qleex.users.repository.RefreshTokenRepository
     @Mock lateinit var otpCodeService: OtpCodeService
     @Mock lateinit var otpSendService: OtpSendService
     @Mock lateinit var passwordEncoder: PasswordEncoder
@@ -77,6 +78,7 @@ class StaffAuthServiceTest {
         service = StaffAuthService(
             userAuthIdentityRepository = userAuthIdentityRepository,
             userRepository = userRepository,
+            refreshTokenRepository = refreshTokenRepository,
             otpCodeService = otpCodeService,
             otpSendService = otpSendService,
             staffOtpPendingTokenService = com.qleex.common.security.HmacTokenService(
@@ -120,6 +122,22 @@ class StaffAuthServiceTest {
             service.setStaffPassword(clientId, "ValidPass123!@")
         }
         verify(userRepository, never()).save(any())
+    }
+
+    @Test
+    fun `setStaffPassword — valid password re-hashes and revokes all sessions`() {
+        val staffId = java.util.UUID.randomUUID()
+        val staff = testUser(role = com.qleex.users.enums.Role.ADMIN)
+        whenever(userRepository.findById(staffId)).thenReturn(Optional.of(staff))
+        whenever(passwordEncoder.encode(any())).thenReturn("new-hash")
+        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(emptyList())
+
+        service.setStaffPassword(staffId, "NewValidPass1!")
+
+        assertEquals("new-hash", staff.passwordHash)
+        verify(userRepository).save(staff)
+        // Admin-initiated reset is a compromise response — existing sessions MUST be killed.
+        verify(refreshTokenRepository).deleteAllByUserId(staffId)
     }
 
     // ─── NEW chained login: staffLoginStep1 / staffLoginVerify ──────────────
@@ -169,7 +187,7 @@ class StaffAuthServiceTest {
     @Test
     fun `staffLoginStep1 — break-glass (otp disabled) mints tokens directly with mustChangePassword`() {
         val breakGlass = StaffAuthService(
-            userAuthIdentityRepository, userRepository, otpCodeService, otpSendService,
+            userAuthIdentityRepository, userRepository, refreshTokenRepository, otpCodeService, otpSendService,
             com.qleex.common.security.HmacTokenService("s", com.qleex.auth.staff.StaffOtpPendingPayloadParser, clock),
             passwordEncoder, StaffAuthProperties(otpRequired = false), appUrlProperties,
             lifecycleEmailService, tokenIssuance, auditService, ObjectMapper(), meterRegistry, clock,

@@ -685,7 +685,9 @@ class AuthService(
      *  - PHONE → blocked in issueTokensForUser
      *  - GOOGLE / APPLE / TELEGRAM → blocked here (Stage 4 closure of the
      *    staff-OAuth-as-login bypass — see KDoc on STAFF_BLOCKED_PROVIDERS)
-     *  - EMAIL → not in STAFF_BLOCKED_PROVIDERS; staff uses email-OTP
+     *  - EMAIL → ALSO blocked here (cleanup 2026-06): only StaffAuthService's
+     *    dedicated password→email-OTP flow passes allowStaffEmail=true, so the
+     *    client email-OTP + magic-link paths mint no tokens for a staff role.
      *
      * Callers MUST pass the actual login provider so the gate fires.
      * Defence in depth on TOP of Stage 4's
@@ -710,6 +712,7 @@ class AuthService(
         staffAuthService ?: StaffAuthService(
             userAuthIdentityRepository = userAuthIdentityRepository,
             userRepository = userRepository,
+            refreshTokenRepository = refreshTokenRepository,
             otpCodeService = otpCodeService,
             otpSendService = otpSender,
             // Fallback only — in prod the real StaffAuthService bean (with the JWT-derived

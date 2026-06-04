@@ -104,12 +104,16 @@ class StaffManagementService(
                 accountContext = AccountContext.CLIENT,
             ),
         )
-        sendInvite(normalized, role, tempPassword)
+        // Audit BEFORE sendInvite: issue() commits the invite-token row in a REQUIRES_NEW
+        // tx, so if a later statement in this outer tx threw, the token would survive a
+        // rollback that wiped the user — orphaning it (and blocking re-create on the dup-email
+        // guard). Keep the token-issuing call last so nothing after it can fail the outer tx.
         adminAuditService.logDangerousAction(
             action = "STAFF_CREATED", actor = actor, request = request,
             entityType = "USER", entityId = user.id.toString(), reason = "invite",
             newValue = role.name,
         )
+        sendInvite(normalized, role, tempPassword)
         return StaffEntry(user.id!!, name, normalized, role, user.status.name, invitePending = true)
     }
 
@@ -125,11 +129,12 @@ class StaffManagementService(
         target.mustChangePassword = true
         userRepository.save(target)
         refreshTokenRepository.deleteAllByUserId(id)
-        sendInvite(emailId.providerUserId, target.role, tempPassword)
+        // Audit before sendInvite (see createStaff): keep the token-issuing call last.
         adminAuditService.logDangerousAction(
             action = "STAFF_REINVITED", actor = actor, request = request,
             entityType = "USER", entityId = id.toString(), reason = "reinvite",
         )
+        sendInvite(emailId.providerUserId, target.role, tempPassword)
     }
 
     @Transactional
