@@ -25,6 +25,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Optional
@@ -37,6 +38,7 @@ class StaffAccessServiceTest {
     private val userRepository: UserRepository = mock()
     private val refreshTokenRepository: RefreshTokenRepository = mock()
     private val identityRepository: UserAuthIdentityRepository = mock()
+    private val auditRepository: com.qleex.audit.AuditRepository = mock()
     private val adminAuditService: AdminAuditService = mock()
     private val auditService: AuditService = mock()
     private val lifecycleEmailService: LifecycleEmailService = mock()
@@ -46,7 +48,7 @@ class StaffAccessServiceTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     private val service = StaffAccessService(
-        userRepository, refreshTokenRepository, identityRepository, adminAuditService, auditService,
+        userRepository, refreshTokenRepository, identityRepository, auditRepository, adminAuditService, auditService,
         lifecycleEmailService, AppUrlProperties(), com.qleex.auth.StaffAuthProperties(), clock,
     )
 
@@ -84,7 +86,7 @@ class StaffAccessServiceTest {
     @Test
     fun `runExpirySweep — downgrades expired staff, revokes sessions, audits`() {
         whenever(userRepository.findExpiredStaffRoles(any())).thenReturn(listOf(testUser(id = targetId, role = Role.SUPPORT)))
-        whenever(userRepository.findStaffRolesExpiringSoon(any(), any())).thenReturn(emptyList())
+        whenever(userRepository.findStaffWithUpcomingExpiry(any(), any())).thenReturn(emptyList())
         whenever(identityRepository.findAllByUserId(targetId)).thenReturn(emptyList())
 
         val n = service.runExpirySweep()
@@ -95,15 +97,31 @@ class StaffAccessServiceTest {
     }
 
     @Test
-    fun `runExpirySweep — marks expiring-soon staff as warned`() {
+    fun `runExpirySweep — 1d window fires stage 2 when stage 1 already sent`() {
         val soonId = UUID.fromString("00000000-0000-0000-0000-0000000000b2")
         whenever(userRepository.findExpiredStaffRoles(any())).thenReturn(emptyList())
-        whenever(userRepository.findStaffRolesExpiringSoon(any(), any()))
-            .thenReturn(listOf(testUser(id = soonId, role = Role.SUPPORT).apply { roleExpiresAt = now.plusSeconds(3600) }))
+        // Expires in ~12h (inside both 7d and 1d windows); stage 1 (7d) already sent → stage 2 (1d) due.
+        whenever(userRepository.findStaffWithUpcomingExpiry(any(), any())).thenReturn(
+            listOf(testUser(id = soonId, role = Role.SUPPORT).apply { roleExpiresAt = now.plus(Duration.ofHours(12)); roleExpiryWarnStage = 1 }),
+        )
         whenever(identityRepository.findAllByUserId(soonId)).thenReturn(emptyList())
 
         service.runExpirySweep()
 
-        verify(userRepository).markRoleExpiryWarned(eq(soonId), any())
+        verify(userRepository).setRoleExpiryWarnStage(eq(soonId), eq(2), any())
+    }
+
+    @Test
+    fun `runExpirySweep — 7d window fires stage 1 once, not again`() {
+        val soonId = UUID.fromString("00000000-0000-0000-0000-0000000000b3")
+        whenever(userRepository.findExpiredStaffRoles(any())).thenReturn(emptyList())
+        // Expires in ~5 days (inside 7d, outside 1d). Stage 1 due when warnStage=0; skipped when =1.
+        whenever(userRepository.findStaffWithUpcomingExpiry(any(), any())).thenReturn(
+            listOf(testUser(id = soonId, role = Role.SUPPORT).apply { roleExpiresAt = now.plus(Duration.ofDays(5)); roleExpiryWarnStage = 1 }),
+        )
+
+        service.runExpirySweep()
+
+        verify(userRepository, never()).setRoleExpiryWarnStage(eq(soonId), any(), any())
     }
 }

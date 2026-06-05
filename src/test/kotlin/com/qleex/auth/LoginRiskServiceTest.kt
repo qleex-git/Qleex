@@ -69,6 +69,34 @@ class LoginRiskServiceTest {
         verify(userRepository).save(user)
         assertEquals(200L, user.lastLoginGeonameId)
         assertEquals(now, user.lastLoginAt)
+        verify(auditService).log(
+            action = eq("STAFF_LOGIN_RISK"), actorId = org.mockito.kotlin.anyOrNull(),
+            entityType = org.mockito.kotlin.anyOrNull(), entityId = org.mockito.kotlin.anyOrNull(),
+            metadata = org.mockito.kotlin.anyOrNull(), ipAddress = org.mockito.kotlin.anyOrNull(),
+            userAgent = org.mockito.kotlin.anyOrNull(), reason = org.mockito.kotlin.anyOrNull(),
+            requestId = org.mockito.kotlin.anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `rapid relocation — new city within the window alerts at HIGH severity`() {
+        val user = testUser(id = userId).apply { lastLoginGeonameId = 100L; lastLoginAt = now.minus(Duration.ofHours(1)) }
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+        whenever(clientIpResolver.resolve(request)).thenReturn("203.0.113.9")
+        whenever(geoIpResolver.resolve(any(), any())).thenReturn(GeoIpResolver.Resolution.FromHeader(200L))
+        whenever(identityRepository.findAllByUserId(userId)).thenReturn(
+            listOf(
+                com.qleex.users.entity.UserAuthIdentity(
+                    user = user, provider = com.qleex.users.enums.AuthProvider.EMAIL,
+                    providerUserId = "staff@qleex.com", verified = true,
+                    accountContext = com.qleex.auth.AccountContext.CLIENT,
+                ),
+            ),
+        )
+
+        service(enabled = true).evaluate(userId, request)
+
+        verify(lifecycleEmailService).sendSecurityIncident(eq("staff@qleex.com"), any(), any(), eq("HIGH"), any(), any())
     }
 
     @Test

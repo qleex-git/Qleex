@@ -63,15 +63,15 @@ class StaffRoleGrantService(
         // Stale-request guard: the target's role may have changed during the TTL. Only apply if this
         // is STILL an escalation (target strictly below the requested role). Without this, approving a
         // stale ADMIN request for someone since promoted to SUPER_ADMIN would silently DOWNGRADE them.
-        if (roleRank(target.role) >= roleRank(req.requestedRole)) {
-            req.status = StaffRoleGrantStatus.EXPIRED
-            req.resolvedAt = Instant.now(clock)
-            requestRepository.save(req)
+        if (target.role.rank >= req.requestedRole.rank) {
+            expire(req, "target_already_${target.role.name}")
             throw BusinessRuleException("Запрос устарел: у пользователя уже роль ${target.role.name}")
         }
         // The initiator must still be a SUPER_ADMIN at approval time (they may have been demoted).
+        // Expire the now-unapprovable request so it doesn't keep the target's PENDING slot locked.
         val requester = userRepository.findById(req.requestedByUserId).orElse(null)
         if (requester == null || requester.role != Role.SUPER_ADMIN) {
+            expire(req, "requester_demoted")
             throw BusinessRuleException("Инициатор запроса больше не SUPER_ADMIN")
         }
 
@@ -130,12 +130,16 @@ class StaffRoleGrantService(
         return expired.size
     }
 
-    // Mirrors AdminUserCommandService.roleRank — used for the stale-request escalation guard.
-    private fun roleRank(role: Role): Int = when (role) {
-        Role.SUPER_ADMIN -> 4
-        Role.ADMIN, Role.FINANCE -> 3
-        Role.SUPPORT -> 2
-        Role.CLIENT, Role.MASTER -> 1
+    /** Mark a no-longer-applicable PENDING request EXPIRED + audit, freeing the target's PENDING slot. */
+    private fun expire(req: StaffRoleGrantRequest, reason: String) {
+        req.status = StaffRoleGrantStatus.EXPIRED
+        req.resolvedAt = Instant.now(clock)
+        requestRepository.save(req)
+        auditService.log(
+            action = "ROLE_GRANT_EXPIRED", actorId = null, entityType = "USER",
+            entityId = req.targetUserId.toString(),
+            metadata = """{"reason":"$reason","requestedRole":"${req.requestedRole.name}"}""",
+        )
     }
 
     private fun toDto(r: StaffRoleGrantRequest) = StaffRoleGrantDto(

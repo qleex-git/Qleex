@@ -82,6 +82,10 @@ class User(
     @Column(name = "role_expiry_warned_at")
     var roleExpiryWarnedAt: Instant? = null,
 
+    /** Two-stage expiry-warning progress: 0=none, 1=7d window warned, 2=1d window warned (Phase 3b). */
+    @Column(name = "role_expiry_warn_stage", nullable = false)
+    var roleExpiryWarnStage: Int = 0,
+
     /** Last successful staff-login geo (SypexGeo/header city id) + when — for risk detection (Phase 4a). */
     @Column(name = "last_login_geoname_id")
     var lastLoginGeonameId: Long? = null,

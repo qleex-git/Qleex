@@ -137,6 +137,7 @@ class StaffAuthService(
                 otpRequired = false,
                 tokens = tokenIssuance.generateTokens(user, deviceId, AuthProvider.EMAIL, allowStaffEmail = true),
                 mustChangePassword = user.mustChangePassword,
+                userId = user.id,
             )
         }
 
@@ -352,6 +353,8 @@ data class StaffLoginStep1Result(
     val mustChangePassword: Boolean? = null,
     /** Resolved step-2 method when [otpRequired]: `WEBAUTHN` or `EMAIL_OTP`. */
     val mfaMethod: String? = null,
+    /** Set only on the break-glass (OTP-off) direct-token path — for the controller's risk evaluation. */
+    val userId: UUID? = null,
 )
 
 /** Step-2 outcome: issued tokens + whether the staff member must change a temp password. */

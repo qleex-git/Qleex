@@ -218,12 +218,14 @@ class AdminController(
     fun accessReviewCsv(): ResponseEntity<ByteArray> {
         val rows = staffAccessService.accessReview()
         val csv = buildString {
-            appendLine("id,email,name,role,status,last_login_at,role_expires_at,created_at")
+            appendLine("id,email,name,role,status,granted_by,granted_at,last_login_at,role_expires_at,created_at")
             rows.forEach { r ->
                 appendLine(
                     listOf(
                         csvSafe(r.id.toString()), csvSafe(r.email ?: ""), csvSafe(r.name ?: ""),
-                        csvSafe(r.role), csvSafe(r.status), csvSafe(r.lastLoginAt?.toString() ?: ""),
+                        csvSafe(r.role), csvSafe(r.status),
+                        csvSafe(r.grantedByEmail ?: ""), csvSafe(r.grantedAt?.toString() ?: ""),
+                        csvSafe(r.lastLoginAt?.toString() ?: ""),
                         csvSafe(r.roleExpiresAt?.toString() ?: ""), csvSafe(r.createdAt.toString()),
                     ).joinToString(","),
                 )

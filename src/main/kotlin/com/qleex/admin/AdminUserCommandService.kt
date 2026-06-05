@@ -62,9 +62,12 @@ class AdminUserCommandService(
         }
 
         // Dual-control (Phase 3a): when enabled, an ESCALATION into a high-privilege role
-        // (ADMIN/SUPER_ADMIN) is not applied directly — it queues a request a DIFFERENT
-        // SUPER_ADMIN must approve. Demotions and SUPPORT grants stay single-step.
-        val isHighPrivEscalation = dto.role in HIGH_PRIV_ROLES && roleRank(dto.role) > roleRank(target.role)
+        // (ADMIN/SUPER_ADMIN/FINANCE) is not applied directly — it queues a request a DIFFERENT
+        // SUPER_ADMIN must approve. Demotions and SUPPORT grants stay single-step. NOTE: a lateral
+        // move between equal-rank high-priv roles (ADMIN↔FINANCE) is single-step by design — both
+        // require SUPER_ADMIN already, and the two-person value of dual-control is about *gaining*
+        // privilege, not reshuffling it.
+        val isHighPrivEscalation = dto.role in HIGH_PRIV_ROLES && dto.role.rank > target.role.rank
         if (staffAuthProperties.dualControlRequired && isHighPrivEscalation) {
             if (staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(id, StaffRoleGrantStatus.PENDING)) {
                 throw BusinessRuleException("Для этого пользователя уже есть незакрытый запрос на повышение")
@@ -340,16 +343,9 @@ class AdminUserCommandService(
         if (target.id == actor.id) {
             throw BusinessRuleException("Используйте управление собственными сессиями")
         }
-        if (roleRank(actor.role) <= roleRank(target.role)) {
+        if (actor.role.rank <= target.role.rank) {
             throw BusinessRuleException("Недостаточно прав для управления сессиями этого пользователя")
         }
-    }
-
-    private fun roleRank(role: Role): Int = when (role) {
-        Role.SUPER_ADMIN -> 4
-        Role.ADMIN, Role.FINANCE -> 3
-        Role.SUPPORT -> 2
-        Role.CLIENT, Role.MASTER -> 1
     }
 
     private fun validateReason(raw: String): String {

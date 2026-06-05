@@ -57,6 +57,7 @@ class BreachedPasswordChecker(
             .getOrNull() ?: return // fail-open: outage must not block a password change
         if (isBreached(body, suffix)) {
             count("rejected")
+            meterRegistry.counter("auth.password.breach_rejected").increment() // plan-named alias for alerting
             throw BusinessRuleException("Этот пароль найден в известных утечках — выберите другой")
         }
         count("accepted")

@@ -364,6 +364,8 @@ class AuthController(
         val body = if (r.otpRequired) {
             StaffLoginStep1ResponseDto(otpRequired = true, preAuthToken = r.preAuthToken, mfaMethod = r.mfaMethod)
         } else {
+            // Break-glass (OTP off) — the weakest mode, so risk-evaluate it too (Phase 4a, fail-open).
+            r.userId?.let { loginRiskService.evaluate(it, request) }
             StaffLoginStep1ResponseDto(
                 otpRequired = false,
                 accessToken = r.tokens!!.accessToken,

@@ -12,7 +12,6 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -46,7 +45,10 @@ class LoginRiskService(
 ) {
     private val log = LoggerFactory.getLogger(LoginRiskService::class.java)
 
-    @Transactional
+    // Deliberately NOT @Transactional: the login already committed in a prior tx. Each repo call runs
+    // in its own (Spring Data) tx, and the whole body is swallowed — so a transient DB error during the
+    // best-effort geo write can never surface a commit-time UnexpectedRollbackException onto the login
+    // response (which would 500 an already-successful login). This is detection, not a gate.
     fun evaluate(userId: UUID, request: HttpServletRequest) {
         if (!staffAuthProperties.loginRiskAlertsEnabled) return
         runCatching { evaluateInternal(userId, request) }
@@ -98,11 +100,12 @@ class LoginRiskService(
                 lifecycleEmailService.sendSecurityIncident(it, user.preferredLanguage.toLocale(), incident, severity, now, cta)
             }.onFailure { e -> log.warn("login-risk owner alert failed for userId={}: {}", userId, e.message) }
         }
-        // Security inbox copy (e.g. security@qleex.com), when configured.
+        // Security inbox copy (e.g. security@qleex.com), when configured — fixed RU locale (the
+        // security team's working language, not the staff member's preference).
         staffAuthProperties.securityAlertEmail.takeIf { it.isNotBlank() }?.let { secEmail ->
             runCatching {
                 lifecycleEmailService.sendSecurityIncident(
-                    secEmail, user.preferredLanguage.toLocale(),
+                    secEmail, java.util.Locale.forLanguageTag("ru"),
                     "$incident (userId=$userId)", severity, now, cta,
                 )
             }.onFailure { e -> log.warn("login-risk security-inbox alert failed: {}", e.message) }

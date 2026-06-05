@@ -58,11 +58,17 @@ interface UserRepository : JpaRepository<User, UUID> {
     @Query("SELECT u FROM User u WHERE u.roleExpiresAt IS NOT NULL AND u.roleExpiresAt < :now AND u.role <> com.qleex.users.enums.Role.SUPER_ADMIN")
     fun findExpiredStaffRoles(@Param("now") now: Instant): List<User>
 
+    // All staff (non-SUPER_ADMIN) whose expiry falls within the warning window — the sweep decides per
+    // row which stage (7d/1d) is due vs already sent (role_expiry_warn_stage).
     @Query(
         "SELECT u FROM User u WHERE u.roleExpiresAt IS NOT NULL AND u.roleExpiresAt BETWEEN :now AND :until " +
-            "AND u.roleExpiryWarnedAt IS NULL AND u.role <> com.qleex.users.enums.Role.SUPER_ADMIN",
+            "AND u.role <> com.qleex.users.enums.Role.SUPER_ADMIN",
     )
-    fun findStaffRolesExpiringSoon(@Param("now") now: Instant, @Param("until") until: Instant): List<User>
+    fun findStaffWithUpcomingExpiry(@Param("now") now: Instant, @Param("until") until: Instant): List<User>
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.roleExpiryWarnStage = :stage, u.roleExpiryWarnedAt = :now WHERE u.id = :id")
+    fun setRoleExpiryWarnStage(@Param("id") id: UUID, @Param("stage") stage: Int, @Param("now") now: Instant): Int
 
     // Atomic downgrade-on-expiry: role → CLIENT and clear the expiry markers in one statement
     // (avoids the detach/re-save hazard of updateRole's clearAutomatically with a loaded entity).
@@ -71,11 +77,7 @@ interface UserRepository : JpaRepository<User, UUID> {
     fun expireStaffRole(@Param("id") id: UUID): Int
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE User u SET u.roleExpiryWarnedAt = :now WHERE u.id = :id")
-    fun markRoleExpiryWarned(@Param("id") id: UUID, @Param("now") now: Instant): Int
-
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE User u SET u.roleExpiresAt = :expiresAt, u.roleExpiryWarnedAt = null WHERE u.id = :id")
+    @Query("UPDATE User u SET u.roleExpiresAt = :expiresAt, u.roleExpiryWarnedAt = null, u.roleExpiryWarnStage = 0 WHERE u.id = :id")
     fun setRoleExpiry(@Param("id") id: UUID, @Param("expiresAt") expiresAt: Instant?): Int
 
     /**

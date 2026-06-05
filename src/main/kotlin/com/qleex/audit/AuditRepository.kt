@@ -18,6 +18,13 @@ interface AuditRepository : JpaRepository<AuditEvent, UUID> {
     /** Count of audit rows for a single action — Phase B2 follow-up: tighter than findAll().count{}. */
     fun countByAction(action: String): Long
 
+    /** Most recent audit row for an entity matching any of [actions] — e.g. who last granted a role
+     *  (Phase 3b access-review "granted-by"). */
+    fun findFirstByEntityIdAndActionInOrderByCreatedAtDesc(entityId: String, actions: Collection<String>): AuditEvent?
+
+    /** Count of an action since [since] — quarterly-reminder idempotency (Phase 3b). */
+    fun countByActionAndCreatedAtAfter(action: String, since: Instant): Long
+
     /**
      * Голова hash chain (W3.5/W3.6): последняя зафиксированная запись по (created_at DESC, id DESC).
      * Использует Spring Data method naming для совместимости с любым JPA provider'ом

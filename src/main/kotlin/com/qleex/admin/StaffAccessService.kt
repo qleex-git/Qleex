@@ -35,6 +35,7 @@ class StaffAccessService(
     private val userRepository: UserRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val identityRepository: UserAuthIdentityRepository,
+    private val auditRepository: com.qleex.audit.AuditRepository,
     private val adminAuditService: AdminAuditService,
     private val auditService: AuditService,
     private val lifecycleEmailService: LifecycleEmailService,
@@ -65,12 +66,18 @@ class StaffAccessService(
             .sortedByDescending { it.createdAt }
             .map { u ->
                 val id = requireNotNull(u.id)
+                // Who last granted/changed this user's role + when (best-effort from the audit log).
+                val grant = auditRepository.findFirstByEntityIdAndActionInOrderByCreatedAtDesc(
+                    id.toString(), GRANT_ACTIONS,
+                )
                 StaffAccessReviewDto(
                     id = id,
                     name = u.name,
                     email = emailOf(id),
                     role = u.role.name,
                     status = u.status.name,
+                    grantedByEmail = grant?.actorId?.let { emailOf(it) },
+                    grantedAt = grant?.createdAt,
                     lastLoginAt = refreshTokenRepository.findLastUsedAtByUserId(id),
                     roleExpiresAt = u.roleExpiresAt,
                     createdAt = u.createdAt,
@@ -104,19 +111,28 @@ class StaffAccessService(
             }
         }
 
-        // Warn staff whose access expires within the lead window (once — guarded by warnedAt).
-        val warnDays = staffAuthProperties.roleExpiryWarnDays.maxOrNull() ?: 7L
-        val soon = userRepository.findStaffRolesExpiringSoon(now, now.plus(Duration.ofDays(warnDays)))
-        soon.forEach { u ->
+        // Two-stage "expiring soon" warnings (default 7d then 1d). Thresholds are evaluated
+        // descending; each row's role_expiry_warn_stage records how many stages already fired, so
+        // a stage sends at most once and a re-grant (which resets the stage) re-warns.
+        val thresholds = staffAuthProperties.roleExpiryWarnDays.sortedDescending() // e.g. [7, 1]
+        val maxWindow = thresholds.firstOrNull() ?: 7L
+        val candidates = userRepository.findStaffWithUpcomingExpiry(now, now.plus(Duration.ofDays(maxWindow)))
+        candidates.forEach { u ->
             val id = requireNotNull(u.id)
+            val expiresAt = u.roleExpiresAt ?: return@forEach
+            // Highest stage whose threshold has been crossed (stage 1 = widest window, stage N = nearest).
+            var dueStage = 0
+            thresholds.forEachIndexed { i, d -> if (!expiresAt.isAfter(now.plus(Duration.ofDays(d)))) dueStage = i + 1 }
+            if (dueStage <= u.roleExpiryWarnStage) return@forEach
+            userRepository.setRoleExpiryWarnStage(id, dueStage, now)
             val email = emailOf(id)
-            userRepository.markRoleExpiryWarned(id, now)
             if (email != null) {
+                val daysLeft = Duration.between(now, expiresAt).toDays().coerceAtLeast(0)
                 runCatching {
                     lifecycleEmailService.sendSecurityIncident(
                         to = email, locale = u.preferredLanguage.toLocale(),
-                        incidentType = "Срок вашего доступа сотрудника скоро истекает",
-                        severity = "INFO", detectedAt = requireNotNull(u.roleExpiresAt), ctaUrl = appUrlProperties.adminUrl("/"),
+                        incidentType = "Срок вашего доступа сотрудника истекает через ~$daysLeft дн.",
+                        severity = "INFO", detectedAt = expiresAt, ctaUrl = appUrlProperties.adminUrl("/"),
                     )
                 }.onFailure { log.warn("role-expiring warning failed for user={}: {}", id, it.message) }
             }
@@ -128,6 +144,11 @@ class StaffAccessService(
         identityRepository.findAllByUserId(userId)
             .firstOrNull { it.provider == AuthProvider.EMAIL && it.verified }
             ?.providerUserId
+
+    private companion object {
+        // Actions that represent "this user's role was granted/changed" — newest wins for granted-by.
+        val GRANT_ACTIONS = setOf("CHANGE_USER_ROLE", "ROLE_GRANT_APPROVED", "STAFF_INVITE_CONFIRMED")
+    }
 }
 
 /** One staff access-review row for periodic re-certification (SUPER_ADMIN). */
@@ -137,6 +158,8 @@ data class StaffAccessReviewDto(
     val email: String?,
     val role: String,
     val status: String,
+    val grantedByEmail: String?,
+    val grantedAt: Instant?,
     val lastLoginAt: Instant?,
     val roleExpiresAt: Instant?,
     val createdAt: Instant,
