@@ -1,0 +1,149 @@
+# Staff-auth security alerts (plan deep-rolling-cook Phase 4b).
+#
+# Inputs are the Micrometer counters emitted by the staff-auth code (Phases 1–4a):
+# dots → underscores, counters get a `_total` suffix, tags become labels. The
+# metrics are lazily registered on first increment, so before the corresponding
+# flags are enabled (and the paths fire) these series simply don't exist and the
+# alerts stay silent — no false positives pre-enablement.
+#
+# Severity policy (mirrors the auth domain):
+#   critical → page (Telegram-critical + email)   warning → Telegram-warning
+#   info     → email digest only
+#
+# ⚠️ Confirm the exact exported names against `/actuator/prometheus | grep staff`
+# in staging once each path has fired, and tune the rate/increase thresholds to
+# real prod volume. Audit-only signals with no metric (break-glass flag flips,
+# STAFF_ROLE_EXPIRED) need Loki log-based alerts — see deploy/monitoring/loki.
+
+groups:
+
+  # ── Compromise signals — page on-call ──────────────────────────────────
+  - name: staff-auth-critical
+    interval: 30s
+    rules:
+      # A WebAuthn signature-counter regression = a CLONED authenticator. Any
+      # occurrence is a serious account-compromise signal — page immediately.
+      - alert: StaffWebauthnCloneSuspected
+        expr: increase(auth_staff_webauthn_total{stage="clone_suspected"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Suspected cloned passkey for a staff account"
+          description: |
+            `auth.staff_webauthn{stage=clone_suspected}` fired — RelyingParty
+            rejected an assertion on a signature-counter regression (the stored
+            count did not advance), which indicates a duplicated authenticator.
+            Find the user via audit `STAFF_WEBAUTHN_CLONE_SUSPECTED`, force a
+            credential reset + recovery, and investigate.
+            Runbook: docs/runbooks/staff-auth.md §"Passkeys".
+
+  # ── High-signal account-control events — Telegram warning ──────────────
+  - name: staff-auth-warning
+    interval: 30s
+    rules:
+      # Risk-based login: a staff login from a new location / rapid relocation.
+      - alert: StaffLoginRiskAnomaly
+        expr: increase(auth_staff_login_risk_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Anomalous staff login ({{ $labels.kind }})"
+          description: |
+            `auth.staff_login_risk{kind={{ $labels.kind }}}` fired — a staff
+            login came from a new city (or a new city within the rapid-relocation
+            window). The owner + security inbox were emailed. Confirm it was the
+            real operator; if not, revoke their sessions + rotate credentials.
+            Runbook: docs/runbooks/staff-auth.md §"Risk-based login alerting".
+
+      # Recovery-code login = lost device OR an attacker who got the codes.
+      - alert: StaffRecoveryCodeUsed
+        expr: increase(auth_staff_webauthn_total{stage="recovery_used"}[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Staff signed in with a recovery code"
+          description: |
+            `auth.staff_webauthn{stage=recovery_used}` — a one-time recovery code
+            was consumed (the account is forced to re-enroll a passkey). Expected
+            on a genuinely lost device; otherwise a compromise of the printed codes.
+
+      # A passkey was removed — a factor change is a privileged event.
+      - alert: StaffMfaCredentialRemoved
+        expr: increase(auth_staff_webauthn_total{stage="removed"}[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "A staff passkey was removed"
+          description: |
+            `auth.staff_webauthn{stage=removed}`. Removal requires fresh step-up
+            and emails the owner, but a spike (or removal of a last passkey) is
+            worth a look — it reverts the account to email-OTP base.
+
+      # Repeated step-up failures = someone failing the re-auth gate on
+      # privileged actions (brute force or a confused/locked-out operator).
+      - alert: StaffStepUpFailSpike
+        expr: sum(rate(auth_step_up_result_total{result="failed"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Elevated staff step-up failures"
+          description: |
+            `auth.step_up.result{result=failed}` rate is high over 5m — repeated
+            failed re-auth on privileged actions. Cross-check the actor + channel.
+
+      # Second-factor verify-fail spikes (OTP or passkey).
+      - alert: StaffSecondFactorVerifyFailSpike
+        expr: |
+          sum(rate(auth_staff_otp_total{stage="failed"}[5m]))
+          + sum(rate(auth_staff_webauthn_total{stage="failed"}[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Elevated staff 2FA verify failures"
+          description: |
+            Combined OTP + WebAuthn verify-failure rate is high over 5m — possible
+            credential-stuffing / targeted attack on staff accounts, or an outage.
+
+      # The IP allowlist (enforce mode) rejected a staff-host request.
+      - alert: StaffIpAllowlistBlocked
+        expr: increase(auth_staff_ip_blocked_total{mode="enforce"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Staff host blocked an off-allowlist IP (enforce)"
+          description: |
+            `auth.staff_ip_blocked{mode=enforce}` — a request to admin/support
+            from a non-allowlisted IP was 403'd. Either an operator off the VPN
+            (fix the allowlist) or an attacker probing the staff hosts. In
+            log-only mode (`mode=log_only`) this is informational only.
+            Runbook: docs/runbooks/staff-auth.md §"Staff IP allowlist".
+
+  # ── Informational — email digest only ──────────────────────────────────
+  - name: staff-auth-info
+    interval: 1m
+    rules:
+      - alert: StaffBreachedPasswordRejected
+        expr: increase(auth_password_breach_rejected_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: info
+          team: security
+        annotations:
+          summary: "A staff password was rejected as breached (HIBP)"
+          description: |
+            `auth.password.breach_rejected` — a staff member tried to set a
+            password found in the HIBP corpus; it was rejected (working as intended).

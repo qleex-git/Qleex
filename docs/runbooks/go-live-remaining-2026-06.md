@@ -74,8 +74,9 @@ sudo bash /opt/qleex/deploy/scripts/bootstrap-vm.sh   # first run clones the rep
 What it does: installs Docker, clones `/opt/qleex`, renders `.env.prod` from
 Lockbox (`fetch-secrets.sh`, metadata-auth via the attached VM SA), pulls the
 signed images from CR, `docker compose up`, waits for `/actuator/health = UP`.
-> Postgres + Redis come up as containers; Flyway applies V1–V74 automatically on
-> first backend start (container superuser → `CREATE EXTENSION` works).
+> Postgres + Redis come up as containers; Flyway applies V1–V81 automatically on
+> first backend start (container superuser → `CREATE EXTENSION` works). V77–V81 are
+> the staff-auth governance migrations (verified to apply cleanly on a fresh PG18).
 
 ---
 
@@ -150,6 +151,37 @@ Magic-link is already `MAGIC_LINK_ENABLED=true` in Lockbox. To kill-switch per
 env: `update-env.sh .env.prod MAGIC_LINK_ENABLED false && docker compose ... up -d --force-recreate backend`.
 
 ---
+
+## Step I — staff-auth (Phases 1–4a) prerequisites
+
+The staff-auth hardening (passkeys, step-up, dual-control, time-bound roles, breached-password,
+risk-based login) is all merged. Most of it is dormant behind flags, but **one prerequisite is a hard
+boot gate** because the prod profile is `prod`:
+
+🔴 **`WEBAUTHN_RP_ID` + `WEBAUTHN_ORIGINS` MUST be in Lockbox `qleex-prod-app-env` before deploying the
+staff-auth backend image.** `WebAuthnStartupValidator` (`@Profile prod,staging`) **refuses to boot** if
+`rp-id` is still `localhost` or origins aren't https. Add:
+```
+WEBAUTHN_RP_ID=qleex.com
+WEBAUTHN_ORIGINS=https://admin.qleex.com,https://support.qleex.com
+```
+> `rp-id` is **immutable** — changing it later invalidates every enrolled passkey. Set it once, correctly.
+> (The currently-deployed image predates staff-auth and has no such validator; this gate applies the
+> moment you build+deploy an image containing V77–V81 / the WebAuthn code.)
+
+All other staff-auth flags have safe defaults (off) and need NO Lockbox key to boot — add them only
+when you enable each feature, per `docs/runbooks/staff-auth.md` (Feature flags + Go-live sequence):
+`STAFF_DUAL_CONTROL_REQUIRED`, `STAFF_BREACH_CHECK_ENABLED`, `STAFF_LOGIN_RISK_ALERTS_ENABLED`,
+`STAFF_SECURITY_ALERT_EMAIL`, `STAFF_IP_ALLOWLIST`, `STAFF_IP_ALLOWLIST_ENFORCE`. Enable order +
+preconditions (≥2 SUPER_ADMINs for dual-control, 100% enrollment for `mfa-required`, log-only→enforce
+for the IP allowlist) are in that runbook.
+
+The Phase-4b Prometheus alert rules (`deploy/monitoring/prometheus/rules/staff-auth.yml`) are already
+committed and auto-load via the `rules/*.yml` glob — once Prometheus is up, confirm the metric names
+against `/actuator/prometheus | grep staff` and tune thresholds.
+
+> **VM IP caveat:** if the VM was stopped/restarted since this runbook was written, its public IP may
+> differ from `111.88.244.183` — re-check (`yc compute instance get …`) and update the Step B DNS records.
 
 ## Minimum to "open" = Steps A–G. BLOCKING gates before real users:
 - `check-email-dns.sh` green (else sign-in mail → spam).
