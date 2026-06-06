@@ -71,7 +71,7 @@ npm install
 
 # Verify compile is byte-identical (NO token rename = NO output change)
 ./gradlew compileEmailTemplates --rerun-tasks
-git diff --stat src/main/resources/templates/email-rx/
+git diff --stat src/main/resources/templates/email/
 # If non-empty: review the change is intentional, then commit.
 # If empty: source-only refactor (most common case for token additions).
 

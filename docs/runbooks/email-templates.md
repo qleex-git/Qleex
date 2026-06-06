@@ -1,16 +1,25 @@
 # Runbook — Email templates
 
-The transactional email pipeline: how the 21 MJML sources turn into the HTML
-that lands in a user's inbox, how to add a new template, how to preview locally
-without sending, and what to check before merging template changes.
+The transactional email pipeline: how the react-email `.tsx` sources turn into
+the HTML that lands in a user's inbox, how to add a new template, how to preview
+locally without sending, and what to check before merging template changes.
+
+> **Engine: react-email only.** MJML and the `app.email.engine` flag were retired
+> (ADR 0012, closed 2026-06). There is no `email-src-rx/` / `templates/email-rx/`
+> parallel tree and no engine selector — `.tsx` → `templates/email/<name>.html`
+> is the one and only pipeline.
 
 ## TL;DR
 
-- MJML sources live in `src/main/resources/email-src/`, plain-text
+- react-email `.tsx` sources live in `src/main/resources/email-src/`, plain-text
   companions in `src/main/resources/templates/email/*.txt`.
+- Shared components (Layout, Button, LegalFooter, the Thymeleaf bridge, brand
+  tokens) come from the **private** SHA-pinned package `@qleex/email-components`
+  — NOT vendored in-repo. Only top-level template `.tsx` (+ a small `_local/`
+  helper dir) live under `email-src/`.
 - `./gradlew compileEmailTemplates` rebuilds `src/main/resources/templates/email/*.html`
   via the project-local Node toolchain (auto-installed by gradle-node-plugin —
-  no system Node required).
+  no system Node required). It runs each `.tsx` through `tsx` + `@react-email/render`.
 - Compiled HTML files are committed so reviewers can read what ships.
 - Preview every template × locale × role at `http://localhost:8080/api/v1/admin/email-preview`
   (admin role only). Same renderer, same fixtures, same headers as production.
@@ -21,77 +30,86 @@ without sending, and what to check before merging template changes.
 
 ```
 src/main/resources/
-  email-src/                            # MJML sources (NOT shipped to runtime)
-    _layout.mjml                        # 600 px wrapper, header, footer, slot
-    _partials/                          # mj-include'd from templates + layout
-      preview.mjml
-      header.mjml
-      cta.mjml
-      legal_footer.mjml
-      reason_for_receipt.mjml
-    booking-confirmed.mjml              # one MJML per event type
-    otp-login.mjml
-    ... (21 total — see ls email-src/*.mjml)
+  email-src/                            # react-email .tsx sources (NOT shipped to runtime)
+    _local/                             # small in-repo helper components (imported by templates)
+    booking-confirmed.tsx               # one .tsx per event type
+    otp-login.tsx
+    ... (74 total — see ls email-src/*.tsx)
   templates/email/                      # COMPILED — what Spring Boot reads
-    booking-confirmed.html              # MJML → juice-inlined → html-validate-clean
+    booking-confirmed.html              # react-email render output (committed)
     booking-confirmed.txt               # hand-written plain-text companion
     ... (one .html + one .txt per template)
   messages/email/
-    email.properties                    # default (RU)
-    email_ru.properties                 # explicit RU
-    email_en.properties                 # EN translations
-    legal.properties / legal_ru / _en   # legal entity boilerplate
+    email.properties                    # DEFAULT bundle (English; loaded as fallback)
+    email_ru.properties                 # RU override (dominant user locale)
+    legal.properties / legal_ru.properties   # legal entity boilerplate
+```
+
+Imports inside a template `.tsx`:
+
+```tsx
+import { Button, Layout, LegalFooter } from '@qleex/email-components';
+import { I18n, Var, TH, Show, Raw } from '@qleex/email-components/bridge';
+import { colors, layout } from '@qleex/email-components/tokens';
 ```
 
 ## Adding a new template
 
 1. **Decide the event type** — should match the `eventType` column on
    `notification_deliveries` so engagement metrics can break down by template.
-2. **Create the MJML source** — `src/main/resources/email-src/<event-type>.mjml`.
-   Include the layout: `<mj-include path="./_layout.mjml" />` is the wrong
-   pattern (we use a full-page approach); copy the structure of an existing
-   template (`booking-confirmed.mjml` is the canonical example).
-3. **Subject + preview text** — add the two i18n keys to
-   `messages/email/email.properties` (RU) AND `messages/email/email_en.properties` (EN):
+2. **Create the react-email source** — `src/main/resources/email-src/<event-type>.tsx`.
+   Default-export a component; wrap the body in `<Layout>` and use the shared
+   components + the Thymeleaf bridge (`<I18n>`, `<Var>`, `<TH>`, `<Show>`) for
+   dynamic content. Copy the structure of an existing template
+   (`booking-confirmed.tsx` is a good canonical example).
+3. **Subject + preview text** — add the two i18n keys to BOTH
+   `messages/email/email.properties` (EN default) AND `messages/email/email_ru.properties` (RU):
    ```
-   <event-type>.subject=Подтверждение записи · Qleex
-   <event-type>.preview=Ваша запись подтверждена.
+   <event-type>.subject=Booking confirmed · Qleex        # in email.properties (EN)
+   <event-type>.subject=Подтверждение записи · Qleex     # in email_ru.properties (RU)
+   <event-type>.preview=...
    ```
    Missing keys throw at render time (`useCodeAsDefaultMessage = false`) — that
    is by design, not a bug.
 4. **Plain-text companion** — `src/main/resources/templates/email/<event-type>.txt`.
-   Hand-written, NOT regex-stripped from HTML. Same Thymeleaf engine renders
-   it (templateMode=TEXT), same model variables available.
+   Hand-written, NOT regex-stripped from HTML and NOT generated by the react-email
+   build. The same Thymeleaf engine renders it (templateMode=TEXT), same model
+   variables available.
 5. **Compile** — `./gradlew compileEmailTemplates`. Output is committed:
    ```
    src/main/resources/templates/email/<event-type>.html
    ```
-6. **Add a fixture** — `src/main/kotlin/com/qleex/notifications/content/EmailPreviewFixtures.kt`.
-   This seeds the model variables for preview AND tests, ensuring the preview
-   tool's HTML matches what `EmailTemplateRendererTest` asserts.
-7. **Wire the sender** — typically a new branch in
-   `BookingEmailSmsNotificationHandler` or its receipt counterpart that builds
-   `EmailContent` via `NotificationContentBuilder.buildEmail(...)`. The unit
-   test for the handler asserts the right template + locale flows through.
-8. **Add to the feature flag** — if it's a new category, add it to
+6. **Register + add a fixture** — `src/main/kotlin/com/qleex/notifications/content/EmailPreviewFixtures.kt`.
+   Add the name to `ALL_TEMPLATES` AND a `seedModel(...)` branch. This seeds the
+   model variables for preview AND for `EmailHtmlSnapshotTest` /
+   `EmailTemplateRegistryAuditTest` / `EmailTemplateInventoryTest` — the audit
+   gate FAILS if a `.tsx` has no `ALL_TEMPLATES` entry.
+7. **Map a purpose category** — add the template to
+   `EmailTemplateRenderer.PurposeCategory.TEMPLATE_CATEGORIES` so the 152-ФЗ
+   "reason for receipt" footer is auto-injected (the registry-audit test enforces this).
+8. **Wire the sender** — typically a new branch in `BookingEmailSmsNotificationHandler`
+   or one of the `LifecycleEmailService` handlers that builds `EmailContent` via
+   `NotificationContentBuilder.buildEmail(...)`. The unit test for the handler
+   asserts the right template + locale flows through.
+9. **Add to the feature flag** — if it's a new category, add it to
    `SyntheticEmailCategory` (in `EmailFeatureFlag.kt`) and wire it into the
    handler's `EmailFeatureFlag.isEnabled(...)` call.
-9. **Preview cross-client** — start the server (`./gradlew bootRun
-   --args='--spring.profiles.active=local'`), open
-   `http://localhost:8080/api/v1/admin/email-preview/<event-type>?locale=ru&role=client`,
-   confirm the rendered HTML matches expectations. Repeat for `en` and
-   `role=master` if the template has master-side copy.
+10. **Preview cross-client** — start the server (`./gradlew bootRun
+    --args='--spring.profiles.active=local'`), open
+    `http://localhost:8080/api/v1/admin/email-preview/<event-type>?locale=ru&role=client`,
+    confirm the rendered HTML matches expectations. Repeat for `en` and
+    `role=master` if the template has master-side copy.
 
 ## Editing an existing template
 
-- Edit `email-src/<name>.mjml`. Save.
+- Edit `email-src/<name>.tsx`. Save.
 - `./gradlew compileEmailTemplates` (or just `./gradlew build` — the task is
   wired as a `processResources` dependency so it runs automatically).
 - Review the diff in `src/main/resources/templates/email/<name>.html`. The CI
-  drift-guard (`.github/workflows/email-templates-drift.yml`) fails if the
-  compiled HTML doesn't match the MJML source.
+  drift-guard fails if the compiled HTML doesn't match the `.tsx` source — so
+  always regenerate + commit the HTML in the same PR.
 - If the change touches model variables, update both `EmailPreviewFixtures` AND
-  the relevant `messages/email/email_*.properties` keys.
+  the relevant `messages/email/email*.properties` keys.
 
 ## Preview locally
 
@@ -103,26 +121,30 @@ http://localhost:8080/api/v1/admin/email-preview/<template>?locale=ru&role=clien
 http://localhost:8080/api/v1/admin/email-preview/<template>/text?locale=ru&role=client
 ```
 
-Authentication: requires `STAFF` authority (Qleex convention). On a fresh
-local DB, seed a STAFF user via the `seed-data.sql` Flyway baseline.
+Authentication: requires `STAFF` authority. On a fresh local DB, seed a STAFF
+user (e.g. via `deploy/scripts/seed-admin.sh` or the admin onboarding flow).
 
 ## What can go wrong
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `compileEmailTemplates` exits 9 | Host's `NODE_OPTIONS` exports a flag the project-local Node 20 rejects (e.g. `--no-experimental-webstorage` from a vitest workaround). | The build script clears NODE_OPTIONS for spawned Node processes — see `build.gradle.kts:241`. If exit 9 still happens, run `unset NODE_OPTIONS` in the shell first. |
-| `TemplateInputException: Error resolving template "email/<name>"` | Compiled `templates/email/<name>.html` is missing — usually because `compileEmailTemplates` was skipped (Gradle cached output, or the source was edited but the IDE didn't trigger build). | `./gradlew compileEmailTemplates --rerun-tasks`. |
-| `NoSuchMessageException: No message found under code '<key>' for locale '<locale>'` | i18n key missing from one of the two locale property files. | Add the key to BOTH `email.properties` (RU default) AND `email_en.properties`. The `useCodeAsDefaultMessage = false` setting throws by design. |
-| `OutgoingEmail missing required headers: [...]` at runtime | Renderer didn't populate the 8 compliance headers — usually a hand-rolled bypass that doesn't go through `EmailTemplateRenderer.render()`. | Route the send through `EmailDeliveryService.send` which calls `email.requireCompleteHeaders()` before SES SDK invocation. |
-| Preview tool 404s on `/api/v1/admin/email-preview/...` | User isn't STAFF, or local DB hasn't been seeded with a STAFF row. | Apply baseline migration; create a STAFF user via the seed SQL or the admin onboarding flow. |
-| `<title>` doesn't match subject in tests | EN subjects with apostrophes (e.g. `tomorrow's`) get HTML-entity-escaped to `&#39;` inside `<title>` — a real-world rendering, not a bug. | Test compares both raw and entity-escaped forms (see `EmailTemplateRendererTest`); if you're writing a new assertion, normalise on the same set of escapes. |
+| `react-email render failed … ReferenceError: React is not defined` | A relocated/new `.tsx` falls outside `tsconfig.email.json`'s `include` glob, so `tsx`/esbuild applies classic JSX (`React.createElement`) instead of `jsx: react-jsx`. | Ensure `tsconfig.email.json` `include` covers `src/main/resources/email-src/**/*.tsx`. (This is the exact gap that broke the Phase-4 retire.) |
+| `TemplateInputException: Error resolving template "email/<name>"` | Compiled `templates/email/<name>.html` is missing — usually `compileEmailTemplates` was skipped (Gradle cached output, or the source was edited but the IDE didn't trigger build). | `./gradlew compileEmailTemplates --rerun-tasks`. |
+| `missing companion <name>.html: expected …<name>.txt` at compile | The hand-written `.txt` plain-text companion is absent. | Add `src/main/resources/templates/email/<name>.txt` (NOT generated by the build). |
+| `NoSuchMessageException: No message found under code '<key>'` | i18n key missing from one of the two locale property files. | Add the key to BOTH `email.properties` (EN default) AND `email_ru.properties`. `useCodeAsDefaultMessage = false` throws by design. |
+| Registry-audit test fails: `<name> → NOT in EmailPreviewFixtures.ALL_TEMPLATES` | A `.tsx` exists but wasn't registered. | Add the name to `ALL_TEMPLATES` + a `seedModel` branch + a `PurposeCategory` mapping. |
+| `OutgoingEmail missing required headers: [...]` at runtime | A hand-rolled bypass that doesn't go through `EmailTemplateRenderer.render()`. | Route the send through `EmailDeliveryService.send`, which calls `email.requireCompleteHeaders()` before SES SDK invocation. |
+| Preview tool 404s on `/api/v1/admin/email-preview/...` | User isn't STAFF, or local DB has no STAFF row. | Seed a STAFF user (`seed-admin.sh`). |
 
 ## Acceptance gate before merge
 
-- [ ] `./gradlew compileEmailTemplates` clean, html-validate clean.
-- [ ] `./gradlew test --tests 'com.qleex.notifications.content.*'` green.
+- [ ] `./gradlew compileEmailTemplates` clean (`N ok, 0 failed`); compiled HTML byte-stable.
+- [ ] `./gradlew test --tests 'com.qleex.notifications.content.*'` green (incl. the
+      registry-audit + inventory + snapshot tests).
 - [ ] Preview every (template × locale) you touched in a browser.
-- [ ] If the change shipped new copy, the i18n keys are present in BOTH RU and EN files.
+- [ ] If the change shipped new copy, the i18n keys are present in BOTH `email.properties`
+      (EN) and `email_ru.properties` (RU).
 - [ ] Compiled HTML diff in `src/main/resources/templates/email/` is reviewed
-      and committed (the CI drift-guard rejects PRs that change MJML without
-      regenerating HTML).
+      and committed (the CI drift-guard rejects PRs that change a `.tsx` without
+      regenerating its HTML).
+```
