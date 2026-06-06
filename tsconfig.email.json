@@ -13,7 +13,7 @@
     "resolveJsonModule": true
   },
   "include": [
-    "src/main/resources/email-src-rx/**/*.ts",
-    "src/main/resources/email-src-rx/**/*.tsx"
+    "src/main/resources/email-src/**/*.ts",
+    "src/main/resources/email-src/**/*.tsx"
   ]
 }

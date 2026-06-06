@@ -8,26 +8,15 @@ import java.io.File
 
 // Shared builder for [EmailTemplateRenderer] in unit tests.
 //
-// Replaces the 5+ per-test `buildRenderer()` duplicates that hardcoded the
-// MJML-only resolvable-patterns set. After the react-email migration
-// (ADR 0012), many templates exist only as .tsx sources rendered into
-// `templates/email-rx/<name>.html`; pinning tests to the MJML resolver
-// broke them with `TemplateInputException: templates/email/<name>.html`.
+// Post-Phase-4 (ADR 0012 MJML retire): react-email is the only engine.
+// Every template is a `.tsx` source under `email-src/` rendered into
+// `templates/email/<name>.html`. The legacy MJML detection below now
+// always resolves to the empty set (no `.mjml` sources remain), so every
+// template routes to `REACT_EMAIL` — kept structurally until Phase 4b
+// removes the engine-flag plumbing entirely.
 //
-// This helper:
-//  1. Resolves BOTH `email` and `email-rx` template subpaths.
-//  2. Auto-detects each template's engine from the filesystem
-//     (`email-src-rx/<name>.tsx` present → `REACT_EMAIL`; else `MJML`).
-//     Mirrors what `EmailEngineFlag.resolve()` would do at runtime once
-//     production's `app.email.engine-by-template` map is populated for the
-//     migrated templates, BUT keeps tests honest about which engine
-//     actually owns each template today.
-//
-// If a new template only has a `.tsx` (no MJML) and you forget to add it
-// to `app.email.engine-by-template` in `application.yml`, production
-// still defaults to MJML and crashes at first send. The
-// `EmailTemplateRegistryAuditTest` is the production-side gate for that.
-// This helper is purely a test-rig.
+// `EmailTemplateRegistryAuditTest` remains the production-side gate that
+// every template has a renderable source. This helper is purely a test-rig.
 internal object EmailTestRendererFactory {
 
     private val mjmlTemplateNames: Set<String> by lazy {
@@ -39,7 +28,7 @@ internal object EmailTestRendererFactory {
     }
 
     private val rxTemplateNames: Set<String> by lazy {
-        File("src/main/resources/email-src-rx")
+        File("src/main/resources/email-src")
             .listFiles { f -> f.isFile && f.name.endsWith(".tsx") && !f.name.startsWith("_") }
             ?.map { it.nameWithoutExtension }
             ?.toSet()
@@ -66,8 +55,8 @@ internal object EmailTestRendererFactory {
             characterEncoding = "UTF-8"
             isCacheable = false
             order = 1
-            // ADR 0012 — both prefixes for the parallel-pipelines window.
-            resolvablePatterns = setOf("email/*", "email-rx/*")
+            // Post-Phase-4 — single template tree under templates/email/.
+            resolvablePatterns = setOf("email/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"

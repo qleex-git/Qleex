@@ -24,7 +24,7 @@ set -euo pipefail
 # The compiled artefact is the consequence; sources are the contract.
 SEARCH_PATHS=(
   "src/main/resources/email-src"
-  "src/main/resources/email-src-rx"
+  "src/main/resources/email-src"
 )
 
 ALLOWED_COUNT=1

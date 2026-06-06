@@ -29,41 +29,32 @@ import java.io.File
  */
 class EmailTemplateInventoryTest {
 
-    private val mjmlDir = File("src/main/resources/email-src")
+    private val emailSrcDir = File("src/main/resources/email-src")
     private val compiledDir = File("src/main/resources/templates/email")
 
-    // ADR 0012 — react-email parallel pipeline. RX-only templates have NO
-    // MJML source; the inventory rules below accept either presence.
-    private val rxSourceNames: Set<String> by lazy {
-        File("src/main/resources/email-src-rx")
+    /**
+     * Post-Phase-4 (ADR 0012 MJML retire): react-email is the only engine,
+     * so the single source of truth is the set of `.tsx` files under
+     * `email-src/`. PR-22 review-fix HIGH-2: shared lazy field so the
+     * forward + reverse @TestFactory methods consume the SAME filtered set —
+     * filter drift lands in one place and both factories see it.
+     */
+    private val templateNames: Set<String> by lazy {
+        val found = emailSrcDir
             .listFiles { f -> f.isFile && f.name.endsWith(".tsx") && !f.name.startsWith("_") }
             ?.map { it.nameWithoutExtension }
             ?.toSet()
             .orEmpty()
-    }
-
-    /**
-     * PR-22 review-fix HIGH-2: shared lazy field so the forward + reverse
-     * @TestFactory methods consume the SAME filtered set. Extracting prevents
-     * filter drift — a future addition like `!f.name.endsWith(".mjml.disabled")`
-     * lands in one place and both factories see it.
-     */
-    private val mjmlNames: Set<String> by lazy {
-        val found = mjmlDir
-            .listFiles { f -> f.isFile && f.name.endsWith(".mjml") && !f.name.startsWith("_") }
-            ?.map { it.nameWithoutExtension }
-            ?.toSet()
-            .orEmpty()
         check(found.isNotEmpty()) {
-            "EmailTemplateInventoryTest: no MJML sources found at ${mjmlDir.absolutePath} — " +
+            "EmailTemplateInventoryTest: no react-email .tsx sources found at ${emailSrcDir.absolutePath} — " +
                 "is the working directory set correctly?"
         }
         found
     }
 
     @TestFactory
-    fun `every MJML source has a compiled HTML, a plain-text companion, and an EmailPreviewFixtures entry`(): List<DynamicTest> {
-        return mjmlNames.sorted().flatMap { name ->
+    fun `every react-email source has a compiled HTML, a plain-text companion, and an EmailPreviewFixtures entry`(): List<DynamicTest> {
+        return templateNames.sorted().flatMap { name ->
             listOf(
                 DynamicTest.dynamicTest("$name — compiled .html exists at templates/email/") {
                     val html = File(compiledDir, "$name.html")
@@ -116,21 +107,20 @@ class EmailTemplateInventoryTest {
     }
 
     @TestFactory
-    fun `every EmailPreviewFixtures-listed template has a real MJML source`(): List<DynamicTest> {
-        // Reverse direction: catches the case where someone removed an
-        // MJML file but forgot to remove the ALL_TEMPLATES entry. Keeps
+    fun `every EmailPreviewFixtures-listed template has a real react-email source`(): List<DynamicTest> {
+        // Reverse direction: catches the case where someone removed a
+        // .tsx file but forgot to remove the ALL_TEMPLATES entry. Keeps
         // the operator preview from offering "this template" links that
         // 404 at render time.
         //
-        // PR-22 review-fix HIGH-2: shares the `mjmlNames` lazy field with
+        // PR-22 review-fix HIGH-2: shares the `templateNames` lazy field with
         // the forward factory so the filter predicate lives in one place.
         return EmailPreviewFixtures.ALL_TEMPLATES.map { listed ->
-            DynamicTest.dynamicTest("$listed — present in EmailPreviewFixtures.ALL_TEMPLATES has an MJML or RX source") {
+            DynamicTest.dynamicTest("$listed — present in EmailPreviewFixtures.ALL_TEMPLATES has a react-email source") {
                 assertTrue(
-                    listed in mjmlNames || listed in rxSourceNames,
-                    "Template '$listed' is in EmailPreviewFixtures.ALL_TEMPLATES but neither " +
-                        "src/main/resources/email-src/$listed.mjml NOR " +
-                        "src/main/resources/email-src-rx/$listed.tsx exists. " +
+                    listed in templateNames,
+                    "Template '$listed' is in EmailPreviewFixtures.ALL_TEMPLATES but " +
+                        "src/main/resources/email-src/$listed.tsx does not exist. " +
                         "Either restore the source or remove the ALL_TEMPLATES entry + the seedModel branch.",
                 )
             }

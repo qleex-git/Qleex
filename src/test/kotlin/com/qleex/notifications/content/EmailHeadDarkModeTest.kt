@@ -26,7 +26,7 @@ import java.io.File
  */
 class EmailHeadDarkModeTest {
 
-    private val rxOutputDir = File("src/main/resources/templates/email-rx")
+    private val rxOutputDir = File("src/main/resources/templates/email")
 
     /**
      * v2k motif templates that legitimately skip the intro subhead section

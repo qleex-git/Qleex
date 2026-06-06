@@ -179,11 +179,12 @@ class NotificationContentBuilderDailySummaryTest {
             now = fixedNow,
         )
         // First + middle rows have the border-bottom; last row does NOT.
-        // The substring "padding: 6px 0; border-bottom" must appear EXACTLY twice
-        // (the two non-last rows), and the bare "padding: 6px 0;\"" (closing
-        // quote, no border) must appear once (the last row).
-        val withBorder = "padding: 6px 0; border-bottom"
-        val withoutBorder = "padding: 6px 0;\""
+        // The substring "padding: 8px 0; border-bottom" must appear EXACTLY twice
+        // (the two non-last rows), and the bare "padding: 8px 0;\"" (closing
+        // quote, no border) must appear once (the last row). Padding is 8px in the
+        // react-email row template (daily-summary.tsx) — was 6px under MJML.
+        val withBorder = "padding: 8px 0; border-bottom"
+        val withoutBorder = "padding: 8px 0;\""
         val borderCount = email!!.htmlBody.split(withBorder).size - 1
         val noBorderCount = email.htmlBody.split(withoutBorder).size - 1
         org.junit.jupiter.api.Assertions.assertEquals(2, borderCount, "Expected 2 rows with border-bottom (first + middle)")

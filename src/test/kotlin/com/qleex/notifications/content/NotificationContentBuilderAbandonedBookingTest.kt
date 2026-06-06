@@ -217,7 +217,7 @@ class NotificationContentBuilderAbandonedBookingTest {
         val htmlResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ".html"; templateMode = TemplateMode.HTML
             characterEncoding = "UTF-8"; isCacheable = false; order = 1
-            resolvablePatterns = setOf("email/*", "email-rx/*")
+            resolvablePatterns = setOf("email/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"; suffix = ""; templateMode = TemplateMode.TEXT

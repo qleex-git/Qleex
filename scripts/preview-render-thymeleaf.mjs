@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 const here = resolve(fileURLToPath(import.meta.url), '..');
 const root = resolve(here, '..');
 const messagesDir = resolve(root, 'src/main/resources/messages/email');
-const templatesDir = resolve(root, 'src/main/resources/templates/email-rx');
+const templatesDir = resolve(root, 'src/main/resources/templates/email');
 const outDir = resolve(root, 'build/email-previews');
 
 // ─── i18n loader ────────────────────────────────────────────────────────────

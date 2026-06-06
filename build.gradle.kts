@@ -283,15 +283,14 @@ tasks.withType<com.github.gradle.node.task.NodeTask>().configureEach {
 }
 
 tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
-    description = "Compile MJML + react-email sources to email-safe HTML (ADR 0012 parallel pipelines)"
+    description = "Compile react-email .tsx sources to email-safe HTML (ADR 0012; MJML retired Phase 4)"
     group = "build"
     dependsOn(tasks.named("npmInstall"))
     script.set(file("scripts/build-email-templates.js"))
-    inputs.dir("src/main/resources/email-src").withPropertyName("mjmlSources")
-    // ADR 0012 — the .tsx branch reads sources here. Without declaring as
-    // task input, Gradle's incremental build wouldn't re-run on .tsx edits
-    // → stale templates/email-rx/*.html slips into commits.
-    inputs.dir("src/main/resources/email-src-rx").withPropertyName("rxSources")
+    // Post-Phase-4: the single source tree is email-src/ (.tsx) → templates/email/ (.html).
+    // Declared as a task input so Gradle's incremental build re-runs on .tsx edits → no stale
+    // templates/email/*.html slipping into commits.
+    inputs.dir("src/main/resources/email-src").withPropertyName("emailSources")
     inputs.file("scripts/build-email-templates.js").withPropertyName("buildScript")
     inputs.file("scripts/render-tsx-template.ts").withPropertyName("rxRenderer")
     inputs.file("tsconfig.email.json").withPropertyName("rxTsconfig")
@@ -302,7 +301,6 @@ tasks.register<com.github.gradle.node.task.NodeTask>("compileEmailTemplates") {
     // up-to-date and stale templates slip through after a component bump.
     inputs.file("package-lock.json").withPropertyName("npmLock")
     outputs.dir("src/main/resources/templates/email").withPropertyName("compiledHtml")
-    outputs.dir("src/main/resources/templates/email-rx").withPropertyName("compiledRxHtml")
     outputs.cacheIf { true }
 }
 

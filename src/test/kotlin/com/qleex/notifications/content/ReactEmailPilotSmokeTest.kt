@@ -38,7 +38,7 @@ class ReactEmailPilotSmokeTest {
     // Init order: rxOutputDir must be declared BEFORE renderer because
     // buildReactEmailRenderer() reads it. Kotlin val initialization is
     // top-to-bottom.
-    private val rxOutputDir = java.io.File("src/main/resources/templates/email-rx")
+    private val rxOutputDir = java.io.File("src/main/resources/templates/email")
     private val renderer = buildReactEmailRenderer()
 
     /**
@@ -130,7 +130,7 @@ class ReactEmailPilotSmokeTest {
             characterEncoding = "UTF-8"
             isCacheable = false
             order = 1
-            resolvablePatterns = setOf("email/*", "email-rx/*")
+            resolvablePatterns = setOf("email/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"

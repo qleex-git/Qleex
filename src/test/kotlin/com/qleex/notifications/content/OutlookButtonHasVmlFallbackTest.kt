@@ -31,7 +31,7 @@ import java.io.File
  */
 class OutlookButtonHasVmlFallbackTest {
 
-    private val rxOutputDir = File("src/main/resources/templates/email-rx")
+    private val rxOutputDir = File("src/main/resources/templates/email")
 
     @TestFactory
     fun `every CTA template emits v_roundrect VML inside MSO conditional`(): List<DynamicTest> {

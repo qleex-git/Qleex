@@ -59,8 +59,8 @@ function loadMjmlDeps() {
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(REPO_ROOT, 'src/main/resources/email-src');
 const OUT_DIR = path.join(REPO_ROOT, 'src/main/resources/templates/email');
-const SRC_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/email-src-rx');
-const OUT_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/templates/email-rx');
+const SRC_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/email-src');
+const OUT_DIR_RX = path.join(REPO_ROOT, 'src/main/resources/templates/email');
 
 function listTopLevelMjml(dir) {
   if (!fs.existsSync(dir)) return [];

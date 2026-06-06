@@ -604,9 +604,12 @@ object EmailPreviewFixtures {
         "booking-created",
         "booking-confirmed",
         "booking-cancelled",
+        "booking-cancelled-master", // 2026-05-22 master/client split (dark variant)
         "booking-completed",
         "booking-rescheduled",
+        "booking-rescheduled-master", // 2026-05-22 master/client split (dark variant)
         "reminder-24h",
+        "reminder-24h-master", // 2026-05-22 master/client split (dark variant)
         "review-created",
         "account-welcome",
         "account-welcome-admin",

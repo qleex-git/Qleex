@@ -58,7 +58,7 @@ class EmailTemplateConfig {
         // Match e.g. `email/booking-confirmed` AND `email-rx/booking-confirmed`. Avoids the
         // resolver picking up unrelated paths like `email/something.txt` (the TEXT resolver
         // below owns those).
-        resolver.resolvablePatterns = setOf("email/*", "email-rx/*")
+        resolver.resolvablePatterns = setOf("email/*")
         return resolver
     }
 

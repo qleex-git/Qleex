@@ -95,7 +95,7 @@ class EmailTemplateRenderer(
         // § Phase 4).
         val pathPrefix = when (engineFlag.resolve(template)) {
             EmailEngine.MJML -> "email"
-            EmailEngine.REACT_EMAIL -> "email-rx"
+            EmailEngine.REACT_EMAIL -> "email"
         }
         val htmlBody = emailTemplateEngine.process("$pathPrefix/$template", ctx)
         val plainBody = emailTemplateEngine.process("email/$template.txt", ctx)

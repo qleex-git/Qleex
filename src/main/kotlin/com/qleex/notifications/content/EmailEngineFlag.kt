@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component
  *
  * **`MJML`** — read `classpath:/templates/email/<template>.html` (current).
  *
- * **`REACT_EMAIL`** — read `classpath:/templates/email-rx/<template>.html`
+ * **`REACT_EMAIL`** — read `classpath:/templates/email/<template>.html`
  * (build-time-rendered via `scripts/build-email-templates.js` from `.tsx`
  * sources in `src/main/resources/email-src-rx/`).
  *
@@ -100,7 +100,7 @@ class EmailEngineFlag(private val props: EmailEngineProperties) {
  *  2. **`REACT_EMAIL` activated before its classpath subtree exists**. If an
  *     operator sets `EMAIL_ENGINE=react_email` (or an override to
  *     `REACT_EMAIL`) BEFORE Phase 1 ships react-email output to
- *     `templates/email-rx/`, every send through `EmailTemplateRenderer.render()`
+ *     `templates/email/`, every send through `EmailTemplateRenderer.render()`
  *     throws `TemplateInputException` with no boot-time signal. This was
  *     called out by a code-reviewer pass on commit 1a3c4d3 — see ADR 0012.
  *     The check looks up the classpath marker; the directory exists iff
@@ -126,10 +126,10 @@ class EmailEngineStartupValidator(private val flag: EmailEngineFlag, private val
             // Classpath lookup: a trailing slash signals "directory". Returns null when
             // the path is absent on the classpath. The fail-fast message names the env
             // var operators most likely flipped, so the fix is obvious without grepping.
-            val marker = this::class.java.classLoader.getResource("templates/email-rx/")
+            val marker = this::class.java.classLoader.getResource("templates/email/")
             check(marker != null) {
                 "app.email.engine=${flag.defaultEngine} (or engine-by-template override) " +
-                    "references REACT_EMAIL but classpath:/templates/email-rx/ does NOT " +
+                    "references REACT_EMAIL but classpath:/templates/email/ does NOT " +
                     "exist. Phase 1 of the ADR-0012 migration ships react-email build " +
                     "output to that directory; activating the engine before Phase 1 " +
                     "lands would throw TemplateInputException on every send. " +

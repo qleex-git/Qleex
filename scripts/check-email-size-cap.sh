@@ -22,7 +22,7 @@ set -euo pipefail
 readonly CAP_BYTES=$(( 80 * 1024 ))
 EXIT=0
 
-for dir in "src/main/resources/templates/email" "src/main/resources/templates/email-rx"; do
+for dir in "src/main/resources/templates/email"; do
   if [ ! -d "$dir" ]; then
     continue
   fi

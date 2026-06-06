@@ -40,7 +40,7 @@ import java.util.UUID
 class ReactEmailPhase1GateTest {
 
     // Init order: rxOutputDir before renderer (buildReactEmailRenderer reads it).
-    private val rxOutputDir = java.io.File("src/main/resources/templates/email-rx")
+    private val rxOutputDir = java.io.File("src/main/resources/templates/email")
     private val renderer = buildReactEmailRenderer()
 
     // Dynamic discovery — picks up every wave's templates without per-wave
@@ -309,7 +309,7 @@ class ReactEmailPhase1GateTest {
             characterEncoding = "UTF-8"
             isCacheable = false
             order = 1
-            resolvablePatterns = setOf("email/*", "email-rx/*")
+            resolvablePatterns = setOf("email/*")
         }
         val textResolver = ClassLoaderTemplateResolver().apply {
             prefix = "templates/"

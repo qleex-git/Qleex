@@ -173,7 +173,7 @@ app:
     promo-days: ${COMMISSION_PROMO_DAYS:90}
   email:
     # ADR 0012 — template-engine flag for the MJML → react-email migration.
-    # `react_email` reads `classpath:/templates/email-rx/<name>.html` (the only engine going forward);
+    # `react_email` reads `classpath:/templates/email/<name>.html` (the only engine going forward);
     # `mjml` reads `classpath:/templates/email/<name>.html` (legacy, being retired).
     #
     # PHASE-3 CUTOVER LANDED (2026-06): default flipped to react_email — every template now renders

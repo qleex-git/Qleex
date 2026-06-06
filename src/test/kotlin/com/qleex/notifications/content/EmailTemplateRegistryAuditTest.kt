@@ -78,39 +78,40 @@ class EmailTemplateRegistryAuditTest {
     private val ruBundle = Path.of("src/main/resources/messages/email/email_ru.properties")
 
     @Test
-    fun `every MJML template under email-src is fully wired (compiled HTML + plain-text + ALL_TEMPLATES + RU+EN i18n keys)`() {
+    fun `every react-email template under email-src is fully wired (compiled HTML + plain-text + ALL_TEMPLATES + RU+EN i18n keys)`() {
         // PR-27 review-fix LOW-2: pre-check the directory exists BEFORE
         // calling Files.list (which throws NoSuchFileException on a
         // missing path with a stack trace that doesn't point at the cwd
         // mistake). Failing here gives the operator a clear "you ran
         // this from the wrong directory" message.
         assertTrue(emailSrcDir.toFile().isDirectory) {
-            "MJML source directory not found at relative path '$emailSrcDir' — " +
+            "react-email source directory not found at relative path '$emailSrcDir' — " +
                 "test must run from project root (current working directory: ${Path.of("").toAbsolutePath()})"
         }
 
         // PR-27 review-fix MED-2: enforce flat layout. The non-recursive
         // Files.list below misses subdirectory templates. If a future
         // refactor groups templates into folders (e.g. email-src/booking/
-        // *.mjml), the audit would silently skip them — defeating the
-        // entire point of this gate. `_partials/` is the documented
-        // exception (MJML fragments included by other templates).
+        // *.tsx), the audit would silently skip them — defeating the
+        // entire point of this gate. `_local/` is the documented exception
+        // (shared react-email components imported by templates, never sent
+        // standalone).
         val unexpectedSubdirs = Files.list(emailSrcDir).use { stream ->
-            stream.filter { it.toFile().isDirectory && it.name != "_partials" }.toList()
+            stream.filter { it.toFile().isDirectory && it.name != "_local" }.toList()
         }
         assertTrue(unexpectedSubdirs.isEmpty()) {
-            "email-src/ must be flat (only `_partials/` subdirectory allowed). " +
+            "email-src/ must be flat (only `_local/` subdirectory allowed). " +
                 "Found unexpected subdirectory layout: ${unexpectedSubdirs.map { it.name }}. " +
                 "If you need template grouping, EXTEND this audit to recurse first — " +
                 "do not add subdirectories without updating the file walk."
         }
 
-        // Walk only the top-level directory (NOT recurse into _partials/
-        // which contains MJML fragments included by other templates,
-        // not standalone templates the renderer ever invokes).
-        val mjmlFiles = Files.list(emailSrcDir).use { stream ->
+        // Walk only the top-level directory (NOT recurse into _local/
+        // which holds shared react-email components imported by other
+        // templates, not standalone templates the renderer ever invokes).
+        val tsxFiles = Files.list(emailSrcDir).use { stream ->
             stream
-                .filter { it.isRegularFile() && it.name.endsWith(".mjml") }
+                .filter { it.isRegularFile() && it.name.endsWith(".tsx") }
                 .toList()
                 .sortedBy { it.name }
         }
@@ -119,8 +120,8 @@ class EmailTemplateRegistryAuditTest {
         // layout guard, an empty email-src/ would silently pass. This
         // catches the "directory exists but is empty" edge case (which
         // would also be a regression worth flagging).
-        assertTrue(mjmlFiles.isNotEmpty()) {
-            "No MJML files found at $emailSrcDir — directory exists but is empty"
+        assertTrue(tsxFiles.isNotEmpty()) {
+            "No react-email .tsx files found at $emailSrcDir — directory exists but is empty"
         }
 
         val registered = EmailPreviewFixtures.ALL_TEMPLATES.toSet()
@@ -129,8 +130,8 @@ class EmailTemplateRegistryAuditTest {
 
         val gaps = mutableListOf<String>()
 
-        for (mjml in mjmlFiles) {
-            val name = mjml.nameWithoutExtension
+        for (tsx in tsxFiles) {
+            val name = tsx.nameWithoutExtension
 
             // Gap 1 — compiled HTML output.
             val html = compiledDir.resolve("$name.html")
@@ -179,17 +180,12 @@ class EmailTemplateRegistryAuditTest {
         }
 
         // Reverse-direction Gap 5b: a TEMPLATE_CATEGORIES entry without a
-        // corresponding source file (MJML or RX) is dead code. Catches renames
-        // + deletions that silently leave the map stale. ADR 0012 — react-email
-        // migration adds .tsx as an equally valid source.
-        val mjmlNames = mjmlFiles.map { it.nameWithoutExtension }.toSet()
-        val rxNames = java.io.File("src/main/resources/email-src-rx")
-            .listFiles { f -> f.name.endsWith(".tsx") && !f.name.startsWith("_") }
-            ?.map { it.nameWithoutExtension }?.toSet().orEmpty()
-        val sourceNames = mjmlNames + rxNames
+        // corresponding .tsx source is dead code. Catches renames +
+        // deletions that silently leave the map stale.
+        val sourceNames = tsxFiles.map { it.nameWithoutExtension }.toSet()
         val orphaned = EmailTemplateRenderer.PurposeCategory.knownTemplates() - sourceNames
         orphaned.forEach { tpl ->
-            gaps.add("$tpl → listed in PurposeCategory.TEMPLATE_CATEGORIES but has no source file (no MJML nor RX — rename / deletion left a stale entry)")
+            gaps.add("$tpl → listed in PurposeCategory.TEMPLATE_CATEGORIES but has no .tsx source (rename / deletion left a stale entry)")
         }
 
         assertTrue(gaps.isEmpty()) {
@@ -198,7 +194,7 @@ class EmailTemplateRegistryAuditTest {
                 gaps.sorted().forEach { appendLine("  - $it") }
                 appendLine()
                 appendLine("Adding a new template? Walk through:")
-                appendLine("  1. MJML source — src/main/resources/email-src/<name>.mjml")
+                appendLine("  1. react-email source — src/main/resources/email-src/<name>.tsx")
                 appendLine("  2. Compile — ./gradlew compileEmailTemplates  (output IS committed)")
                 appendLine("  3. Plain-text — templates/email/<name>.txt  (hand-written companion)")
                 appendLine("  4. i18n — both email.properties (EN default) AND email_ru.properties (RU override), keys: <name>.subject + <name>.preview")
