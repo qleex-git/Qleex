@@ -1,5 +1,14 @@
 # Email engine cutover — MJML → react-email (Phase 3)
 
+> ✅ **CUTOVER LANDED 2026-06 (commit f2834303).** `app.email.engine` default flipped to
+> `react_email` in `application.yml` (base, all profiles) and pinned in `application-prod.yml`; the
+> per-template override map is emptied. MJML is runtime-dead — every template renders via react-email
+> (100% coverage verified). Full backend suite green. MJML sources are KEPT as the rollback net
+> (`EMAIL_ENGINE=mjml` + recreate backend) until the post-launch 14-day soak, then
+> `deploy/scripts/phase4-mjml-retire.sh` deletes them. ⚠️ That script's precheck #1 greps
+> `^  engine: react_email` (2-space) in application-prod.yml — the engine is correctly at 4-space
+> under `app.email`, so adjust the grep (or point it at application.yml) when running the retire.
+
 > **When to read this**: Step 4 of the Windows-side punch list
 > (`docs/runbooks/email-readiness-status-2026-05-18.md`). Trigger
 > condition: Steps 0-3 done, all preflight scripts exit 0, the 84-cell

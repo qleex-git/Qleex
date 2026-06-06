@@ -193,3 +193,10 @@ against `/actuator/prometheus | grep staff` and tune thresholds.
 - Rotate the YC OAuth token + revoke the old GitHub PAT (see memory `prod-infra-2026-06-03`).
 - Tighten `admin_ssh_cidrs` from `0.0.0.0/0` in tfvars.
 - Fix `NEXT_PUBLIC_GA` GitHub secret (analytics; non-blocking).
+
+## Post-launch (after soak)
+- **Email engine:** prod renders via **react-email** (Phase-3 cutover landed; default
+  `app.email.engine=react_email`). MJML is runtime-dead but kept as the rollback net
+  (`EMAIL_ENGINE=mjml` + recreate backend). After a **14-day green soak** with zero render
+  regressions, run `deploy/scripts/phase4-mjml-retire.sh` to delete MJML, then schedule Phase 4b
+  (`phase4b-engine-flag-retire.sh`) +30d. See `docs/runbooks/email-engine-cutover.md`.
