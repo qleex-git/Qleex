@@ -26,9 +26,13 @@ See the go-live sequence: the launch toolkit is `deploy/scripts/*`
 
 Brand tokens + react-email components + Thymeleaf bridge live in the
 **private** repo `qleex-git/email-components`, consumed via SHA-pinned
-`git+https://` dependency in this repo's `package.json`. Component sources
-are NOT in `src/main/resources/email-src-rx/_components/` anymore — only
-top-level template `.tsx` files remain. Imports look like:
+`git+https://` dependency in this repo's `package.json`. Shared component
+sources are NOT vendored in-repo — only top-level template `.tsx` files live
+under `src/main/resources/email-src/` (plus a small `_local/` helper dir).
+Since the Phase-4 MJML retire (ADR 0012, 2026-06) react-email is the **only**
+engine: `.tsx` → `templates/email/<name>.html` via `./gradlew
+compileEmailTemplates`; there is no `email-src-rx/` / `templates/email-rx/`
+parallel tree anymore. Imports look like:
 
 ```tsx
 import { Button, Layout, LegalFooter } from '@qleex/email-components';
