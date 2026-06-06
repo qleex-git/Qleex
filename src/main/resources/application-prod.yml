@@ -96,11 +96,8 @@ app:
   # `<img src="https://attacker.com/track">` for IP/UA exfiltration of
   # the recipient cohort. Env-var override available for emergencies.
   email:
-    # ADR 0012 Phase-3 cutover — react-email is the only engine in prod (base default is also
-    # react_email; pinned here explicitly so the engine is unambiguous in the prod profile). MJML
-    # is retired post-soak via deploy/scripts/phase4-mjml-retire.sh.
-    engine: react_email
-    engine-by-template: {}
+    # ADR 0012 — react-email is the sole engine (Phase-4 MJML retire + Phase-4b engine-flag
+    # retire landed 2026-06). No engine flag remains; nothing to pin here.
     campaigns:
       allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}
     # ADR 0012 §Phase 6.3 — synthetic-template probe prod defaults. Operators

@@ -331,14 +331,6 @@ class ReactEmailPhase1GateTest {
             addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        // Dynamic discovery — every migrated template forced to REACT_EMAIL.
-        val migrated = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
-            ?.map { it.name.removeSuffix(".html") }
-            ?: emptyList()
-        val props = EmailEngineProperties().apply {
-            engineByTemplate = migrated.associateWith { EmailEngine.REACT_EMAIL }
-        }
-        val flag = EmailEngineFlag(props)
-        return EmailTemplateRenderer(engine, messageSource, flag)
+        return EmailTemplateRenderer(engine, messageSource)
     }
 }

@@ -1,9 +1,6 @@
 package com.qleex.notifications.content
 
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
-import com.qleex.notifications.content.EmailEngine
-import com.qleex.notifications.content.EmailEngineFlag
-import com.qleex.notifications.content.EmailEngineProperties
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.PaymentsFeatureFlag
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -233,9 +230,6 @@ class NotificationContentBuilderAbandonedBookingTest {
             addTemplateResolver(htmlResolver); addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        val rxFlag = EmailEngineFlag(
-            EmailEngineProperties().apply { this.engine = EmailEngine.REACT_EMAIL },
-        )
-        return EmailTemplateRenderer(engine, messageSource, rxFlag)
+        return EmailTemplateRenderer(engine, messageSource)
     }
 }

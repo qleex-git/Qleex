@@ -4,11 +4,11 @@
 > (commit c206b8ce).** `app.email.engine` default is `react_email`; the MJML toolchain
 > (sources, compiled output, `mjml`/`juice` deps) is **deleted** — react-email is the only
 > engine, `.tsx` → `templates/email/`. The pre-retire rollback net (`EMAIL_ENGINE=mjml`) no
-> longer exists. The historical staged-cutover guidance below is retained for reference only.
-> Remaining: **Phase 4b** (`deploy/scripts/phase4b-engine-flag-retire.sh`) removes the now-vestigial
-> `EmailEngineFlag` plumbing + `app.email.engine` config — a separate cleanup, scoped but not yet run
-> (touches ~15 files incl. `EmailTemplateRenderer`/`YandexPostboxEmailProvider`; needs manual fixup
-> beyond the script's sed passes, then full-suite verify).
+> longer exists. And ✅ **PHASE 4b ENGINE-FLAG RETIRE LANDED 2026-06** — `EmailEngineFlag` /
+> `EmailEngineProperties` / `EmailEngineAuditEmitter` / `EmailMigrationStatusController` + the
+> `app.email.engine` config are all removed; `EmailTemplateRenderer` hardcodes the
+> `templates/email/` prefix. There is no engine flag anywhere in the codebase. The historical
+> staged-cutover guidance below is retained for reference only.
 
 > **When to read this**: Step 4 of the Windows-side punch list
 > (`docs/runbooks/email-readiness-status-2026-05-18.md`). Trigger

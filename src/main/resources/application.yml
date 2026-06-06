@@ -172,17 +172,9 @@ app:
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
   email:
-    # ADR 0012 — template-engine flag for the MJML → react-email migration.
-    # `react_email` reads `classpath:/templates/email/<name>.html` (the only engine going forward);
-    # `mjml` reads `classpath:/templates/email/<name>.html` (legacy, being retired).
-    #
-    # PHASE-3 CUTOVER LANDED (2026-06): default flipped to react_email — every template now renders
-    # via react-email (100% coverage verified: all 33 MJML templates have a react-email render). The
-    # per-template override map is therefore redundant and removed. MJML sources are kept on disk only
-    # as the rollback net (one config-reload `EMAIL_ENGINE=mjml`) until the post-launch soak, after
-    # which `deploy/scripts/phase4-mjml-retire.sh` deletes them. See docs/runbooks/email-engine-cutover.md.
-    engine: ${EMAIL_ENGINE:react_email}
-    engine-by-template: {}
+    # ADR 0012 — react-email is the sole template engine (Phase-4 MJML retire + Phase-4b
+    # engine-flag retire landed 2026-06). Templates render `.tsx` → classpath:/templates/email/.
+    # No engine flag / per-template override remains.
     # Yandex Cloud Postbox transport. Defaults are safe for prod; test/local profiles override
     # in their respective application-*.yml + EmailFeatureFlag routes everything to
     # MockEmailProvider when the flag is empty.

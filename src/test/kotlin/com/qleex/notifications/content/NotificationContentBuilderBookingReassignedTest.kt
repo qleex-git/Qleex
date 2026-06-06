@@ -245,9 +245,6 @@ class NotificationContentBuilderBookingReassignedTest {
             addTemplateResolver(htmlResolver); addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        val rxFlag = EmailEngineFlag(
-            EmailEngineProperties().apply { this.engine = EmailEngine.REACT_EMAIL },
-        )
-        return EmailTemplateRenderer(engine, messageSource, rxFlag)
+        return EmailTemplateRenderer(engine, messageSource)
     }
 }

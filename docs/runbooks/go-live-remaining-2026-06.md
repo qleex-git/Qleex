@@ -195,11 +195,10 @@ against `/actuator/prometheus | grep staff` and tune thresholds.
 - Fix `NEXT_PUBLIC_GA` GitHub secret (analytics; non-blocking).
 
 ## Post-launch (after soak)
-- **Email engine:** prod renders via **react-email**, and the **Phase-4 MJML retire is already
-  done** (commit c206b8ce) — the MJML toolchain is deleted, `.tsx` → `templates/email/`, no
-  `EMAIL_ENGINE=mjml` rollback remains. The committed react-email HTML is byte-identical to a fresh
-  `./gradlew compileEmailTemplates`; full suite + ktlint green. Remaining optional cleanup: **Phase 4b**
-  (`deploy/scripts/phase4b-engine-flag-retire.sh`) removes the vestigial `EmailEngineFlag` plumbing +
-  `app.email.engine` config (scoped, ~15 files, needs manual fixup beyond the script + full-suite
-  verify — no rush; the flag is harmless dead code that always resolves react_email). See
+- **Email engine:** prod renders via **react-email**, and **both retire phases are done** —
+  Phase-4 MJML retire (commit c206b8ce, MJML toolchain deleted) AND Phase-4b engine-flag retire
+  (`EmailEngineFlag`/`EmailEngineProperties`/`EmailEngineAuditEmitter`/`EmailMigrationStatusController`
+  + `app.email.engine` config removed; `EmailTemplateRenderer` hardcodes `templates/email/`). No
+  engine flag remains anywhere. The committed react-email HTML is byte-identical to a fresh
+  `./gradlew compileEmailTemplates`; full suite + ktlint green. **ADR 0012 fully closed.** See
   `docs/runbooks/email-engine-cutover.md`.

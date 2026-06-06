@@ -37,9 +37,8 @@
 #   9. Prometheus has the email-campaigns rule group loaded.
 #  10. WARN: schedule-rate < Postbox quota (manual check via
 #      docs/runbooks/email-campaigns-postbox-quota.md).
-#  11. ADR 0012 — email engine config (`EMAIL_ENGINE` in Lockbox aligns
-#      with the current migration phase: `mjml` pre-cutover, `react_email`
-#      post-cutover).
+#  11. ADR 0012 — email engine (react-email is the sole engine; the
+#      engine flag was retired in Phase 4b, so there is nothing to verify).
 #  12. ADR 0012 §Phase 6.3 — synthetic-template monitor enabled +
 #      recipient resolvable.
 #  13. ADR 0012 §Phase 6.3 — Prometheus has email-synthetic-* rule
@@ -210,25 +209,11 @@ warn "Run docs/runbooks/email-campaigns-postbox-quota.md Step 1 manually and con
 warn "  - Postbox send-rate cap is at least 2x your EMAIL_CAMPAIGNS_SEND_RATE_PER_SECOND."
 warn "  - Postbox daily-volume cap allows your audience-cap × campaigns-per-day."
 
-section "11. ADR 0012 — email engine config alignment"
-# Verifies EMAIL_ENGINE matches the current migration-phase expectation:
-#   pre-cutover (Phases 0-3):  EMAIL_ENGINE=mjml         (default; can be empty)
-#   post-cutover (Phase 3.cutover): EMAIL_ENGINE=react_email
-# The expected value is provided via `EXPECTED_EMAIL_ENGINE` env override.
-# Default is `mjml` to match the current pre-cutover state.
-EXPECTED_EMAIL_ENGINE="${EXPECTED_EMAIL_ENGINE:-mjml}"
-if command -v yc > /dev/null; then
-    ENGINE_VAL=$(yc lockbox payload get --name "qleex-${ENV}-app-env" --format json 2>/dev/null \
-                  | jq -r '.entries[] | select(.key == "EMAIL_ENGINE") | .text_value' 2>/dev/null || echo "")
-    # Empty → falls back to YAML default of `mjml`. Treat empty as "mjml"
-    # for the expectation check.
-    EFFECTIVE_ENGINE="${ENGINE_VAL:-mjml}"
-    if [[ "$EFFECTIVE_ENGINE" == "$EXPECTED_EMAIL_ENGINE" ]]; then
-        pass "EMAIL_ENGINE effective=$EFFECTIVE_ENGINE (matches EXPECTED_EMAIL_ENGINE=$EXPECTED_EMAIL_ENGINE)"
-    else
-        fail "EMAIL_ENGINE=$EFFECTIVE_ENGINE but EXPECTED_EMAIL_ENGINE=$EXPECTED_EMAIL_ENGINE — verify the cutover state OR override EXPECTED_EMAIL_ENGINE for this run"
-    fi
-fi
+section "11. ADR 0012 — email engine"
+# Phase-4b retire landed (2026-06): react-email is the sole engine, hardcoded
+# in EmailTemplateRenderer. There is no EMAIL_ENGINE flag / app.email.engine
+# config to verify anymore — nothing to check here.
+pass "react-email is the only engine (engine flag retired — ADR 0012 Phase 4b)"
 
 section "12. ADR 0012 §Phase 6.3 — synthetic-template monitor"
 # The synthetic-template monitor ships flagged-off by default. When the

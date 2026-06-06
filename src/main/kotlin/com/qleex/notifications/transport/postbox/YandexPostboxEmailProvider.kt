@@ -1,6 +1,5 @@
 package com.qleex.notifications.transport.postbox
 
-import com.qleex.notifications.content.EmailEngineFlag
 import com.qleex.notifications.transport.EmailProvider
 import com.qleex.notifications.transport.EmailSendResult
 import com.qleex.notifications.transport.OutgoingEmail
@@ -62,12 +61,6 @@ class YandexPostboxEmailProvider(
     private val properties: PostboxProperties,
     private val rawMessageBuilder: PostboxRawMessageBuilder,
     private val meterRegistry: MeterRegistry,
-    // ADR 0012 — the engine tag on the send counter powers Grafana's "Sends per
-    // engine" panel so the Phase 3 cutover ramp is visible end-to-end (REACT_EMAIL
-    // climbing, MJML draining). Default value lets tests that hand-construct the
-    // provider without DI skip the flag — they default to MJML, matching the
-    // engine flag's own default state.
-    private val engineFlag: EmailEngineFlag = EmailEngineFlag(com.qleex.notifications.content.EmailEngineProperties()),
 ) : EmailProvider {
     private val log = LoggerFactory.getLogger(YandexPostboxEmailProvider::class.java)
 
@@ -176,18 +169,12 @@ class YandexPostboxEmailProvider(
         // EmailDeliveryService.maybeShadowSend).
         if (email.tags["shadow"] == "true") return
         val template = email.tags["template"] ?: "unknown"
-        // ADR 0012 — engine tag added so the Grafana "Sends per engine" panel
-        // shows the MJML→REACT_EMAIL cutover ramp. "unknown" template (defensive
-        // fallback) routes via the default engine; resolve() is safe to call
-        // with any string since EmailEngineFlag falls back to the global.
-        val engine = engineFlag.resolve(template).name.lowercase()
         meterRegistry.counter(
             "notification.email.template",
             "template", template,
             "locale", email.tags["locale"] ?: "unknown",
             "role", email.tags["role"] ?: "unknown",
             "status", status.name.lowercase(),
-            "engine", engine,
         ).increment()
     }
 

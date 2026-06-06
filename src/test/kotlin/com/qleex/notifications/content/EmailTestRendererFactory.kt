@@ -4,48 +4,17 @@ import org.springframework.context.support.ResourceBundleMessageSource
 import org.thymeleaf.spring6.SpringTemplateEngine
 import org.thymeleaf.templatemode.TemplateMode
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver
-import java.io.File
 
 // Shared builder for [EmailTemplateRenderer] in unit tests.
 //
-// Post-Phase-4 (ADR 0012 MJML retire): react-email is the only engine.
-// Every template is a `.tsx` source under `email-src/` rendered into
-// `templates/email/<name>.html`. The legacy MJML detection below now
-// always resolves to the empty set (no `.mjml` sources remain), so every
-// template routes to `REACT_EMAIL` — kept structurally until Phase 4b
-// removes the engine-flag plumbing entirely.
+// Post-Phase-4b (ADR 0012): react-email is the only engine — every template
+// is a `.tsx` source under `email-src/` rendered into `templates/email/`.
+// The engine-flag plumbing is gone, so the renderer takes just the Thymeleaf
+// engine + message source.
 //
 // `EmailTemplateRegistryAuditTest` remains the production-side gate that
 // every template has a renderable source. This helper is purely a test-rig.
 internal object EmailTestRendererFactory {
-
-    private val mjmlTemplateNames: Set<String> by lazy {
-        File("src/main/resources/email-src")
-            .listFiles { f -> f.isFile && f.name.endsWith(".mjml") && !f.name.startsWith("_") }
-            ?.map { it.nameWithoutExtension }
-            ?.toSet()
-            .orEmpty()
-    }
-
-    private val rxTemplateNames: Set<String> by lazy {
-        File("src/main/resources/email-src")
-            .listFiles { f -> f.isFile && f.name.endsWith(".tsx") && !f.name.startsWith("_") }
-            ?.map { it.nameWithoutExtension }
-            ?.toSet()
-            .orEmpty()
-    }
-
-    fun engineFlag(): EmailEngineFlag {
-        // Route to RX ONLY for templates with no MJML source — MJML wins when
-        // both exist, mirroring production's default `engine: mjml` + empty
-        // `engine-by-template` map. Tests that assert content (snapshots, CTA,
-        // accessibility) would break under a different engine choice.
-        val rxOnly = rxTemplateNames - mjmlTemplateNames
-        val props = EmailEngineProperties().apply {
-            engineByTemplate = rxOnly.associateWith { EmailEngine.REACT_EMAIL }
-        }
-        return EmailEngineFlag(props)
-    }
 
     fun buildRenderer(): EmailTemplateRenderer {
         val htmlResolver = ClassLoaderTemplateResolver().apply {
@@ -79,6 +48,6 @@ internal object EmailTestRendererFactory {
             addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        return EmailTemplateRenderer(engine, messageSource, engineFlag())
+        return EmailTemplateRenderer(engine, messageSource)
     }
 }

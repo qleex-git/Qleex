@@ -43,11 +43,6 @@ class LifecycleEmailService(
     private val legal: LegalProperties,
     private val postboxProperties: PostboxProperties,
     private val meterRegistry: io.micrometer.core.instrument.MeterRegistry,
-    // ADR 0012 — see EmailTemplateRenderer for the default-value rationale.
-    private val engineFlag: com.qleex.notifications.content.EmailEngineFlag =
-        com.qleex.notifications.content.EmailEngineFlag(
-            com.qleex.notifications.content.EmailEngineProperties(),
-        ),
     // Phase C2.1 — shared render-and-dispatch pipeline. Defaulted nullable
     // so existing positional test fixtures stay compatible; production
     // wiring is via Spring DI. When null, we synthesise an instance from
@@ -78,7 +73,6 @@ class LifecycleEmailService(
             legal = legal,
             postboxProperties = postboxProperties,
             meterRegistry = meterRegistry,
-            engineFlag = engineFlag,
         )
     }
 

@@ -152,15 +152,6 @@ class ReactEmailPilotSmokeTest {
             addTemplateResolver(textResolver)
             setTemplateEngineMessageSource(messageSource)
         }
-        // Force REACT_EMAIL for every migrated template (dynamically discovered
-        // from the filesystem) — eliminates per-wave maintenance.
-        val migrated = rxOutputDir.listFiles { f -> f.name.endsWith(".html") }
-            ?.map { it.name.removeSuffix(".html") }
-            ?: emptyList()
-        val props = EmailEngineProperties().apply {
-            engineByTemplate = migrated.associateWith { EmailEngine.REACT_EMAIL }
-        }
-        val flag = EmailEngineFlag(props)
-        return EmailTemplateRenderer(engine, messageSource, flag)
+        return EmailTemplateRenderer(engine, messageSource)
     }
 }

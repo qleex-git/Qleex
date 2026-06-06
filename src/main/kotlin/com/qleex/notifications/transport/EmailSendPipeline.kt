@@ -1,7 +1,5 @@
 package com.qleex.notifications.transport
 
-import com.qleex.notifications.content.EmailEngineFlag
-import com.qleex.notifications.content.EmailEngineProperties
 import com.qleex.notifications.content.EmailTemplateRenderer
 import com.qleex.notifications.content.LegalProperties
 import com.qleex.notifications.delivery.DeliveryResult
@@ -37,8 +35,6 @@ class EmailSendPipeline(
     private val legal: LegalProperties,
     private val postboxProperties: PostboxProperties,
     private val meterRegistry: MeterRegistry,
-    // ADR 0012 — see EmailTemplateRenderer for the default-value rationale.
-    private val engineFlag: EmailEngineFlag = EmailEngineFlag(EmailEngineProperties()),
 ) {
     /**
      * Exhaustive routing helper: pick `<base>-admin` / `<base>-support` /
@@ -103,14 +99,12 @@ class EmailSendPipeline(
                 ),
             )
         } catch (e: Exception) {
-            // ADR 0012 — extended with `engine` + `locale` tags to support per-engine
-            // failure-rate dashboards during the MJML → react-email migration soak window.
+            // `locale` tag supports per-locale failure-rate dashboards.
             // Cardinality guard: keep `reason = e.javaClass.simpleName` (NOT message).
             meterRegistry.counter(
                 "email.render.error",
                 "template", template,
                 "reason", e.javaClass.simpleName,
-                "engine", engineFlag.resolve(template).name.lowercase(),
                 "locale", locale.toLanguageTag(),
             ).increment()
             throw e
