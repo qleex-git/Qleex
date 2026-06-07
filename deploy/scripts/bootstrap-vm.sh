@@ -239,7 +239,9 @@ sudo -u "$DEPLOY_USER" docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" 
 # with a sane timeout and exits non-zero on persistent failure.
 if [ -x deploy/scripts/wait-health.sh ]; then
   log "Waiting for backend health…"
-  sudo -u "$DEPLOY_USER" bash deploy/scripts/wait-health.sh || {
+  # wait-health.sh needs <url> [timeout]. Backend publishes 127.0.0.1:8080.
+  # Allow 180s: cold JVM boot + Flyway + JPA metamodel can take ~60-90s.
+  sudo -u "$DEPLOY_USER" bash deploy/scripts/wait-health.sh http://127.0.0.1:8080/actuator/health 180 || {
     warn "Health check timed out. Inspect: docker compose logs backend"
     exit 1
   }
