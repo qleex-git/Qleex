@@ -26,7 +26,7 @@ import java.util.UUID
  * renders + sends EVERY top-level email template in both RU and EN locales
  * to a dedicated engineering-controlled mailbox. Each probe exercises the
  * full pipeline: i18n bundle lookup, Thymeleaf substitution, react-email
- * (or MJML, per the active per-template engine flag) render, juice/CSS
+ * render (ADR 0012 — MJML retired, react-email is the only engine), juice/CSS
  * inlining, 80 KB size cap, 8-header compliance assertion, Postbox API
  * submission, DKIM signing, recipient-MX delivery.
  *

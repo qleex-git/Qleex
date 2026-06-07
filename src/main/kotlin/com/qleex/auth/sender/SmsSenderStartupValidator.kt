@@ -43,8 +43,26 @@ class SmsSenderStartupValidator(
                     "run without SMS in a non-prod environment, deactivate the `prod`/`staging` profile.",
             )
         }
+        // Fail-fast on a misconfigured smsc.ru: enabled but no auth path. Without
+        // this the bean boots, then EVERY OTP send fails at runtime with smsc.ru
+        // error_code=1 (auth). login+password OR apikey must be present.
+        if (senderProperties.smscRu.enabled) {
+            val hasLogin = senderProperties.smscRu.login.isNotBlank()
+            val hasApikey = senderProperties.smscRu.apikey.isNotBlank()
+            if (!hasLogin && !hasApikey) {
+                throw IllegalStateException(
+                    "app.auth.senders.smsc-ru.enabled=true but no auth credentials are set. " +
+                        "Provide SMSC_RU_LOGIN+SMSC_RU_PASSWORD or SMSC_RU_APIKEY.",
+                )
+            }
+            if (hasLogin && senderProperties.smscRu.password.isBlank()) {
+                throw IllegalStateException(
+                    "SMSC_RU_LOGIN is set but SMSC_RU_PASSWORD is blank — login auth needs both.",
+                )
+            }
+        }
         // F5 audit-2026-05-09: blank sender causes smsc.ru to use their generic default,
-        // which carriers may replace or reject. Pre-registered Latin sender ID ("Qleex")
+        // which carriers may replace or reject. Pre-registered Latin sender ID
         // is required for reliable delivery on Russian networks.
         if (senderProperties.smscRu.enabled && senderProperties.smscRu.sender.isBlank()) {
             log.warn(

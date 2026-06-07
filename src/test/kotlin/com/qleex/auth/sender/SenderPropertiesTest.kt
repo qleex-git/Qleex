@@ -11,7 +11,9 @@ class SenderPropertiesTest {
 
         assertFalse(props.telegramGateway.enabled)
         assertFalse(props.smscRu.enabled)
-        assertEquals("Qleex", props.smscRu.sender)
+        // Empty by default — the real value is bound from `${SMSC_RU_SENDER:}`
+        // (blank until a Latin sender ID is registered with smsc.ru).
+        assertEquals("", props.smscRu.sender)
         assertEquals("https://smsc.ru", props.smscRu.baseUrl)
         assertEquals("noreply@qleex.com", props.smtp.fromAddress)
         assertEquals("Qleex", props.smtp.fromName)

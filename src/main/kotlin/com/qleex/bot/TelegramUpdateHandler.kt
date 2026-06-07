@@ -14,6 +14,7 @@ import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -286,15 +287,25 @@ class TelegramUpdateHandler(
             return
         }
         if (owners.none { it.user.id == userId && it.accountContext == context }) {
-            userAuthIdentityRepository.save(
-                UserAuthIdentity(
-                    user = user,
-                    provider = AuthProvider.PHONE,
-                    providerUserId = sharedPhone,
-                    verified = true,
-                    accountContext = context,
-                ),
-            )
+            try {
+                userAuthIdentityRepository.save(
+                    UserAuthIdentity(
+                        user = user,
+                        provider = AuthProvider.PHONE,
+                        providerUserId = sharedPhone,
+                        verified = true,
+                        accountContext = context,
+                    ),
+                )
+            } catch (e: DataIntegrityViolationException) {
+                // Concurrent bind for the same (phone, context) won the unique-key
+                // race between our ownership read and this save. Don't leave the
+                // user without a reply — ask them to retry (a re-share is
+                // self-healing: the row now exists, so the next attempt verifies it).
+                log.debug("Phone-bind unique-key race for userId={} context={}", userId, botContext, e)
+                telegramBotClient.sendMessageRemovingKeyboard(chatId, "Не удалось привязать номер — попробуйте ещё раз.")
+                return
+            }
             // Binding a verified PHONE identity grants phone-OTP login capability —
             // audit it like any other auth-method addition (dispute trail + alerts).
             auditService?.log(

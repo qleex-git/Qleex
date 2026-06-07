@@ -36,7 +36,10 @@ data class SenderProperties(
         val login: String = "",
         val password: String = "",
         val apikey: String = "",
-        val sender: String = "Qleex",
+        // Empty by default — application.yml binds `${SMSC_RU_SENDER:}` (blank
+        // until a Latin sender ID is registered with smsc.ru). The binding always
+        // wins over this default, so keep it empty to reflect the real runtime value.
+        val sender: String = "",
         val baseUrl: String = "https://smsc.ru",
     )
 
