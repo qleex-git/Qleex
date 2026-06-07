@@ -17,6 +17,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Clock
 import java.time.Instant
 
@@ -90,6 +92,30 @@ class TelegramUpdateHandler(
         text == cmd || text.startsWith("$cmd ") || text.startsWith("$cmd@")
 
     /**
+     * Defer a Telegram HTTP send until AFTER the surrounding @Transactional
+     * commits, so a pooled DB connection is never held while a (possibly slow,
+     * retrying — up to 30s × 3) Telegram API call runs. When no transaction is
+     * active (e.g. plain unit tests, or the NOT_SUPPORTED command-registration
+     * path) the block runs immediately, preserving existing semantics.
+     *
+     * Trade-off (intended): DB writes are durable even if the reply send later
+     * fails — e.g. a chat-link or phone-bind persists and the user simply
+     * doesn't get the confirmation message, instead of losing the write to a
+     * rollback triggered by a transient Telegram outage.
+     */
+    private fun afterCommit(block: () -> Unit) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                object : TransactionSynchronization {
+                    override fun afterCommit() = block()
+                },
+            )
+        } else {
+            block()
+        }
+    }
+
+    /**
      * Registers the bot's "/" command menu. Called once on poller startup
      * (idempotent — Telegram replaces the whole set each call). NOT_SUPPORTED:
      * this is a pure HTTP call, so it must not hold a DB connection from the
@@ -110,22 +136,24 @@ class TelegramUpdateHandler(
     private fun sendAppButton(chatId: Long) {
         val buttonText = if (botContext == BotContext.MASTER) "Открыть кабинет" else "Открыть Qleex"
         if (miniAppUrl.isNotBlank()) {
-            telegramBotClient.sendMessageWithWebAppButton(chatId, "Откройте приложение:", buttonText, miniAppUrl)
+            afterCommit { telegramBotClient.sendMessageWithWebAppButton(chatId, "Откройте приложение:", buttonText, miniAppUrl) }
         } else {
-            telegramBotClient.sendMessage(chatId, "Приложение временно недоступно.")
+            afterCommit { telegramBotClient.sendMessage(chatId, "Приложение временно недоступно.") }
         }
     }
 
     private fun sendHelp(chatId: Long) {
         val app = if (botContext == BotContext.MASTER) "кабинет мастера" else "приложение Qleex"
-        telegramBotClient.sendMessage(
-            chatId,
-            "<b>Qleex — помощь</b>\n\n" +
-                "• <b>Открыть $app</b> (кнопка ниже или /app) — записи, профиль, расписание и настройки " +
-                "уведомлений находятся там.\n" +
-                "• <b>📱 Поделиться номером</b> — подтвердить телефон, чтобы получать уведомления о записях.\n" +
-                "• /start — главное меню в любой момент.",
-        )
+        afterCommit {
+            telegramBotClient.sendMessage(
+                chatId,
+                "<b>Qleex — помощь</b>\n\n" +
+                    "• <b>Открыть $app</b> (кнопка ниже или /app) — записи, профиль, расписание и настройки " +
+                    "уведомлений находятся там.\n" +
+                    "• <b>📱 Поделиться номером</b> — подтвердить телефон, чтобы получать уведомления о записях.\n" +
+                    "• /start — главное меню в любой момент.",
+            )
+        }
         sendAppButton(chatId)
     }
 
@@ -141,7 +169,7 @@ class TelegramUpdateHandler(
             if (telegramLoginService != null) {
                 telegramLoginService.handleBotCallback(token, chatId, telegramUserId)
             } else {
-                telegramBotClient.sendMessage(chatId, "Вход через Telegram временно недоступен")
+                afterCommit { telegramBotClient.sendMessage(chatId, "Вход через Telegram временно недоступен") }
             }
             return
         }
@@ -179,11 +207,13 @@ class TelegramUpdateHandler(
      */
     private fun promptPhoneShareIfNeeded(user: User, chatId: Long) {
         if (user.telegramPhoneVerifiedAt != null) return
-        telegramBotClient.sendMessageWithContactButton(
-            chatId,
-            "Чтобы подтвердить номер телефона и получать уведомления о записях, поделитесь своим номером:",
-            "📱 Поделиться номером",
-        )
+        afterCommit {
+            telegramBotClient.sendMessageWithContactButton(
+                chatId,
+                "Чтобы подтвердить номер телефона и получать уведомления о записях, поделитесь своим номером:",
+                "📱 Поделиться номером",
+            )
+        }
     }
 
     /**
@@ -200,10 +230,12 @@ class TelegramUpdateHandler(
      */
     private fun handleSharedContact(contact: TelegramContact, chatId: Long, telegramUserId: Long) {
         if (contact.userId == null || contact.userId != telegramUserId) {
-            telegramBotClient.sendMessage(
-                chatId,
-                "Пожалуйста, поделитесь <b>своим</b> номером через кнопку «📱 Поделиться номером».",
-            )
+            afterCommit {
+                telegramBotClient.sendMessage(
+                    chatId,
+                    "Пожалуйста, поделитесь <b>своим</b> номером через кнопку «📱 Поделиться номером».",
+                )
+            }
             return
         }
 
@@ -213,10 +245,12 @@ class TelegramUpdateHandler(
                 AuthProvider.TELEGRAM, telegramUserId.toString(), context,
             )
         if (tgIdentity == null) {
-            telegramBotClient.sendMessage(
-                chatId,
-                "Сначала войдите в Qleex через этот бот, затем поделитесь номером.",
-            )
+            afterCommit {
+                telegramBotClient.sendMessage(
+                    chatId,
+                    "Сначала войдите в Qleex через этот бот, затем поделитесь номером.",
+                )
+            }
             return
         }
 
@@ -225,7 +259,7 @@ class TelegramUpdateHandler(
 
         // Account-state guard: a blocked account must not gain/confirm a credential.
         if (user.status in BLOCKED_STATUSES) {
-            telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.")
+            afterCommit { telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.") }
             return
         }
 
@@ -235,10 +269,12 @@ class TelegramUpdateHandler(
             PhoneNormalizer.normalize(contact.phoneNumber)
         } catch (e: BusinessRuleException) {
             log.debug("Unparseable shared phone from chatId={} (non-RU or invalid format)", chatId)
-            telegramBotClient.sendMessage(
-                chatId,
-                "Не удалось распознать номер. Поддерживаются только номера +7 (Россия).",
-            )
+            afterCommit {
+                telegramBotClient.sendMessage(
+                    chatId,
+                    "Не удалось распознать номер. Поддерживаются только номера +7 (Россия).",
+                )
+            }
             return
         }
 
@@ -250,13 +286,15 @@ class TelegramUpdateHandler(
             // Stored PHONE providerUserId is already canonical (created via normalize).
             if (mainPhone.providerUserId == sharedPhone) {
                 markPhoneVerified(user)
-                telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер подтверждён — он совпадает с номером вашего аккаунта.")
+                afterCommit { telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер подтверждён — он совпадает с номером вашего аккаунта.") }
             } else {
-                telegramBotClient.sendMessage(
-                    chatId,
-                    "❌ Этот номер не совпадает с номером вашего аккаунта Qleex. " +
-                        "Поделитесь номером, привязанным к аккаунту.",
-                )
+                afterCommit {
+                    telegramBotClient.sendMessage(
+                        chatId,
+                        "❌ Этот номер не совпадает с номером вашего аккаунта Qleex. " +
+                            "Поделитесь номером, привязанным к аккаунту.",
+                    )
+                }
             }
             return
         }
@@ -271,7 +309,7 @@ class TelegramUpdateHandler(
                 entityType = "AUTH",
                 metadata = """{"role":"${user.role.name}","context":"${context.name}"}""",
             )
-            telegramBotClient.sendMessage(chatId, "Это действие недоступно для данного аккаунта.")
+            afterCommit { telegramBotClient.sendMessage(chatId, "Это действие недоступно для данного аккаунта.") }
             return
         }
 
@@ -283,7 +321,7 @@ class TelegramUpdateHandler(
         val owners = userAuthIdentityRepository
             .findAllByProviderAndProviderUserId(AuthProvider.PHONE, sharedPhone)
         if (owners.any { it.user.id != userId }) {
-            telegramBotClient.sendMessageRemovingKeyboard(chatId, "❌ Этот номер уже привязан к другому аккаунту Qleex.")
+            afterCommit { telegramBotClient.sendMessageRemovingKeyboard(chatId, "❌ Этот номер уже привязан к другому аккаунту Qleex.") }
             return
         }
         if (owners.none { it.user.id == userId && it.accountContext == context }) {
@@ -303,6 +341,8 @@ class TelegramUpdateHandler(
                 // user without a reply — ask them to retry (a re-share is
                 // self-healing: the row now exists, so the next attempt verifies it).
                 log.debug("Phone-bind unique-key race for userId={} context={}", userId, botContext, e)
+                // Immediate (NOT afterCommit): the constraint violation marks the
+                // tx rollback-only, so an afterCommit callback would never fire.
                 telegramBotClient.sendMessageRemovingKeyboard(chatId, "Не удалось привязать номер — попробуйте ещё раз.")
                 return
             }
@@ -318,7 +358,7 @@ class TelegramUpdateHandler(
             log.info("Bound Telegram-shared phone to userId={} context={}", user.id, botContext)
         }
         markPhoneVerified(user)
-        telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер телефона привязан к вашему аккаунту.")
+        afterCommit { telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер телефона привязан к вашему аккаунту.") }
     }
 
     private fun markPhoneVerified(user: User) {
@@ -360,14 +400,16 @@ class TelegramUpdateHandler(
             }
         }
         if (miniAppUrl.isNotBlank()) {
-            telegramBotClient.sendMessageWithWebAppButton(chatId, text, buttonText, miniAppUrl)
-            try {
-                telegramBotClient.setChatMenuButton(chatId, miniAppUrl, buttonText)
-            } catch (ex: Exception) {
-                log.warn("setChatMenuButton failed for chatId={}: {}", chatId, ex.message)
+            afterCommit {
+                telegramBotClient.sendMessageWithWebAppButton(chatId, text, buttonText, miniAppUrl)
+                try {
+                    telegramBotClient.setChatMenuButton(chatId, miniAppUrl, buttonText)
+                } catch (ex: Exception) {
+                    log.warn("setChatMenuButton failed for chatId={}: {}", chatId, ex.message)
+                }
             }
         } else {
-            telegramBotClient.sendMessage(chatId, text)
+            afterCommit { telegramBotClient.sendMessage(chatId, text) }
         }
     }
 
@@ -382,7 +424,7 @@ class TelegramUpdateHandler(
             .findByTokenAndUsedAtIsNullAndExpiresAtAfter(token, now)
 
         if (linkToken == null) {
-            telegramBotClient.sendMessage(chatId, "Ссылка недействительна или истекла. Запросите новую в приложении.")
+            afterCommit { telegramBotClient.sendMessage(chatId, "Ссылка недействительна или истекла. Запросите новую в приложении.") }
             return
         }
 
@@ -390,7 +432,7 @@ class TelegramUpdateHandler(
         // Account-state guard — a blocked account must not link/confirm via the bot.
         // Leave the token unconsumed (it expires by TTL); a re-activated user can retry.
         if (user.status in BLOCKED_STATUSES) {
-            telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.")
+            afterCommit { telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.") }
             return
         }
         linkChatId(user, chatId)
@@ -405,6 +447,6 @@ class TelegramUpdateHandler(
         // identity-management surface.
         identityManagementService?.confirmTelegramLink(user, telegramUserId)
 
-        telegramBotClient.sendMessage(chatId, "Telegram успешно привязан! Теперь вы будете получать уведомления о записях.")
+        afterCommit { telegramBotClient.sendMessage(chatId, "Telegram успешно привязан! Теперь вы будете получать уведомления о записях.") }
     }
 }
