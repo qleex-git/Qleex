@@ -214,7 +214,7 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 **🔻 Squash 2026-06-08:** бывшие V1–V82 схлопнуты в один `V1__baseline.sql`
 (pg_dump-снимок схемы + seed-данных свежей PG18+PostGIS3.6 после всех 82 миграций;
 parity-verified + весь тест-сьют зелёный). Прод-БД ещё не bootstrap-нута → применяется
-чисто. **Новые миграции — с `V83+`** (монотонная история; не переиспользовать V2–V82).
+чисто. **Новые миграции — с `V2+`** (чистый рестарт нумерации после baseline).
 Любую dev/CI БД со старой историей нужно **wipe** (drop+recreate; `flyway repair` не
 поможет — другой V1-checksum). Подробно: `docs/runbooks/migration-squash.md`.
 
@@ -239,7 +239,7 @@ hash-chain + canonical_audit_payload + location-триггеры). Аудит ч
 V25–V32 audit hash-chain + outbox; V39/V40/V65/V66 legal-acceptances +
 click-/browse-wrap; V51–V56 email-кампании (§11.5); V71/V72 quiet-hours;
 V77–V81 staff-auth governance; V82 `telegram_phone_verified_at`. При изменении
-схемы — **только новая** миграция `V83+`, baseline иммутабелен.
+схемы — **только новая** миграция `V2+`, baseline иммутабелен.
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 

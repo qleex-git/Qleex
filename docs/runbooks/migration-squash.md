@@ -10,12 +10,19 @@ existing `flyway_schema_history` checksums was not required.
 `V1__baseline.sql` is a `pg_dump` snapshot (schema + seed/reference data) of a
 fresh PostgreSQL 18 + PostGIS 3.6 database with all 82 migrations applied.
 
-## New migrations continue at **V83**
+## New migrations continue at **V2**
 
-The baseline is version **V1**; it encapsulates everything through the former
-V82. New schema changes are added as **V83+** (preserves a monotonic history and
-makes the squash boundary obvious — Flyway applies `V1` then `V83…`, gaps are
-fine). Do NOT reuse old version numbers (V2–V82).
+The baseline is version **V1** and encapsulates everything through the former
+V82. The migration history is restarted cleanly: new schema changes are added
+as **V2+**. This is safe because every target DB is fresh (prod was never
+bootstrapped; dev/CI DBs with old history are wiped — see the constraint at the
+bottom), so there is no `flyway_schema_history` row to collide with. The old
+V2–V82 `.sql` files are gone; only their effect lives on inside `V1__baseline`.
+
+Note: the pre-squash version numbers referenced across older docs/code/git
+(e.g. "V25 audit hash-chain", "V73 FK indexes") are **historical** — they point
+at migrations that no longer exist as files. A new `V2`, `V3`… is the live
+sequence going forward.
 
 ## What the baseline contains (verified)
 
@@ -33,7 +40,7 @@ baseline in a single transaction — no `.sql.conf` companion needed.
 
 A full DB review ran against the squashed schema; since prod is still fresh,
 the actionable, verified findings were folded directly into the baseline
-(rather than a V83 forward-fix). Delta vs the raw 82-migration schema is
+(rather than a V2 forward-fix). Delta vs the raw 82-migration schema is
 exactly these 8 changes (apples-to-apples pg_dump diff confirmed, no collateral):
 
 - **+3 native-geography GIST indexes** `idx_{master_profiles,salons,landmarks}_location_geog`

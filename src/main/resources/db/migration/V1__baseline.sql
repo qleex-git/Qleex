@@ -13,7 +13,7 @@
 --
 -- Audited clean: every FK indexed, every table has a PK, no SECURITY DEFINER
 -- functions, money is BIGINT, timestamps TIMESTAMPTZ. Parity + full test suite
--- (5798) verified. DO NOT edit by hand — generated snapshot. New migrations: V83+.
+-- (5798) verified. DO NOT edit by hand — generated snapshot. New migrations: V2+.
 -- See docs/runbooks/migration-squash.md.
 -- ============================================================================
 --
