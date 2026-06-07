@@ -55,44 +55,13 @@ server {
   }
 }
 
-# ── qleex.ru → qleex.com redirect (HTTP) ───────────────────────────
-# Legacy / typosquat-protection domain. Strip the .ru host and rewrite
-# to https://qleex.com — drop subdomain so master.qleex.ru → qleex.com
-# (we never advertised .ru subdomains and don't want them indexed).
-server {
-  listen 80;
-  server_name qleex.ru www.qleex.ru;
-
-  # ACME challenge for the .ru cert (issued separately so HTTPS .ru
-  # visitors can also be redirected without TLS warnings).
-  location /.well-known/acme-challenge/ {
-    root /var/www/certbot;
-  }
-
-  location / {
-    return 301 https://qleex.com$request_uri;
-  }
-}
-
-# ── qleex.ru → qleex.com redirect (HTTPS) ──────────────────────────
-# Same redirect over TLS for the small fraction of clients who type
-# https://qleex.ru directly. Cert issued for qleex.ru + www.qleex.ru;
-# see deploy/scripts/issue-letsencrypt.sh.
-server {
-  listen 443 ssl;
-  http2 on;
-  server_name qleex.ru www.qleex.ru;
-
-  ssl_certificate     /etc/letsencrypt/live/qleex.ru/fullchain.pem;
-  ssl_certificate_key /etc/letsencrypt/live/qleex.ru/privkey.pem;
-  include /etc/letsencrypt/options-ssl-nginx.conf;
-  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-
-  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
-  add_header X-Robots-Tag "noindex, nofollow" always;
-
-  return 301 https://qleex.com$request_uri;
-}
+# ── qleex.ru → qleex.com redirect (DEFERRED) ───────────────────────
+# qleex.ru is registered at reg.ru and NOT delegated to us (resolves to
+# 111.88.244.183, ns1.reg.ru), so certbot cannot issue its cert and these
+# server blocks would fail `nginx -t` on the missing /etc/letsencrypt/live/
+# qleex.ru/ paths. Re-add the HTTP + HTTPS qleex.ru→qleex.com redirect blocks
+# (and issue the cert) once qleex.ru is delegated to Cloudflare and points at
+# this VM. Until then the .ru domain never reaches this host anyway.
 
 # ── www → apex redirect ────────────────────────────────────────────
 server {

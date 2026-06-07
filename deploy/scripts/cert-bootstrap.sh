@@ -51,6 +51,7 @@ DEFAULT_DOMAINS=(
   master.qleex.com
   admin.qleex.com
   support.qleex.com
+  mta-sts.qleex.com
 )
 
 DOMAINS=()
