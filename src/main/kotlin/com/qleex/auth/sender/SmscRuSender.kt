@@ -12,6 +12,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
 
@@ -147,9 +148,17 @@ class SmscRuSender(
      * failover (the API always replies 200 in normal operation).
      */
     private fun postWithMirrorFailover(body: Map<String, Any?>): SmscRuResponse {
-        val primary = "${props.smscRu.baseUrl.trimEnd('/')}/rest/send/"
-        val urls = listOf(primary) +
-            (2..MIRROR_HOSTS).map { i -> primary.replace("://smsc.ru/", "://www$i.smsc.ru/") }
+        val base = URI.create(props.smscRu.baseUrl.trimEnd('/'))
+        val primary = "$base/rest/send/"
+        // Mirrors www2..www5 apply ONLY to the real smsc.ru host. Derive them from the
+        // parsed host (not a string-replace on the URL) so a non-default base-url — a
+        // test stub or a proxy — degrades to primary-only instead of silently producing
+        // MIRROR_HOSTS identical copies of an unreachable URL.
+        val urls = if (base.host == "smsc.ru") {
+            listOf(primary) + (2..MIRROR_HOSTS).map { i -> "${base.scheme}://www$i.smsc.ru${base.path}/rest/send/" }
+        } else {
+            listOf(primary)
+        }
         var lastError: Exception? = null
         for (url in urls) {
             try {

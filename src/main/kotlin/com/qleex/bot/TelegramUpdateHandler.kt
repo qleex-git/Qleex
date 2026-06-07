@@ -54,9 +54,17 @@ class TelegramUpdateHandler(
         // link_ tokens: safe charset, reasonable length
         private val LINK_TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,100}$")
 
-        // Mirrors AuthService.BLOCKED_STATUSES — a blocked account must not gain or
-        // confirm credentials through the bot. (PENDING_DELETION excluded, same as auth.)
-        private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
+        // A blocked account must not gain or confirm credentials through the bot.
+        // PENDING_DELETION is included here (unlike AuthService, which excludes it so
+        // the login flow can offer account-restore): the bot has NO restore flow, so
+        // letting a deletion-pending user bind/verify a phone or confirm a link would
+        // just write a credential to a row the ProfileDeletionFinalizer is about to reap.
+        private val BLOCKED_STATUSES = setOf(
+            UserStatus.SUSPENDED,
+            UserStatus.BANNED,
+            UserStatus.PENDING_DELETION,
+            UserStatus.DELETED,
+        )
     }
 
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)

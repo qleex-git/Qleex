@@ -67,11 +67,12 @@ class EmailEngagementService(
             return
         }
 
-        // Pull template + locale tags from the delivery row's persisted content (stored as
-        // X-Qleex-* headers at send time). If absent (older row from before this PR), fall
-        // back to "unknown" — better than failing the webhook handler.
+        // Template from the delivery row; locale from the recipient's preferred
+        // language — the email is rendered in exactly that locale at send time
+        // (NotificationDelivery doesn't persist X-Qleex-Locale, so this is the
+        // authoritative source rather than a hardcoded "ru").
         val template = delivery.eventType ?: "unknown"
-        val locale = "ru" // TODO(#engagement-locale): pull X-Qleex-Locale from stored headers when available.
+        val locale = delivery.user.preferredLanguage.tag
 
         engagementRepository.save(
             EmailEngagement(

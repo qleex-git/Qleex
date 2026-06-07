@@ -6,6 +6,7 @@ import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.NotificationChannel
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.users.entity.User
+import com.qleex.users.enums.Language
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -153,6 +154,7 @@ class EmailEngagementServiceTest {
         // User has many required constructor params; mock the full object then return our id.
         val u: User = mock()
         whenever(u.id).thenReturn(id)
+        whenever(u.preferredLanguage).thenReturn(Language.RU)
         return u
     }
 }

@@ -29,7 +29,6 @@ import java.time.Instant
 class PostboxWebhookControllerTest {
 
     private val verifier: PostboxWebhookSignatureVerifier = mock()
-    private val dedupRepo: NotificationEmailWebhookDedupRepository = mock()
     private val dispatcher: PostboxWebhookEventDispatcher = mock()
     private val objectMapper = JsonMapper.builder().build()
     private val meterRegistry = SimpleMeterRegistry()
@@ -38,7 +37,7 @@ class PostboxWebhookControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = PostboxWebhookController(verifier, dedupRepo, dispatcher, objectMapper, meterRegistry)
+        controller = PostboxWebhookController(verifier, dispatcher, objectMapper, meterRegistry)
     }
 
     // ── Signature failures: every reject branch returns 401, no body, distinct metric tag ────

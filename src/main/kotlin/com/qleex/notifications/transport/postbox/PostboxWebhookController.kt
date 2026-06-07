@@ -58,7 +58,6 @@ import java.time.temporal.ChronoUnit
 @RequestMapping("/api/v1/webhooks")
 class PostboxWebhookController(
     private val verifier: PostboxWebhookSignatureVerifier,
-    private val dedupRepo: NotificationEmailWebhookDedupRepository,
     private val dispatcher: PostboxWebhookEventDispatcher,
     private val objectMapper: ObjectMapper,
     private val meterRegistry: MeterRegistry,
