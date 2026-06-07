@@ -142,25 +142,24 @@ echo "── TLS-RPT ───────────────────�
 upsert_record TXT "_smtp._tls" "v=TLSRPTv1; rua=mailto:tls-rpt@qleex.com"
 
 echo
-echo "── DKIM CNAMEs (Postbox Easy DKIM) ────────────────"
-if [[ -s "$IDENTITY_FILE" ]]; then
-    # The identity JSON has 3 tokens (selectors are issued by Postbox).
-    # provision-postbox.sh wrote them per the SES v2 GetEmailIdentity contract:
-    #   .DkimAttributes.Tokens — string array of 3 selector targets
-    #     (each looks like `XYZ123ABC.dkim.amazonses.com` from Postbox's POV;
-    #      the public name on our side is selector{1,2,3}._domainkey).
-    mapfile -t TOKENS < <(jq -r '.DkimAttributes.Tokens[]' "$IDENTITY_FILE")
-    if [[ "${#TOKENS[@]}" -ne 3 ]]; then
-        echo "  WARN: expected 3 DKIM tokens in $IDENTITY_FILE, got ${#TOKENS[@]}; skipping DKIM publish." >&2
-    else
-        for i in 0 1 2; do
-            sel="selector$((i+1))"
-            upsert_record CNAME "${sel}._domainkey" "${TOKENS[$i]}.dkim.amazonses.com"
-        done
-    fi
+echo "── DKIM TXT (Postbox BYODKIM) ────────────────────"
+# Yandex Cloud Postbox uses BYODKIM: ONE TXT record carrying the public key, NOT
+# three Easy-DKIM CNAMEs. provision-postbox.sh writes the exact record under
+# `.DkimTxtRecord {name,type,value}` in $IDENTITY_FILE. The value (> 255 chars for
+# a 2048-bit key) is auto-split into multiple strings by Cloudflare — fine, DKIM
+# verifiers concatenate them.
+if [[ -s "$IDENTITY_FILE" ]] && jq -e '.DkimTxtRecord.name' "$IDENTITY_FILE" >/dev/null 2>&1; then
+    DKIM_NAME=$(jq -r '.DkimTxtRecord.name' "$IDENTITY_FILE")
+    DKIM_VALUE=$(jq -r '.DkimTxtRecord.value' "$IDENTITY_FILE")
+    # upsert_record appends .$ZONE_NAME if the name has no dot-suffix; pass the bare
+    # `<selector>._domainkey` label to match the helper's convention.
+    SHORT_NAME="${DKIM_NAME%.${ZONE_NAME}}"
+    upsert_record TXT "$SHORT_NAME" "$DKIM_VALUE"
+    echo "  NOTE: publish this TXT and let it propagate BEFORE Postbox verifies — it"
+    echo "  caches a negative DNS result for ~30 min (SOA min-TTL). See provision-postbox.sh."
 else
-    echo "  - Postbox identity file not found at $IDENTITY_FILE — DKIM step skipped."
-    echo "    Run after \`tofu apply\` of the Postbox module + provision-postbox.sh prod qleex.com."
+    echo "  - Postbox identity file (or .DkimTxtRecord) not found at $IDENTITY_FILE — DKIM step skipped."
+    echo "    Run provision-postbox.sh prod qleex.com first (it writes the BYODKIM TXT record)."
 fi
 
 echo

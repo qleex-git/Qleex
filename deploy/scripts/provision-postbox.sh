@@ -48,10 +48,13 @@ REPO_ROOT=$(pwd -P)
 # Pull Terraform outputs (not the Lockbox-resident sensitive ones — the
 # coordinates the operator already approved as visible).
 pushd "$TFDIR" >/dev/null
-YDS_DB_PATH=$(tofu output -raw 'postbox_yds_stream' 2>/dev/null | jq -r '.database_path' 2>/dev/null || true)
-YDS_STREAM=$(tofu output -raw 'postbox_yds_stream' 2>/dev/null | jq -r '.stream_name' 2>/dev/null || true)
-CONFIG_TRACKED=$(tofu output -raw 'postbox_configuration_sets' 2>/dev/null | jq -r '.tracked' 2>/dev/null || true)
-CONFIG_UNTRACKED=$(tofu output -raw 'postbox_configuration_sets' 2>/dev/null | jq -r '.untracked' 2>/dev/null || true)
+# NOTE: `postbox_yds_stream` and `postbox_configuration_sets` are OBJECT outputs —
+# `tofu output -raw` only supports string/number/bool and errors on objects, so use
+# `-json` and pipe through jq. `postbox_bridge_service_account_id` is a string (-raw ok).
+YDS_DB_PATH=$(tofu output -json 'postbox_yds_stream' 2>/dev/null | jq -r '.database_path' 2>/dev/null || true)
+YDS_STREAM=$(tofu output -json 'postbox_yds_stream' 2>/dev/null | jq -r '.stream_name' 2>/dev/null || true)
+CONFIG_TRACKED=$(tofu output -json 'postbox_configuration_sets' 2>/dev/null | jq -r '.tracked' 2>/dev/null || true)
+CONFIG_UNTRACKED=$(tofu output -json 'postbox_configuration_sets' 2>/dev/null | jq -r '.untracked' 2>/dev/null || true)
 BRIDGE_SA_ID=$(tofu output -raw 'postbox_bridge_service_account_id' 2>/dev/null || true)
 popd >/dev/null
 
@@ -102,26 +105,56 @@ aws_safe_create() {
     fi
 }
 
-# 1. Sender identity
-echo "Step 1/4: register email identity ${DOMAIN}"
-aws_safe_create "create-email-identity ${DOMAIN}" "AlreadyExists|already exists" \
-    aws sesv2 create-email-identity --email-identity "$DOMAIN"
-
-# Capture the DKIM CNAMEs so the operator can publish them in DNS.
+# 1. Sender identity — Yandex Cloud Postbox uses BYODKIM (Bring Your Own DKIM),
+#    NOT AWS Easy DKIM. You generate the RSA keypair, hand Postbox the PRIVATE key
+#    (it signs outbound mail), and publish ONE TXT record with the PUBLIC key at
+#    `<selector>._domainkey.<domain>`. The `create-email-identity` call REQUIRES the
+#    `--dkim-signing-attributes` (selector + private key) or it 400s with
+#    "missing DKIM selector or/and DKIM private key".
+DKIM_SELECTOR="${DKIM_SELECTOR:-pb2}"
 mkdir -p "${REPO_ROOT}/.secrets/${ENV}"
 IDENTITY_FILE="${REPO_ROOT}/.secrets/${ENV}/postbox-identity.json"
-# `get-email-identity` returns DKIM tokens (public CNAME selector labels — Postbox manages the
-# private keys via Easy DKIM, so no private key material lands here). We still strip the
-# response down to the relevant fields so a casual `cat` of the file doesn't dump verification
-# metadata an attacker could pivot on.
-aws sesv2 get-email-identity --email-identity "$DOMAIN" \
-    | jq '{
+PRIV_PEM="${REPO_ROOT}/.secrets/${ENV}/dkim-${DKIM_SELECTOR}-private.pem"
+PUB_PEM="${REPO_ROOT}/.secrets/${ENV}/dkim-${DKIM_SELECTOR}-public.pem"
+ATTRS_JSON="${REPO_ROOT}/.secrets/${ENV}/dkim-${DKIM_SELECTOR}-attrs.json"
+
+echo "Step 1/4: register email identity ${DOMAIN} (BYODKIM selector=${DKIM_SELECTOR})"
+EXISTING=$(aws sesv2 get-email-identity --email-identity "$DOMAIN" 2>/dev/null | jq -r '.DkimAttributes.Status // empty' || true)
+if [[ "$EXISTING" == "SUCCESS" ]]; then
+    echo "  identity already verified (DKIM SUCCESS) — skipping create (idempotent)"
+else
+    if [[ ! -f "$PRIV_PEM" ]]; then
+        openssl genrsa -out "$PRIV_PEM" 2048 2>/dev/null
+        openssl rsa -in "$PRIV_PEM" -pubout -out "$PUB_PEM" 2>/dev/null
+        chmod 600 "$PRIV_PEM"
+    fi
+    PRIV=$(grep -v 'BEGIN\|END' "$PRIV_PEM" | tr -d '\n')
+    jq -n --arg sel "$DKIM_SELECTOR" --arg pk "$PRIV" \
+        '{DomainSigningSelector:$sel, DomainSigningPrivateKey:$pk}' > "$ATTRS_JSON"
+    chmod 600 "$ATTRS_JSON"
+    # GOTCHA: publish the DKIM TXT (publish-dns-cloudflare.sh) and let it propagate
+    # to public DNS BEFORE Postbox first checks it. Postbox caches a NEGATIVE DNS
+    # result for the SOA minimum TTL (1800s on qleex.com), so if you create the
+    # identity before the TXT is live, DKIM pins at FAILED for ~30 min. Recovery:
+    # publish the TXT, then re-run with a FRESH selector (DKIM_SELECTOR=pb<N+1>).
+    aws_safe_create "create-email-identity ${DOMAIN}" "AlreadyExists|already exists" \
+        aws sesv2 create-email-identity --email-identity "$DOMAIN" \
+            --dkim-signing-attributes "file://${ATTRS_JSON}"
+fi
+
+# Capture identity status + the exact DKIM TXT record to publish (BYODKIM — one TXT,
+# public key only; the private key stays in $PRIV_PEM, mode 0600, never in this file).
+PUB=$(grep -v 'BEGIN\|END' "$PUB_PEM" 2>/dev/null | tr -d '\n')
+aws sesv2 get-email-identity --email-identity "$DOMAIN" 2>/dev/null \
+    | jq --arg name "${DKIM_SELECTOR}._domainkey.${DOMAIN}" \
+         --arg value "v=DKIM1;h=sha256;k=rsa;p=${PUB}" '{
         IdentityType,
         VerifiedForSendingStatus,
         DkimAttributes: { Status: .DkimAttributes.Status, Tokens: .DkimAttributes.Tokens },
+        DkimTxtRecord: { name: $name, type: "TXT", value: $value }
     }' > "${IDENTITY_FILE}" || true
 chmod 600 "${IDENTITY_FILE}" || true
-echo "  DKIM CNAMEs written to ${IDENTITY_FILE} (mode 0600) — publish them in DNS, then run check-email-dns.sh"
+echo "  DKIM TXT written to ${IDENTITY_FILE} (mode 0600) — publish via publish-dns-cloudflare.sh, then check-email-dns.sh"
 
 # 2. Two configuration sets
 for setname in "$CONFIG_TRACKED" "$CONFIG_UNTRACKED"; do

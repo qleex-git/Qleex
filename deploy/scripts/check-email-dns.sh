@@ -3,7 +3,7 @@
 # environment, and gate before flipping app.email.feature.enabled-categories=ALL.
 #
 # Verifies, against the public DNS resolver:
-#   1. Three Postbox DKIM CNAMEs (selector1, selector2, selector3) resolve.
+#   1. Postbox BYODKIM TXT record (<selector>._domainkey, default pb2) resolves.
 #   2. SPF TXT record includes Postbox's send infrastructure.
 #   3. DMARC TXT record exists with `p=quarantine` or `p=reject` (cutover stage).
 #   4. MTA-STS policy + TLS-RPT record exist.
@@ -70,14 +70,17 @@ check_record() {
 echo "Postbox DNS pre-flight for $DOMAIN"
 echo
 
-echo "DKIM (Easy DKIM CNAMEs from Postbox):"
-for selector in selector1 selector2 selector3; do
-    check_record \
-        "$selector._domainkey" \
-        "${selector}._domainkey.${DOMAIN}" \
-        CNAME \
-        '\.dkim\.amazonses\.com|\.dkim\.yandex\.net'
-done
+# Yandex Cloud Postbox uses BYODKIM (Bring Your Own DKIM), NOT AWS-style Easy
+# DKIM. There is ONE TXT record at `<selector>._domainkey.<domain>` holding the
+# public key (`v=DKIM1;...;p=<base64>`), not three CNAMEs. The selector is chosen
+# at provision time (default `pb2`); override with DKIM_SELECTOR=... if you rotated.
+DKIM_SELECTOR="${DKIM_SELECTOR:-pb2}"
+echo "DKIM (Postbox BYODKIM — TXT at ${DKIM_SELECTOR}._domainkey):"
+check_record \
+    "${DKIM_SELECTOR}._domainkey" \
+    "${DKIM_SELECTOR}._domainkey.${DOMAIN}" \
+    TXT \
+    'v=DKIM1'
 
 echo
 echo "SPF (sender policy framework):"
