@@ -7,7 +7,7 @@
 # and creates/updates the email-deliverability records.
 #
 # Records handled (in order, each step idempotent — checks existence first):
-#   1. DMARC TXT    — default `p=none` for the 14-day monitor window before tightening.
+#   1. DMARC TXT    — `p=quarantine` (DKIM verified + SPF aligned; monitor dmarc-reports@).
 #   2. MTA-STS TXT  — RFC 8461; references the policy file at /.well-known/mta-sts.txt.
 #   3. TLS-RPT TXT  — RFC 8460; failure reporting endpoint.
 #   4. DKIM CNAMEs  — ONLY if .secrets/prod/postbox-identity.json is present (i.e.
@@ -127,9 +127,11 @@ upsert_record() {
 
 echo
 echo "── DMARC ──────────────────────────────────────────"
-# Stage 1 of staged DMARC rollout: p=none (monitor 14 days). Tighten to
-# p=quarantine pct=25→100 then p=reject after dmarc-reports@ inbox is clean.
-upsert_record TXT "_dmarc" "v=DMARC1; p=none; rua=mailto:dmarc-reports@qleex.com; ruf=mailto:dmarc-failures@qleex.com; fo=1; aspf=r; adkim=r; pct=100"
+# DMARC policy: p=quarantine (2026-06-08 decision — DKIM verified + SPF aligned,
+# fresh domain with no legacy mail flow, so we skip the p=none monitor window).
+# Monitor dmarc-reports@qleex.com after the first live sends; if pass-rate isn't
+# ~100%, revert to p=none. Escalate to p=reject post-soak.
+upsert_record TXT "_dmarc" "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@qleex.com; ruf=mailto:dmarc-failures@qleex.com; fo=1; aspf=r; adkim=r; pct=100"
 
 echo
 echo "── MTA-STS ────────────────────────────────────────"
