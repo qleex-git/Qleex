@@ -226,14 +226,20 @@ services:
              --config.file=/tmp/alertmanager.yml \
              --storage.path=/alertmanager \
              --web.external-url=https://alerts.qleex.com
+    # NOTE: these are intentionally optional (:-) rather than required (:?).
+    # Compose interpolates the ENTIRE file regardless of active profiles, so a
+    # required-var guard here would block `up` of the core (no-profile) stack
+    # too. They are consumed ONLY by alertmanager (monitoring profile) — before
+    # running `--profile monitoring`, populate them in the Lockbox secret
+    # qleex-prod-app-env (alert bot token + chat IDs + SMTP relay creds).
     environment:
-      TG_ALERT_BOT_TOKEN: ${TG_ALERT_BOT_TOKEN:?}
-      TG_CRITICAL_CHAT_ID: ${TG_CRITICAL_CHAT_ID:?}
-      TG_WARNING_CHAT_ID: ${TG_WARNING_CHAT_ID:?}
-      SMTP_HOST: ${SMTP_HOST:?}
+      TG_ALERT_BOT_TOKEN: ${TG_ALERT_BOT_TOKEN:-}
+      TG_CRITICAL_CHAT_ID: ${TG_CRITICAL_CHAT_ID:-}
+      TG_WARNING_CHAT_ID: ${TG_WARNING_CHAT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USERNAME: ${SMTP_USERNAME:?}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:?}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       TZ: Europe/Moscow
     logging:
       driver: json-file
