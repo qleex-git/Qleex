@@ -59,6 +59,10 @@ object TelegramUpdatePoller {
             val standbyMs = 15_000L
 
             log.info("{}: polling started (offset={})", threadName, offset)
+            // Register the "/" command menu once on startup (best-effort; the bot
+            // client already swallows transport errors).
+            runCatching { handler.registerBotCommands() }
+                .onFailure { log.warn("{}: registerBotCommands failed: {}", threadName, it.message) }
             while (!Thread.currentThread().isInterrupted) {
                 if (!isLeader()) {
                     // Not the leader for this bot token. Sleep briefly and re-check.

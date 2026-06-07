@@ -192,6 +192,32 @@ class TelegramBotClient(
     }
 
     /**
+     * Registers the bot's command menu (the "/" list shown in Telegram clients).
+     * Idempotent — Telegram replaces the full set on each call. Call once on
+     * startup. `commands` is (command, description) pairs (command without slash).
+     */
+    fun setMyCommands(commands: List<Pair<String, String>>) {
+        if (!isConfigured) return
+        try {
+            protectedCall {
+                client.post()
+                    .uri("/setMyCommands")
+                    .body(
+                        mapOf(
+                            "commands" to commands.map { (cmd, desc) ->
+                                mapOf("command" to cmd, "description" to desc)
+                            },
+                        ),
+                    )
+                    .retrieve()
+                    .toBodilessEntity()
+            }
+        } catch (ex: Exception) {
+            log.warn("Failed to setMyCommands: {}", ex.message)
+        }
+    }
+
+    /**
      * Long-poll. Throws on failure — the poller (TelegramUpdatePoller)
      * has its own retry/back-off loop and is the right place to gate
      * the polling cadence.

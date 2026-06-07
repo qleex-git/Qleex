@@ -68,12 +68,50 @@ class TelegramUpdateHandler(
 
         val text = message.text?.trim() ?: return
 
-        // Only /start is command-handled — Telegram standard deep-link entry point.
-        // All auth flows (login_, link_) use /start params.
-        // Other messages/commands are intentionally ignored unless explicitly added.
+        // /start is the deep-link entry point (login_, link_ params). /app + /help
+        // are convenience commands. Anything else is intentionally ignored.
         when {
             text.startsWith("/start") -> handleStart(text, chatId, telegramUserId)
+            text.startsWith("/app") -> sendAppButton(chatId)
+            text.startsWith("/help") -> sendHelp(chatId)
         }
+    }
+
+    /**
+     * Registers the bot's "/" command menu. Called once on poller startup
+     * (idempotent — Telegram replaces the whole set each call).
+     */
+    fun registerBotCommands() {
+        val openLabel = if (botContext == BotContext.MASTER) "Открыть кабинет мастера" else "Открыть приложение Qleex"
+        telegramBotClient.setMyCommands(
+            listOf(
+                "start" to "Главное меню",
+                "app" to openLabel,
+                "help" to "Помощь и возможности",
+            ),
+        )
+    }
+
+    private fun sendAppButton(chatId: Long) {
+        val buttonText = if (botContext == BotContext.MASTER) "Открыть кабинет" else "Открыть Qleex"
+        if (miniAppUrl.isNotBlank()) {
+            telegramBotClient.sendMessageWithWebAppButton(chatId, "Откройте приложение:", buttonText, miniAppUrl)
+        } else {
+            telegramBotClient.sendMessage(chatId, "Приложение временно недоступно.")
+        }
+    }
+
+    private fun sendHelp(chatId: Long) {
+        val app = if (botContext == BotContext.MASTER) "кабинет мастера" else "приложение Qleex"
+        telegramBotClient.sendMessage(
+            chatId,
+            "<b>Qleex — помощь</b>\n\n" +
+                "• <b>Открыть $app</b> (кнопка ниже или /app) — записи, профиль, расписание и настройки " +
+                "уведомлений находятся там.\n" +
+                "• <b>📱 Поделиться номером</b> — подтвердить телефон, чтобы получать уведомления о записях.\n" +
+                "• /start — главное меню в любой момент.",
+        )
+        sendAppButton(chatId)
     }
 
     private fun handleStart(text: String, chatId: Long, telegramUserId: Long) {

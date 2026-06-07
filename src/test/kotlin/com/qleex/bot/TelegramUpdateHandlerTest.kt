@@ -147,10 +147,32 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
-    fun `handle ignores non-start commands`() {
-        handler.handle(update("/help"))
+    fun `handle ignores unknown commands`() {
+        handler.handle(update("/unknown"))
 
         verifyNoInteractions(telegramBotClient)
+    }
+
+    @Test
+    fun `app command re-sends the mini-app button`() {
+        handler.handle(update("/app"))
+
+        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), any(), eq("Открыть Qleex"), eq(miniAppUrl))
+    }
+
+    @Test
+    fun `help command sends help text and the mini-app button`() {
+        handler.handle(update("/help"))
+
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("помощь") })
+        verify(telegramBotClient).sendMessageWithWebAppButton(eq(12345L), any(), eq("Открыть Qleex"), eq(miniAppUrl))
+    }
+
+    @Test
+    fun `registerBotCommands sets the client command menu`() {
+        handler.registerBotCommands()
+
+        verify(telegramBotClient).setMyCommands(argThat { map { it.first }.containsAll(listOf("start", "app", "help")) })
     }
 
     // --- phone-share (request_contact) binding + verification ---
