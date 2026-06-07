@@ -11,22 +11,33 @@ import org.springframework.core.env.Environment
 class PaymentProviderValidatorTest {
 
     @Test
-    fun `throws when STUB on prod profile`() {
+    fun `throws when STUB on prod profile and payments enabled`() {
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
 
         assertThrows(IllegalStateException::class.java) {
-            PaymentProviderValidator("STUB", env).validate()
+            PaymentProviderValidator("STUB", true, env).validate()
         }
     }
 
     @Test
-    fun `passes when TBANK on prod profile`() {
+    fun `passes when STUB on prod profile but payments disabled`() {
+        // Offline Settlement Mode launch posture: payments off → STUB is correct.
         val env = mock<Environment>()
         whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
 
         assertDoesNotThrow {
-            PaymentProviderValidator("TBANK", env).validate()
+            PaymentProviderValidator("STUB", false, env).validate()
+        }
+    }
+
+    @Test
+    fun `passes when TBANK on prod profile and payments enabled`() {
+        val env = mock<Environment>()
+        whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
+
+        assertDoesNotThrow {
+            PaymentProviderValidator("TBANK", true, env).validate()
         }
     }
 
@@ -36,7 +47,7 @@ class PaymentProviderValidatorTest {
         whenever(env.activeProfiles).thenReturn(arrayOf("local"))
 
         assertDoesNotThrow {
-            PaymentProviderValidator("STUB", env).validate()
+            PaymentProviderValidator("STUB", true, env).validate()
         }
     }
 
@@ -46,7 +57,7 @@ class PaymentProviderValidatorTest {
         whenever(env.activeProfiles).thenReturn(emptyArray())
 
         assertDoesNotThrow {
-            PaymentProviderValidator("STUB", env).validate()
+            PaymentProviderValidator("STUB", true, env).validate()
         }
     }
 }
