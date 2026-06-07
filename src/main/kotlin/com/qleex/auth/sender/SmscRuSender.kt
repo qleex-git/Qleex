@@ -93,6 +93,10 @@ class SmscRuSender(
                     }
                     put("phones", phone)
                     put("mes", message)
+                    // Cyrillic OTP bodies ("Qleex: код NNNNNN") — declare UTF-8
+                    // explicitly so smsc.ru doesn't mis-decode them (the official
+                    // smsc.ru client always sends charset=utf-8).
+                    put("charset", "utf-8")
                     val sender = props.smscRu.sender.trim()
                     if (sender.isNotEmpty()) put("sender", sender)
                     put("fmt", FORMAT_JSON)

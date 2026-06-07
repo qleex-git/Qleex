@@ -239,6 +239,7 @@ class SmscRuSenderTest {
         //      smsc.ru documents id as Int32 (1..2147483647); raw epoch millis overflow that.
         server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andExpect(method(HttpMethod.POST))
+            .andExpect(jsonPath("$.charset").value("utf-8"))
             .andExpect(jsonPath("$.valid").value("00:10"))
             .andExpect(jsonPath("$.cost").value(2))
             .andExpect(jsonPath("$.id").isNumber)
