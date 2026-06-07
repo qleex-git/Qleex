@@ -259,6 +259,34 @@ class SmscRuSenderTest {
     }
 
     @Test
+    fun `fails over to mirror host www2 when primary connection fails`() {
+        // Transport failure (connection refused) on smsc.ru → retry on
+        // www2.smsc.ru, which succeeds. Mirrors the official smsc.ru client.
+        server.expect(requestTo(Matchers.containsString("://smsc.ru/rest/send/")))
+            .andRespond { throw java.io.IOException("connection refused") }
+        server.expect(requestTo(Matchers.containsString("://www2.smsc.ru/rest/send/")))
+            .andRespond(withSuccess("""{"id":7,"cnt":1}""", MediaType.APPLICATION_JSON))
+
+        sender.sendSms("+79991234567", "Qleex: код 123456")
+
+        assertEquals(1.0, meterRegistry.counter("otp.delivery", "provider", "smsc_ru", "status", "sent").count())
+        server.verify()
+    }
+
+    @Test
+    fun `HTTP 5xx does NOT trigger mirror failover (real response from reachable host)`() {
+        // A 5xx is a reachable host returning an error — NOT a transport failure,
+        // so we must NOT fail over (only ONE request expected, to the primary).
+        server.expect(requestTo(Matchers.containsString("://smsc.ru/rest/send/")))
+            .andRespond(withServerError())
+
+        assertThrows(SenderException::class.java) {
+            sender.sendSms("+79991234567", "Qleex: код 123456")
+        }
+        server.verify()
+    }
+
+    @Test
     fun `metrics track failed sends`() {
         server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(

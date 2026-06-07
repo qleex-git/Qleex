@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import java.net.http.HttpClient
 import java.time.Duration
@@ -111,13 +112,7 @@ class SmscRuSender(
                     // Does NOT cap price — billing is unaffected (docs-verified 2026-05-11).
                     put("cost", 2)
                 }
-                val response = restClient.post()
-                    .uri("/rest/send/")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(SmscRuResponse::class.java)
-                    ?: throw SenderException("smsc_ru", null, "Empty response")
+                val response = postWithMirrorFailover(body)
 
                 if (response.error != null) {
                     val code = response.errorCode?.toString()
@@ -143,9 +138,48 @@ class SmscRuSender(
         }
     }
 
+    /**
+     * POST the send request to smsc.ru, failing over to the mirror hosts
+     * `www2.smsc.ru` … `www5.smsc.ru` ONLY on a transport failure (connection
+     * refused / timeout / empty body) — mirroring the official smsc.ru client.
+     * An HTTP 4xx/5xx or any parsed JSON response (success OR `error_code`) is a
+     * real answer from a reachable host, so it is returned/propagated WITHOUT
+     * failover (the API always replies 200 in normal operation).
+     */
+    private fun postWithMirrorFailover(body: Map<String, Any?>): SmscRuResponse {
+        val primary = "${props.smscRu.baseUrl.trimEnd('/')}/rest/send/"
+        val urls = listOf(primary) +
+            (2..MIRROR_HOSTS).map { i -> primary.replace("://smsc.ru/", "://www$i.smsc.ru/") }
+        var lastError: Exception? = null
+        for (url in urls) {
+            try {
+                val resp = restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(SmscRuResponse::class.java)
+                if (resp != null) return resp
+                // null = empty body (host reachable but no data) → try next mirror
+            } catch (e: ResourceAccessException) {
+                // Connection refused / timeout → host unreachable → try next mirror.
+                lastError = e
+            }
+        }
+        throw SenderException(
+            "smsc_ru",
+            null,
+            "smsc.ru unreachable on all ${urls.size} hosts (primary + mirrors)",
+            lastError,
+        )
+    }
+
     companion object {
         // smsc.ru `fmt` enum: 0 plain, 1 csv, 2 xml, 3 json. We always want JSON.
         private const val FORMAT_JSON = 3
+
+        // Mirror hosts www2..www5.smsc.ru (official client uses the same 1+4 set).
+        private const val MIRROR_HOSTS = 5
     }
 }
 
