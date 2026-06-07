@@ -223,13 +223,25 @@ install -m 0644 "$QLEEX_DIR/deploy/nginx/qleex.conf.hardened" /etc/nginx/sites-a
 ln -sf /etc/nginx/sites-available/qleex.conf /etc/nginx/sites-enabled/qleex.conf
 
 # Hardened config may include snippets — make sure they're in place.
+# The hardened config includes them from /etc/nginx/qleex/snippets/ (see its
+# header), so install there — NOT the default /etc/nginx/snippets/.
 SNIPPETS_SRC="$QLEEX_DIR/deploy/nginx/snippets"
+SNIPPETS_DST="/etc/nginx/qleex/snippets"
 if [ -d "$SNIPPETS_SRC" ]; then
-  install -d -o root -g root -m 0755 /etc/nginx/snippets
+  install -d -o root -g root -m 0755 "$SNIPPETS_DST"
   for f in "$SNIPPETS_SRC"/*.conf; do
     [ -f "$f" ] || continue
-    install -m 0644 "$f" "/etc/nginx/snippets/$(basename "$f")"
+    install -m 0644 "$f" "$SNIPPETS_DST/$(basename "$f")"
   done
+  # http-level snippets MUST load at http {} top-level, not inside a server
+  # block: rate-limit-zones.conf declares the limit_req_zone/limit_conn_zone the
+  # hardened config references (auth/webhook/admin_api/general/conn_per_ip), and
+  # slowloris.conf sets global timeouts (uses conn_per_ip, so it must load AFTER
+  # zones — hence 00- before 01-). Drop them into conf.d, which nginx.conf
+  # includes inside http {}. Without the zones, `nginx -t` fails with
+  # "unknown limit_req zone".
+  [ -f "$SNIPPETS_SRC/rate-limit-zones.conf" ] && install -m 0644 "$SNIPPETS_SRC/rate-limit-zones.conf" /etc/nginx/conf.d/00-qleex-zones.conf
+  [ -f "$SNIPPETS_SRC/slowloris.conf" ] && install -m 0644 "$SNIPPETS_SRC/slowloris.conf" /etc/nginx/conf.d/01-qleex-slowloris.conf
 fi
 
 if ! nginx -t; then

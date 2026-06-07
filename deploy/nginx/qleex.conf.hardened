@@ -105,10 +105,9 @@ server {
   ssl_certificate_key /etc/letsencrypt/live/qleex.com/privkey.pem;
   include /etc/letsencrypt/options-ssl-nginx.conf;
   ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-
-  ssl_session_cache shared:SSL:10m;
-  ssl_session_timeout 1d;
-  ssl_session_tickets off;
+  # NB: options-ssl-nginx.conf already sets ssl_session_cache/timeout/tickets
+  # (plus ssl_protocols + ssl_ciphers), so we don't repeat them here — nginx
+  # rejects duplicate ssl_session_* directives.
 
   # ── Security headers ─────────────────────────────────────────────
   # CSP is set per-app (Next.js sets its own per-request nonce);
