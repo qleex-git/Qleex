@@ -451,7 +451,10 @@ app:
         login: ${SMSC_RU_LOGIN:}
         password: ${SMSC_RU_PASSWORD:}
         apikey: ${SMSC_RU_APIKEY:}
-        sender: ${SMSC_RU_SENDER:Qleex}
+        # Empty by default → smsc.ru uses its own generic sender (still delivers).
+        # Set SMSC_RU_SENDER=Qleex ONLY after registering the "Qleex" sender ID in
+        # the smsc.ru cabinet — an unregistered name returns error_code 8.
+        sender: ${SMSC_RU_SENDER:}
       # smtp.* removed 2026-05-09 with the Postbox cutover. From-address / from-name now
       # source from app.email.postbox.{default-from-address, default-from-name}; the legacy
       # SMTP_FROM_ADDRESS env var is unused. SenderProperties.smtp can be deleted in a follow-up.

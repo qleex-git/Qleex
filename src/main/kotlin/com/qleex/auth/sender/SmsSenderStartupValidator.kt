@@ -39,8 +39,8 @@ class SmsSenderStartupValidator(
                 "No SmsSender bean is registered for an active prod/staging profile. " +
                     "OTP login would silently fail. Configure a real provider — set " +
                     "`app.auth.senders.smsc-ru.enabled=true` (env: SMSC_RU_ENABLED=true) and " +
-                    "supply SMSC_RU_APIKEY. To intentionally run without SMS in a non-prod " +
-                    "environment, deactivate the `prod`/`staging` profile.",
+                    "supply SMSC_RU_LOGIN+SMSC_RU_PASSWORD (or SMSC_RU_APIKEY). To intentionally " +
+                    "run without SMS in a non-prod environment, deactivate the `prod`/`staging` profile.",
             )
         }
         // F5 audit-2026-05-09: blank sender causes smsc.ru to use their generic default,
