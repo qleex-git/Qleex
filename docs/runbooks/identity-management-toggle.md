@@ -5,13 +5,24 @@
 **Effective state:** OFF in every profile until the flip below.
 **Removal trigger:** ≥30 days green SLOs in prod with the flag ON. The flag stays as an emergency kill-switch.
 
-> **🚨 FE Hide Status (2026-05-27).** Product decision: only the
-> Telegram attach/detach path is exposed in the FE "Подключённые
-> сервисы" section. Google + Apple rows + the GIS/AppleID SDK scripts
-> are hidden via `isOAuthIdentityConnectEnabled()` hardcoded to `false`
-> in `qleex-web/src/lib/features.ts`. Backend endpoints stay shipped
-> (auth-side OAuth login is unaffected). See **§ OAuth-row
-> re-enablement** at the bottom of this runbook.
+> **🚨 FE Hide Status.** Two finer-grained FE flags decide which provider
+> rows render inside "Подключённые сервисы" (both default OFF, both
+> env-driven in `qleex-web/src/lib/features.ts`):
+> - **Google + Apple** rows + GIS/AppleID SDK scripts — gated by
+>   `isOAuthIdentityConnectEnabled()` → `NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED`.
+>   (2026-05-27 product decision; was hardcoded `false`, converted to env
+>   2026-06-07 — behaviour unchanged, var unset → false.)
+> - **Telegram** row — gated by `isTelegramAuthEnabled()` →
+>   `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED` (added 2026-06-07). The **same** flag
+>   also hides the "Войти через Telegram" button in the client auth modal
+>   (`AuthSheet`) and the "Открыть Telegram-бот" CTA on the home page. It does
+>   NOT affect Telegram Mini App auto-auth (initData) or Telegram notifications.
+>
+> If **both** flags are off the section has nothing to show and
+> `<ConnectedAccountsSection>` renders `null` even when
+> `IDENTITY_MANAGEMENT_ENABLED=true`. Backend endpoints stay shipped (auth-side
+> OAuth login is unaffected). See **§ OAuth-row re-enablement** and
+> **§ Telegram-row / Telegram-login re-enablement** at the bottom.
 
 ---
 
@@ -104,7 +115,10 @@ When ON, a user can:
    `NEXT_PUBLIC_IDENTITY_MANAGEMENT_ENABLED=true` in the qleex-web env at
    the same deploy as backend flag-on. Without it the FE section never
    renders even though backend is responding (no functional break, just
-   missing UI).
+   missing UI). **Also set `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=true`** (and/or
+   `NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED=true`) — otherwise the section
+   renders with zero rows and collapses to `null`. The smoke test below
+   assumes the Telegram row is enabled.
 
 ---
 
@@ -214,11 +228,9 @@ If rollback is in response to a security incident:
 When the 2026-05-27 product decision flips and Google + Apple should
 appear again alongside Telegram:
 
-1. **Code change** — `qleex-web/src/lib/features.ts`: revert
-   `isOAuthIdentityConnectEnabled()` body from `return false` to an
-   env-var read (template below). The flag MUST stay code-gated, not
-   pure-env, until the product owner explicitly approves the rollout
-   — the hardcode is the safety bar.
+1. **Code change — already done (2026-06-07).**
+   `isOAuthIdentityConnectEnabled()` is now env-driven (no longer hardcoded
+   `false`); no code edit needed to re-enable, just the env var in step 2.
 
    ```ts
    export function isOAuthIdentityConnectEnabled(): boolean {
@@ -251,4 +263,37 @@ appear again alongside Telegram:
 The backend gate `app.identity.management.enabled` does NOT need to
 flip — it has remained ON throughout the hide period (Telegram path
 needs the same controller). Re-enablement is FE-only.
+
+---
+
+## Telegram-row / Telegram-login re-enablement
+
+`isTelegramAuthEnabled()` → `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED` (added
+2026-06-07, default OFF) is a **single FE switch** that hides ALL of:
+
+- the Telegram row in "Подключённые сервисы" (`ConnectedAccountsSection`);
+- the "Войти через Telegram" button in the client auth modal (`AuthSheet` →
+  `components/auth/steps/AuthIdentifierStep`);
+- the "Открыть Telegram-бот" CTA on the home page (`HeroSection`).
+
+It does **NOT** affect Telegram Mini App auto-auth (`loginTelegram` via
+`initData`) — opening the app inside Telegram still signs the user in — nor
+the Telegram notification channel.
+
+To re-enable (FE-only, no code change needed):
+
+1. **FE env** — set `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=true` in the qleex-web
+   env (staging first). Pair with `NEXT_PUBLIC_IDENTITY_MANAGEMENT_ENABLED=true`
+   if you also want the settings section to render.
+2. **Verify in browser** — open the auth modal (Telegram button visible
+   outside Mini App), the home page authed (CTA visible), and
+   `/profile/security` (Telegram row visible). No CSP violations.
+3. **Backend** — `/auth/telegram*` and `/me/identities/connect/telegram` are
+   already shipped; nothing to flip server-side.
+
+```ts
+export function isTelegramAuthEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED === "true"
+}
+```
 
