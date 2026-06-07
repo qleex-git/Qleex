@@ -35,7 +35,11 @@ set -euo pipefail
 
 ENV_NAME=prod
 QLEEX_DIR=/opt/qleex
-QLEEX_REPO="${QLEEX_REPO:-https://github.com/qleex-git/Qleex.git}"
+# Private repo → clone over SSH with a read-only deploy key staged on the VM
+# (org-level deploy keys enabled + key added 2026-06-08; place the matching
+# private key at $QLEEX_DEPLOY_KEY — see go-live-remaining-2026-06.md).
+# Override with an https-token URL if ever needed.
+QLEEX_REPO="${QLEEX_REPO:-git@github.com:qleex-git/Qleex.git}"
 SKIP_IMAGES=false
 NO_UP=false
 
@@ -132,13 +136,36 @@ fi
 mkdir -p "$(dirname "$QLEEX_DIR")"
 chown "$DEPLOY_USER:$DEPLOY_USER" "$(dirname "$QLEEX_DIR")"
 
+# When QLEEX_REPO is an SSH URL, authenticate the clone/fetch with the read-only
+# deploy key and pin github.com's host key. Plain (https) URLs are used as-is.
+GIT_SSH_COMMAND=""
+if [[ "$QLEEX_REPO" == git@* || "$QLEEX_REPO" == ssh://* ]]; then
+  QLEEX_DEPLOY_KEY="${QLEEX_DEPLOY_KEY:-/home/$DEPLOY_USER/.ssh/qleex_repo_deploy}"
+  if [ ! -f "$QLEEX_DEPLOY_KEY" ]; then
+    echo "ERROR: SSH clone needs the read-only deploy key at $QLEEX_DEPLOY_KEY (not found)." >&2
+    echo "Stage it on the VM first — see docs/runbooks/go-live-remaining-2026-06.md (deploy-key step)." >&2
+    exit 1
+  fi
+  sudo -u "$DEPLOY_USER" mkdir -p "/home/$DEPLOY_USER/.ssh"
+  sudo -u "$DEPLOY_USER" sh -c "ssh-keyscan -t ed25519 github.com 2>/dev/null >> /home/$DEPLOY_USER/.ssh/known_hosts; sort -u /home/$DEPLOY_USER/.ssh/known_hosts -o /home/$DEPLOY_USER/.ssh/known_hosts"
+  GIT_SSH_COMMAND="ssh -i $QLEEX_DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+fi
+
+run_git() {
+  if [ -n "$GIT_SSH_COMMAND" ]; then
+    sudo -u "$DEPLOY_USER" env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git "$@"
+  else
+    sudo -u "$DEPLOY_USER" git "$@"
+  fi
+}
+
 if [ -d "$QLEEX_DIR/.git" ]; then
   log "Repo present at $QLEEX_DIR — fast-forwarding…"
-  sudo -u "$DEPLOY_USER" git -C "$QLEEX_DIR" fetch --quiet
-  sudo -u "$DEPLOY_USER" git -C "$QLEEX_DIR" pull --ff-only --quiet
+  run_git -C "$QLEEX_DIR" fetch --quiet
+  run_git -C "$QLEEX_DIR" pull --ff-only --quiet
 else
   log "Cloning $QLEEX_REPO → $QLEEX_DIR…"
-  sudo -u "$DEPLOY_USER" git clone --quiet "$QLEEX_REPO" "$QLEEX_DIR"
+  run_git clone --quiet "$QLEEX_REPO" "$QLEEX_DIR"
 fi
 
 cd "$QLEEX_DIR"

@@ -67,16 +67,32 @@ done
 ---
 
 ## Step C — Bootstrap the stack (on the VM)
+
+**C0 — stage the read-only deploy key (one-time; resolves the private-repo clone).**
+The repo is private and `bootstrap-vm.sh` now clones over SSH using a read-only
+deploy key. Org-level deploy keys were enabled 2026-06-08 and the public key
+`qleex-prod-vm-readonly-2026` (id 153790730) is on `qleex-git/Qleex`. Copy the
+matching **private** key (on the ops Mac at `~/.ssh/qleex_repo_deploy`) to the VM
+BEFORE running bootstrap:
 ```bash
-ssh -i ~/.ssh/qleex_prod ubuntu@111.88.244.183
-sudo bash /opt/qleex/deploy/scripts/bootstrap-vm.sh   # first run clones the repo to /opt/qleex
+scp -i ~/.ssh/qleex_prod ~/.ssh/qleex_repo_deploy ubuntu@<vm-ip>:~/.ssh/qleex_repo_deploy
+ssh -i ~/.ssh/qleex_prod ubuntu@<vm-ip> 'chmod 600 ~/.ssh/qleex_repo_deploy'
 ```
-What it does: installs Docker, clones `/opt/qleex`, renders `.env.prod` from
-Lockbox (`fetch-secrets.sh`, metadata-auth via the attached VM SA), pulls the
-signed images from CR, `docker compose up`, waits for `/actuator/health = UP`.
-> Postgres + Redis come up as containers; Flyway applies V1–V81 automatically on
-> first backend start (container superuser → `CREATE EXTENSION` works). V77–V81 are
-> the staff-auth governance migrations (verified to apply cleanly on a fresh PG18).
+> bootstrap defaults `QLEEX_REPO=git@github.com:qleex-git/Qleex.git` and reads the
+> key from `$QLEEX_DEPLOY_KEY` (default `/home/ubuntu/.ssh/qleex_repo_deploy`); it
+> pins github.com's host key automatically. It fails fast with a clear message if
+> the key is missing.
+
+```bash
+ssh -i ~/.ssh/qleex_prod ubuntu@<vm-ip>
+sudo bash /opt/qleex/deploy/scripts/bootstrap-vm.sh   # first run SSH-clones the repo to /opt/qleex
+```
+What it does: installs Docker, clones `/opt/qleex` (SSH + deploy key), renders
+`.env.prod` from Lockbox (`fetch-secrets.sh`, metadata-auth via the attached VM
+SA), pulls the images from CR, `docker compose up`, waits for `/actuator/health = UP`.
+> Postgres + Redis come up as containers; Flyway applies the **squashed
+> `V1__baseline`** automatically on first backend start (container superuser →
+> `CREATE EXTENSION` works). New migrations continue at V2+.
 
 ---
 
