@@ -1,8 +1,13 @@
 package com.qleex.bot
 
+import com.qleex.auth.IdentifierMasker
+import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.auth.telegram.TelegramLoginService
+import com.qleex.bot.dto.TelegramContact
 import com.qleex.bot.dto.TelegramUpdate
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.users.entity.User
+import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -30,6 +35,11 @@ class TelegramUpdateHandler(
      * production prod-config passes the bean once Stage 4 ships.
      */
     private val identityManagementService: com.qleex.auth.identity.IdentityManagementService? = null,
+    /**
+     * Audit sink for the phone-binding capability grant. Nullable + defaulted-last
+     * so existing wiring/tests keep compiling; production passes the bean.
+     */
+    private val auditService: com.qleex.audit.AuditService? = null,
 ) {
     companion object {
         // login_ tokens: UUID.randomUUID().toString().replace("-", "") = 32 lowercase hex chars.
@@ -45,9 +55,18 @@ class TelegramUpdateHandler(
     @Transactional
     fun handle(update: TelegramUpdate) {
         val message = update.message ?: return
-        val text = message.text?.trim() ?: return
         val chatId = message.chat.id
         val telegramUserId = message.from?.id ?: return
+
+        // Phone-share (request_contact button) — the message carries a `contact`,
+        // not text. Handle before the text check (text is null for contact messages).
+        val contact = message.contact
+        if (contact != null) {
+            handleSharedContact(contact, chatId, telegramUserId)
+            return
+        }
+
+        val text = message.text?.trim() ?: return
 
         // Only /start is command-handled — Telegram standard deep-link entry point.
         // All auth flows (login_, link_) use /start params.
@@ -95,9 +114,137 @@ class TelegramUpdateHandler(
         if (identity != null) {
             linkChatId(identity.user, chatId)
             sendWelcome(chatId, returning = true)
+            promptPhoneShareIfNeeded(identity.user, chatId)
         } else {
             sendWelcome(chatId, returning = false)
         }
+    }
+
+    /**
+     * After a returning user opens the bot, nudge them to confirm their phone via
+     * the "share number" button — but only once (skip if already verified).
+     */
+    private fun promptPhoneShareIfNeeded(user: User, chatId: Long) {
+        if (user.telegramPhoneVerifiedAt != null) return
+        telegramBotClient.sendMessageWithContactButton(
+            chatId,
+            "Чтобы подтвердить номер телефона и получать уведомления о записях, поделитесь своим номером:",
+            "📱 Поделиться номером",
+        )
+    }
+
+    /**
+     * Handles the phone number shared via the `request_contact` keyboard button.
+     *
+     * Security: accept ONLY the sender's own contact (`contact.user_id == from.id`
+     * — Telegram populates `user_id` only for a self-shared, Telegram-verified
+     * phone; a forwarded/manual contact has none, so it is rejected).
+     *
+     * Logic:
+     *  - account already has a main phone → VERIFY it matches (mismatch → error);
+     *  - first contact via the bot (no phone yet) → BIND the shared phone, unless
+     *    it already belongs to a different account (conflict → error).
+     */
+    private fun handleSharedContact(contact: TelegramContact, chatId: Long, telegramUserId: Long) {
+        if (contact.userId == null || contact.userId != telegramUserId) {
+            telegramBotClient.sendMessage(
+                chatId,
+                "Пожалуйста, поделитесь <b>своим</b> номером через кнопку «📱 Поделиться номером».",
+            )
+            return
+        }
+
+        val context = botContext.toAccountContext()
+        val tgIdentity = userAuthIdentityRepository
+            .findByProviderAndProviderUserIdAndAccountContext(
+                AuthProvider.TELEGRAM, telegramUserId.toString(), context,
+            )
+        if (tgIdentity == null) {
+            telegramBotClient.sendMessage(
+                chatId,
+                "Сначала войдите в Qleex через этот бот, затем поделитесь номером.",
+            )
+            return
+        }
+
+        val user = tgIdentity.user
+        val userId = requireNotNull(user.id) { "persisted user must have an id" }
+
+        // A Telegram contact can carry any phone (incl. non-RU); normalize defensively.
+        val sharedPhone = try {
+            PhoneNormalizer.normalize(contact.phoneNumber)
+        } catch (e: BusinessRuleException) {
+            log.debug("Unparseable shared phone from chatId={}: {}", chatId, e.message)
+            telegramBotClient.sendMessage(
+                chatId,
+                "Не удалось распознать номер. Поддерживаются только номера +7 (Россия).",
+            )
+            return
+        }
+
+        val mainPhone = userAuthIdentityRepository
+            .findFirstByUserIdAndProviderAndVerifiedTrue(userId, AuthProvider.PHONE)
+
+        if (mainPhone != null) {
+            // Account has a main number → this is a verification, not a binding.
+            // Stored PHONE providerUserId is already canonical (created via normalize).
+            if (mainPhone.providerUserId == sharedPhone) {
+                markPhoneVerified(user)
+                telegramBotClient.sendMessage(chatId, "✅ Номер подтверждён — он совпадает с номером вашего аккаунта.")
+            } else {
+                telegramBotClient.sendMessage(
+                    chatId,
+                    "❌ Этот номер не совпадает с номером вашего аккаунта Qleex. " +
+                        "Поделитесь номером, привязанным к аккаунту.",
+                )
+            }
+            return
+        }
+
+        // No main number yet (first contact via bot) → bind the Telegram-verified
+        // phone, unless it already belongs to a DIFFERENT account. The lookup is
+        // intentionally context-unscoped: a phone belongs to a person, not a
+        // CLIENT/MASTER context, and Telegram guarantees one verified phone per
+        // account (so two Telegram users can't share the same number). The unique
+        // constraint on (provider, provider_user_id, account_context) is the final
+        // backstop against a concurrent-bind race (which the single sequential
+        // poller already precludes for a given user).
+        val owner = userAuthIdentityRepository
+            .findByProviderAndProviderUserId(AuthProvider.PHONE, sharedPhone)
+        if (owner != null && owner.user.id != user.id) {
+            telegramBotClient.sendMessage(chatId, "❌ Этот номер уже привязан к другому аккаунту Qleex.")
+            return
+        }
+        if (owner == null) {
+            userAuthIdentityRepository.save(
+                UserAuthIdentity(
+                    user = user,
+                    provider = AuthProvider.PHONE,
+                    providerUserId = sharedPhone,
+                    verified = true,
+                    accountContext = context,
+                ),
+            )
+            // Binding a verified PHONE identity grants phone-OTP login capability —
+            // audit it like any other auth-method addition (dispute trail + alerts).
+            auditService?.log(
+                action = "TELEGRAM_PHONE_BOUND",
+                actorId = userId,
+                entityType = "AUTH",
+                entityId = IdentifierMasker.mask(sharedPhone),
+                metadata = """{"context":"${context.name}"}""",
+            )
+            log.info("Bound Telegram-shared phone to userId={} context={}", user.id, botContext)
+        }
+        markPhoneVerified(user)
+        telegramBotClient.sendMessage(chatId, "✅ Номер телефона привязан к вашему аккаунту.")
+    }
+
+    private fun markPhoneVerified(user: User) {
+        // Stamp once — re-shares (already-verified) are a no-op DB-wise.
+        if (user.telegramPhoneVerifiedAt != null) return
+        user.telegramPhoneVerifiedAt = Instant.now(clock)
+        userRepository.save(user)
     }
 
     private fun linkChatId(user: User, chatId: Long) {

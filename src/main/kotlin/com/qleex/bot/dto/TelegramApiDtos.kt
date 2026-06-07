@@ -34,12 +34,23 @@ data class TelegramMessage(
     val from: TelegramUser? = null,
     val chat: TelegramChat,
     val text: String? = null,
+    // Present when the user taps a `request_contact` keyboard button (phone share).
+    val contact: TelegramContact? = null,
 )
 
 data class TelegramUser(
     val id: Long,
     @JsonProperty("is_bot") val isBot: Boolean = false,
     val username: String? = null,
+)
+
+data class TelegramContact(
+    @JsonProperty("phone_number") val phoneNumber: String,
+    // Telegram populates `user_id` ONLY when the contact is the sender's OWN
+    // (shared via `request_contact`). Absent for a forwarded / manually-attached
+    // contact — we use that to reject non-self phone shares.
+    @JsonProperty("user_id") val userId: Long? = null,
+    @JsonProperty("first_name") val firstName: String? = null,
 )
 
 data class TelegramChat(

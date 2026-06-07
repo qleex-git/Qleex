@@ -3,6 +3,7 @@ package com.qleex.bot
 import com.qleex.auth.AccountContext
 import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.bot.dto.TelegramChat
+import com.qleex.bot.dto.TelegramContact
 import com.qleex.bot.dto.TelegramMessage
 import com.qleex.bot.dto.TelegramUpdate
 import com.qleex.bot.dto.TelegramUser
@@ -36,6 +37,8 @@ class TelegramUpdateHandlerTest {
 
     @Mock lateinit var telegramLinkTokenRepository: TelegramLinkTokenRepository
 
+    @Mock lateinit var auditService: com.qleex.audit.AuditService
+
     private lateinit var handler: TelegramUpdateHandler
 
     private val miniAppUrl = "https://qleex.com"
@@ -52,6 +55,7 @@ class TelegramUpdateHandlerTest {
             miniAppUrl = miniAppUrl,
             telegramLoginService = null,
             clock = clock,
+            auditService = auditService,
         )
     }
 
@@ -147,6 +151,165 @@ class TelegramUpdateHandlerTest {
         handler.handle(update("/help"))
 
         verifyNoInteractions(telegramBotClient)
+    }
+
+    // --- phone-share (request_contact) binding + verification ---
+
+    private fun contactUpdate(phone: String, contactUserId: Long?, chatId: Long = 12345L, fromUserId: Long = 99999L) =
+        TelegramUpdate(
+            updateId = 1,
+            message = TelegramMessage(
+                messageId = 1,
+                from = TelegramUser(id = fromUserId),
+                chat = TelegramChat(id = chatId, type = "private"),
+                contact = TelegramContact(phoneNumber = phone, userId = contactUserId),
+            ),
+        )
+
+    private fun tgIdentity(user: com.qleex.users.entity.User) =
+        UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true)
+
+    @Test
+    fun `shared contact that is not the sender's own is rejected, nothing saved`() {
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 55555L, fromUserId = 99999L))
+
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("своим") })
+        verify(userRepository, never()).save(any())
+        verify(userAuthIdentityRepository, never()).save(any())
+    }
+
+    @Test
+    fun `shared contact without a telegram identity asks to log in first`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(null)
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("Сначала войдите") })
+        verify(userRepository, never()).save(any())
+    }
+
+    @Test
+    fun `shared contact matching the account phone is verified and stamped`() {
+        val user = testUser(role = Role.CLIENT)
+        val uid = requireNotNull(user.id)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE))
+            .thenReturn(UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79991112233", verified = true))
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        assertNotNull(user.telegramPhoneVerifiedAt)
+        verify(userRepository).save(user)
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("подтверждён") })
+        verify(userAuthIdentityRepository, never()).save(any()) // no new identity — verification only
+    }
+
+    @Test
+    fun `shared contact NOT matching the account phone is rejected, not stamped`() {
+        val user = testUser(role = Role.CLIENT)
+        val uid = requireNotNull(user.id)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE))
+            .thenReturn(UserAuthIdentity(user = user, provider = AuthProvider.PHONE, providerUserId = "+79990000000", verified = true))
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        assertNull(user.telegramPhoneVerifiedAt)
+        verify(userRepository, never()).save(any())
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("не совпадает") })
+    }
+
+    @Test
+    fun `first contact via bot binds the shared phone when free`() {
+        val user = testUser(role = Role.CLIENT)
+        val uid = requireNotNull(user.id)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(null)
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(userAuthIdentityRepository).save(argThat { provider == AuthProvider.PHONE && providerUserId == "+79991112233" && verified && user.id == uid })
+        assertNotNull(user.telegramPhoneVerifiedAt)
+        verify(userRepository).save(user)
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("привязан") })
+        // The bind is an auth-method grant → audited.
+        verify(auditService).log(
+            action = eq("TELEGRAM_PHONE_BOUND"),
+            actorId = eq(uid),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `master bot binds shared phone in MASTER context`() {
+        val masterHandler = TelegramUpdateHandler(
+            botContext = BotContext.MASTER,
+            telegramBotClient = telegramBotClient,
+            userRepository = userRepository,
+            userAuthIdentityRepository = userAuthIdentityRepository,
+            telegramLinkTokenRepository = telegramLinkTokenRepository,
+            miniAppUrl = miniAppUrl,
+            telegramLoginService = null,
+            clock = clock,
+            auditService = auditService,
+        )
+        val user = testUser(role = Role.MASTER)
+        val uid = requireNotNull(user.id)
+        val tg = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(tg)
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(null)
+
+        masterHandler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(userAuthIdentityRepository).save(argThat { provider == AuthProvider.PHONE && accountContext == AccountContext.MASTER && verified })
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("привязан") })
+    }
+
+    @Test
+    fun `first contact via bot refuses a phone already bound to another account`() {
+        val user = testUser(role = Role.CLIENT)
+        val uid = requireNotNull(user.id)
+        val other = testUser(id = java.util.UUID.fromString("00000000-0000-0000-0000-000000000099"))
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233"))
+            .thenReturn(UserAuthIdentity(user = other, provider = AuthProvider.PHONE, providerUserId = "+79991112233", verified = true))
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(userAuthIdentityRepository, never()).save(any())
+        verify(userRepository, never()).save(any())
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("другому аккаунту") })
+    }
+
+    @Test
+    fun `shared non-RU phone gets a friendly unsupported message, nothing saved`() {
+        val user = testUser(role = Role.CLIENT)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+
+        handler.handle(contactUpdate(phone = "+12025551234", contactUserId = 99999L))
+
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("+7") })
+        verify(userRepository, never()).save(any())
+        verify(userAuthIdentityRepository, never()).save(any())
+    }
+
+    @Test
+    fun `returning unverified user is prompted with the share-phone button`() {
+        val user = testUser(role = Role.CLIENT)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+
+        handler.handle(update("/start"))
+
+        verify(telegramBotClient).sendMessageWithContactButton(eq(12345L), argThat { contains("подтвердить номер") }, argThat { contains("Поделиться номером") })
     }
 
     // --- miniAppUrl blank ---

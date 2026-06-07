@@ -36,6 +36,12 @@ class User(
     @Column(name = "telegram_master_chat_id")
     var telegramMasterChatId: Long? = null,
 
+    // Set when the user proves, via the Telegram "share phone" button, that their
+    // Telegram account's verified phone matches (or, on first contact, becomes) the
+    // account's main phone identity. V82.
+    @Column(name = "telegram_phone_verified_at")
+    var telegramPhoneVerifiedAt: Instant? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "account_context", nullable = false)
     var accountContext: AccountContext = AccountContext.CLIENT,

@@ -133,6 +133,39 @@ class TelegramBotClient(
         }
     }
 
+    /**
+     * Sends a message with a one-time reply keyboard whose single button has
+     * `request_contact: true` — tapping it shares the user's OWN Telegram-verified
+     * phone number (Telegram returns it in `message.contact`). Used for the
+     * phone-binding / verification flow.
+     */
+    fun sendMessageWithContactButton(chatId: Long, text: String, buttonText: String) {
+        if (!isConfigured) return
+        try {
+            val body = mapOf(
+                "chat_id" to chatId,
+                "text" to truncateMessage(text),
+                "parse_mode" to "HTML",
+                "reply_markup" to mapOf(
+                    "keyboard" to listOf(
+                        listOf(mapOf("text" to buttonText, "request_contact" to true)),
+                    ),
+                    "resize_keyboard" to true,
+                    "one_time_keyboard" to true,
+                ),
+            )
+            protectedCall {
+                client.post()
+                    .uri("/sendMessage")
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity()
+            }
+        } catch (ex: Exception) {
+            log.warn("Failed to send Telegram contact-button message to chatId={}: {}", chatId, ex.message)
+        }
+    }
+
     fun setChatMenuButton(chatId: Long, webAppUrl: String, text: String) {
         if (!isConfigured) return
         val normalizedUrl = webAppUrl.trim()

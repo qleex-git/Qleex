@@ -44,6 +44,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         telegramLinkTokenRepository: TelegramLinkTokenRepository,
         telegramLoginService: TelegramLoginService?,
         identityManagementService: com.qleex.auth.identity.IdentityManagementService?,
+        auditService: com.qleex.audit.AuditService,
         clock: java.time.Clock,
     ): TelegramUpdateHandler = TelegramUpdateHandler(
         botContext = BotContext.CLIENT,
@@ -55,6 +56,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         telegramLoginService = telegramLoginService,
         clock = clock,
         identityManagementService = identityManagementService,
+        auditService = auditService,
     )
 
     @Bean("masterUpdateHandler")
@@ -65,6 +67,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         telegramLinkTokenRepository: TelegramLinkTokenRepository,
         telegramLoginService: TelegramLoginService?,
         identityManagementService: com.qleex.auth.identity.IdentityManagementService?,
+        auditService: com.qleex.audit.AuditService,
         clock: java.time.Clock,
     ): TelegramUpdateHandler = TelegramUpdateHandler(
         botContext = BotContext.MASTER,
@@ -76,6 +79,7 @@ class TelegramBotConfig(private val props: TelegramBotProperties) {
         telegramLoginService = telegramLoginService,
         clock = clock,
         identityManagementService = identityManagementService,
+        auditService = auditService,
     )
 
     @Bean
