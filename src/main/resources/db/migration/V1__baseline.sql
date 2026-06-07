@@ -2,19 +2,20 @@
 -- V1__baseline.sql — squashed + hardened schema baseline (replaces V1..V82).
 --
 -- Generated 2026-06-08: pg_dump of a fresh PostgreSQL 18 + PostGIS 3.6 DB with
--- ALL former migrations V1–V82 applied, then folded in:
---   • index-review fixes — +3 native-geography GIST indexes (radius ST_DWithin,
---     alongside the kept geometry-cast indexes for ST_Intersects bbox);
---     −2 redundant prefix indexes; +notification_email_engagement.user_id idx+FK;
---     booking_number_seq CACHE 50;
---   • hardening — +10 indexes covering every foreign key; search_path pinned on
---     all 4 custom functions (audit hash-chain trigger + canonical_audit_payload
---     + master/salon location triggers).
+-- ALL former migrations V1–V82 applied, then folded in (each step proven by an
+-- apples-to-apples pg_dump delta diff + the full 5798-test suite):
+--   • index-review — +3 native-geography GIST (ST_DWithin radius) alongside the
+--     kept geometry-cast (ST_Intersects bbox); −2 redundant prefix idx;
+--     +notification_email_engagement.user_id idx+FK; booking_number_seq CACHE 50;
+--   • hardening — +10 idx covering every unindexed FK; search_path pinned on all
+--     4 custom functions; +CHECK on the two enum-as-TEXT columns that lacked one
+--     (registration_pending_tokens.provider, users.deletion_previous_status);
+--     −20 redundant indexes (each a strict prefix of a covering index).
 --
 -- Audited clean: every FK indexed, every table has a PK, no SECURITY DEFINER
--- functions, money is BIGINT, timestamps TIMESTAMPTZ. Parity + full test suite
--- (5798) verified. DO NOT edit by hand — generated snapshot. New migrations: V2+.
--- See docs/runbooks/migration-squash.md.
+-- funcs, no redundant indexes, every enum-as-TEXT column has a CHECK, money is
+-- BIGINT, timestamps TIMESTAMPTZ. DO NOT edit by hand — generated snapshot.
+-- New migrations: V2+. See docs/runbooks/migration-squash.md.
 -- ============================================================================
 --
 -- PostgreSQL database dump
@@ -1764,7 +1765,8 @@ CREATE TABLE public.registration_pending_tokens (
     account_context character varying(16) NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     consumed_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT registration_pending_tokens_provider_check CHECK (((provider)::text = ANY (ARRAY['PHONE'::text, 'EMAIL'::text, 'TELEGRAM'::text, 'GOOGLE'::text, 'APPLE'::text])))
 );
 
 
@@ -2428,6 +2430,7 @@ CREATE TABLE public.users (
     CONSTRAINT chk_user_role CHECK ((role = ANY (ARRAY['CLIENT'::text, 'MASTER'::text, 'ADMIN'::text, 'SUPPORT'::text, 'SUPER_ADMIN'::text, 'FINANCE'::text]))),
     CONSTRAINT chk_user_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'SUSPENDED'::text, 'BANNED'::text, 'PENDING_DELETION'::text, 'DELETED'::text]))),
     CONSTRAINT users_account_context_check CHECK ((account_context = ANY (ARRAY['CLIENT'::text, 'MASTER'::text]))),
+    CONSTRAINT users_deletion_previous_status_check CHECK (((deletion_previous_status IS NULL) OR (deletion_previous_status = ANY (ARRAY['ACTIVE'::text, 'SUSPENDED'::text, 'BANNED'::text, 'PENDING_DELETION'::text, 'DELETED'::text])))),
     CONSTRAINT users_gender_chk CHECK (((gender)::text = ANY (ARRAY[('NOT_SPECIFIED'::character varying)::text, ('MALE'::character varying)::text, ('FEMALE'::character varying)::text]))),
     CONSTRAINT users_preferred_language_chk CHECK (((preferred_language)::text = ANY (ARRAY[('RU'::character varying)::text, ('EN'::character varying)::text])))
 );
@@ -4396,13 +4399,6 @@ CREATE INDEX idx_analytics_events_user_id ON public.analytics_events USING btree
 
 
 --
--- Name: idx_audit_events_action; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_events_action ON public.audit_events USING btree (action);
-
-
---
 -- Name: idx_audit_events_action_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4494,13 +4490,6 @@ CREATE INDEX idx_booking_intents_variant_id ON public.booking_intents USING btre
 
 
 --
--- Name: idx_booking_services_booking; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_booking_services_booking ON public.booking_services USING btree (booking_id);
-
-
---
 -- Name: idx_booking_services_service_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4540,13 +4529,6 @@ CREATE INDEX idx_bookings_arrival_reminder ON public.bookings USING btree (start
 --
 
 CREATE INDEX idx_bookings_arrived_at ON public.bookings USING btree (arrived_at) WHERE (status = 'CLIENT_ARRIVED'::text);
-
-
---
--- Name: idx_bookings_client_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_bookings_client_id ON public.bookings USING btree (client_id);
 
 
 --
@@ -4596,13 +4578,6 @@ CREATE INDEX idx_bookings_gift_card_id ON public.bookings USING btree (gift_card
 --
 
 CREATE INDEX idx_bookings_master_client_status ON public.bookings USING btree (master_id, client_id, status, starts_at DESC);
-
-
---
--- Name: idx_bookings_master_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_bookings_master_id ON public.bookings USING btree (master_id);
 
 
 --
@@ -4753,13 +4728,6 @@ CREATE INDEX idx_client_notes_client_id ON public.client_notes USING btree (clie
 
 
 --
--- Name: idx_client_notes_master; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_client_notes_master ON public.client_notes USING btree (master_id);
-
-
---
 -- Name: idx_client_packages_client; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4799,13 +4767,6 @@ CREATE INDEX idx_client_packages_service_id ON public.client_packages USING btre
 --
 
 CREATE INDEX idx_client_tag_assignments_client_id ON public.client_tag_assignments USING btree (client_id);
-
-
---
--- Name: idx_client_tag_assignments_master_client; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_client_tag_assignments_master_client ON public.client_tag_assignments USING btree (master_id, client_id);
 
 
 --
@@ -4907,31 +4868,10 @@ CREATE INDEX idx_favorites_master_id ON public.favorites USING btree (master_id)
 
 
 --
--- Name: idx_favorites_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_favorites_user_id ON public.favorites USING btree (user_id);
-
-
---
 -- Name: idx_gift_card_usages_booking; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_gift_card_usages_booking ON public.gift_card_usages USING btree (booking_id);
-
-
---
--- Name: idx_gift_card_usages_card; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_gift_card_usages_card ON public.gift_card_usages USING btree (gift_card_id);
-
-
---
--- Name: idx_gift_cards_code; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_gift_cards_code ON public.gift_cards USING btree (code);
 
 
 --
@@ -5166,13 +5106,6 @@ CREATE INDEX idx_master_profiles_tax_status_active ON public.master_profiles USI
 
 
 --
--- Name: idx_master_profiles_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_master_profiles_user_id ON public.master_profiles USING btree (user_id);
-
-
---
 -- Name: idx_master_schedules_master_day; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5222,13 +5155,6 @@ CREATE UNIQUE INDEX idx_master_slug_history_slug ON public.master_slug_history U
 
 
 --
--- Name: idx_master_tags_master; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_master_tags_master ON public.master_tags USING btree (master_id);
-
-
---
 -- Name: idx_notif_delivery_pending; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5240,13 +5166,6 @@ CREATE INDEX idx_notif_delivery_pending ON public.notification_deliveries USING 
 --
 
 CREATE INDEX idx_notif_delivery_user ON public.notification_deliveries USING btree (user_id, created_at DESC);
-
-
---
--- Name: idx_notif_pref_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_notif_pref_user ON public.user_notification_preferences USING btree (user_id);
 
 
 --
@@ -5418,13 +5337,6 @@ CREATE INDEX idx_payment_reconfirmation_intents_user_id ON public.payment_reconf
 
 
 --
--- Name: idx_payments_booking_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_payments_booking_id ON public.payments USING btree (booking_id);
-
-
---
 -- Name: idx_payments_creating; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5593,13 +5505,6 @@ CREATE INDEX idx_push_endpoints_active ON public.push_endpoints USING btree (use
 
 
 --
--- Name: idx_push_endpoints_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_push_endpoints_user ON public.push_endpoints USING btree (user_id);
-
-
---
 -- Name: idx_recurring_bookings_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5639,13 +5544,6 @@ CREATE UNIQUE INDEX idx_recurring_bookings_unique_active ON public.recurring_boo
 --
 
 CREATE INDEX idx_refresh_tokens_expires_at ON public.refresh_tokens USING btree (expires_at);
-
-
---
--- Name: idx_refresh_tokens_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_refresh_tokens_user_id ON public.refresh_tokens USING btree (user_id);
 
 
 --
@@ -5796,13 +5694,6 @@ CREATE INDEX idx_salons_owner ON public.salons USING btree (owner_id);
 
 
 --
--- Name: idx_schedule_exceptions_master_date; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_schedule_exceptions_master_date ON public.master_schedule_exceptions USING btree (master_id, exception_date);
-
-
---
 -- Name: idx_service_packages_master; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5842,13 +5733,6 @@ CREATE INDEX idx_sm_services_master ON public.salon_master_services USING btree 
 --
 
 CREATE INDEX idx_sm_services_salon_service ON public.salon_master_services USING btree (salon_service_id);
-
-
---
--- Name: idx_smse_master_date; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_smse_master_date ON public.salon_master_schedule_exceptions USING btree (salon_master_id, exception_date);
 
 
 --
@@ -6006,24 +5890,10 @@ CREATE INDEX idx_team_chat_reads_thread_id ON public.team_chat_reads USING btree
 
 
 --
--- Name: idx_telegram_link_tokens_token; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_telegram_link_tokens_token ON public.telegram_link_tokens USING btree (token);
-
-
---
 -- Name: idx_telegram_link_tokens_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_telegram_link_tokens_user_id ON public.telegram_link_tokens USING btree (user_id);
-
-
---
--- Name: idx_tg_login_sessions_token; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_tg_login_sessions_token ON public.telegram_login_sessions USING btree (session_token);
 
 
 --
@@ -6045,13 +5915,6 @@ CREATE INDEX idx_ticket_replies_ticket ON public.ticket_replies USING btree (tic
 --
 
 CREATE INDEX idx_time_blocks_master_range ON public.master_time_blocks USING btree (master_id, starts_at, ends_at);
-
-
---
--- Name: idx_trusted_devices_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_trusted_devices_user_id ON public.trusted_devices USING btree (user_id);
 
 
 --

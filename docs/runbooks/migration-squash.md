@@ -69,8 +69,24 @@ search_path) drove a hardening pass, also folded into the baseline:
   `update_master_location`, `update_salon_location` — defense-in-depth vs
   search_path hijacking (esp. the security-sensitive audit hash-chain trigger).
 
+A second pg_catalog pass added:
+
+- **+2 CHECK constraints** on the only two enum-as-TEXT columns that lacked one
+  (`registration_pending_tokens.provider` → matches the established
+  `user_auth_identities.provider` CHECK; `users.deletion_previous_status` →
+  UserStatus values, nullable). The other ~29 "enum-suggestive" TEXT columns are
+  genuinely free text (external provider IDs, user-entered reasons, client
+  device/card type) and correctly carry no CHECK.
+- **−20 redundant indexes**, each a strict prefix (space-boundary-verified) of a
+  covering composite or unique index that fully serves the same lookups
+  including FK cascade (e.g. `idx_bookings_client_id` ⊂ `idx_bookings_client_starts_at`,
+  `idx_gift_cards_code` ⊂ the unique on `code`). Zero risk on a fresh DB — we
+  simply never create them; add a dedicated index in V2+ only if prod query
+  stats later justify one.
+
 Audit confirmed clean: every table has a PK, **no SECURITY DEFINER functions**,
-money is BIGINT (no INT overflow), timestamps are TIMESTAMPTZ.
+**no redundant indexes**, **every enum-as-TEXT column has a CHECK**, every FK is
+indexed, money is BIGINT (no INT overflow), timestamps are TIMESTAMPTZ.
 
 Deliberately NOT changed (by design / deferred): RLS `USING(true)` on payment
 tables — meaningful only with the I27 multi-DB-role architecture (deferred per

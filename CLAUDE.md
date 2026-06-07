@@ -228,11 +228,13 @@ seed-строк (audit-anchors, Moscow landmarks, legal_documents). Только
 verified apples-to-apples diff'ом): +3 native-geography GIST-индекса для
 `ST_DWithin` radius (рядом с сохранёнными geometry-cast для `ST_Intersects` bbox);
 −2 избыточных prefix-индекса; +индекс/FK на `notification_email_engagement.user_id`;
-`booking_number_seq CACHE 50`; **+10 индексов на все неиндексированные FK** (теперь
-каждый FK индексирован); **`search_path` запинён на всех 4 функциях** (audit
-hash-chain + canonical_audit_payload + location-триггеры). Аудит чист: у каждой
-таблицы PK, нет SECURITY DEFINER, деньги BIGINT, время TIMESTAMPTZ. Подробно —
-`docs/runbooks/migration-squash.md`.
+`booking_number_seq CACHE 50`; **+10 индексов на все неиндексированные FK**;
+**`search_path` запинён на всех 4 функциях**; **+2 CHECK** на единственные
+enum-as-TEXT без него (`registration_pending_tokens.provider`,
+`users.deletion_previous_status`); **−20 избыточных индексов** (каждый — строгий
+префикс покрывающего). Аудит чист: у каждой таблицы PK, нет SECURITY DEFINER,
+нет дубль-индексов, у каждого enum-as-TEXT есть CHECK, каждый FK индексирован,
+деньги BIGINT, время TIMESTAMPTZ. Подробно — `docs/runbooks/migration-squash.md`.
 
 Исторические вехи (файлы схлопнуты в baseline, для контекста): V19–V21 деньги →
 `BIGINT`; **V24 удалила `subscriptions`** (premium-tier вырезан 2026-04-27);
