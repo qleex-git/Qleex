@@ -78,9 +78,14 @@ class FlywayPostgresqlNonTransactionalLockRegressionTest {
             .filter { containsActualCicStatement(it) }
             .sortedBy { it.name }
 
-        check(cicMigrations.isNotEmpty()) {
-            "Sanity: expected at least one CIC migration (V57_0*) but found none — has the " +
-                "migration directory moved, or the CIC-detector regex stopped matching?"
+        // Post-squash (2026-06-08) the V1 baseline is a pg_dump snapshot that uses
+        // plain `CREATE INDEX` — no CONCURRENTLY — so there are currently zero CIC
+        // migrations. The guard below stays live: the moment a future migration
+        // adds CREATE/DROP/REINDEX … CONCURRENTLY, it must ship a `.conf` companion.
+        if (cicMigrations.isEmpty()) {
+            return listOf(
+                DynamicTest.dynamicTest("no CIC migrations present — nothing to verify (squashed baseline)") {},
+            )
         }
 
         return cicMigrations.map { migration ->

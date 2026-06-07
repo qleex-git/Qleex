@@ -210,29 +210,36 @@ POST   /api/v1/app/bookings/{id}/no-show            — отметить нея�
 ### База данных
 
 Миграции Flyway в `src/main/resources/db/migration/`, формат `V{n}__{описание}.sql`.
-Актуальная схема — **V1–V73** (на 2026-05-30); таблица ниже перечисляет только
-фундамент V1–V8. Полный список — `ls src/main/resources/db/migration/`.
 
-| Миграция | Содержимое |
-|---|---|
-| `V1__init_schema.sql` | `users`, `user_auth_identities`, `refresh_tokens`, `audit_events` |
-| `V2__masters.sql` | `master_profiles`, `master_services`, `master_schedules`, `master_portfolio_photos` |
-| `V3__bookings.sql` | `bookings` + `EXCLUDE USING GIST` (btree_gist) против двойной записи |
-| `V4__telegram_chat.sql` | `users.telegram_chat_id`, `telegram_link_tokens` |
-| `V5__analytics.sql` | `analytics_events` |
-| `V6__user_name.sql` | `users.name` |
-| `V7__cancellation_policy.sql` | cancellation policy, late cancellation tracking |
-| `V8__auth_otp_and_telegram_login.sql` | `otp_codes`, `telegram_login_sessions` |
+**🔻 Squash 2026-06-08:** бывшие V1–V82 схлопнуты в один `V1__baseline.sql`
+(pg_dump-снимок схемы + seed-данных свежей PG18+PostGIS3.6 после всех 82 миграций;
+parity-verified + весь тест-сьют зелёный). Прод-БД ещё не bootstrap-нута → применяется
+чисто. **Новые миграции — с `V83+`** (монотонная история; не переиспользовать V2–V82).
+Любую dev/CI БД со старой историей нужно **wipe** (drop+recreate; `flyway repair` не
+поможет — другой V1-checksum). Подробно: `docs/runbooks/migration-squash.md`.
 
-Ключевые вехи после V8 (не исчерпывающе): V19–V21 расширили все денежные
-`*_kopecks` до `BIGINT`; **V24 удалила таблицу `subscriptions`** (premium-tier
-вырезан 2026-04-27 — единый uniform tier); V25–V32 — audit hash-chain +
-outbox dead-letter + lookup-индексы; V39/V40/V65/V66 — legal-acceptances +
-демография + click-/browse-wrap; V51–V56 — email-кампании (§11.5); V61 убрала
-reminder-1h; V67 — `users.ui_state` JSONB; V68 — refresh-token sessions;
-V71/V72 — `user_notification_settings` (quiet-hours) + tz length-CHECK; V73 —
-19 недостающих FK-индексов. При изменении схемы — **только новая** миграция
-`V74+`, существующие иммутабельны.
+`V1__baseline.sql` содержит: 4 расширения (`btree_gist`, `pg_trgm`, `pgcrypto`,
+`postgis`), 92 таблицы, 273 индекса, 4 `EXCLUDE USING gist` (анти-двойная-запись),
+audit hash-chain (4 функции + 3 триггера), все enum-as-TEXT CHECK, FK-индексы, 56
+seed-строк (audit-anchors, Moscow landmarks, legal_documents). Только
+`CREATE INDEX` без `CONCURRENTLY` → Flyway гоняет baseline в одной транзакции.
+
+В baseline вложены фиксы из DB-ревью + хардеринга 2026-06-08 (каждый delta
+verified apples-to-apples diff'ом): +3 native-geography GIST-индекса для
+`ST_DWithin` radius (рядом с сохранёнными geometry-cast для `ST_Intersects` bbox);
+−2 избыточных prefix-индекса; +индекс/FK на `notification_email_engagement.user_id`;
+`booking_number_seq CACHE 50`; **+10 индексов на все неиндексированные FK** (теперь
+каждый FK индексирован); **`search_path` запинён на всех 4 функциях** (audit
+hash-chain + canonical_audit_payload + location-триггеры). Аудит чист: у каждой
+таблицы PK, нет SECURITY DEFINER, деньги BIGINT, время TIMESTAMPTZ. Подробно —
+`docs/runbooks/migration-squash.md`.
+
+Исторические вехи (файлы схлопнуты в baseline, для контекста): V19–V21 деньги →
+`BIGINT`; **V24 удалила `subscriptions`** (premium-tier вырезан 2026-04-27);
+V25–V32 audit hash-chain + outbox; V39/V40/V65/V66 legal-acceptances +
+click-/browse-wrap; V51–V56 email-кампании (§11.5); V71/V72 quiet-hours;
+V77–V81 staff-auth governance; V82 `telegram_phone_verified_at`. При изменении
+схемы — **только новая** миграция `V83+`, baseline иммутабелен.
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 
