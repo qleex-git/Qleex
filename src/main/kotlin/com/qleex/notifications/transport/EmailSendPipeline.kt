@@ -124,6 +124,10 @@ class EmailSendPipeline(
                     "template" to template,
                     "deliveryId" to deliveryId.toString(),
                     "eventType" to eventType,
+                    // Populates the `locale` dimension of YandexPostboxEmailProvider's
+                    // `notification.email.template` counter (else it buckets as "unknown"
+                    // for every lifecycle/security send).
+                    "locale" to locale.toLanguageTag(),
                 ),
                 configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
             ),

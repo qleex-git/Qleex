@@ -12,7 +12,7 @@ import org.thymeleaf.templateresolver.ITemplateResolver
 /**
  * Wires Thymeleaf for email rendering.
  *
- *  - HTML resolver (`order = 1`)  → resolves `email/<name>` against the compiled MJML output at
+ *  - HTML resolver (`order = 1`)  → resolves `email/<name>` against the compiled react-email output at
  *    `classpath:/templates/email/<name>.html`. Templates are produced at build-time by the
  *    `compileEmailTemplates` Gradle task; runtime caching is profile-driven (off in dev for hot
  *    reload, on in prod for throughput).

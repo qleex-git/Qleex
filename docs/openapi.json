@@ -9639,58 +9639,6 @@
         ],
         "type": "object"
       },
-      "EmailMigrationStatusDto": {
-        "properties": {
-          "adr": {
-            "type": "string"
-          },
-          "defaultEngine": {
-            "type": "string"
-          },
-          "engineByTemplate": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "migrationDoc": {
-            "type": "string"
-          },
-          "phase4Blockers": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "phase4ReadinessFromFlag": {
-            "type": "boolean"
-          },
-          "templatesOnMjml": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "templatesOnReactEmail": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "templatesTotal": {
-            "format": "int32",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "adr",
-          "defaultEngine",
-          "engineByTemplate",
-          "migrationDoc",
-          "phase4Blockers",
-          "phase4ReadinessFromFlag",
-          "templatesOnMjml",
-          "templatesOnReactEmail",
-          "templatesTotal"
-        ],
-        "type": "object"
-      },
       "EmailOtpRequestDto": {
         "properties": {
           "email": {
@@ -20036,26 +19984,6 @@
         },
         "tags": [
           "email-delivery-archive-admin-controller"
-        ]
-      }
-    },
-    "/api/v1/admin/email-migration-status": {
-      "get": {
-        "operationId": "status_1",
-        "responses": {
-          "200": {
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmailMigrationStatusDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "email-migration-status-controller"
         ]
       }
     },

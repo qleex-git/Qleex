@@ -4,7 +4,7 @@ plugins {
     id("org.owasp.dependencycheck") version "12.1.1"
     id("com.github.jk1.dependency-license-report") version "2.9"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
-    // Email templating: project-local Node toolchain (no system Node). Drives MJML compilation.
+    // Email templating: project-local Node toolchain (no system Node). Drives react-email compilation.
     id("com.github.node-gradle.node") version "7.1.0"
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
@@ -256,11 +256,11 @@ tasks.register<Test>("integrationTest") {
     shouldRunAfter(tasks.named("test"))
 }
 
-// --- Email templating: MJML → email-safe HTML with inline CSS ---
+// --- Email templating: react-email .tsx → email-safe HTML ---
 // gradle-node-plugin downloads Node 20 into .gradle/nodejs (project-local; no system Node).
 // `npmInstall` reads package.json. `compileEmailTemplates` runs scripts/build-email-templates.js,
-// which compiles every src/main/resources/email-src/<name>.mjml (skipping `_*` partials) into
-// src/main/resources/templates/email/<name>.html with juice-inlined styles + html-validate.
+// which renders every src/main/resources/email-src/<name>.tsx (skipping `_*` helpers) into
+// src/main/resources/templates/email/<name>.html via tsx + @react-email/render.
 // Wired as a dependency of `processResources` so the compiled HTML is always present in
 // build/resources/main/templates/email/ before tests run.
 node {
@@ -273,7 +273,7 @@ node {
 // Clear NODE_OPTIONS for every gradle-node-plugin spawned process. The host shell may export
 // Node-25-only flags (e.g. --no-experimental-webstorage on this Mac via ~/.zshenv for the
 // qleex-web vitest workaround) that the project-local Node 20 rejects with exit 9. The flag is
-// only relevant to vitest/Node 25, never to MJML/juice/html-validate which run under Node 20.
+// only relevant to vitest/Node 25, never to the react-email build which runs under Node 20.
 val emptyNodeEnv = mapOf("NODE_OPTIONS" to "")
 tasks.withType<com.github.gradle.node.npm.task.NpmTask>().configureEach {
     environment.putAll(emptyNodeEnv)

@@ -13,7 +13,7 @@ import java.util.UUID
  *
  * Design notes:
  *
- *  - The HTML body is the build-time-compiled MJML output from `templates/email/<name>.html`.
+ *  - The HTML body is the build-time-compiled react-email output from `templates/email/<name>.html`.
  *    Thymeleaf processes it for variable substitution + i18n at request time. The plain-text
  *    body is rendered from `templates/email/<name>.txt` (TEXT mode) so `[[${var}]]` substitutes
  *    without HTML escaping.
@@ -65,16 +65,14 @@ class EmailTemplateRenderer(
             locale,
         )
 
-        // Inject the resolved subject / preview INTO the template context so the MJML output
-        // (which references `${subject}` and `${previewText}` in <mj-title> / <mj-preview>)
-        // substitutes correctly. The model the caller passed wins on any key clash; subject /
-        // preview are renderer-owned.
+        // Inject the resolved subject / preview INTO the template context so the template
+        // substitutes them correctly (the react-email Layout references `${subject}` and
+        // `${previewText}` in its <head> / preview text). The model the caller passed wins
+        // on any key clash; subject / preview are renderer-owned.
         ctx.setVariable("subject", subject)
         ctx.setVariable("previewText", previewText)
-        // ADR 0012 — react-email Layout binds the runtime locale to the `<html lang>`
-        // attribute via `th:lang="${langTag}"`. The MJML branch hardcodes
-        // `<html lang="...">` per-template and doesn't read this variable; safe to set
-        // unconditionally.
+        // ADR 0012 — the react-email Layout binds the runtime locale to the `<html lang>`
+        // attribute via `th:lang="${langTag}"`; set unconditionally.
         ctx.setVariable("langTag", locale.toLanguageTag())
 
         // Post-Phase-4b (ADR 0012) — react-email is the only engine. Both the
