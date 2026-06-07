@@ -196,6 +196,25 @@ if ! grep -q '^BACKEND_IMAGE=' "$ENV_FILE"; then
   warn "Add it to the Lockbox payload (e.g. cr.yandex/<reg>/qleex-backend:<sha>)."
 fi
 
+# ── 5b. Container Registry auth ───────────────────────────────────────
+# Private backend/frontend images live in cr.yandex. The deploy user
+# authenticates with an IAM token from the attached SA, fetched straight from
+# the instance metadata server. We deliberately avoid `yc container registry
+# configure-docker`: its docker-credential-yc helper requires a named yc profile
+# ("default"), which a metadata-only VM has none of — configuring it breaks even
+# plain `docker login`. Token is valid ~12h; re-running bootstrap refreshes it.
+log "Authenticating Docker to cr.yandex via SA metadata token…"
+CR_TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' \
+  http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token \
+  | jq -r '.access_token')
+if [[ -n "$CR_TOKEN" && "$CR_TOKEN" != "null" ]]; then
+  printf '%s' "$CR_TOKEN" | sudo -u "$DEPLOY_USER" docker login --username iam --password-stdin cr.yandex >/dev/null \
+    && log "cr.yandex login OK" \
+    || warn "cr.yandex docker login failed — private image pulls will 401."
+else
+  warn "Could not obtain SA IAM token from metadata — private image pulls will 401."
+fi
+
 # ── 6. Pull + up ──────────────────────────────────────────────────────
 COMPOSE_FILE="docker-compose.${ENV_NAME}.yml"
 [ -f "$COMPOSE_FILE" ] || COMPOSE_FILE="docker-compose.prod.yml"
