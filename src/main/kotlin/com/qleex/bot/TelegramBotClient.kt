@@ -108,6 +108,33 @@ class TelegramBotClient(
         }
     }
 
+    /**
+     * Like [sendMessage] but explicitly removes any persistent reply keyboard
+     * (Telegram does NOT treat an absent reply_markup as "remove" — a
+     * `one_time_keyboard` can linger across devices/sessions otherwise).
+     */
+    fun sendMessageRemovingKeyboard(chatId: Long, text: String) {
+        if (!isConfigured) return
+        try {
+            protectedCall {
+                client.post()
+                    .uri("/sendMessage")
+                    .body(
+                        mapOf(
+                            "chat_id" to chatId,
+                            "text" to truncateMessage(text),
+                            "parse_mode" to "HTML",
+                            "reply_markup" to mapOf("remove_keyboard" to true),
+                        ),
+                    )
+                    .retrieve()
+                    .toBodilessEntity()
+            }
+        } catch (ex: Exception) {
+            log.warn("Failed to send keyboard-removing message to chatId={}: {}", chatId, ex.message)
+        }
+    }
+
     fun sendMessageWithWebAppButton(chatId: Long, text: String, buttonText: String, webAppUrl: String) {
         if (!isConfigured) return
         try {

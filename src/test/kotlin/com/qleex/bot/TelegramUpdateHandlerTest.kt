@@ -161,6 +161,13 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
+    fun `app-prefixed command like apple does not fire app`() {
+        handler.handle(update("/apple"))
+
+        verifyNoInteractions(telegramBotClient)
+    }
+
+    @Test
     fun `help command sends help text and the mini-app button`() {
         handler.handle(update("/help"))
 
@@ -222,7 +229,7 @@ class TelegramUpdateHandlerTest {
 
         assertNotNull(user.telegramPhoneVerifiedAt)
         verify(userRepository).save(user)
-        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("подтверждён") })
+        verify(telegramBotClient).sendMessageRemovingKeyboard(eq(12345L), argThat { contains("подтверждён") })
         verify(userAuthIdentityRepository, never()).save(any()) // no new identity — verification only
     }
 
@@ -247,14 +254,14 @@ class TelegramUpdateHandlerTest {
         val uid = requireNotNull(user.id)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
         whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(null)
+        whenever(userAuthIdentityRepository.findAllByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(emptyList())
 
         handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
 
         verify(userAuthIdentityRepository).save(argThat { provider == AuthProvider.PHONE && providerUserId == "+79991112233" && verified && user.id == uid })
         assertNotNull(user.telegramPhoneVerifiedAt)
         verify(userRepository).save(user)
-        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("привязан") })
+        verify(telegramBotClient).sendMessageRemovingKeyboard(eq(12345L), argThat { contains("привязан") })
         // The bind is an auth-method grant → audited.
         verify(auditService).log(
             action = eq("TELEGRAM_PHONE_BOUND"),
@@ -287,12 +294,31 @@ class TelegramUpdateHandlerTest {
         val tg = UserAuthIdentity(user = user, provider = AuthProvider.TELEGRAM, providerUserId = "99999", verified = true, accountContext = AccountContext.MASTER)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.MASTER)).thenReturn(tg)
         whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(null)
+        whenever(userAuthIdentityRepository.findAllByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233")).thenReturn(emptyList())
 
         masterHandler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
 
         verify(userAuthIdentityRepository).save(argThat { provider == AuthProvider.PHONE && accountContext == AccountContext.MASTER && verified })
-        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("привязан") })
+        verify(telegramBotClient).sendMessageRemovingKeyboard(eq(12345L), argThat { contains("привязан") })
+    }
+
+    @Test
+    fun `bind refused cross-context when phone belongs to a different user in another context`() {
+        // HIGH-fix: the same phone can be a CLIENT identity of user A AND a MASTER
+        // identity of user B (unique key includes account_context). The conflict check
+        // must look across ALL contexts and block when ANY owner is a different user.
+        val user = testUser(role = Role.CLIENT)
+        val uid = requireNotNull(user.id)
+        val other = testUser(id = java.util.UUID.fromString("00000000-0000-0000-0000-0000000000aa"))
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
+        whenever(userAuthIdentityRepository.findAllByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233"))
+            .thenReturn(listOf(UserAuthIdentity(user = other, provider = AuthProvider.PHONE, providerUserId = "+79991112233", verified = true, accountContext = AccountContext.MASTER)))
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(userAuthIdentityRepository, never()).save(any())
+        verify(telegramBotClient).sendMessageRemovingKeyboard(eq(12345L), argThat { contains("другому аккаунту") })
     }
 
     @Test
@@ -302,14 +328,14 @@ class TelegramUpdateHandlerTest {
         val other = testUser(id = java.util.UUID.fromString("00000000-0000-0000-0000-000000000099"))
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
         whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
-        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233"))
-            .thenReturn(UserAuthIdentity(user = other, provider = AuthProvider.PHONE, providerUserId = "+79991112233", verified = true))
+        whenever(userAuthIdentityRepository.findAllByProviderAndProviderUserId(AuthProvider.PHONE, "+79991112233"))
+            .thenReturn(listOf(UserAuthIdentity(user = other, provider = AuthProvider.PHONE, providerUserId = "+79991112233", verified = true)))
 
         handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
 
         verify(userAuthIdentityRepository, never()).save(any())
         verify(userRepository, never()).save(any())
-        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("другому аккаунту") })
+        verify(telegramBotClient).sendMessageRemovingKeyboard(eq(12345L), argThat { contains("другому аккаунту") })
     }
 
     @Test

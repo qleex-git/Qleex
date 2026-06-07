@@ -13,6 +13,7 @@ import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.slf4j.LoggerFactory
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
@@ -72,15 +73,23 @@ class TelegramUpdateHandler(
         // are convenience commands. Anything else is intentionally ignored.
         when {
             text.startsWith("/start") -> handleStart(text, chatId, telegramUserId)
-            text.startsWith("/app") -> sendAppButton(chatId)
-            text.startsWith("/help") -> sendHelp(chatId)
+            isCommand(text, "/app") -> sendAppButton(chatId)
+            isCommand(text, "/help") -> sendHelp(chatId)
         }
     }
 
+    // Exact command match — also accepts the group-chat `/cmd@BotName` and
+    // `/cmd <args>` forms, but NOT a longer command like `/apple` / `/helpdesk`.
+    private fun isCommand(text: String, cmd: String): Boolean =
+        text == cmd || text.startsWith("$cmd ") || text.startsWith("$cmd@")
+
     /**
      * Registers the bot's "/" command menu. Called once on poller startup
-     * (idempotent — Telegram replaces the whole set each call).
+     * (idempotent — Telegram replaces the whole set each call). NOT_SUPPORTED:
+     * this is a pure HTTP call, so it must not hold a DB connection from the
+     * class-level @Transactional.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun registerBotCommands() {
         val openLabel = if (botContext == BotContext.MASTER) "Открыть кабинет мастера" else "Открыть приложение Qleex"
         telegramBotClient.setMyCommands(
@@ -228,7 +237,7 @@ class TelegramUpdateHandler(
             // Stored PHONE providerUserId is already canonical (created via normalize).
             if (mainPhone.providerUserId == sharedPhone) {
                 markPhoneVerified(user)
-                telegramBotClient.sendMessage(chatId, "✅ Номер подтверждён — он совпадает с номером вашего аккаунта.")
+                telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер подтверждён — он совпадает с номером вашего аккаунта.")
             } else {
                 telegramBotClient.sendMessage(
                     chatId,
@@ -240,20 +249,17 @@ class TelegramUpdateHandler(
         }
 
         // No main number yet (first contact via bot) → bind the Telegram-verified
-        // phone, unless it already belongs to a DIFFERENT account. The lookup is
-        // intentionally context-unscoped: a phone belongs to a person, not a
-        // CLIENT/MASTER context, and Telegram guarantees one verified phone per
-        // account (so two Telegram users can't share the same number). The unique
-        // constraint on (provider, provider_user_id, account_context) is the final
-        // backstop against a concurrent-bind race (which the single sequential
-        // poller already precludes for a given user).
-        val owner = userAuthIdentityRepository
-            .findByProviderAndProviderUserId(AuthProvider.PHONE, sharedPhone)
-        if (owner != null && owner.user.id != user.id) {
-            telegramBotClient.sendMessage(chatId, "❌ Этот номер уже привязан к другому аккаунту Qleex.")
+        // phone. Check ownership ACROSS contexts (the unique key is
+        // (provider, provider_user_id, account_context), so the same number can be a
+        // CLIENT identity of user A AND a MASTER identity of user B — the single-result
+        // finder would be nondeterministic). Conflict only if some OTHER user owns it.
+        val owners = userAuthIdentityRepository
+            .findAllByProviderAndProviderUserId(AuthProvider.PHONE, sharedPhone)
+        if (owners.any { it.user.id != userId }) {
+            telegramBotClient.sendMessageRemovingKeyboard(chatId, "❌ Этот номер уже привязан к другому аккаунту Qleex.")
             return
         }
-        if (owner == null) {
+        if (owners.none { it.user.id == userId && it.accountContext == context }) {
             userAuthIdentityRepository.save(
                 UserAuthIdentity(
                     user = user,
@@ -275,7 +281,7 @@ class TelegramUpdateHandler(
             log.info("Bound Telegram-shared phone to userId={} context={}", user.id, botContext)
         }
         markPhoneVerified(user)
-        telegramBotClient.sendMessage(chatId, "✅ Номер телефона привязан к вашему аккаунту.")
+        telegramBotClient.sendMessageRemovingKeyboard(chatId, "✅ Номер телефона привязан к вашему аккаунту.")
     }
 
     private fun markPhoneVerified(user: User) {

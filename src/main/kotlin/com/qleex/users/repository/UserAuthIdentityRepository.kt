@@ -8,6 +8,11 @@ import java.util.UUID
 
 interface UserAuthIdentityRepository : JpaRepository<UserAuthIdentity, UUID> {
     fun findByProviderAndProviderUserId(provider: AuthProvider, providerUserId: String): UserAuthIdentity?
+    // ALL identities for a (provider, providerUserId) across account contexts — the
+    // unique key is (provider, providerUserId, accountContext), so the same phone can
+    // exist in CLIENT and MASTER contexts (possibly different users). Use this for
+    // cross-context ownership checks where the single-result finder is nondeterministic.
+    fun findAllByProviderAndProviderUserId(provider: AuthProvider, providerUserId: String): List<UserAuthIdentity>
     fun findByProviderAndProviderUserIdAndAccountContext(
         provider: AuthProvider, providerUserId: String, accountContext: AccountContext
     ): UserAuthIdentity?
