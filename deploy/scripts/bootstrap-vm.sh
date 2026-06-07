@@ -115,15 +115,19 @@ fi
 log "Compose: $(docker compose version --short)"
 
 # ── 3. yc CLI ─────────────────────────────────────────────────────────
-if command -v yc >/dev/null 2>&1; then
-  log "yc CLI already installed: $(yc version | head -n1)"
-else
+if ! command -v yc >/dev/null 2>&1; then
   log "Installing yc CLI…"
-  # Official one-liner installer — drops binary in $HOME/yandex-cloud.
-  # We install for root + symlink so deploy user gets it too.
+  # Official one-liner installer — drops binary in $HOME/yandex-cloud (=/root here).
   curl -fsSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash
-  ln -sf /root/yandex-cloud/bin/yc /usr/local/bin/yc
 fi
+# Publish yc where the deploy user can reach it. A SYMLINK into /root is useless:
+# /root is mode 0700, so `sudo -u "$DEPLOY_USER"` can't traverse it and
+# `command -v yc` reports "Missing required tool: yc" inside fetch-secrets.sh.
+# Copy the standalone Go binary instead (idempotent — also repairs prior symlink runs).
+if [ -x /root/yandex-cloud/bin/yc ]; then
+  install -m 0755 /root/yandex-cloud/bin/yc /usr/local/bin/yc
+fi
+log "yc CLI ready: $(yc version | head -n1)"
 
 # Sanity: SA auth via metadata server. If this fails, the VM has no
 # SA attached or its SA lacks scopes — Terraform module/vm/main.tf is
