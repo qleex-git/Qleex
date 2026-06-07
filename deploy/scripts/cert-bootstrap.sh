@@ -193,6 +193,23 @@ for ZONE in "${!CERT_GROUPS[@]}"; do
     }
 done
 
+# ── 5b. SSL include files ─────────────────────────────────────────────
+# certbot's --webroot mode (unlike the --nginx installer) does NOT drop the
+# recommended SSL options + dhparams into /etc/letsencrypt/. The hardened config
+# includes both, so copy them from the certbot package data — the very same
+# files the nginx plugin would install. Without this, nginx -t fails with
+# `open() "/etc/letsencrypt/options-ssl-nginx.conf" failed`.
+if [ ! -f /etc/letsencrypt/options-ssl-nginx.conf ]; then
+  src=$(find /usr/lib/python3*/dist-packages/certbot_nginx -name options-ssl-nginx.conf 2>/dev/null | head -1)
+  if [ -n "$src" ]; then install -m 0644 "$src" /etc/letsencrypt/options-ssl-nginx.conf; log "installed options-ssl-nginx.conf"
+  else warn "options-ssl-nginx.conf not found — is python3-certbot-nginx installed?"; fi
+fi
+if [ ! -f /etc/letsencrypt/ssl-dhparams.pem ]; then
+  src=$(find /usr/lib/python3*/dist-packages/certbot -maxdepth 2 -name ssl-dhparams.pem 2>/dev/null | head -1)
+  if [ -n "$src" ]; then install -m 0644 "$src" /etc/letsencrypt/ssl-dhparams.pem; log "installed ssl-dhparams.pem"
+  else warn "ssl-dhparams.pem not found in certbot package data"; fi
+fi
+
 # ── 6. Install full hardened config ───────────────────────────────────
 if [ "$SKIP_FINAL" = "true" ]; then
   log "Leaving minimal HTTP-only config in place (per --skip-final-config)."
