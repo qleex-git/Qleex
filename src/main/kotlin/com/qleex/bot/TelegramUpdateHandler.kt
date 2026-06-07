@@ -9,6 +9,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.users.entity.User
 import com.qleex.users.entity.UserAuthIdentity
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.TelegramLinkTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
@@ -49,6 +50,10 @@ class TelegramUpdateHandler(
 
         // link_ tokens: safe charset, reasonable length
         private val LINK_TOKEN_REGEX = Regex("^[A-Za-z0-9_-]{1,100}$")
+
+        // Mirrors AuthService.BLOCKED_STATUSES — a blocked account must not gain or
+        // confirm credentials through the bot. (PENDING_DELETION excluded, same as auth.)
+        private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
     }
 
     private val log = LoggerFactory.getLogger(TelegramUpdateHandler::class.java)
@@ -217,11 +222,18 @@ class TelegramUpdateHandler(
         val user = tgIdentity.user
         val userId = requireNotNull(user.id) { "persisted user must have an id" }
 
+        // Account-state guard: a blocked account must not gain/confirm a credential.
+        if (user.status in BLOCKED_STATUSES) {
+            telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.")
+            return
+        }
+
         // A Telegram contact can carry any phone (incl. non-RU); normalize defensively.
+        // Do NOT log the exception message — keep the raw number out of logs.
         val sharedPhone = try {
             PhoneNormalizer.normalize(contact.phoneNumber)
         } catch (e: BusinessRuleException) {
-            log.debug("Unparseable shared phone from chatId={}: {}", chatId, e.message)
+            log.debug("Unparseable shared phone from chatId={} (non-RU or invalid format)", chatId)
             telegramBotClient.sendMessage(
                 chatId,
                 "Не удалось распознать номер. Поддерживаются только номера +7 (Россия).",
@@ -245,6 +257,20 @@ class TelegramUpdateHandler(
                         "Поделитесь номером, привязанным к аккаунту.",
                 )
             }
+            return
+        }
+
+        // Staff never accumulate non-email credentials (staff-no-magic-link /
+        // phone-otp-client-master-only invariants). Block the BIND path that would
+        // create a PHONE identity; the VERIFY path above stays allowed (no new credential).
+        if (user.role.isStaff) {
+            auditService?.log(
+                action = "STAFF_PHONE_BIND_BLOCKED",
+                actorId = userId,
+                entityType = "AUTH",
+                metadata = """{"role":"${user.role.name}","context":"${context.name}"}""",
+            )
+            telegramBotClient.sendMessage(chatId, "Это действие недоступно для данного аккаунта.")
             return
         }
 
@@ -350,6 +376,12 @@ class TelegramUpdateHandler(
         }
 
         val user = linkToken.user
+        // Account-state guard — a blocked account must not link/confirm via the bot.
+        // Leave the token unconsumed (it expires by TTL); a re-activated user can retry.
+        if (user.status in BLOCKED_STATUSES) {
+            telegramBotClient.sendMessage(chatId, "Ваш аккаунт временно недоступен.")
+            return
+        }
         linkChatId(user, chatId)
 
         linkToken.usedAt = now

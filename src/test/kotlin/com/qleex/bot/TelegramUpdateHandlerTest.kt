@@ -351,6 +351,42 @@ class TelegramUpdateHandlerTest {
     }
 
     @Test
+    fun `blocked (banned) user cannot bind phone via bot`() {
+        val user = testUser(role = Role.CLIENT, status = com.qleex.users.enums.UserStatus.BANNED)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("недоступен") })
+        verify(userAuthIdentityRepository, never()).save(any())
+        verify(userRepository, never()).save(any())
+    }
+
+    @Test
+    fun `staff account cannot bind phone via bot — audited, no save`() {
+        val user = testUser(role = Role.SUPPORT)
+        val uid = requireNotNull(user.id)
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
+        whenever(userAuthIdentityRepository.findFirstByUserIdAndProviderAndVerifiedTrue(uid, AuthProvider.PHONE)).thenReturn(null)
+
+        handler.handle(contactUpdate(phone = "+79991112233", contactUserId = 99999L))
+
+        verify(userAuthIdentityRepository, never()).save(any())
+        verify(telegramBotClient).sendMessage(eq(12345L), argThat { contains("недоступно") })
+        verify(auditService).log(
+            action = eq("STAFF_PHONE_BIND_BLOCKED"),
+            actorId = eq(uid),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
     fun `returning unverified user is prompted with the share-phone button`() {
         val user = testUser(role = Role.CLIENT)
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.TELEGRAM, "99999", AccountContext.CLIENT)).thenReturn(tgIdentity(user))
