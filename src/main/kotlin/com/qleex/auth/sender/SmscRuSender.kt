@@ -17,9 +17,11 @@ import java.time.Duration
 /**
  * SMSC.ru (https://smsc.ru) — primary SMS provider for OTP delivery.
  *
- * **API**: REST + JSON via `POST /rest/send/`. Authentication uses
- * `apikey` (independently revocable in cabinet → Settings → API,
- * unlike login+psw which couples API access with cabinet sign-in).
+ * **API**: REST + JSON via `POST /rest/send/`. Authentication: when
+ * `app.auth.senders.smsc-ru.login` is set, send `login`+`psw` (cabinet
+ * credentials — the verified-working path for the `qleex` account);
+ * otherwise send `apikey` (independently revocable in cabinet → Settings
+ * → API). Mirrors the official smsc.ru client (empty login ⇒ apikey).
  * Per smsc.ru/api/http/, the API always returns HTTP 200 — failures
  * are signalled via `error_code` in the JSON body, not via HTTP
  * status. Treat any non-200 from the transport as a network error.
@@ -80,7 +82,15 @@ class SmscRuSender(
                 // (Qleex: код NNNNNN) so we don't trim — preserves spacing
                 // exactly as composed by PhoneCodeDeliveryService.
                 val body = buildMap<String, Any?> {
-                    put("apikey", props.smscRu.apikey.trim())
+                    // Auth: login+psw when a login is configured, else apikey.
+                    // Mirrors the official smsc.ru client (empty login ⇒ apikey).
+                    val login = props.smscRu.login.trim()
+                    if (login.isNotEmpty()) {
+                        put("login", login)
+                        put("psw", props.smscRu.password.trim())
+                    } else {
+                        put("apikey", props.smscRu.apikey.trim())
+                    }
                     put("phones", phone)
                     put("mes", message)
                     val sender = props.smscRu.sender.trim()

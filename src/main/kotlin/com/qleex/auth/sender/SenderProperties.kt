@@ -28,6 +28,13 @@ data class SenderProperties(
 
     data class SmscRuProps(
         val enabled: Boolean = false,
+        // Auth: if [login] is set, authenticate with login+password (cabinet
+        // credentials); otherwise fall back to [apikey] (Settings → API). This
+        // mirrors the official smsc.ru client — an empty login means the secret
+        // is treated as an apikey. login+psw is the verified-working path for the
+        // `qleex` account; the apikey path stays supported for least-coupling.
+        val login: String = "",
+        val password: String = "",
         val apikey: String = "",
         val sender: String = "Qleex",
         val baseUrl: String = "https://smsc.ru",

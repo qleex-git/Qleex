@@ -444,6 +444,12 @@ app:
       # pricing transparency + 20K free testing balance). See SmscRuSender.kt.
       smsc-ru:
         enabled: ${SMSC_RU_ENABLED:false}
+        # Auth: set LOGIN+PASSWORD (cabinet creds — verified-working for the
+        # `qleex` account) OR APIKEY (Settings → API). If LOGIN is set it wins;
+        # otherwise APIKEY is used. The prod VM's egress IP must be in the smsc.ru
+        # API IP-allowlist (or the restriction disabled) — else error_code 2.
+        login: ${SMSC_RU_LOGIN:}
+        password: ${SMSC_RU_PASSWORD:}
         apikey: ${SMSC_RU_APIKEY:}
         sender: ${SMSC_RU_SENDER:Qleex}
       # smtp.* removed 2026-05-09 with the Postbox cutover. From-address / from-name now

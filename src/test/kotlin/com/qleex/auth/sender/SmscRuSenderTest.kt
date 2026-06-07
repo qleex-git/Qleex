@@ -198,6 +198,39 @@ class SmscRuSenderTest {
     }
 
     @Test
+    fun `login plus psw used when login configured, apikey omitted (both trimmed)`() {
+        // Verified-working auth path for the `qleex` account: when a login is
+        // set, send login+psw (trimmed) and DO NOT send apikey, mirroring the
+        // official smsc.ru client (empty login ⇒ apikey).
+        val props = SenderProperties(
+            smscRu = SenderProperties.SmscRuProps(
+                enabled = true,
+                login = " qleex \n",
+                password = "  s3cret\n",
+                apikey = "should-not-be-used",
+                sender = "Qleex",
+                baseUrl = "https://smsc.ru",
+            ),
+        )
+        val builder = RestClient.builder().baseUrl("https://smsc.ru")
+        val srv = MockRestServiceServer.bindTo(builder).build()
+        val s = SmscRuSender(props, SimpleMeterRegistry(), com.qleex.analytics.telemetry.ExternalApiMetrics(SimpleMeterRegistry()))
+        val field = SmscRuSender::class.java.getDeclaredField("restClient")
+        field.isAccessible = true
+        field.set(s, builder.build())
+
+        srv.expect(requestTo(Matchers.containsString("/rest/send/")))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(jsonPath("$.login").value("qleex"))
+            .andExpect(jsonPath("$.psw").value("s3cret"))
+            .andExpect(jsonPath("$.apikey").doesNotExist())
+            .andRespond(withSuccess("""{"id":1,"cnt":1}""", MediaType.APPLICATION_JSON))
+
+        s.sendSms("+79991234567", "Qleex: код 123456")
+        srv.verify()
+    }
+
+    @Test
     fun `request body contains tracking id in Int32 range, OTP validity window and cost reporting param`() {
         // Phase 10 audit-2026-05-09 F3+F4:
         // valid="00:10" → HH:MM format, docs-verified: bare int = hours, not minutes.
