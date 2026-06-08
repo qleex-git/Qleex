@@ -51,6 +51,13 @@ command -v aws >/dev/null 2>&1 || { echo "ERROR: aws cli missing" >&2; exit 10; 
 
 export AWS_ACCESS_KEY_ID="$COLD_BACKUP_S3_ACCESS_KEY"
 export AWS_SECRET_ACCESS_KEY="$COLD_BACKUP_S3_SECRET_KEY"
+# Yandex VM quirks (see backup-cold.sh): pin region, skip the GCP-style IMDS
+# region probe (returns malformed `ru-central1-`), and opt out of the aws-cli
+# v2.23+ default checksum that Yandex Object Storage rejects.
+export AWS_DEFAULT_REGION="${COLD_BACKUP_S3_REGION:-${S3_REGION:-ru-central1}}"
+export AWS_EC2_METADATA_DISABLED=true
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 # Read the latest-pointer.txt (set by backup-cold.sh on every successful upload).
 LATEST_KEY=$(aws --endpoint-url="$COLD_BACKUP_S3_ENDPOINT" s3 cp \
