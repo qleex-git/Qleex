@@ -55,13 +55,25 @@ server {
   }
 }
 
-# ── qleex.ru → qleex.com redirect (DEFERRED) ───────────────────────
-# qleex.ru is registered at reg.ru and NOT delegated to us (resolves to
-# 111.88.244.183, ns1.reg.ru), so certbot cannot issue its cert and these
-# server blocks would fail `nginx -t` on the missing /etc/letsencrypt/live/
-# qleex.ru/ paths. Re-add the HTTP + HTTPS qleex.ru→qleex.com redirect blocks
-# (and issue the cert) once qleex.ru is delegated to Cloudflare and points at
-# this VM. Until then the .ru domain never reaches this host anyway.
+# ── qleex.ru → qleex.com redirect ──────────────────────────────────
+# qleex.ru's DNS is at reg.ru (ns1/ns2.reg.ru); the apex + www A records now
+# point at this VM, so certbot issued live/qleex.ru/ (qleex.ru + www.qleex.ru,
+# 2026-06-08). HTTP (:80) for these hosts is caught by the default :80 block's
+# `return 301 https://$host`; this block terminates TLS with the qleex.ru cert
+# and 301s both apex and www to qleex.com.
+server {
+  listen 443 ssl http2;
+  server_name qleex.ru www.qleex.ru;
+
+  ssl_certificate     /etc/letsencrypt/live/qleex.ru/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/qleex.ru/privkey.pem;
+  include /etc/letsencrypt/options-ssl-nginx.conf;
+  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+
+  return 301 https://qleex.com$request_uri;
+}
 
 # ── www → apex redirect ────────────────────────────────────────────
 server {
