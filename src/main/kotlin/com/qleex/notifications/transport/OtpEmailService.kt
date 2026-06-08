@@ -41,6 +41,7 @@ class OtpEmailService(
         locale: Locale = Locale.forLanguageTag("ru"),
         staff: Boolean = false,
         staffAudience: com.qleex.auth.StaffAudience? = null,
+        master: Boolean = false,
     ): DeliveryResult {
         val deliveryId = UUID.randomUUID()
         val unsubscribeUrl = "https://qleex.com/legal/email-types#otp"
@@ -49,8 +50,12 @@ class OtpEmailService(
         // support) to render the matching auth-page brand treatment. When
         // staff=true but no audience hint (legacy callers / tests), default
         // to ADMIN — the utility-style template works as a safe fallback.
-        // Client (non-staff) keeps the default `otp-login` template.
+        // 2026-06: non-staff master logins (master.qleex.com) get their own
+        // dark/gold `otp-login-master` so a master's sign-in code is visually
+        // distinct from the client `otp-login` (identical templates previously
+        // caused inbox confusion). Plain client keeps `otp-login`.
         val templateName = when {
+            !staff && master -> "otp-login-master"
             !staff -> "otp-login"
             staffAudience == com.qleex.auth.StaffAudience.SUPPORT -> "otp-login-support"
             else -> "otp-login-admin"

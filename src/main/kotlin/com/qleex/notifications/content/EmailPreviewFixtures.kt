@@ -69,7 +69,7 @@ object EmailPreviewFixtures {
         when (template) {
             // 2026-05-22 Phase C: per-staff-sub-site variants (admin /
             // support) routed by Origin host at send time. Same fixture data.
-            "otp-login", "otp-login-admin", "otp-login-support" -> {
+            "otp-login", "otp-login-admin", "otp-login-support", "otp-login-master" -> {
                 base["heading"] = "" // unused — template uses #{otpLogin.heading}
                 base["code"] = "634892"
                 base["ttlText"] = if (locale.language == "en")
@@ -566,7 +566,7 @@ object EmailPreviewFixtures {
      */
     fun primaryCtaVar(template: String): String? = when (template) {
         // Pure code/status emails — no CTA button.
-        "otp-login", "otp-login-admin", "otp-login-support",
+        "otp-login", "otp-login-admin", "otp-login-support", "otp-login-master",
         "email-add-verify-support", "email-change-verify-support",
         "email-changed-confirmed-support", "email-reverted-support",
         "account-locked-support",
@@ -601,6 +601,7 @@ object EmailPreviewFixtures {
         "otp-login",
         "otp-login-admin", // 2026-05-22 Phase C
         "otp-login-support", // 2026-05-22 Phase C
+        "otp-login-master", // 2026-06 master-branded
         "booking-created",
         "booking-confirmed",
         "booking-cancelled",

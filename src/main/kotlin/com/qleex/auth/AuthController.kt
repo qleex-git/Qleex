@@ -153,7 +153,9 @@ class AuthController(
         if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
-        authService.requestEmailOtp(dto.email)
+        // Brand the OTP email per origin sub-site: master.qleex.com → otp-login-master.
+        val master = resolveContext(null, request) == AccountContext.MASTER
+        authService.requestEmailOtp(dto.email, master = master)
         return ResponseEntity.ok(ApiResponse.success(Unit, "OTP sent"))
     }
 

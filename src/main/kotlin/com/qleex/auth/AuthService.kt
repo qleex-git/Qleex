@@ -166,7 +166,7 @@ class AuthService(
         OtpType.PHONE, AuthProvider.PHONE, context, legalContext,
     )
 
-    fun requestEmailOtp(email: String) = otpSender.requestEmailOtp(email)
+    fun requestEmailOtp(email: String, master: Boolean = false) = otpSender.requestEmailOtp(email, master)
 
     @Transactional
     fun verifyEmailOtp(

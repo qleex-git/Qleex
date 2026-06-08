@@ -65,10 +65,12 @@ class OtpSendService(
         )
     }
 
-    fun requestEmailOtp(email: String) {
+    fun requestEmailOtp(email: String, master: Boolean = false) {
         val normalized = EmailNormalizer.normalize(email)
         val issue = otpCodeService.generate(normalized, OtpType.EMAIL)
-        otpEmailService.sendCode(to = normalized, code = issue.code, staff = false)
+        // master=true (request originated from master.qleex.com) → brand-distinct
+        // otp-login-master template; otherwise the plain client otp-login.
+        otpEmailService.sendCode(to = normalized, code = issue.code, staff = false, master = master)
         meterRegistry.counter("otp.requests", "type", "EMAIL").increment()
         auditService.log(
             action = "OTP_REQUESTED",
