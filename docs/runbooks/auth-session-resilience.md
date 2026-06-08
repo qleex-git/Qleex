@@ -15,6 +15,49 @@ On F5 the SPA enters `sessionStatus='bootstrapping'` and silently refreshes
 race (multi-tab / retry / cookie-lag) that replays the just-rotated RT is
 absorbed by the **reuse-leeway** grace window instead of revoking the session.
 
+## ⚠️ Prerequisite — nginx must route the BFF to Next.js, not the backend
+
+None of the above runs unless `/api/auth/*` actually reaches **Next.js (:3000)**.
+The auth cookie-bridge is a set of Next.js BFF route handlers
+(`/api/auth/{session,refresh,logout}`); `session` sets the `qleex_rt` HttpOnly
+cookie at login, `refresh` reads it on F5. The Spring backend serves **only**
+under `/api/v1/`.
+
+**Root cause of the long-standing "logout on every F5" (fixed 2026-06-08, commit
+`f46e4ee4`):** nginx had a `location ^~ /api/ { proxy_pass :8080 }` catch-all that
+shadowed every Next.js BFF route into the Spring backend. The cookie was never set
+at login and the F5 refresh always 401'd → logout. Months of *correct* FE/BE
+session fixes had no effect because the BFF code never executed.
+
+The config now makes `/api/v1/` the explicit backend boundary and lets all other
+`/api/*` fall through to Next.js:
+
+```nginx
+location ^~ /api/v1/auth/ { ... proxy_pass http://127.0.0.1:8080; }  # backend
+location ^~ /api/v1/      { ...  proxy_pass http://127.0.0.1:8080; }  # backend
+location ^~ /api/         {       proxy_pass http://127.0.0.1:3000; }  # Next.js BFF
+```
+
+(nginx picks the longest matching `^~` prefix, so `/api/v1/*` stays on the backend.)
+Source: `deploy/nginx/qleex.conf` + `deploy/nginx/qleex.conf.hardened`. **The live
+VM file `/etc/nginx/sites-available/qleex.conf` is the HARDENED variant** — diff the
+live file against `qleex.conf.hardened` before editing; keep a `.bak` and
+`sudo nginx -t` before `systemctl reload nginx`.
+
+**One-command check — is the BFF reachable?**
+```bash
+curl -sS -i -X POST https://qleex.com/api/auth/refresh \
+  -H 'Origin: https://qleex.com' -H 'Content-Type: application/json' --data '{}' | head
+```
+- ✅ **Next.js (correct):** `content-type: application/json`, `vary: rsc, next-router-…`,
+  body `{"error":"No session"}`. The BFF is running.
+- ❌ **Spring (the bug):** `content-type: application/json;charset=ISO-8859-1`,
+  `x-request-id`, CSP `default-src 'none'`. nginx is shadowing the BFF → fix routing.
+
+**Caveat after fixing this:** anyone "logged in" before the fix has no `qleex_rt`
+cookie (the `session` route never ran) → they must log in **once** more to get a
+durable session. This is expected, not a regression.
+
 ## The kill-switch / flag
 
 - `REFRESH_REUSE_LEEWAY_SECONDS` (Lockbox `qleex-prod-app-env`), default **20**.
@@ -39,6 +82,11 @@ absorbed by the **reuse-leeway** grace window instead of revoking the session.
 
 **"Users report being logged out on refresh / randomly"**
 
+0. **FIRST — is the BFF even reachable?** Run the `curl …/api/auth/refresh` check
+   in the nginx-prerequisite section above. If it returns Spring fingerprints
+   (`charset=ISO-8859-1` / `x-request-id`), nginx is shadowing the BFF into the
+   backend — fix the routing first; the metrics below will all look "fine" because
+   the session code never runs.
 1. Check `auth_force_logout` (FE) + `auth_refresh_reuse_revoked` (BE) trend. A
    correlated spike = the reuse race is firing.
 2. Check `REFRESH_REUSE_LEEWAY_SECONDS` — if `0` (or unset → default 20), the
