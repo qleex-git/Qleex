@@ -35,6 +35,13 @@ class RefreshTokenService(
     private val clock: Clock,
 ) {
 
+    init {
+        // Pre-register so Prometheus shows a clean 0 baseline (and alert rules on
+        // rate(auth_refresh_reuse_revoked) don't read 'no data' before the first event).
+        meterRegistry.counter("auth_refresh_grace_hit")
+        meterRegistry.counter("auth_refresh_reuse_revoked")
+    }
+
     /**
      * Rotate a refresh token. Returns a new access + refresh pair carrying
      * the original session's `sid` (V68 — logical session identity stable

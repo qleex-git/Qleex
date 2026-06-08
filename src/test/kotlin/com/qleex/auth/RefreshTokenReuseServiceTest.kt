@@ -103,6 +103,20 @@ class RefreshTokenReuseServiceTest {
     }
 
     @Test
+    fun `checkGrace is true for a legacy null-device token replayed without deviceId`() {
+        whenever(valueOperations.get("refresh:grace:h-legacy")).thenReturn("_none_")
+
+        assertTrue(service.checkGrace("h-legacy", null))
+    }
+
+    @Test
+    fun `checkGrace is false when a legacy grace marker is presented from a different device`() {
+        whenever(valueOperations.get("refresh:grace:h-legacy")).thenReturn("_none_")
+
+        assertFalse(service.checkGrace("h-legacy", "attacker-device"))
+    }
+
+    @Test
     fun `checkGrace read error is a cache-miss (false), never escalates to reuse`() {
         whenever(valueOperations.get(any())).thenThrow(RuntimeException("redis down"))
 

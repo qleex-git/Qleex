@@ -26,6 +26,15 @@ class RefreshTokenReuseService(
 
     val leewayEnabled: Boolean get() = leewaySeconds > 0
 
+    init {
+        // Fail-fast on misconfiguration: a large window would let a stolen RT be
+        // replayed (same device) without family-revocation for that long. Cap at
+        // 5 min; 0 disables (kill-switch). Keep in sync with ADR 0013.
+        require(leewaySeconds in 0..300) {
+            "app.jwt.refresh-reuse-leeway-seconds must be 0..300 seconds (got $leewaySeconds)"
+        }
+    }
+
     fun markAsUsed(tokenHash: String, userId: UUID) {
         try {
             redisTemplate.opsForValue().set("$prefix$tokenHash", userId.toString(), ttl)
