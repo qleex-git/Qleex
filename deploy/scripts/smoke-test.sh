@@ -134,45 +134,45 @@ check_tls_expiry() {
     record WARN "$name" "openssl missing — skipped"
     return
   fi
-  # Wrap s_client with `timeout` if available — otherwise rely on
-  # operator's ability to ^C an unreachable target. s_client doesn't
-  # accept a portable connect-timeout flag across versions.
-  local exp_unix now days
-  local tls_cmd="echo | openssl s_client -servername '$host' -connect '$host':443 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2"
+  # Fetch the leaf cert once. Wrap s_client with `timeout` if available —
+  # s_client has no portable connect-timeout flag across versions.
+  local pem fetch_cmd="echo | openssl s_client -servername '$host' -connect '$host':443 2>/dev/null"
   if command -v timeout >/dev/null 2>&1; then
-    exp_unix=$(timeout 10 bash -c "$tls_cmd" || true)
+    pem=$(timeout 10 bash -c "$fetch_cmd" || true)
   else
-    exp_unix=$(eval "$tls_cmd" || true)
+    pem=$(eval "$fetch_cmd" || true)
   fi
-  if [ -z "$exp_unix" ]; then
+  if [ -z "$pem" ]; then
     record FAIL "$name" "could not read cert"
     return
   fi
-  now=$(date -u +%s)
-  local exp_epoch
-  exp_epoch=$(date -u -d "$exp_unix" +%s 2>/dev/null || date -j -f "%b %d %H:%M:%S %Y %Z" "$exp_unix" +%s 2>/dev/null || echo 0)
-  days=$(( (exp_epoch - now) / 86400 ))
-  if [ "$days" -lt 7 ]; then
-    record FAIL "$name" "${days}d remaining — Let's Encrypt auto-renew might be broken"
-  elif [ "$days" -lt 21 ]; then
-    record WARN "$name" "${days}d remaining"
+  # `openssl x509 -checkend N` is fully portable (no date-string parsing, which
+  # GNU `date -d` and BSD `date -j -f` disagree on): exit 0 ⇒ cert valid for at
+  # least N more seconds. Avoids the macOS/Linux date-format incompatibility.
+  local enddate
+  enddate=$(printf '%s' "$pem" | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+  if ! printf '%s' "$pem" | openssl x509 -noout -checkend $((7 * 86400)) >/dev/null 2>&1; then
+    record FAIL "$name" "expires within 7d ($enddate) — Let's Encrypt auto-renew might be broken"
+  elif ! printf '%s' "$pem" | openssl x509 -noout -checkend $((21 * 86400)) >/dev/null 2>&1; then
+    record WARN "$name" "expires within 21d ($enddate)"
   else
-    record PASS "$name" "${days}d remaining"
+    record PASS "$name" "valid >21d (until $enddate)"
   fi
 }
 
 # ── Critical: services respond ─────────────────────────────────────
-check_status "Backend health"        "${API}/actuator/health" "200"
+# Backend liveness is proven by the public masters endpoint below — /actuator
+# is deliberately localhost-only in the hardened prod nginx (allow 127.0.0.1;
+# deny all), so from outside we instead assert it is LOCKED DOWN (403) and the
+# OpenAPI schema is HIDDEN (404). Both are prod-hardening invariants.
+check_status "Backend actuator locked"  "${API}/actuator/health" "403"
+check_status "OpenAPI hidden in prod"    "${API}/v3/api-docs"     "404"
 check_status "Frontend root"         "${BASE}/"               "200"
 check_status "Frontend healthz"      "${BASE}/healthz"        "200"
-check_status "OpenAPI schema"        "${API}/v3/api-docs"     "200"
 check_status "Public masters list"   "${API}/api/v1/public/masters" "200"
 check_status "Robots txt apex"       "${BASE}/robots.txt"     "200"
 check_status "security.txt apex"     "${BASE}/.well-known/security.txt" "200"
 check_status "security.txt api"      "${API}/.well-known/security.txt" "200"
-
-# ── Critical: backend reports UP, not DOWN ─────────────────────────
-check_json_field "Backend status=UP" "${API}/actuator/health" '.status' '^UP$'
 
 # ── Critical: TLS valid for at least 7 days ───────────────────────
 HOST_BASE="${BASE#https://}"; HOST_BASE="${HOST_BASE%%/*}"
