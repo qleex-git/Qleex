@@ -184,6 +184,11 @@ echo "[backup-cold] Encrypted size: $ENC_SIZE bytes"
 # ── Upload (S3 v4 sigv4 via aws-cli) ───────────────────────────────
 export AWS_ACCESS_KEY_ID="$COLD_BACKUP_S3_ACCESS_KEY"
 export AWS_SECRET_ACCESS_KEY="$COLD_BACKUP_S3_SECRET_KEY"
+# Yandex Object Storage region is `ru-central1`. Pin it explicitly and disable
+# the EC2-IMDS region probe — on a Yandex VM the (GCP-style) metadata server
+# returns a malformed region (`ru-central1-`) that aws-cli rejects.
+export AWS_DEFAULT_REGION="${COLD_BACKUP_S3_REGION:-${S3_REGION:-ru-central1}}"
+export AWS_EC2_METADATA_DISABLED=true
 
 echo "[backup-cold] Uploading to s3://${COLD_BACKUP_S3_BUCKET}/${S3_KEY}"
 
