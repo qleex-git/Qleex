@@ -231,12 +231,13 @@ class RefreshTokenServiceTest {
     fun `reuse-grace hit (same-device replay in window) rejects WITHOUT family-revocation`() {
         // The benign F5 / multi-tab / retry race: a just-rotated RT is replayed by
         // the same device inside the leeway window. checkGrace short-circuits BEFORE
-        // reuse-detection → 401 for this one request, but NO family revocation and
-        // NO access-token blocklist. The legit caller retries with the rotated cookie.
+        // reuse-detection → throws the DISTINCT RefreshGraceConflictException (mapped
+        // to 409 REFRESH_GRACE_RETRY, NOT the 401 of terminal failures) so the BFF
+        // keeps the rotated cookie. NO family revocation, NO access-token blocklist.
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
         whenever(refreshTokenReuseService.checkGrace(any(), anyOrNull())).thenReturn(true)
 
-        assertThrows(BadCredentialsException::class.java) {
+        assertThrows(RefreshGraceConflictException::class.java) {
             service.refresh(RefreshRequestDto(refreshToken = "racing", deviceId = "device-A"))
         }
 

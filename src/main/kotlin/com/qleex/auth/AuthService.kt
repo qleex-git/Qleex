@@ -549,7 +549,7 @@ class AuthService(
     // synthesises a raw instance Spring AOP cannot proxy, so the
     // inner @Transactional is silently skipped. THIS annotation is the
     // authoritative transactional boundary for that path.
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
     fun refresh(dto: RefreshRequestDto): TokenResponseDto = rotation.refresh(dto)
 
     // Phase C1.6 — user-creation + registration flow lives in

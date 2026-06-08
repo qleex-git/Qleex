@@ -123,6 +123,8 @@ class AuthControllerLegalGateTest {
 
     @MockitoBean lateinit var turnstileService: TurnstileService
 
+    @MockitoBean lateinit var captchaService: com.qleex.security.CaptchaService
+
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     @MockitoBean lateinit var auditService: com.qleex.audit.AuditService
@@ -132,6 +134,7 @@ class AuthControllerLegalGateTest {
     @BeforeEach
     fun setUp() {
         whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
+        whenever(captchaService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
     }
 
     /**

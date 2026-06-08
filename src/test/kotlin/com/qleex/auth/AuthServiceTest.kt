@@ -453,6 +453,7 @@ class AuthServiceTest {
             locale = any(),
             staff = eq(false),
             staffAudience = anyOrNull(),
+            master = eq(false),
         )
         assertEquals(1.0, meterRegistry.counter("otp.requests", "type", "EMAIL").count())
     }

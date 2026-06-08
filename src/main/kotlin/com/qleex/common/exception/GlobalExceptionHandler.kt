@@ -1,6 +1,7 @@
 package com.qleex.common.exception
 
 import com.qleex.auth.ReAuthFailure
+import com.qleex.auth.RefreshGraceConflictException
 import com.qleex.auth.oauth.OAuthProviderDisabledException
 import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
@@ -47,6 +48,23 @@ class GlobalExceptionHandler {
         return ResponseEntity
             .status(HttpStatus.UNAUTHORIZED)
             .body(ApiResponse.error(ex.message ?: "Re-authentication required", ErrorCode.UNAUTHORIZED))
+    }
+
+    /**
+     * Refresh-token reuse-leeway grace hit (benign same-device rotation race) —
+     * see [RefreshGraceConflictException]. Mapped to 409 (NOT the 401 of terminal
+     * auth failures) with a stable [ErrorCode.REFRESH_GRACE_RETRY] so the Next.js
+     * BFF can tell this transient race apart from a dead session: on this signal
+     * it keeps the already-rotated `qleex_rt` cookie and lets the client retry,
+     * instead of deleting the cookie and forcing a logout. Logged at info — it's
+     * an expected, self-healing race, not an error.
+     */
+    @ExceptionHandler(RefreshGraceConflictException::class)
+    fun handleRefreshGraceConflict(ex: RefreshGraceConflictException): ResponseEntity<ApiResponse<Nothing>> {
+        log.info("Refresh grace-race (benign same-device replay in window): {}", ex.message)
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ApiResponse.error(ex.message ?: "Refresh retry", ErrorCode.REFRESH_GRACE_RETRY))
     }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)

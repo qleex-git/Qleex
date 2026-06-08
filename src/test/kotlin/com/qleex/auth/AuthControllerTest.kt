@@ -76,6 +76,8 @@ class AuthControllerTest {
 
     @MockitoBean lateinit var appleOAuthService: AppleOAuthService
 
+    @MockitoBean lateinit var captchaService: com.qleex.security.CaptchaService
+
     @MockitoBean lateinit var telegramLoginService: TelegramLoginService
 
     @MockitoBean lateinit var jwtService: JwtService
@@ -96,6 +98,9 @@ class AuthControllerTest {
     @BeforeEach
     fun setUp() {
         whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
+        // The controller gates OTP/login on captchaService.verify (a thin wrapper over
+        // the configured provider). Stub it to pass so non-captcha assertions run.
+        whenever(captchaService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
     }
 
     // Phone OTP tests
@@ -407,6 +412,24 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.error").value("Invalid refresh token"))
     }
 
+    @Test
+    fun `POST refresh returns 409 REFRESH_GRACE_RETRY on benign grace-race`() {
+        // A just-rotated RT replayed by the same device inside the leeway window
+        // surfaces as 409 + REFRESH_GRACE_RETRY (NOT 401) so the BFF preserves the
+        // already-rotated cookie and the client retry recovers.
+        whenever(authService.refresh(any()))
+            .thenThrow(RefreshGraceConflictException())
+
+        val dto = RefreshRequestDto(refreshToken = "racing")
+        mockMvc.perform(
+            post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.errorCode").value("REFRESH_GRACE_RETRY"))
+    }
+
     // --- Context resolution (I25-A0) ---
 
     @Test
@@ -524,7 +547,7 @@ class AuthControllerTest {
                 .content(objectMapper.writeValueAsString(dto)),
         ).andExpect(status().isOk)
 
-        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.PHONE_OTP_REQUEST))
+        verify(captchaService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.PHONE_OTP_REQUEST))
     }
 
     @Test
@@ -537,7 +560,7 @@ class AuthControllerTest {
                 .content(objectMapper.writeValueAsString(dto)),
         ).andExpect(status().isOk)
 
-        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.EMAIL_OTP_REQUEST))
+        verify(captchaService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.EMAIL_OTP_REQUEST))
     }
 
     @Test
@@ -553,6 +576,6 @@ class AuthControllerTest {
                 .content(objectMapper.writeValueAsString(dto)),
         ).andExpect(status().isOk)
 
-        verify(turnstileService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_LOGIN))
+        verify(captchaService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_LOGIN))
     }
 }

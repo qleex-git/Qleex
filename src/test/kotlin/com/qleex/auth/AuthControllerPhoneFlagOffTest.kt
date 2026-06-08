@@ -93,6 +93,8 @@ class AuthControllerPhoneFlagOffTest {
 
     @MockitoBean lateinit var turnstileService: TurnstileService
 
+    @MockitoBean lateinit var captchaService: com.qleex.security.CaptchaService
+
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
     @MockitoBean lateinit var auditService: AuditService
@@ -103,6 +105,7 @@ class AuthControllerPhoneFlagOffTest {
     fun setUp() {
         whenever(clientIpResolver.resolve(any())).thenReturn("10.0.0.42")
         whenever(turnstileService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
+        whenever(captchaService.verify(anyOrNull(), anyOrNull(), any())).thenReturn(true)
     }
 
     @Test

@@ -92,4 +92,14 @@ enum class ErrorCode {
      * audit row + 400 response.
      */
     AGE_DECLARATION_MISMATCH,
+
+    /**
+     * /auth/refresh: a just-rotated refresh token was replayed by the SAME device
+     * inside the reuse-leeway grace window — a benign client race, NOT a stolen-
+     * token reuse. Returned as 409 (distinct from the 401 of terminal auth
+     * failures) so the BFF preserves the already-rotated `qleex_rt` cookie and the
+     * client retry recovers instead of being logged out. See
+     * [com.qleex.auth.RefreshGraceConflictException].
+     */
+    REFRESH_GRACE_RETRY,
 }

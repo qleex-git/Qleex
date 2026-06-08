@@ -56,7 +56,7 @@ class RefreshTokenService(
      *   theft bypass).
      * - Token was bound to device X but request presents device Y → reject.
      */
-    @Transactional(noRollbackFor = [BadCredentialsException::class])
+    @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
     fun refresh(dto: RefreshRequestDto): TokenResponseDto {
         val tokenHash = issuer.hashToken(dto.refreshToken)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
@@ -75,7 +75,9 @@ class RefreshTokenService(
             // No tokens are cached at rest; grace stores only a hash→deviceId marker.
             if (refreshTokenReuseService.checkGrace(tokenHash, dto.deviceId)) {
                 meterRegistry.counter("auth_refresh_grace_hit").increment()
-                throw BadCredentialsException("Invalid refresh token")
+                // DISTINCT exception (not BadCredentials) → 409 REFRESH_GRACE_RETRY so the
+                // BFF keeps the already-rotated cookie and the client's retry-once recovers.
+                throw RefreshGraceConflictException()
             }
             val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
             if (compromisedUserId != null) {

@@ -112,6 +112,7 @@ class OtpSendServiceTest {
             locale = anyOrNull(),
             staff = eq(false),
             staffAudience = anyOrNull(),
+            master = eq(false),
         )
         // Email variant uses otp.requests (no provider dimension).
         val emailMeter = meterRegistry.counter("otp.requests", "type", "EMAIL")
@@ -131,6 +132,7 @@ class OtpSendServiceTest {
             locale = anyOrNull(),
             staff = eq(true),
             staffAudience = eq(StaffAudience.SUPPORT),
+            master = eq(false),
         )
         val staffMeter = meterRegistry.counter("otp.requests", "type", "EMAIL_STAFF")
         assertEquals(1.0, staffMeter.count())
