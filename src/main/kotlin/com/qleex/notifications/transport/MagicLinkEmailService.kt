@@ -42,15 +42,18 @@ class MagicLinkEmailService(
         loginUrl: String,
         requesterContext: String? = null,
         locale: Locale = Locale.forLanguageTag("ru"),
+        master: Boolean = false,
     ): DeliveryResult {
         val deliveryId = UUID.randomUUID()
         val en = locale.language == "en"
         val unsubscribeUrl = "https://qleex.com/legal/email-types#magic-link"
         val ttlMinutes = magicLinkProperties.ttlSeconds / 60
+        // master.qleex.com magic-links get the brand-distinct master variant.
+        val template = if (master) "$TEMPLATE-master" else TEMPLATE
 
         val email = renderer.render(
             EmailTemplateRenderer.RenderInput(
-                template = TEMPLATE,
+                template = template,
                 locale = locale,
                 deliveryId = deliveryId,
                 unsubscribeUrl = unsubscribeUrl,
@@ -93,7 +96,7 @@ class MagicLinkEmailService(
                 htmlBody = email.htmlBody,
                 plainBody = email.plainBody,
                 headers = email.headers,
-                tags = mapOf("template" to TEMPLATE, "deliveryId" to deliveryId.toString()),
+                tags = mapOf("template" to template, "deliveryId" to deliveryId.toString()),
                 // Sensitive — never track regardless of ANALYTICS consent (same as OTP).
                 configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
             ),

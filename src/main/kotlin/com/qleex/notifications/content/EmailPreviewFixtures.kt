@@ -235,7 +235,7 @@ object EmailPreviewFixtures {
                 base["restoredEmail"] = "old@example.com"
                 base["revertedAt"] = fmt(FIXED_INSTANT)
             }
-            "magic-link-login" -> {
+            "magic-link-login", "magic-link-login-master" -> {
                 base["heading"] = "Войти в Qleex"
                 base["intro"] = "Нажмите кнопку, чтобы войти. Никому не показывайте ссылку."
                 base["loginUrl"] = "https://qleex.com/auth/magic?token=preview"
@@ -590,7 +590,7 @@ object EmailPreviewFixtures {
         "audit-export-ready-admin", "salon-export-ready-admin",
         -> "downloadUrl"
         // Magic-link login → loginUrl.
-        "magic-link-login" -> "loginUrl"
+        "magic-link-login", "magic-link-login-master" -> "loginUrl"
         // Staff invite → confirm-email link is the primary CTA.
         "staff-invite-admin", "staff-invite-support" -> "confirmUrl"
         // Default for the booking / lifecycle / retention family.
@@ -630,6 +630,7 @@ object EmailPreviewFixtures {
         "email-reverted",
         "email-reverted-admin", // Phase C+ part 2
         "magic-link-login",
+        "magic-link-login-master", // 2026-06 master-branded
         "password-changed",
         "password-changed-admin",
         "new-device-login",

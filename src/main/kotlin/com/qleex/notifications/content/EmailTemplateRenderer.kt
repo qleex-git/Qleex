@@ -148,6 +148,7 @@ class EmailTemplateRenderer(
                 "email-change-alert" to SECURITY,
                 // OTP: a code or magic-link the user is about to use to sign in
                 "otp-login" to OTP,
+                "otp-login-master" to OTP, // 2026-06 master-branded
                 // 2026-05-22 Phase C: per-staff-sub-site variants routed by Origin
                 "otp-login-admin" to OTP,
                 "otp-login-support" to OTP,
@@ -162,6 +163,7 @@ class EmailTemplateRenderer(
                 "email-changed-confirmed-admin" to SECURITY,
                 "email-reverted-admin" to SECURITY,
                 "magic-link-login" to OTP,
+                "magic-link-login-master" to OTP,
                 "email-add-verify" to OTP,
                 "email-change-verify" to OTP,
                 // EMAIL_MANAGEMENT: post-change confirmations

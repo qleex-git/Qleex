@@ -204,7 +204,7 @@ class AuthService(
             appUrlProperties.clientUrl("/auth/magic")
         }
         try {
-            emailSvc.sendMagicLink(to = normalized, loginUrl = "$base#token=${issued.rawToken}", locale = locale)
+            emailSvc.sendMagicLink(to = normalized, loginUrl = "$base#token=${issued.rawToken}", locale = locale, master = context == AccountContext.MASTER)
         } catch (e: Exception) {
             // issue() committed in REQUIRES_NEW; if the email never went out, cancel the
             // orphan token so it doesn't burn the per-identifier cooldown / request-window
