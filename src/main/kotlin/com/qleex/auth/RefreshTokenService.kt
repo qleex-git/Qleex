@@ -5,6 +5,7 @@ import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.security.JwtService
 import com.qleex.users.repository.RefreshTokenRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -30,6 +31,7 @@ class RefreshTokenService(
     private val jwtService: JwtService,
     private val objectMapper: ObjectMapper,
     private val issuer: RefreshTokenIssuer,
+    private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
 
@@ -57,10 +59,22 @@ class RefreshTokenService(
         // Revoke all refresh tokens AND invalidate outstanding access tokens (via per-user
         // not-before cutoff in Redis) to force immediate re-authentication on all devices.
         if (refreshToken == null) {
+            // Reuse-leeway (Auth0-style "reuse interval"): a just-rotated RT replayed
+            // by the SAME device within the grace window is a benign client race
+            // (concurrent tabs / network retry / cookie-rotation lag), NOT a stolen-
+            // token replay. Reject this single refresh WITHOUT family-revocation — the
+            // legit caller retries with the already-rotated HttpOnly cookie. Only a
+            // definite reuse outside the window (or from a different device) revokes.
+            // No tokens are cached at rest; grace stores only a hash→deviceId marker.
+            if (refreshTokenReuseService.checkGrace(tokenHash, dto.deviceId)) {
+                meterRegistry.counter("auth_refresh_grace_hit").increment()
+                throw BadCredentialsException("Invalid refresh token")
+            }
             val compromisedUserId = refreshTokenReuseService.checkReuse(tokenHash)
             if (compromisedUserId != null) {
                 refreshTokenRepository.deleteAllByUserId(compromisedUserId)
                 accessTokenBlocklistService.revokeAllBefore(compromisedUserId)
+                meterRegistry.counter("auth_refresh_reuse_revoked").increment()
                 auditService.log(
                     action = "REFRESH_TOKEN_REUSE_DETECTED",
                     actorId = compromisedUserId,
@@ -104,6 +118,10 @@ class RefreshTokenService(
         val deviceId = refreshToken.deviceId ?: dto.deviceId
         val userId = requireNotNull(user.id) { "refreshed user must have a DB-assigned id" }
         refreshTokenReuseService.markAsUsed(tokenHash, userId)
+        // Arm the reuse-grace window for this just-rotated token, bound to its device
+        // (no-op when leeway=0). Absorbs the F5 / multi-tab / retry race without
+        // family-revocation. See RefreshTokenReuseService.markGrace.
+        refreshTokenReuseService.markGrace(tokenHash, deviceId)
         // Capture sessionId BEFORE delete — Hibernate may detach the entity.
         val inheritedSid = refreshToken.sessionId
         refreshTokenRepository.delete(refreshToken)

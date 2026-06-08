@@ -356,6 +356,12 @@ app:
     access-token-expiration: 900000       # 15 минут в мс
     staff-access-token-expiration: 300000  # 5 минут в мс (staff roles)
     refresh-token-expiration: 2592000000  # 30 дней в мс
+    # Reuse-leeway (Auth0-style "reuse interval"): a just-rotated RT replayed by the
+    # SAME device within this window (seconds) is a benign client race (concurrent
+    # tabs / network retry / cookie-rotation lag) → rejected WITHOUT family-revocation.
+    # 0 = kill-switch (instant revoke-on-reuse, pre-leeway behaviour). Stores only a
+    # hash→deviceId marker in Redis (no tokens at rest). See docs/adr + auth runbook.
+    refresh-reuse-leeway-seconds: ${REFRESH_REUSE_LEEWAY_SECONDS:20}
   auth:
     # Phone-OTP runtime gate. Enabled by default since 2026-05-24 — phone-OTP
     # is now part of the standard sign-in surface for CLIENT and MASTER

@@ -1,6 +1,10 @@
 app:
   jwt:
     secret: cWxlZXhEZWZhdWx0U2VjcmV0S2V5Rm9yRGV2ZWxvcG1lbnRPbmx5MzJCeXRlc01pbmltdW1SZXF1aXJlZA==
+    # Kill-switch in tests: integration suites assert the immediate revoke-on-reuse
+    # contract (RFC 6749 §10.4). The reuse-leeway/grace behaviour is covered by the
+    # RefreshTokenServiceTest / RefreshTokenReuseServiceTest unit suites.
+    refresh-reuse-leeway-seconds: 0
   security:
     turnstile:
       enabled: false

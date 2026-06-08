@@ -6,6 +6,7 @@ import com.qleex.security.JwtService
 import com.qleex.testUser
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.repository.RefreshTokenRepository
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -54,12 +55,14 @@ class RefreshTokenServiceTest {
     private lateinit var clock: Clock
     private lateinit var objectMapper: ObjectMapper
     private lateinit var issuer: RefreshTokenIssuer
+    private lateinit var meterRegistry: SimpleMeterRegistry
     private lateinit var service: RefreshTokenService
 
     @BeforeEach
     fun setUp() {
         clock = Clock.fixed(Instant.parse("2026-05-27T10:00:00Z"), ZoneId.of("UTC"))
         objectMapper = ObjectMapper()
+        meterRegistry = SimpleMeterRegistry()
         issuer = RefreshTokenIssuer(
             refreshTokenRepository = refreshTokenRepository,
             clock = clock,
@@ -73,6 +76,7 @@ class RefreshTokenServiceTest {
             jwtService = jwtService,
             objectMapper = objectMapper,
             issuer = issuer,
+            meterRegistry = meterRegistry,
             clock = clock,
         )
     }
@@ -221,5 +225,63 @@ class RefreshTokenServiceTest {
         assertNotNull(result.refreshToken)
         assertNotEquals("raw", result.refreshToken, "rotation must mint a new RT, not echo the input")
         assertEquals("at", result.accessToken)
+    }
+
+    @Test
+    fun `reuse-grace hit (same-device replay in window) rejects WITHOUT family-revocation`() {
+        // The benign F5 / multi-tab / retry race: a just-rotated RT is replayed by
+        // the same device inside the leeway window. checkGrace short-circuits BEFORE
+        // reuse-detection → 401 for this one request, but NO family revocation and
+        // NO access-token blocklist. The legit caller retries with the rotated cookie.
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+        whenever(refreshTokenReuseService.checkGrace(any(), anyOrNull())).thenReturn(true)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "racing", deviceId = "device-A"))
+        }
+
+        verify(refreshTokenReuseService, never()).checkReuse(any())
+        verify(refreshTokenRepository, never()).deleteAllByUserId(any())
+        verify(accessTokenBlocklistService, never()).revokeAllBefore(any())
+        assertEquals(1.0, meterRegistry.counter("auth_refresh_grace_hit").count())
+    }
+
+    @Test
+    fun `grace miss (window expired or different device) falls through to reuse-revocation`() {
+        // checkGrace=false (expired window OR device mismatch) → the existing
+        // RFC 6749 §10.4 path runs: definite reuse → revoke family + blocklist.
+        val compromisedUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+        whenever(refreshTokenReuseService.checkGrace(any(), anyOrNull())).thenReturn(false)
+        whenever(refreshTokenReuseService.checkReuse(any())).thenReturn(compromisedUserId)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "stolen", deviceId = "device-B"))
+        }
+
+        verify(refreshTokenRepository).deleteAllByUserId(compromisedUserId)
+        verify(accessTokenBlocklistService).revokeAllBefore(compromisedUserId)
+        assertEquals(1.0, meterRegistry.counter("auth_refresh_reuse_revoked").count())
+        assertEquals(0.0, meterRegistry.counter("auth_refresh_grace_hit").count())
+    }
+
+    @Test
+    fun `successful rotation arms the device-bound grace marker`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
+
+        verify(refreshTokenReuseService).markAsUsed(any(), any())
+        verify(refreshTokenReuseService).markGrace(any(), eq("device-A"))
     }
 }

@@ -535,6 +535,7 @@ class AuthService(
             jwtService = jwtService,
             objectMapper = objectMapper,
             issuer = issuer,
+            meterRegistry = meterRegistry,
             clock = clock,
         )
     }
