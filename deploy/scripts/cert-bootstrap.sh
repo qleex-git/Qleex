@@ -112,6 +112,15 @@ fi
 # ── 3. Webroot for ACME ───────────────────────────────────────────────
 install -d -o www-data -g www-data -m 0755 /var/www/certbot/.well-known/acme-challenge
 
+# Static web root for the mta-sts.qleex.com vhost (serves the MTA-STS policy
+# from /var/www/static/.well-known/mta-sts.txt — referenced by the _mta-sts DNS
+# record). Without this the policy 404s and MTA-STS is silently inert.
+if [ -f "$QLEEX_DIR/deploy/static/mta-sts.txt" ]; then
+  install -d -m 0755 /var/www/static/.well-known
+  install -m 0644 "$QLEEX_DIR/deploy/static/mta-sts.txt" /var/www/static/.well-known/mta-sts.txt
+  log "installed MTA-STS policy → /var/www/static/.well-known/mta-sts.txt"
+fi
+
 # ── 4. Minimal HTTP-only nginx config to reach ACME challenges ───────
 MINIMAL_CONF=/etc/nginx/sites-available/qleex-acme.conf
 cat > "$MINIMAL_CONF" <<'EOF'
