@@ -79,7 +79,15 @@ require_var COLD_BACKUP_S3_ACCESS_KEY
 require_var COLD_BACKUP_S3_SECRET_KEY
 require_var COLD_BACKUP_GPG_RECIPIENT
 
-require_cmd pg_dump
+# When the Postgres cluster runs as a docker container on a private compose
+# network (its host `postgres` is NOT resolvable from the VM host), set
+# COLD_BACKUP_PG_DOCKER_CONTAINER=<container> to run pg_dump/pg_isready INSIDE
+# the container (where the DB is local). zstd/gpg/aws still run on the host on
+# the dumped stream. Unset → original host-direct pg_dump path.
+PG_DOCKER="${COLD_BACKUP_PG_DOCKER_CONTAINER:-}"
+
+# pg_dump is only required on the HOST when not delegating to a container.
+[ -n "$PG_DOCKER" ] || require_cmd pg_dump
 require_cmd zstd
 require_cmd gpg
 require_cmd aws
@@ -102,8 +110,14 @@ export PGUSER="$DATABASE_USERNAME"
 export PGPASSWORD="$DATABASE_PASSWORD"
 export PGDATABASE="$PG_DB"
 
-# Connectivity probe — fail fast if cluster is unreachable.
-if ! pg_isready -h "$PG_HOST" -p "$PG_PORT" -t 10 >/dev/null 2>&1; then
+# Connectivity probe — fail fast if cluster is unreachable. In docker mode the
+# DB is local to the container, so probe inside it (host `postgres` won't resolve).
+if [ -n "$PG_DOCKER" ]; then
+  if ! docker exec "$PG_DOCKER" pg_isready -U "$PGUSER" -d "$PG_DB" -t 10 >/dev/null 2>&1; then
+    echo "ERROR: pg_isready failed inside container $PG_DOCKER" >&2
+    exit 1
+  fi
+elif ! pg_isready -h "$PG_HOST" -p "$PG_PORT" -t 10 >/dev/null 2>&1; then
   echo "ERROR: pg_isready failed for $PG_HOST:$PG_PORT" >&2
   exit 1
 fi
@@ -128,7 +142,15 @@ fi
 # Custom format (-F c) is parallel-restore-able and supports selective
 # restore. -Z 0 disables built-in compression — we use zstd downstream
 # for better ratio + speed.
-if ! pg_dump -F c -Z 0 --no-owner --no-privileges -f "$DUMP_FILE" "$PG_DB"; then
+if [ -n "$PG_DOCKER" ]; then
+  # Dump from inside the container (DB is local there) → stream to the host file.
+  # PGPASSWORD passed via -e so it isn't in the container's argv.
+  if ! docker exec -e PGPASSWORD="$PGPASSWORD" "$PG_DOCKER" \
+        pg_dump -U "$PGUSER" -F c -Z 0 --no-owner --no-privileges "$PG_DB" > "$DUMP_FILE"; then
+    echo "ERROR: pg_dump (docker exec $PG_DOCKER) failed" >&2
+    exit 2
+  fi
+elif ! pg_dump -F c -Z 0 --no-owner --no-privileges -f "$DUMP_FILE" "$PG_DB"; then
   echo "ERROR: pg_dump failed" >&2
   exit 2
 fi
