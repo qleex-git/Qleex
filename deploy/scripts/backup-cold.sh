@@ -220,10 +220,14 @@ fi
 
 # Update the "latest" pointer so check-backup-freshness can find this
 # without listing the whole bucket.
+# aws-cli v2 requires --body to be a real file path (not /dev/stdin), so write
+# the pointer to a temp file first.
+POINTER_FILE="$WORK_DIR/latest-pointer.txt"
+printf '%s' "$S3_KEY" > "$POINTER_FILE"
 aws --endpoint-url="$COLD_BACKUP_S3_ENDPOINT" s3api put-object \
     --bucket "$COLD_BACKUP_S3_BUCKET" \
     --key "pg/latest-pointer.txt" \
-    --body /dev/stdin <<< "$S3_KEY" \
+    --body "$POINTER_FILE" \
     --content-type "text/plain" \
     >/dev/null
 
