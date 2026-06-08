@@ -247,6 +247,24 @@ if [ -x deploy/scripts/wait-health.sh ]; then
   }
 fi
 
+# ── 8. Image retention ────────────────────────────────────────────────
+# Keep current (running) + 2 previous per qleex service; prune older + dangling.
+# The VM's local images are the instant-rollback path (point the env-file at the
+# old SHA + `docker compose up -d`, no registry pull). 3 deep is enough and costs
+# ~1 GB. Runs ONLY after the health check passes above, so a broken deploy can
+# never delete the last-good rollback image. `docker rmi` also refuses to remove
+# an image backing a running container, so the running set is doubly protected.
+log "Pruning old images (keep current + 2 previous per service)…"
+RUNNING_IMAGES=$(sudo -u "$DEPLOY_USER" docker ps --format '{{.Image}}')
+for _repo in qleex-frontend qleex-backend; do
+  sudo -u "$DEPLOY_USER" docker images "cr.yandex/*/$_repo" --format '{{.Repository}}:{{.Tag}}' \
+    | tail -n +4 | while read -r _img; do
+      printf '%s\n' "$RUNNING_IMAGES" | grep -qxF "$_img" || \
+        sudo -u "$DEPLOY_USER" docker rmi "$_img" >/dev/null 2>&1 || true
+    done
+done
+sudo -u "$DEPLOY_USER" docker image prune -f >/dev/null 2>&1 || true
+
 log "✓ VM bootstrap complete."
 log ""
 log "Next steps:"
