@@ -331,7 +331,11 @@ class FlywayMigrationIntegrationTest {
     }
 
     @Test
-    fun `V25 canonical_audit_payload function exists and is IMMUTABLE`() {
+    fun `V2 canonical_audit_payload is STABLE (timezone() is stable — marker corrected)`() {
+        // V2 changed the marker IMMUTABLE → STABLE: the body calls timezone('UTC',…)
+        // which PG classifies STABLE, so IMMUTABLE was over-restrictive. Body is
+        // byte-identical, so the hash-chain test above (which inserts + verifies the
+        // chain links) confirms the audit output is unchanged.
         val volatility = mutableListOf<String>()
         connection.prepareStatement(
             """
@@ -343,7 +347,22 @@ class FlywayMigrationIntegrationTest {
             }
         }
         assertTrue(volatility.isNotEmpty(), "canonical_audit_payload function not found")
-        assertTrue(volatility[0] == "i", "expected IMMUTABLE (i), got: ${volatility[0]}")
+        assertTrue(volatility[0] == "s", "expected STABLE (s) after V2, got: ${volatility[0]}")
+    }
+
+    @Test
+    fun `V2 drops redundant pending index and adds full FK-coverage indexes`() {
+        val idx = querySet(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'",
+            "indexname",
+        )
+        // H1: redundant superset dropped; the narrower retryable index must remain.
+        assertFalse(idx.contains("idx_notif_delivery_pending"), "idx_notif_delivery_pending should be dropped by V2")
+        assertTrue(idx.contains("idx_notification_deliveries_retryable"), "idx_notification_deliveries_retryable must remain")
+        // H2/H3/H4: full FK-coverage indexes added.
+        assertTrue(idx.contains("idx_spm_user_id"), "saved_payment_methods(user_id) index missing")
+        assertTrue(idx.contains("idx_push_endpoints_user_id"), "push_endpoints(user_id) index missing")
+        assertTrue(idx.contains("idx_waitlist_entries_client_id"), "waitlist_entries(client_id) index missing")
     }
 
     private fun querySet(sql: String, column: String): Set<String> {
