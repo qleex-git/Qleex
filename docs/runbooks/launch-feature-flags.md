@@ -29,6 +29,7 @@ see `go-live-remaining-2026-06.md`).
 | Telegram Gateway (OTP) | `TG_GATEWAY_ENABLED=true` | — | ON | Token in Lockbox |
 | Identity management (Connected accounts) | `IDENTITY_MANAGEMENT_ENABLED=false` | `NEXT_PUBLIC_IDENTITY_MANAGEMENT_ENABLED` unset | **OFF** | No connect surface needed at launch |
 | Google/Apple OAuth rows | — | `NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED` unset | **OFF** | RU-reachability of GIS/AppleID + product decision |
+| Cloudflare Turnstile (OTP CAPTCHA) | `TURNSTILE_ENABLED=false` | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` **unset** | **OFF** | 🔴 Both layers MUST agree. FE `turnstileRequired = Boolean(NEXT_PUBLIC_TURNSTILE_SITE_KEY)` — **baking the key forces the widget on**, and if it can't issue a token (e.g. site key not registered for qleex.com → hostname-mismatch) the OTP submit button is **permanently disabled**. BE `TurnstileService.verify` returns `true` when `enabled=false` (no token required). Flip on only after registering the key for qleex.com in Cloudflare AND OTP abuse appears |
 | Phone management (add/change) | `PHONE_MANAGEMENT_ENABLED=false` | `NEXT_PUBLIC_PHONE_MANAGEMENT_ENABLED` unset | **OFF** | Post-launch |
 | Payments (full product) | `PAYMENTS_ENABLED=false` | `NEXT_PUBLIC_PAYMENTS_ENABLED` unset | **OFF** | 🔴 Fiscalization / ИП — NOT a flag flip; Offline Settlement Mode |
 | Full-card payment mode | `PAYMENT_FULL_CARD_ENABLED=false` | `NEXT_PUBLIC_FULL_CARD_ENABLED` unset | **OFF** | Depends on payments |
