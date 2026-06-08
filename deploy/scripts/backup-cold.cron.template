@@ -18,8 +18,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAILTO=ops@qleex.com
 
 # m  h dow  command
-30 00 * * 0  ubuntu  set -a && . /opt/qleex/.env.prod && set +a && /opt/qleex/deploy/scripts/backup-cold.sh >> /var/log/qleex/backup-cold.log 2>&1
+# Env is loaded via run-with-env.sh (safe literal loader) — NOT `. .env.prod`,
+# which breaks on values containing spaces/apostrophes (docker-env != shell).
+30 00 * * 0  ubuntu  /opt/qleex/deploy/scripts/run-with-env.sh /opt/qleex/.env.prod /opt/qleex/deploy/scripts/backup-cold.sh >> /var/log/qleex/backup-cold.log 2>&1
 
 # Hourly freshness check, writing Prometheus textfile so Alertmanager
 # catches stale backups via system.yml rule.
-0 * * * *    ubuntu  set -a && . /opt/qleex/.env.prod && set +a && /opt/qleex/deploy/scripts/check-backup-freshness.sh --textfile /var/lib/node_exporter/textfile/qleex_backup.prom >> /var/log/qleex/backup-check.log 2>&1
+0 * * * *    ubuntu  /opt/qleex/deploy/scripts/run-with-env.sh /opt/qleex/.env.prod /opt/qleex/deploy/scripts/check-backup-freshness.sh --textfile /var/lib/node_exporter/textfile/qleex_backup.prom >> /var/log/qleex/backup-check.log 2>&1

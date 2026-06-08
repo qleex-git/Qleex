@@ -176,14 +176,14 @@ if [ "$SKIP_TEST" = "true" ]; then
   log "Skipping test backup (per --skip-test)."
 elif [ "$APPLY" = "true" ]; then
   log "Running real backup-cold.sh (will produce a real S3 object)…"
-  if ! sudo -u ubuntu bash -c "set -a && . $ENV_FILE && set +a && $QLEEX_DIR/deploy/scripts/backup-cold.sh"; then
+  if ! sudo -u ubuntu "$QLEEX_DIR/deploy/scripts/run-with-env.sh" "$ENV_FILE" "$QLEEX_DIR/deploy/scripts/backup-cold.sh"; then
     warn "Test backup failed. Cron is installed but FIRST RUN broken — fix before next Sunday."
     exit 3
   fi
   log "✓ Test backup completed."
 else
   log "Running backup-cold.sh --dry-run (does NOT upload)…"
-  if ! sudo -u ubuntu bash -c "set -a && . $ENV_FILE && set +a && $QLEEX_DIR/deploy/scripts/backup-cold.sh --dry-run"; then
+  if ! sudo -u ubuntu "$QLEEX_DIR/deploy/scripts/run-with-env.sh" "$ENV_FILE" "$QLEEX_DIR/deploy/scripts/backup-cold.sh" --dry-run; then
     warn "Dry-run failed. Investigate before running with --apply."
     exit 3
   fi
