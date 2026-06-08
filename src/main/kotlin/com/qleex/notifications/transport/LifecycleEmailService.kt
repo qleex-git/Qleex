@@ -164,8 +164,9 @@ class LifecycleEmailService(
         reason: com.qleex.notifications.email.SignInAlertReason =
             com.qleex.notifications.email.SignInAlertReason.NEW_DEVICE,
         audience: com.qleex.auth.StaffAudience? = null,
+        master: Boolean = false,
     ): DeliveryResult = security.sendNewDeviceLogin(
-        to, locale, deviceLabel, locationLabel, signInAt, recoveryUrl, reason, audience,
+        to, locale, deviceLabel, locationLabel, signInAt, recoveryUrl, reason, audience, master,
     )
 
     /**

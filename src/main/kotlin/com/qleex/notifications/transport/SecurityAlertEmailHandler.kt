@@ -106,6 +106,7 @@ class SecurityAlertEmailHandler(private val pipeline: EmailSendPipeline) {
         recoveryUrl: String,
         reason: SignInAlertReason = SignInAlertReason.NEW_DEVICE,
         audience: StaffAudience? = null,
+        master: Boolean = false,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
         val ctaLabel = when (reason) {
@@ -114,8 +115,11 @@ class SecurityAlertEmailHandler(private val pipeline: EmailSendPipeline) {
             SignInAlertReason.UNFAMILIAR_LOCATION ->
                 if (isRu) "Проверить безопасность" else "Review security"
         }
+        // master (user.role == MASTER) → brand-distinct master variant; staff →
+        // audience variant; otherwise the client new-device-login.
+        val template = if (master) "new-device-login-master" else pipeline.templateFor("new-device-login", audience)
         return pipeline.send(
-            template = pipeline.templateFor("new-device-login", audience),
+            template = template,
             to = to,
             locale = locale,
             eventType = "NEW_DEVICE_LOGIN",

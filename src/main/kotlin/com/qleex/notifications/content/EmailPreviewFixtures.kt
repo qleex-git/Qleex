@@ -253,7 +253,7 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/auth/recover"
                 base["ctaLabel"] = "Это был не я"
             }
-            "new-device-login", "new-device-login-admin", "new-device-login-support" -> {
+            "new-device-login", "new-device-login-admin", "new-device-login-support", "new-device-login-master" -> {
                 base["isUnfamiliarLocation"] = false
                 base["deviceLabel"] = "iPhone · Safari"
                 base["locationLabel"] = "Москва, Россия"
@@ -634,6 +634,7 @@ object EmailPreviewFixtures {
         "password-changed",
         "password-changed-admin",
         "new-device-login",
+        "new-device-login-master", // 2026-06 master-branded
         "new-device-login-admin",
         "data-export-ready",
         "data-export-ready-admin",

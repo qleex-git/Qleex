@@ -189,7 +189,15 @@ class NewDeviceLoginNotifier(
         // is preferred over a deep-link to a one-time revocation token because
         // the email might be opened minutes/hours later when a token would have
         // expired anyway.
-        val recoveryUrl = appUrlProperties.clientUrl("/profile/security")
+        // Master accounts get the brand-distinct new-device-login-master + the
+        // master-portal recovery URL. Role-based (not request-context) — this is
+        // an async security alert about the account, not a per-origin login email.
+        val isMaster = user.role == com.qleex.users.enums.Role.MASTER
+        val recoveryUrl = if (isMaster) {
+            appUrlProperties.masterUrl("/profile/security")
+        } else {
+            appUrlProperties.clientUrl("/profile/security")
+        }
 
         try {
             lifecycleEmailService.sendNewDeviceLogin(
@@ -200,6 +208,7 @@ class NewDeviceLoginNotifier(
                 signInAt = Instant.now(clock),
                 recoveryUrl = recoveryUrl,
                 reason = reason,
+                master = isMaster,
             )
             recordOutcome(if (reason == SignInAlertReason.NEW_DEVICE) "sent" else "sent_unfamiliar_geo")
         } catch (e: Exception) {

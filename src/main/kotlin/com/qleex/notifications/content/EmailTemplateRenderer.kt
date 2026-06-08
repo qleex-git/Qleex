@@ -144,6 +144,7 @@ class EmailTemplateRenderer(
                 // SECURITY: account-takeover defense surface
                 "password-changed" to SECURITY,
                 "new-device-login" to SECURITY,
+                "new-device-login-master" to SECURITY,
                 "account-locked" to SECURITY,
                 "email-change-alert" to SECURITY,
                 // OTP: a code or magic-link the user is about to use to sign in
