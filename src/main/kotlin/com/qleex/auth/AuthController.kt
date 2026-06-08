@@ -23,8 +23,8 @@ import com.qleex.auth.telegram.TelegramLoginService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ApiResponse
+import com.qleex.security.CaptchaService
 import com.qleex.security.TurnstileActions
-import com.qleex.security.TurnstileService
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -51,7 +51,7 @@ class AuthController(
     private val telegramAuthService: TelegramAuthService,
     private val googleOAuthService: GoogleOAuthService,
     private val appleOAuthService: AppleOAuthService,
-    private val turnstileService: TurnstileService,
+    private val captchaService: CaptchaService,
     private val clientIpResolver: com.qleex.security.ClientIpResolver,
     private val phoneAuthFlag: PhoneAuthFeatureFlag,
     private val magicLinkFlag: com.qleex.auth.magiclink.MagicLinkFeatureFlag,
@@ -77,7 +77,7 @@ class AuthController(
             recordPhoneAuthDisabledHit("request", request)
             phoneAuthFlag.require(host)
         }
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.PHONE_OTP_REQUEST)) {
+        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.PHONE_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val response = authService.requestPhoneOtp(dto.phone, dto.channel ?: DeliveryChannel.TELEGRAM)
@@ -150,7 +150,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_OTP_REQUEST)) {
+        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.EMAIL_OTP_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         authService.requestEmailOtp(dto.email)
@@ -177,7 +177,7 @@ class AuthController(
     ): ResponseEntity<ApiResponse<Unit>> {
         // 404 if disabled OR an admin/support sub-site (magic-link is CLIENT/MASTER only).
         magicLinkFlag.require(request.getHeader("Host"))
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.MAGIC_LINK_REQUEST)) {
+        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.MAGIC_LINK_REQUEST)) {
             throw BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val context = resolveContext(contextHeader, request)
@@ -356,7 +356,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<StaffLoginStep1ResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_LOGIN)) {
+        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_LOGIN)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val audience = StaffAudience.resolve(request.getHeader("Host"), request.getHeader("Origin"))
@@ -384,7 +384,7 @@ class AuthController(
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
-        if (!turnstileService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
+        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
             throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
         }
         val r = authService.staffLoginVerify(dto.preAuthToken, dto.code, dto.deviceId)

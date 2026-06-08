@@ -519,6 +519,18 @@ app:
       enabled: ${TURNSTILE_ENABLED:false}
       secret-key: ${TURNSTILE_SECRET_KEY:}
       verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+    captcha:
+      # Provider selector for the auth bot-challenge gate (CaptchaService).
+      # Default NONE is fail-safe: a deploy missing CAPTCHA_PROVIDER must not
+      # reject every OTP. Prod overrides to YANDEX (application-prod.yml).
+      # CaptchaStartupValidator fail-fasts on prod/staging if the selected
+      # provider's key is blank. Values: NONE | YANDEX | TURNSTILE.
+      provider: ${CAPTCHA_PROVIDER:NONE}
+      yandex:
+        # SERVER key (secret) — Lockbox YANDEX_CAPTCHA_SERVER_KEY. The CLIENT
+        # key (public) is baked into the FE via NEXT_PUBLIC_YANDEX_CAPTCHA_CLIENT_KEY.
+        server-key: ${YANDEX_CAPTCHA_SERVER_KEY:}
+        validate-url: https://smartcaptcha.yandexcloud.net/validate
     trusted-proxies:
       - "127.0.0.1/32"
       - "::1/128"
