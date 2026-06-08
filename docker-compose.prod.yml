@@ -139,6 +139,11 @@ services:
       PORT: "3000"
       NEXT_TELEMETRY_DISABLED: "1"
       TZ: Europe/Moscow
+      # Server-side (SSR / BFF route) base URL for backend calls, over the
+      # compose network — NOT the public api.qleex.com (avoids a hairpin out to
+      # nginx and back). Without it `internalApiBase()` throws in prod and every
+      # SSR-fetching page (homepage, /masters) 502s. See lib/server/bff-security.ts.
+      API_INTERNAL_URL: "http://backend:8080"
     ports:
       - "127.0.0.1:3000:3000"
     # ── Hardening (W3.3) — см. backend ───────────────────────────────
@@ -152,7 +157,10 @@ services:
       - /tmp:rw,size=64m,mode=1777
       - /app/.next/cache:rw,size=256m,mode=1777
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
+      # /healthz is a static liveness route — does NOT SSR-fetch the backend, so
+      # the frontend's health no longer flaps on a backend hiccup (it previously
+      # probed `/`, which 502s if the SSR data fetch fails).
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/healthz >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
