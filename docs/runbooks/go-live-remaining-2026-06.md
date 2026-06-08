@@ -7,7 +7,10 @@ single-machine prod**. Everything code/infra-side is already done (see
 
 ## Starting point (already DONE — do NOT redo)
 - Cloud `b1gg706f6ck65mtu2bnt` / folder `qleex-prod` `b1gfer0r8167qa9egct7`.
-- `tofu apply` complete: VM **`111.88.244.183`**, VPC, 2 buckets, Lockbox×2, Postbox, Container Registry `crp9jtd58o773bfq2no4`, 6 service accounts.
+- `tofu apply` complete: VM **`51.250.78.159`** (instance `qleex-prod-vm`
+  `fhmeq59kq9anflmmqdba`; an earlier draft of this doc said `111.88.244.183` — a
+  stale IP from before a VM re-create, corrected 2026-06-08), VPC, 2 buckets,
+  Lockbox×2, Postbox, Container Registry `crp9jtd58o773bfq2no4`, 6 service accounts.
 - Images built, **Trivy-clean + cosign-signed**, in CR:
   - `cr.yandex/crp9jtd58o773bfq2no4/qleex-backend:e566a08ac797e87a47ec2676d63229638ac6176b`
   - `cr.yandex/crp9jtd58o773bfq2no4/qleex-frontend:5d5554338468ec2d0628e573c77f6f6bbd685744`
@@ -31,7 +34,7 @@ single-machine prod**. Everything code/infra-side is already done (see
 
 ---
 
-## Step B — DNS A records → VM (`111.88.244.183`)
+## Step B — DNS A records → VM (`51.250.78.159`)
 Create **A records** pointing at the VM. Two zones:
 
 **Zone `qleex.com`** (Cloudflare) — 7 records, proxy **OFF (DNS-only / grey cloud)**
@@ -39,20 +42,20 @@ so Let's Encrypt HTTP-01 + the backend see real client IPs:
 
 | Name | Type | Value |
 |---|---|---|
-| `@` (qleex.com) | A | 111.88.244.183 |
-| `www` | A | 111.88.244.183 |
-| `api` | A | 111.88.244.183 |
-| `mta-sts` | A | 111.88.244.183 |
-| `master` | A | 111.88.244.183 |
-| `admin` | A | 111.88.244.183 |
-| `support` | A | 111.88.244.183 |
+| `@` (qleex.com) | A | 51.250.78.159 |
+| `www` | A | 51.250.78.159 |
+| `api` | A | 51.250.78.159 |
+| `mta-sts` | A | 51.250.78.159 |
+| `master` | A | 51.250.78.159 |
+| `admin` | A | 51.250.78.159 |
+| `support` | A | 51.250.78.159 |
 
 **Zone `qleex.ru`** (wherever qleex.ru's nameservers are — registrar or Cloudflare) — 2 records:
 
 | Name | Type | Value |
 |---|---|---|
-| `@` (qleex.ru) | A | 111.88.244.183 |
-| `www` | A | 111.88.244.183 |
+| `@` (qleex.ru) | A | 51.250.78.159 |
+| `www` | A | 51.250.78.159 |
 
 > qleex.ru just 301-redirects to qleex.com (nginx block already present), but it
 > still needs A records + its own TLS cert so the redirect serves over HTTPS.
@@ -60,7 +63,7 @@ so Let's Encrypt HTTP-01 + the backend see real client IPs:
 Verify propagation before proceeding:
 ```bash
 for h in qleex.com www.qleex.com api.qleex.com mta-sts.qleex.com master.qleex.com admin.qleex.com support.qleex.com qleex.ru www.qleex.ru; do
-  echo "$h -> $(dig +short "$h" A | tail -1)"   # expect 111.88.244.183
+  echo "$h -> $(dig +short "$h" A | tail -1)"   # expect 51.250.78.159
 done
 ```
 
@@ -145,7 +148,7 @@ the hardened config and reloads.
 
 ## Step F — First admin
 ```bash
-ssh -i ~/.ssh/qleex_prod ubuntu@111.88.244.183
+ssh -i ~/.ssh/qleex_prod ubuntu@51.250.78.159
 bash /opt/qleex/deploy/scripts/seed-admin.sh <phone> "<Name>"
 ```
 
@@ -197,7 +200,7 @@ committed and auto-load via the `rules/*.yml` glob — once Prometheus is up, co
 against `/actuator/prometheus | grep staff` and tune thresholds.
 
 > **VM IP caveat:** if the VM was stopped/restarted since this runbook was written, its public IP may
-> differ from `111.88.244.183` — re-check (`yc compute instance get …`) and update the Step B DNS records.
+> differ from `51.250.78.159` — re-check (`yc compute instance get …`) and update the Step B DNS records.
 
 ## Minimum to "open" = Steps A–G. BLOCKING gates before real users:
 - `check-email-dns.sh` green (else sign-in mail → spam).
