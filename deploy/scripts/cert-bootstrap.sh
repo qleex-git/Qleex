@@ -251,6 +251,9 @@ if [ -d "$SNIPPETS_SRC" ]; then
   # "unknown limit_req zone".
   [ -f "$SNIPPETS_SRC/rate-limit-zones.conf" ] && install -m 0644 "$SNIPPETS_SRC/rate-limit-zones.conf" /etc/nginx/conf.d/00-qleex-zones.conf
   [ -f "$SNIPPETS_SRC/slowloris.conf" ] && install -m 0644 "$SNIPPETS_SRC/slowloris.conf" /etc/nginx/conf.d/01-qleex-slowloris.conf
+  # Larger proxy header buffers — the Next.js CSP response header overflows the
+  # nginx default (4k/8k) on the homepage/listing → 502. http-context.
+  [ -f "$SNIPPETS_SRC/proxy-buffers.conf" ] && install -m 0644 "$SNIPPETS_SRC/proxy-buffers.conf" /etc/nginx/conf.d/02-qleex-proxy-buffers.conf
 fi
 
 if ! nginx -t; then

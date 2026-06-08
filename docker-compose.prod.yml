@@ -159,8 +159,11 @@ services:
     healthcheck:
       # /healthz is a static liveness route — does NOT SSR-fetch the backend, so
       # the frontend's health no longer flaps on a backend hiccup (it previously
-      # probed `/`, which 502s if the SSR data fetch fails).
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/healthz >/dev/null || exit 1"]
+      # probed `/`, which 502s if the SSR data fetch fails). Use 127.0.0.1, NOT
+      # `localhost`: inside the container `localhost` resolves to ::1 first, the
+      # Next server binds IPv4 0.0.0.0 only → wget got connection-refused and the
+      # container was falsely marked unhealthy.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
