@@ -199,7 +199,6 @@ echo "[backup-cold] Uploading to s3://${COLD_BACKUP_S3_BUCKET}/${S3_KEY}"
 
 if ! aws --endpoint-url="$COLD_BACKUP_S3_ENDPOINT" s3 cp \
        "$ENCRYPTED" "s3://${COLD_BACKUP_S3_BUCKET}/${S3_KEY}" \
-       --sse AES256 \
        --metadata "dump-size=${DUMP_SIZE},pg-host=${PG_HOST},pg-db=${PG_DB},taken-at=${TS}" \
        2>&1; then
   echo "ERROR: S3 upload failed" >&2
@@ -226,7 +225,6 @@ aws --endpoint-url="$COLD_BACKUP_S3_ENDPOINT" s3api put-object \
     --key "pg/latest-pointer.txt" \
     --body /dev/stdin <<< "$S3_KEY" \
     --content-type "text/plain" \
-    --sse AES256 \
     >/dev/null
 
 echo ""
