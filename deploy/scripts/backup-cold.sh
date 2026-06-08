@@ -189,6 +189,11 @@ export AWS_SECRET_ACCESS_KEY="$COLD_BACKUP_S3_SECRET_KEY"
 # returns a malformed region (`ru-central1-`) that aws-cli rejects.
 export AWS_DEFAULT_REGION="${COLD_BACKUP_S3_REGION:-${S3_REGION:-ru-central1}}"
 export AWS_EC2_METADATA_DISABLED=true
+# aws-cli v2.23+ sends a default CRC32 integrity checksum (trailer) that Yandex
+# Object Storage (and other S3-compatible stores) reject with "InvalidRequest".
+# Opt out so only the standard SigV4 signature is used.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 echo "[backup-cold] Uploading to s3://${COLD_BACKUP_S3_BUCKET}/${S3_KEY}"
 
