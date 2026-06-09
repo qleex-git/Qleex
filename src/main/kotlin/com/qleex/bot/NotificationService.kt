@@ -240,6 +240,34 @@ class NotificationService(
         log.debug("Notified master (chatId={}) about new review", data.masterChatId)
     }
 
+    /**
+     * Post-visit review prompt (C1). Direct send (mirrors notifyMasterNewReview);
+     * the dispatch gate is applied upstream in ReviewRequestScheduler so this only
+     * runs after a SEND decision. Deep-links to the client's booking detail where
+     * the review form lives.
+     */
+    fun notifyClientReviewRequest(data: BookingNotificationData) {
+        val chatId = data.clientChatId ?: return
+        if (!clientBot.isConfigured) {
+            log.warn("tg_notify_skipped: client bot not configured (clientChatId={})", chatId)
+            return
+        }
+        val text = """
+            <b>Как прошёл визит?</b>
+
+            Поделитесь впечатлением об услуге "${e(data.serviceName)}" у мастера ${e(data.masterDisplayName)}.
+            Ваш отзыв помогает другим выбрать мастера.
+        """.trimIndent()
+        val bookingId = data.bookingId
+        if (bookingId != null) {
+            val url = deepLinkBuilder.bookingNotificationLink(RecipientRole.CLIENT, bookingId)
+            clientBot.sendMessageWithWebAppButton(chatId, text, "Оставить отзыв", url)
+        } else {
+            clientBot.sendMessage(chatId, text)
+        }
+        log.debug("Sent review request to client (chatId={})", chatId)
+    }
+
     fun notifyClientReviewReply(data: ReviewReplyEventData) {
         val text = """
             <b>Ответ на ваш отзыв</b>

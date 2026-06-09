@@ -46,6 +46,8 @@ data class MasterProfileSummaryDto(
     val profileType: String = "INDIVIDUAL",
     /** Year the master started working — the card shows max(0, currentYear - workingSince). */
     val workingSince: Int? = null,
+    /** COMPLETED visits in the trailing 30 days — powers the "N записей за месяц" chip. */
+    val bookingsLast30d: Int = 0,
 ) {
     companion object {
         fun from(
@@ -70,7 +72,7 @@ data class MasterProfileSummaryDto(
             slug = profile.slug,
             salonId = profile.salon?.id,
             salonName = profile.salon?.name,
-            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount),
+            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount, innVerified = profile.innVerifiedAt != null),
             onVacation = onVacation,
             favoritesCount = favoritesCount,
             nextSlotAt = nextSlotAt,
@@ -83,6 +85,7 @@ data class MasterProfileSummaryDto(
             createdAt = profile.createdAt,
             profileType = profile.profileType.name,
             workingSince = profile.workingSince,
+            bookingsLast30d = profile.bookings30dCount,
         )
 
         /**
@@ -133,7 +136,7 @@ data class MasterProfileSummaryDto(
                 slug = projection.getSlug(),
                 salonId = projection.getSalonId(),
                 salonName = projection.getSalonName(),
-                badges = MasterBadgeService.buildBadges(avgRating, reviewCount, favoritesCount = favCount),
+                badges = MasterBadgeService.buildBadges(avgRating, reviewCount, favoritesCount = favCount, innVerified = projection.getInnVerified()),
                 onVacation = vacationNow,
                 favoritesCount = favCount,
                 nextSlotAt = nextSlotAt,
@@ -151,6 +154,7 @@ data class MasterProfileSummaryDto(
                 createdAt = projection.getCreatedAt(),
                 profileType = projection.getProfileType(),
                 workingSince = projection.getWorkingSince(),
+                bookingsLast30d = projection.getBookings30dCount(),
             )
         }
 

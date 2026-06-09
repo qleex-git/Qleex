@@ -68,4 +68,13 @@ enum class NotificationType(
         canSuppressByQuietHours = true,
         suppressionCategory = SuppressionCategory.REBOOK_REMINDERS,
     ),
+
+    // Post-visit review prompt (C1). Quiet-hours applies (no 3am pings — the
+    // scheduler leaves review_request_sent_at NULL on a quiet-hours drop and
+    // retries next tick); category opt-out via REVIEW_REQUESTS.
+    REVIEW_REQUEST(
+        isSuppressible = true,
+        canSuppressByQuietHours = true,
+        suppressionCategory = SuppressionCategory.REVIEW_REQUESTS,
+    ),
 }

@@ -48,11 +48,26 @@ class MasterBadgeServiceTest {
     }
 
     @Test
+    fun `verified badge when ИНН verified`() {
+        val badges = MasterBadgeService.buildBadges(avgRating = null, reviewCount = 0, innVerified = true)
+        assertTrue(badges.contains("verified"))
+    }
+
+    @Test
+    fun `phone-only verification does NOT add verified badge`() {
+        // "verified" is document-grade (ИНН) only — phone ≠ identity.
+        val badges = MasterBadgeService.buildBadges(
+            avgRating = null, reviewCount = 0, hasVerifiedPhone = true, innVerified = false,
+        )
+        assertFalse(badges.contains("verified"))
+    }
+
+    @Test
     fun `all badges combined`() {
         val badges = MasterBadgeService.buildBadges(
             avgRating = 4.8, reviewCount = 15,
-            hasVerifiedPhone = true, favoritesCount = 25,
+            hasVerifiedPhone = true, favoritesCount = 25, innVerified = true,
         )
-        assertEquals(listOf("experienced", "top_rated", "phone_verified", "popular"), badges)
+        assertEquals(listOf("experienced", "top_rated", "phone_verified", "popular", "verified"), badges)
     }
 }

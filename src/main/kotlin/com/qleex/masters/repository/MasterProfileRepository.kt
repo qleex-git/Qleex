@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.time.Instant
@@ -105,6 +106,59 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun reconcileFavoritesCount(): Int
 
     /**
+     * B1 — refresh the denormalized rolling-30d COMPLETED-visit count. Delta-write:
+     * touches ONLY masters whose count changed (`IS DISTINCT FROM`), so an hourly run
+     * over a mostly-static table doesn't rewrite every row (autovacuum churn / bloat).
+     * COMPLETED-only, bounded both sides — never counts future CONFIRMED bookings.
+     * `@Transactional` on the repo method: the only caller is a scheduler whose own
+     * tx is defeated by self-invocation (same pattern as WaitlistEntryRepository).
+     */
+    @Transactional
+    @Modifying
+    @Query(
+        value = """
+        UPDATE master_profiles mp
+        SET bookings_30d_count = sub.cnt
+        FROM (
+            SELECT bk.master_id, COUNT(*)::INTEGER AS cnt
+            FROM bookings bk
+            WHERE bk.status = 'COMPLETED'
+              AND bk.completed_at > NOW() - INTERVAL '30 days'
+              AND bk.completed_at <= NOW()
+            GROUP BY bk.master_id
+        ) sub
+        WHERE mp.id = sub.master_id
+          AND mp.bookings_30d_count IS DISTINCT FROM sub.cnt
+        """,
+        nativeQuery = true,
+    )
+    fun refreshBookings30dCounts(): Int
+
+    /**
+     * Companion to [refreshBookings30dCounts]: zero out masters who dropped out of the
+     * window (the UPDATE...FROM above only touches masters with ≥1 row in the subquery).
+     * Touches ONLY currently-nonzero rows that no longer have any qualifying booking.
+     */
+    @Transactional
+    @Modifying
+    @Query(
+        value = """
+        UPDATE master_profiles mp
+        SET bookings_30d_count = 0
+        WHERE mp.bookings_30d_count > 0
+          AND NOT EXISTS (
+              SELECT 1 FROM bookings bk
+              WHERE bk.master_id = mp.id
+                AND bk.status = 'COMPLETED'
+                AND bk.completed_at > NOW() - INTERVAL '30 days'
+                AND bk.completed_at <= NOW()
+          )
+        """,
+        nativeQuery = true,
+    )
+    fun zeroStaleBookings30dCounts(): Int
+
+    /**
      * B-BE-H2 / B1 — atomic refresh of the denormalized rating cache.
      *
      * Bypasses Hibernate's @Version optimistic-lock check by going through a
@@ -170,6 +224,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.created_at AS "createdAt",
             mp.profile_type AS "profileType",
             mp.working_since AS "workingSince",
+            mp.bookings_30d_count AS "bookings30dCount",
+            (mp.inn_verified_at IS NOT NULL) AS "innVerified",
             mp.precision_level AS "precisionLevel",
             mp.short_address AS "shortAddress",
             mp.landmark AS "landmark",

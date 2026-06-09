@@ -165,6 +165,12 @@ class MasterProfile(
     @Column(name = "favorites_count", nullable = false)
     var favoritesCount: Int = 0,
 
+    // Denormalized count of COMPLETED visits in the trailing 30 days. Refreshed
+    // hourly by MasterBookingCountRefresher (delta-write). Powers the public
+    // "N записей за месяц" social-proof chip — completed visits only, no future.
+    @Column(name = "bookings_30d_count", nullable = false)
+    var bookings30dCount: Int = 0,
+
     /**
      * B-BE-H2 / F30 — denormalized rating cache. AVG of APPROVED reviews;
      * NULL when no approved reviews exist. Updated by [com.qleex.reviews.ReviewService]

@@ -110,6 +110,35 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     // findNeedingReminder1h removed 2026-05-22 — 1h reminder cadence dropped.
     // See ReminderScheduler + V61__drop_reminder_1h.sql.
 
+    /**
+     * Backlog-safe selection for the post-visit review-request (C1). NO hard lower
+     * time bound on "how recently completed" beyond the review window itself: if the
+     * scheduler is down for hours, completed bookings still get picked up after
+     * recovery (they only drop out once review_request_sent_at is set, or the 30-day
+     * review window closes — beyond that ReviewPolicy refuses the review anyway).
+     *
+     * Filters: COMPLETED, not yet handled, completed in [windowStart, windowEnd]
+     * (windowStart = now - REVIEW_WINDOW_DAYS, windowEnd = now - 2h grace so we don't
+     * ping mid-visit), client has a Telegram chat, and no review exists yet.
+     * EntityGraph eager-loads exactly what toNotificationData() reads.
+     */
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "serviceItems"], type = EntityGraph.EntityGraphType.LOAD)
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.status = com.qleex.bookings.enums.BookingStatus.COMPLETED
+          AND b.reviewRequestSentAt IS NULL
+          AND b.completedAt > :windowStart
+          AND b.completedAt <= :windowEnd
+          AND b.client.telegramClientChatId IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM Review r WHERE r.booking = b)
+        ORDER BY b.completedAt ASC
+    """)
+    fun findNeedingReviewRequest(
+        @Param("windowStart") windowStart: Instant,
+        @Param("windowEnd") windowEnd: Instant,
+        pageable: Pageable,
+    ): List<Booking>
+
     // Uses b.cancelledAt (set once at cancellation time, never mutated) instead of b.updatedAt —
     // the latter is bumped by unrelated edits (master notes, reminder timestamps, aftercare flags)
     // and would cause an old late-cancel to re-enter a "past N days" scoring window.

@@ -164,6 +164,8 @@ class MasterCatalogAvailabilityTest {
         override fun getCreatedAt(): Instant = Instant.parse("2026-01-01T00:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"
         override fun getWorkingSince(): Int? = null
+        override fun getBookings30dCount(): Int = 0
+        override fun getInnVerified(): Boolean = false
         override fun getPrecisionLevel(): String? = "EXACT"
         override fun getShortAddress(): String? = null
         override fun getUserId(): UUID = UUID.randomUUID()

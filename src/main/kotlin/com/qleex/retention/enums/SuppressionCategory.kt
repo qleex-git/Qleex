@@ -7,6 +7,10 @@ enum class SuppressionCategory {
     AFTERCARE_TIPS,
     ABANDONED_BOOKING,
 
+    // Post-visit "how was your visit?" review prompt (C1). Transactional
+    // follow-up to the client's own completed booking; opt-out from row one.
+    REVIEW_REQUESTS,
+
     // PR-§11.5 — admin marketing-stream campaigns. Single bucket: one
     // unsubscribe click opts the user out of ALL promo campaigns. Per-campaign
     // opt-out is a future extension (would need per-campaign SuppressionCategory

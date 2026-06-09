@@ -29,6 +29,8 @@ interface MasterSearchProjection {
     fun getCreatedAt(): Instant
     fun getProfileType(): String
     fun getWorkingSince(): Int?
+    fun getBookings30dCount(): Int
+    fun getInnVerified(): Boolean
     fun getPrecisionLevel(): String?
     fun getShortAddress(): String?
 

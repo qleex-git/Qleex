@@ -279,6 +279,8 @@ class MasterCatalogPrivacyTest {
         override fun getCreatedAt() = Instant.parse("2026-04-01T10:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"
         override fun getWorkingSince(): Int? = null
+        override fun getBookings30dCount(): Int = 0
+        override fun getInnVerified(): Boolean = false
         override fun getPrecisionLevel() = precision.name
         override fun getShortAddress() = "Тверская 7"
         override fun getUserId() = UUID.randomUUID()

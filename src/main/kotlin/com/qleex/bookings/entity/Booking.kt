@@ -92,6 +92,11 @@ class Booking(
     @Column(name = "complete_reminder_sent_at")
     var completeReminderSentAt: Instant? = null,
 
+    // Set once the review-request scheduler has handled this booking (sent, or
+    // terminally suppressed). NULL = still eligible; quiet-hours leaves it NULL.
+    @Column(name = "review_request_sent_at")
+    var reviewRequestSentAt: Instant? = null,
+
     @Column(name = "arrived_at")
     var arrivedAt: Instant? = null,
 

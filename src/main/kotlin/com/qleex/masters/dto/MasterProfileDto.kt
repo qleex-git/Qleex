@@ -114,7 +114,7 @@ data class MasterProfileDto(
             reviewCount = reviewCount,
             slug = profile.slug,
             createdAt = profile.createdAt,
-            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount),
+            badges = MasterBadgeService.buildBadges(averageRating, reviewCount, hasVerifiedPhone, favoritesCount, innVerified = profile.innVerifiedAt != null),
             profileCompleteness = profileCompleteness,
             trust = trust,
             bufferMinutes = profile.bufferMinutes,
