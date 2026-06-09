@@ -44,6 +44,8 @@ data class MasterProfileSummaryDto(
     val lastActiveAt: Instant? = null,
     val createdAt: Instant? = null,
     val profileType: String = "INDIVIDUAL",
+    /** Year the master started working — the card shows max(0, currentYear - workingSince). */
+    val workingSince: Int? = null,
 ) {
     companion object {
         fun from(
@@ -80,6 +82,7 @@ data class MasterProfileSummaryDto(
             landmark = profile.landmark,
             createdAt = profile.createdAt,
             profileType = profile.profileType.name,
+            workingSince = profile.workingSince,
         )
 
         /**
@@ -147,6 +150,7 @@ data class MasterProfileSummaryDto(
                 lastActiveAt = projection.getLastActiveAt(),
                 createdAt = projection.getCreatedAt(),
                 profileType = projection.getProfileType(),
+                workingSince = projection.getWorkingSince(),
             )
         }
 

@@ -36,6 +36,14 @@ data class UpsertMasterProfileDto(
     @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0") val confidence: Double? = null,
     @field:Size(max = 100) val socialInstagram: String? = null,
     @field:Size(max = 100) val socialTiktok: String? = null,
+    // V3 polish fields. The profile form always sends these, so empty string / empty
+    // list = clear. Tag keys are validated against the server allowlist + count in
+    // MasterProfileService; workingSince is clamped to ≤ current year there too.
+    @field:Size(max = 100) val socialVk: String? = null,
+    @field:Size(max = 100) val socialTelegram: String? = null,
+    @field:Size(max = 500) val website: String? = null,
+    @field:Min(1950) @field:Max(2100) val workingSince: Int? = null,
+    @field:Size(max = 12) val tags: List<String>? = null,
     @field:Min(0) @field:Max(10080) val minAdvanceMinutes: Int? = null,
     @field:Min(1) @field:Max(365) val maxAdvanceDays: Int? = null,
     val profileType: MasterProfileType? = null,

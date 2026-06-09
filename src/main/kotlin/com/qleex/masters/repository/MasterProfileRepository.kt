@@ -169,6 +169,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.last_active_at AS "lastActiveAt",
             mp.created_at AS "createdAt",
             mp.profile_type AS "profileType",
+            mp.working_since AS "workingSince",
             mp.precision_level AS "precisionLevel",
             mp.short_address AS "shortAddress",
             mp.landmark AS "landmark",
@@ -199,6 +200,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           -- (app.masters.catalog.require-tax-declaration) — false during the
           -- offline-settlement era so new masters are visible without tax.
           AND (:requireTax = false OR mp.tax_status != 'NOT_SET')
+          -- Specialization tag filter (GIN-indexed). Uses the jsonb_exists FUNCTION
+          -- form deliberately: the equivalent jsonb-key operator collides with Spring
+          -- positional params. NOTE keep this comment free of quote and qmark chars
+          -- (the ValueExpression rewriter does not skip SQL comments).
+          AND (:specialization IS NULL OR jsonb_exists(mp.specialization_tags, CAST(:specialization AS TEXT)))
           AND (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
@@ -300,9 +306,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("bboxMaxLng") bboxMaxLng: Double? = null,
         @Param("limit") limit: Int = 200,
         @Param("offset") offset: Int = 0,
-        // Catalog tax-visibility policy (app.masters.catalog.require-tax-declaration).
-        // false → masters without a declared tax status are still listed.
-        @Param("requireTax") requireTax: Boolean = true,
+        // Catalog tax-visibility policy. NO default — every caller MUST pass the
+        // computed flag explicitly, so a forgotten arg can't silently leak NOT_SET
+        // masters when payments are ON.
+        @Param("requireTax") requireTax: Boolean,
+        // Optional specialization tag key (single-select catalog filter).
+        @Param("specialization") specialization: String? = null,
     ): List<MasterSearchProjection>
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>

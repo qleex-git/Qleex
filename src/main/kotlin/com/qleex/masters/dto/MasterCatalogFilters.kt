@@ -15,6 +15,7 @@ data class MasterCatalogFilters(
     val q: String? = null,
     val sort: MasterSort = MasterSort.DEFAULT,
     val category: ServiceCategory? = null,
+    val specialization: String? = null,
     // *Kopecks fields are Long-everywhere per project convention.
     // API surface still accepts Int rubles (caller-side), then multiplies
     // ×100 to kopecks here in the factory; the multiplied value can
@@ -53,6 +54,7 @@ data class MasterCatalogFilters(
             bbox: BoundingBox? = null,
             availableDate: LocalDate? = null,
             timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
+            specialization: String? = null,
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -107,6 +109,7 @@ data class MasterCatalogFilters(
                 bbox = bbox,
                 availableDate = availableDate,
                 timesOfDay = timesOfDay,
+                specialization = specialization?.trim()?.takeIf { it.isNotBlank() },
             )
         }
     }

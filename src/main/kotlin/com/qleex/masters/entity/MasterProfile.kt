@@ -128,6 +128,25 @@ class MasterProfile(
     @Column(name = "social_tiktok")
     var socialTiktok: String? = null,
 
+    // V3 (2026-06-09) — small profile-polish fields (RU table-stakes).
+    @Column(name = "social_vk")
+    var socialVk: String? = null,
+
+    @Column(name = "social_telegram")
+    var socialTelegram: String? = null,
+
+    @Column(name = "website")
+    var website: String? = null,
+
+    /** Year the master started working — drives the public "опыт N лет" badge. */
+    @Column(name = "working_since")
+    var workingSince: Int? = null,
+
+    /** Curated specialization tag keys (subset of [com.qleex.masters.MasterSpecializations.ALL]). */
+    @Column(name = "specialization_tags", columnDefinition = "jsonb")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    var specializationTags: List<String>? = null,
+
     @Column(name = "min_advance_minutes", nullable = false)
     var minAdvanceMinutes: Int = 120,
 

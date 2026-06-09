@@ -59,21 +59,27 @@ class MasterCatalogService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // Observability: masters publicly visible under the current tax policy. Cached
+    // (NOT a COUNT(*) on every scrape) — primed at startup + refreshed every 60s.
+    private val catalogCount = java.util.concurrent.atomic.AtomicLong(0)
+
     init {
-        // Observability: how many masters are publicly visible right now. Watch
-        // before/after a require-tax flip so a visibility cliff is caught.
         io.micrometer.core.instrument.Gauge
-            .builder("masters_public_catalog_count") {
-                if (catalogProperties.requireTaxDeclaration) {
-                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNot(
-                        com.qleex.masters.enums.TaxStatus.NOT_SET,
-                    )
-                } else {
-                    masterProfileRepository.countByIsActiveTrue()
-                }
-            }
+            .builder("masters_public_catalog_count", catalogCount) { it.get().toDouble() }
             .description("Active masters visible in the public catalog under the current tax-visibility policy")
             .register(meterRegistry)
+    }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent::class)
+    @org.springframework.scheduling.annotation.Scheduled(fixedRate = 60_000)
+    fun refreshCatalogCount() {
+        catalogCount.set(
+            if (catalogProperties.requireTaxDeclaration) {
+                masterProfileRepository.countByIsActiveTrueAndTaxStatusNot(com.qleex.masters.enums.TaxStatus.NOT_SET)
+            } else {
+                masterProfileRepository.countByIsActiveTrue()
+            },
+        )
     }
 
     companion object {
@@ -342,6 +348,7 @@ class MasterCatalogService(
             limit = limit,
             offset = offset,
             requireTax = catalogProperties.requireTaxDeclaration,
+            specialization = filters.specialization,
         )
     }
 

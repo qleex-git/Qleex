@@ -28,6 +28,7 @@ interface MasterSearchProjection {
     fun getLastActiveAt(): Instant?
     fun getCreatedAt(): Instant
     fun getProfileType(): String
+    fun getWorkingSince(): Int?
     fun getPrecisionLevel(): String?
     fun getShortAddress(): String?
 

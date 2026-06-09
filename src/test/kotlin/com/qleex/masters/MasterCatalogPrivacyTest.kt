@@ -187,7 +187,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-             requireTax = any(),),
+             requireTax = any(), specialization = anyOrNull(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -227,7 +227,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-             requireTax = any(),),
+             requireTax = any(), specialization = anyOrNull(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -278,6 +278,7 @@ class MasterCatalogPrivacyTest {
         override fun getLastActiveAt() = null
         override fun getCreatedAt() = Instant.parse("2026-04-01T10:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"
+        override fun getWorkingSince(): Int? = null
         override fun getPrecisionLevel() = precision.name
         override fun getShortAddress() = "Тверская 7"
         override fun getUserId() = UUID.randomUUID()

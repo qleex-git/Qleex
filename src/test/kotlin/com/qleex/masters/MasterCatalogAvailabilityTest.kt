@@ -163,6 +163,7 @@ class MasterCatalogAvailabilityTest {
         override fun getLastActiveAt(): Instant? = null
         override fun getCreatedAt(): Instant = Instant.parse("2026-01-01T00:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"
+        override fun getWorkingSince(): Int? = null
         override fun getPrecisionLevel(): String? = "EXACT"
         override fun getShortAddress(): String? = null
         override fun getUserId(): UUID = UUID.randomUUID()
@@ -177,7 +178,7 @@ class MasterCatalogAvailabilityTest {
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 any(), any(),
-             any(),),
+             any(), anyOrNull(),),
         ).thenReturn(projections.toList())
     }
 

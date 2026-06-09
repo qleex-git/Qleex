@@ -73,6 +73,10 @@ class MasterProfileService(
 ) {
     companion object {
         val SLUG_CHANGE_COOLDOWN: Duration = Duration.ofDays(7)
+
+        // V3 — social handle charset (after @-strip) + URL scheme detector for website cleaning.
+        private val HANDLE_RE = Regex("^[A-Za-z0-9_.]{1,100}$")
+        private val SCHEME_RE = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
     }
 
     fun resolveCity(dto: UpsertMasterProfileDto): CityRecord {
@@ -129,6 +133,7 @@ class MasterProfileService(
             throw BusinessRuleException("Профиль мастера уже существует")
         }
         validateGeoFields(dto)
+        validatePolishFields(dto)
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
@@ -162,6 +167,11 @@ class MasterProfileService(
                 confidence = dto.confidence,
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
+                socialVk = cleanHandle(dto.socialVk),
+                socialTelegram = cleanHandle(dto.socialTelegram),
+                website = cleanWebsite(dto.website),
+                workingSince = dto.workingSince,
+                specializationTags = dto.tags?.distinct()?.takeIf { it.isNotEmpty() },
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
                 profileType = effectiveProfileType,
@@ -183,6 +193,7 @@ class MasterProfileService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
+        validatePolishFields(dto)
         val resolved = resolveCity(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
@@ -196,6 +207,12 @@ class MasterProfileService(
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
         profile.socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram)
         profile.socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok)
+        // V3 polish fields — the profile form always sends these, so empty = clear.
+        profile.socialVk = cleanHandle(dto.socialVk)
+        profile.socialTelegram = cleanHandle(dto.socialTelegram)
+        profile.website = cleanWebsite(dto.website)
+        profile.workingSince = dto.workingSince
+        profile.specializationTags = dto.tags?.distinct()?.takeIf { it.isNotEmpty() }
         if (dto.minAdvanceMinutes != null) profile.minAdvanceMinutes = dto.minAdvanceMinutes
         if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
         applyGeoFields(profile, dto)
@@ -352,6 +369,40 @@ class MasterProfileService(
     }
 
     // ── Geo validation ──────────────────────────────────────────────────────
+
+    // ── V3 polish-field validation + XSS-safe cleaning ──
+
+    /** Specialization keys must be in the curated allowlist; workingSince ≤ current year. */
+    private fun validatePolishFields(dto: UpsertMasterProfileDto) {
+        dto.tags?.let { tags ->
+            require(tags.size <= MasterSpecializations.MAX_TAGS) { "too many specialization tags" }
+            require(tags.all { it in MasterSpecializations.ALL }) { "unknown specialization tag" }
+        }
+        dto.workingSince?.let {
+            val currentYear = java.time.Year.now(clock).value
+            require(it in 1950..currentYear) { "workingSince must be in 1950..$currentYear" }
+        }
+    }
+
+    /** A social handle: trim + strip leading @, then enforce a safe charset (the card
+     *  builds links as https://vk.com/{handle} etc., so the handle must not break out). */
+    private fun cleanHandle(raw: String?): String? {
+        val h = com.qleex.common.TextNormalizer.normalizeSocialHandle(raw) ?: return null
+        require(HANDLE_RE.matches(h)) { "invalid social handle" }
+        return h
+    }
+
+    /** Website: http(s) only (reject javascript:/data:/…); scheme-less input gets https://. */
+    private fun cleanWebsite(raw: String?): String? {
+        val w = raw?.trim()?.ifBlank { null } ?: return null
+        val full = when {
+            w.startsWith("http://") || w.startsWith("https://") -> w
+            SCHEME_RE.containsMatchIn(w) -> throw IllegalArgumentException("website must be http(s)")
+            else -> "https://$w"
+        }
+        require(full.length <= 500) { "website too long" }
+        return full
+    }
 
     private fun validateGeoFields(dto: UpsertMasterProfileDto) {
         val hasLat = dto.latitude != null
